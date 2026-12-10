@@ -36,6 +36,31 @@ Refresh monthly or on a security advisory:
 4. For zizmor: edit `.github/requirements-ci.in`, run `uv pip compile --generate-hashes --python-version 3.12 requirements-ci.in -o requirements-ci.txt` in `.github/`, and update the version in `.pre-commit-config.yaml`.
 5. Run `pre-commit run --all-files` and the CI workflow.
 
+## Claude GitHub App permissions
+
+The agent works through the Claude GitHub App. A GitHub App's permissions are set by its publisher; the installing account can only accept or decline a requested set as a whole and choose which repositories the app may access (GitHub Docs, checked 2026-12-10).
+
+| Date | Permissions | Decision |
+|---|---|---|
+| In use | Metadata: read; Contents, Issues, Pull requests: read and write | Accepted at installation |
+| 2026-12-10 request | Actions, Checks, Discussions, Repository creation, Webhooks, Workflows: read and write; Administration, Commit statuses, Dependabot alerts, Merge queues, organization Members: read | **Not accepted** (founder decision 2026-12-10) |
+
+Why the 2026-12-10 request was not accepted:
+
+- **Workflows: write** would let an agent change CI definitions. Workflows on same-repository branches run with repository secrets, and the `preview` environment secrets planned for W6 (ADR-0004) are scoped to `claude/*` branches, so a manipulated agent could read them. The design relies on agents not being able to write `.github/workflows/`.
+- **Webhooks: write** would allow sending repository events to an arbitrary external URL (an exfiltration path).
+- **Checks: write** would allow creating a successful check run with the name of the required check `Secrets scan and workflow audit`, defeating the ruleset.
+- **Actions: write** would allow cancelling or re-running workflows and deleting run logs (audit evidence); **Repository creation: write** is not needed.
+- The only missing capability the project needs is reading CI results, which does not justify the write permissions above.
+
+Least-privilege plan for reading CI results, in order:
+
+1. Until the repository is public: agents run the same pinned checks locally (`pre-commit run --all-files`), and the founder confirms the PR's Checks tab.
+2. After the switch to public: CI results of a public repository are readable without authentication; the agent tries that first.
+3. Only if that fails, and only with the founder's approval: a fine-grained personal access token limited to this repository with **Actions: read-only**, an expiry of about 90 days, stored as a secret of the cloud environment. (Fine-grained tokens cannot call the Checks API; Actions read covers workflow runs, jobs and logs.)
+
+Re-evaluate if a later request asks only for read permissions, or if a needed feature cannot work without one of the declined permissions; record the outcome in this table.
+
 ## GitHub settings checklist (founder, by hand)
 
 On **GitHub Free**, rulesets, branch protection, wikis, private vulnerability reporting, environment secrets and fork-approval settings are available only for **public** repositories (GitHub Docs, checked 2026-12-10). So the checklist has two parts: part A while the repository is still private, part B immediately after switching to public. On GitHub Pro, part B items other than private vulnerability reporting can be done before the switch.
@@ -45,7 +70,7 @@ On **GitHub Free**, rulesets, branch protection, wikis, private vulnerability re
 **Account**
 - [ ] Two-factor authentication with a passkey or security key; recovery codes stored offline.
 - [ ] No classic personal access tokens; fine-grained tokens only, scoped and with expiry.
-- [ ] Review installed GitHub Apps (including the Claude GitHub App) and limit them to the repositories they need.
+- [ ] Review installed GitHub Apps (including the Claude GitHub App) and limit them to the repositories they need ("Only select repositories"). Do not accept permission updates for the Claude GitHub App that are listed as not accepted in "Claude GitHub App permissions" below.
 - [ ] Settings → Emails: "Keep my email addresses private" and "Block command line pushes that expose my email" on.
 
 **Settings → General**

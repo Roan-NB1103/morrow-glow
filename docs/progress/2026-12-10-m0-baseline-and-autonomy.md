@@ -10,6 +10,7 @@
 - DCO policy: owner and owner-supervised agent commits exempt from sign-off (`CONTRIBUTING.md`, PR template, `AGENTS.md` rule 12).
 - Branching: one `claude/*` feature branch per deliverable from `main`, independently mergeable; progress recorded in this directory instead of a shared log.
 - Preview environment decided (D014, ADR-0004); implementation planned for W6 (stage 1) and W7 (stage 2).
+- Claude GitHub App permission update of 2026-12-10 not accepted (write access to workflows, webhooks, checks and actions); reasons and the read-only alternative in `docs/security/repository-baseline.md`.
 
 ## Evidence
 
