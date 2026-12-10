@@ -1,6 +1,6 @@
 # 2026-12-10 — Upstream compatibility spike (Polaris, Iceberg, RustFS)
 
-- **PR:** see the PR list for branch `claude/m0-compat-spike` (draft)
+- **PR:** [#12](https://github.com/Roan-NB1103/morrow-glow/pull/12) (draft), branch `claude/m0-compat-spike`
 - **Milestone:** M0, roadmap W2 deliverable "upstream compatibility spike"
 
 ## Summary
