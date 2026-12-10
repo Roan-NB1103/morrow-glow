@@ -34,18 +34,20 @@ Stop and report (session report format) when:
 - all deliverables of the approved milestone have PRs — this is the **milestone gate**: the founder reviews, merges and approves the next milestone;
 - an escalation trigger fires;
 - a human-only step blocks every remaining deliverable;
-- the run budget is reached (below).
+- the usage limit of the Claude plan interrupts the run (the next scheduled run resumes).
 
 Always human: merging, marking PRs ready for review, repository settings, publication, spending, credentials, and anything under "Escalation triggers". Agents also never change `.claude/` (hooks and permission rules) or `.github/workflows/`; they propose such changes in a PR description or under `.github/workflows-pending/`.
 
 ### Scheduled runs
 
-A weekday scheduled task resumes the agent session. Each run:
+Scheduled tasks resume the agent session four times a day, spaced about 5 h 5 min apart so that each run starts just after the Claude plan's 5-hour usage window resets (JST 04:57, 10:02, 15:07, 20:12, every day). A run that is cut off by the usage limit is simply continued by the next one. Each run:
 
-1. `git fetch origin`; read `AGENTS.md` and `docs/status.md` from `origin/main`. If no milestone is approved there, report status only and stop.
-2. Check open agent PRs: address review comments and failing checks first.
-3. Then work on **at most one** new deliverable (run budget).
-4. End with the session report format, including what is waiting on the founder.
+1. `git fetch origin`; read `AGENTS.md` and `docs/status.md` from `origin/main`. If no milestone is approved there, report status in one or two lines and stop.
+2. Recover interrupted work first: uncommitted changes or an unpushed issue branch from a previous run. Finish, test and push it.
+3. Check open agent PRs: address review comments and failing checks.
+4. Then keep working through the approved milestone's deliverables, one after another, until the milestone gate, an escalation trigger, a human-only blocker, or the usage limit.
+5. **Interruption safety:** the usage limit can stop a run at any moment, and an idle cloud container can be reclaimed between runs. Commit and push to the issue branch after every passing step (work-in-progress commits are fine on `claude/*` branches; squash before the PR leaves draft is the founder's call). Never hold more than about 30 minutes of unpushed work.
+6. End with the session report format, including what is waiting on the founder. When there is nothing to do, say so in one line.
 
 ## Definition of done for each issue
 
@@ -106,7 +108,7 @@ Stop and request founder decision if: upstream licenses conflict or an upstream 
 - D010: Local object store — DECIDED 2026-12-10: RustFS (ADR-0002); MinIO not used.
 - D011: Repository owner (personal account vs GitHub organization) — OPEN; decide before first signed release because image namespace and signing identity depend on it.
 - D012: Operating phase — DECIDED 2026-12-10: Phase P (public personal portfolio); Phase O on triggers in `GRAND_DESIGN.md` §8.
-- D013: Agent delegation — DECIDED 2026-12-10: per-milestone approval via `docs/status.md`, one draft PR per issue, weekday scheduled run with a one-deliverable budget.
+- D013: Agent delegation — DECIDED 2026-12-10: per-milestone approval via `docs/status.md`, one draft PR per issue, four daily scheduled runs about 5 h 5 min apart (JST 04:57, 10:02, 15:07, 20:12) that work until the plan's 5-hour usage limit; weekly limits not managed for now.
 - D014: Preview environment for hands-on review of PRs (PC and phone, Google account sign-in) — OPEN; proposal 2026-12-10.
 
 Business and commercial decisions are tracked privately, not in this repository.

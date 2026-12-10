@@ -27,5 +27,5 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 
 Newest first. One line per merged or opened agent PR, with evidence links.
 
-- 2026-12-10 — Autonomy setup: SessionStart hook (Docker, pre-commit), permission deny rules, `CLAUDE.md`, delegation rules, this file.
+- 2026-12-10 — Autonomy setup: SessionStart hook (Docker, pre-commit), permission deny rules, `CLAUDE.md`, delegation rules, this file; four daily scheduled runs (JST 04:57, 10:02, 15:07, 20:12).
 - 2026-12-10 — Design review applied; repository baseline (license, security policy, contribution policy); hardened CI staged.
