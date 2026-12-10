@@ -1,0 +1,25 @@
+# Local hooks only: nothing is cloned from third-party hook repositories.
+# Tool versions match .github/workflows/ci.yml; update both together
+# (see docs/security/repository-baseline.md).
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks (staged changes)
+        language: docker_image
+        entry: zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git --pre-commit --staged --redact --no-banner --exit-code 1 .
+        pass_filenames: false
+        always_run: true
+
+      - id: actionlint
+        name: actionlint (GitHub workflows)
+        language: docker_image
+        entry: rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+        files: ^\.github/workflows(-pending)?/.*\.ya?ml$
+
+      - id: zizmor
+        name: zizmor (workflow security audit)
+        language: python
+        additional_dependencies: ["zizmor==1.33.1"]
+        entry: zizmor --offline --persona=auditor
+        files: ^\.github/workflows(-pending)?/.*\.ya?ml$

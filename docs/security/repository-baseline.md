@@ -1,0 +1,74 @@
+# Repository security baseline (Phase P)
+
+What is enforced in this repository, how pinned tools are refreshed, and the GitHub settings the founder applies by hand. Agents must not change repository settings (`AGENTS.md` rule 11).
+
+> **Pending step (founder):** the CI workflow is stored at `.github/workflows-pending/ci.yml` because the agent's GitHub App has no permission to create files under `.github/workflows/`. Move it in the GitHub web UI: open the file → Edit → change the path to `.github/workflows/ci.yml` → commit to the working branch (or to `main` through a pull request). Until then CI does not run on GitHub; the local pre-commit hooks lint the staged file.
+
+## Enforced in the repository
+
+| Control | Where | Verified |
+|---|---|---|
+| Secret scan of full history on every PR and push to `main` | `.github/workflows/ci.yml` (gitleaks) | Locally 2026-12-10: clean tree passes; a planted fake key fails |
+| Secret scan of staged changes before commit | `.pre-commit-config.yaml` (gitleaks) | Locally 2026-12-10 |
+| Workflow lint | actionlint in CI and pre-commit | Locally 2026-12-10: injection pattern detected |
+| Workflow security audit | zizmor (offline, auditor persona) in CI and pre-commit | Locally 2026-12-10: dangerous trigger, template injection, unpinned action detected |
+| No third-party actions; plain-git checkout without persisted credentials | `ci.yml` | Static review; **file move and first GitHub run pending** |
+| Least-privilege token (`permissions: {}` default, `contents: read` per job) | `ci.yml` | zizmor clean |
+| Hashed install of CI Python tools | `.github/requirements-ci.txt` (`--require-hashes`) | Locally 2026-12-10 |
+| Ownership of agent/CI/security files | `.github/CODEOWNERS` | Takes effect with branch protection |
+| Local secrets never committed | `.gitignore` | Static review |
+
+The CI workflow runs on pull requests and pushes to `main`. It can also be started by hand on any branch (Actions → ci → Run workflow).
+
+## Pinned tools
+
+| Tool | Version | Pin | Pinned in |
+|---|---|---|---|
+| gitleaks | v8.30.1 (MIT) | `zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f` | `ci.yml`, `.pre-commit-config.yaml` |
+| actionlint | 1.7.12 (MIT) | `rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667` | `ci.yml`, `.pre-commit-config.yaml` |
+| zizmor | 1.33.1 (MIT) | hashes in `.github/requirements-ci.txt` (Dependabot); version in `.pre-commit-config.yaml` | both |
+
+Refresh monthly or on a security advisory:
+
+1. `docker pull <image>:<new-tag>` and record the digest with `docker image inspect --format '{{index .RepoDigests 0}}'`.
+2. Check the upstream license has not changed (license watch).
+3. Update the digest in **both** `ci.yml` and `.pre-commit-config.yaml`, and this table.
+4. For zizmor: edit `.github/requirements-ci.in`, run `uv pip compile --generate-hashes --python-version 3.12 requirements-ci.in -o requirements-ci.txt` in `.github/`, and update the version in `.pre-commit-config.yaml`.
+5. Run `pre-commit run --all-files` and the CI workflow.
+
+## GitHub settings checklist (founder, by hand)
+
+Complete before switching the repository to public.
+
+**Account**
+- [ ] Two-factor authentication with a passkey or security key; recovery codes stored offline.
+- [ ] No classic personal access tokens; fine-grained tokens only, scoped and with expiry.
+- [ ] Review installed GitHub Apps (including the Claude GitHub App) and limit them to the repositories they need.
+
+**Settings → General**
+- [ ] Features: Wiki off; Discussions off (Phase P); Issues on.
+- [ ] Pull requests: "Automatically delete head branches" on.
+
+**Settings → Rules → Rulesets** (ruleset targeting the default branch `main`)
+- [ ] Restrict deletions; block force pushes.
+- [ ] Require a pull request before merging (required approvals: 0 while solo; raise in Phase O and enable "Require review from Code Owners").
+- [ ] Require status checks to pass: `Secrets scan and workflow audit`.
+- [ ] Bypass list: empty (or repository admin for emergencies only).
+- [ ] Second ruleset for tags `v*`: restrict creation, update and deletion to the repository admin.
+
+**Settings → Actions → General**
+- [ ] Actions permissions: allow only actions owned by this account (no third-party actions are used). If offered, require actions to be pinned to a full-length commit SHA.
+- [ ] Fork pull request workflows: require approval for all external contributors.
+- [ ] Workflow permissions: "Read repository contents and packages permissions"; "Allow GitHub Actions to create and approve pull requests" off.
+
+**Settings → Code security**
+- [ ] Private vulnerability reporting: on (required by `SECURITY.md`).
+- [ ] Dependabot alerts: on. Dependabot version updates use `.github/dependabot.yml`.
+- [ ] Secret scanning and push protection: on.
+
+**Before switching to public**
+- [ ] `ci.yml` moved from `.github/workflows-pending/` to `.github/workflows/` (see the note at the top).
+- [ ] CI has run green at least once on GitHub (start it by hand on the working branch).
+- [ ] README states only verified behavior; `docs/review/` resolutions reviewed.
+- [ ] `git log` reviewed for anything that should not be public (commit messages, author identities).
+- [ ] Settings → Danger zone → Change visibility → Public.

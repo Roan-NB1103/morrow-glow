@@ -1,0 +1,11 @@
+# Dependabot keeps hashed Python pins for CI tools current.
+# Container digests in ci.yml / .pre-commit-config.yaml are refreshed
+# manually (docs/security/repository-baseline.md); no third-party actions
+# are used, so there is no github-actions ecosystem entry yet.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /.github
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
