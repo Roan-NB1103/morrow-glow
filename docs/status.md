@@ -6,7 +6,7 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 
 | Milestone | Weeks | Delegation | State |
 |---|---|---|---|
-| M0 Public-ready baseline and skeleton | W1–2 | approved (effective when this file is merged to `main`) | in progress |
+| M0 Public-ready baseline and skeleton | W1–2 | approved | **milestone gate** (2026-12-10): every W1–W2 deliverable has a draft PR (#4–#13); waiting on founder review |
 | M1 Local Iceberg lakehouse slice | W3–4 | not approved | not started |
 | M2 ELT and medallion with Dagster | W5–7 | not approved | not started |
 | M3 Ontology and metric semantics | W8–9 | not approved | not started |
@@ -16,12 +16,17 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 
 ## Waiting on the founder
 
-- [ ] Review and merge the open agent PRs (merging is always human).
-- [x] Move `.github/workflows-pending/ci.yml` to `.github/workflows/ci.yml` (done 2026-12-10, df61402); [ ] confirm the first green run in PR #1's checks.
+- [ ] Review and merge the open agent PRs (merging is always human). Stacked PRs: review #4 before #11 and #7 before #10; after the base is merged, set the stacked PR's base to `main`. The others are independent: #5 ADR-0001, #6 threat model, #8 license inventory, #9 telemetry inventory, #12 compatibility spike, #13 D001 brief.
+- [ ] Move the staged workflows into `.github/workflows/`: `rust.yml` (#4, extended by #11) and `license-watch.yml` (#8).
+- [ ] Approve the next milestone (M1) by setting its Delegation to `approved` here.
+- [x] Move `.github/workflows-pending/ci.yml` to `.github/workflows/ci.yml` (done 2026-12-10, df61402); [x] green on `main` (94fe266) and on the agent PRs.
 - [x] SessionStart hook fix for a stale Docker pid file (done 2026-12-10, 79736a3).
-- [ ] GitHub settings checklist in `docs/security/repository-baseline.md`: part A while private, switch to public, then part B right away (on GitHub Free, rulesets and private vulnerability reporting exist only for public repositories).
+- [x] Switch to public and GitHub settings part B (founder, 2026-12-10). [ ] Part A account items in `docs/security/repository-baseline.md` not yet confirmed item by item.
 - [ ] Preview stage 1 setup (Cloudflare and GitHub steps in `docs/adr/0004-preview-environment.md`): needed only when the first preview deliverable arrives (W6).
-- [ ] Open decisions in `AGENTS.md`: D001 (name/namespace, W2), D011 (repository owner, before signing).
+- [ ] Open decisions in `AGENTS.md`: D001 (name/namespace; brief in #13), D011 (repository owner, before signing), D007 (auth; options in the threat model, #6, by W10).
+- [ ] Allow `extensions.duckdb.org` in the Claude Code cloud environment, so the DuckDB part of the compatibility spike can run and its extensions can be pre-fetched (W4; #12).
+- [ ] Proposed `AGENTS.md` amendment from the threat model (#6, TM-A8): a comment counts as the owner's only if it is by `Roan-NB1103` and not made through a GitHub App.
+- [ ] The scheduled-run prompt still asks for a progress log in this file; `AGENTS.md` now uses `docs/progress/`. Update the prompt of the four scheduled tasks, or ask the agent to.
 
 ## Progress log
 
