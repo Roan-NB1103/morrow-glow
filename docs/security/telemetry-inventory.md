@@ -1,0 +1,86 @@
+# Telemetry and outbound-connection inventory
+
+Which components contact the network on their own, how that is switched off for each pinned version, and the evidence. It implements non-negotiable 9 and the Compose rule "upstream telemetry is disabled by configuration for every component" in `GRAND_DESIGN.md` §3, and threat TM-C4 of the threat model ([PR #6](https://github.com/Roan-NB1103/morrow-glow/pull/6)). When the compatibility matrix exists (upstream compatibility spike, W2–W3), it links here for the telemetry column.
+
+Status: 2026-12-10, roadmap W2. **Measured** means observed with [`tools/observe-egress.sh`](../../tools/observe-egress.sh) on that date. **Documented** means stated in upstream documentation and not yet measured here. **Unknown** means neither.
+
+## Rules
+
+1. Every component that runs in a profile has a row here before it is pinned. The row names the version examined, the default outbound behavior, the switch and the evidence.
+2. The PR that adds or upgrades a pin runs `tools/observe-egress.sh` against the configuration that the profile ships and records the result here. A switch is recorded per pinned version, because upstreams rename switches (dbt did at 1.11).
+3. A shipped default profile has no row with status *open*. Release gate G2 holds a release with enabled telemetry (`ROADMAP_16_WEEKS.md`).
+4. `platform doctor` reads the switches of the running stack (planned, W2 doctor deliverable).
+
+## Inventory
+
+### Runtime components
+
+| Component | Tier | Version examined | Default outbound behavior | Switch | Evidence | Status |
+|---|---|---|---|---|---|---|
+| RustFS | Core | 1.0.7, `rustfs/rustfs@sha256:69bd3c4d…cc68c` | Update check at start-up: DNS query for `version.rustfs.com` | `RUSTFS_CHECK_UPDATE=false` (environment) | Measured: at defaults, `version.rustfs.com.` queried within 90 s. With the switch: nothing in 90 s idle, nothing in 60 s with S3 bucket and object put/get | Switch applied in `deployments/compose/compose.yaml` and checked by the smoke test ([PR #7](https://github.com/Roan-NB1103/morrow-glow/pull/7), draft) |
+| PostgreSQL | Core | 18.7-alpine, `postgres@sha256:160c9d77…bf58` | None observed | None needed | Measured: nothing in 90 s including `initdb` and start-up | Done ([PR #7](https://github.com/Roan-NB1103/morrow-glow/pull/7), draft) |
+| Apache Polaris | Core | 1.9.1, `apache/polaris@sha256:f2a9a03f…d61c` (candidate, not pinned) | OpenTelemetry export off: `quarkus.otel.sdk.disabled=true` in `polaris-runtime-defaults-1.9.1.jar` `application.properties`, and upstream docs [^polaris-otel]. **DNS query for `metadata.google.internal` (the GCP metadata server) at defaults** | OTel: leave `quarkus.otel.sdk.disabled` at `true`. Metadata lookup: no switch found yet; `NO_GCE_CHECK=true` did not stop it | Measured: `metadata.google.internal.` queried within 90 s at defaults, also with `NO_GCE_CHECK=true`; no connection attempts (the measuring host has no external DNS) | **Open**: find the source and the switch in the W3 spike; see finding F2 |
+| Apache Iceberg (PyIceberg, iceberg-rust) | Core | Not chosen | Unknown | — | — | Unknown; measure when the client library is pinned (W3) |
+| dlt | Core | Not pinned | Anonymous usage telemetry on by default [^dlt] | `[runtime] dlthub_telemetry=false` in `.dlt/config.toml` (project), or `dlt --disable-telemetry` (writes the global config). The environment-variable form follows dlt's configuration naming and is unverified | Documented | Planned W5: set in the project's `.dlt/config.toml`, measure a pipeline run |
+| dbt Core | Core | Not pinned | Anonymous usage events on by default; event definitions in `tracking.py` [^dbt] | `flags: send_anonymous_usage_stats: false` in `dbt_project.yml`; or `DO_NOT_TRACK=1`; or `DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=False` (1.11+; `DBT_SEND_ANONYMOUS_USAGE_STATS` up to 1.10) | Documented | Planned W6: set in `dbt_project.yml` so it travels with the project, measure `dbt build` |
+| Dagster | Core | Not pinned | Backend and frontend usage telemetry on by default. The webserver UI loads a script from `dagster.io`, so the **user's browser** contacts dagster.io [^dagster] | `telemetry: enabled: false` in `$DAGSTER_HOME/dagster.yaml` | Documented | Planned W7: set in `dagster.yaml`; measure the daemon and webserver, and check in a browser that the UI loads nothing from dagster.io with the switch set |
+| DuckDB | Core | Not pinned | No usage telemetry found in the documentation [^duckdb]. Known extensions are installed and loaded automatically from `extensions.duckdb.org` when a query needs them | `SET autoinstall_known_extensions = false; SET autoload_known_extensions = false; SET lock_configuration = true;` with extensions pre-fetched and checksummed; `SET enable_external_access = false` where the query path allows it (`AGENTS.md` DuckDB guardrail) [^duckdb] | Documented | Planned W4: measure a query path with the settings applied |
+| Open Ontologies | Core | Not pinned (not on PyPI or crates.io) | Unknown | — | — | Unknown; measure W8 together with the network-isolation test of ADR-0003 |
+| MetricFlow | Core | Not pinned | Unknown; no telemetry documentation found | — | — | Unknown; measure W9 (dbt-metricflow may also inherit dbt's switch) |
+| Control plane, MCP gateway, web UI, demo dashboard | Core | Project code, not written yet | Planned: no outbound calls except to configured services; the web UI loads no third-party assets, so the W12 offline rehearsal can pass | — | — | Planned W10–W12: measure each with this tool |
+| Optional profiles (OpenTelemetry collector, Prometheus, Grafana, Superset, Cube, Marquez, Keycloak, OpenBao) | Optional | Not chosen | Not examined | — | — | Examine when a profile is added (rule 1) |
+
+### Development and CI tools
+
+These run on developer machines and in CI, not in a profile, so they are outside the offline promise. They are listed because CI and pre-commit runs should not leak repository content either.
+
+| Tool | Version examined | Observed | Note |
+|---|---|---|---|
+| gitleaks | v8.30.1, `zricethezav/gitleaks@sha256:c00b6bd0…bb7f` | Measured: nothing during `dir` scan of the repository (exit 0) | — |
+| actionlint | 1.7.12, `rhysd/actionlint@sha256:b1934ee5…9667` | Measured: nothing during a lint of the repository (exit 0) | — |
+| zizmor | 1.33.1 | Not measured | Runs with `--offline` in CI and pre-commit; online audits would call the GitHub API |
+| pre-commit, `tools/license_watch.py` ([PR #8](https://github.com/Roan-NB1103/morrow-glow/pull/8)) | — | Not measured | `license_watch.py --online` deliberately queries PyPI, crates.io, npm and Docker Hub; the default offline mode makes no network calls |
+
+## Findings
+
+| ID | Finding | Effect | Action | Status |
+|---|---|---|---|---|
+| F1 | RustFS 1.0.7 checks for updates at start-up by default. ADR-0002 had left telemetry to W2 and the first Compose draft did not set the switch; this measurement found it | Phones home on every start; breaks the offline promise | `RUSTFS_CHECK_UPDATE=false` in Compose, a smoke-test check, and a README row ([PR #7](https://github.com/Roan-NB1103/morrow-glow/pull/7)) | Fixed in PR #7 (draft) |
+| F2 | Polaris 1.9.1 at defaults looks up `metadata.google.internal` | On a GCP VM (preview stage 2, ADR-0004) the name resolves; a container that reaches the metadata server can obtain the VM service account's token | W3: identify the source and the switch. Keep Polaris on a network without egress, as PostgreSQL in Compose. For stage 2: no or minimal VM service account and block the metadata address from containers (proposal for the stage-2 plan) | Open |
+| F3 | Polaris 1.9.1 at defaults bootstraps realm `POLARIS` with a generated root principal and **prints its client secret to standard output**, so it lands in `docker logs` | A secret in logs, against the rule "never plaintext in repo, config exports or logs" (`GRAND_DESIGN.md` §2, TM-E6) | W3: bootstrap from a generated secret file and check that container logs contain no secret. Not telemetry; recorded here because the measurement found it | Open |
+| F4 | Polaris 1.9.1 defaults to `polaris.persistence.type=in-memory` | Catalog state is lost on restart | W3: configure the PostgreSQL-backed persistence | Open |
+| F5 | Dagster's UI loads telemetry JavaScript from dagster.io in the user's browser | Outbound from the browser, which a container capture does not see | W7: browser check with the switch set | Open |
+
+## How to measure
+
+```sh
+sudo tools/observe-egress.sh [-t SECONDS] [-x COMMAND] -- [DOCKER_RUN_OPTIONS...] IMAGE [ARGS...]
+sudo tools/observe-egress-controls.sh   # self-test of the observer, about 30 s
+```
+
+The observer starts a holder container on a fresh bridge network, runs `tcpdump` inside the holder's network namespace, then starts the target in that namespace. It prints the DNS names queried and the outbound TCP and UDP attempts, and exits 0 when there were none, 1 when there were, 2 when the observation failed. `-x` runs a host command after start-up to exercise the service; `$EGRESS_CONTAINER` names the target. The target's logs are not printed, because some images write secrets to them (F3).
+
+Examples used for the rows above (throwaway credentials, observation only):
+
+```sh
+sudo tools/observe-egress.sh -t 90 -- -e RUSTFS_ACCESS_KEY=... -e RUSTFS_SECRET_KEY=... \
+  -e RUSTFS_CONSOLE_ENABLE=false -e RUSTFS_CHECK_UPDATE=false rustfs/rustfs:1.0.7@sha256:...
+sudo tools/observe-egress.sh -t 90 -- -e POSTGRES_PASSWORD=... postgres:18.7-alpine@sha256:...
+sudo tools/observe-egress.sh -t 90 -- apache/polaris@sha256:...
+```
+
+Limitations:
+
+- **No external DNS where these were measured.** A phone-home shows up as a DNS query and the connection that would follow is not seen. Any query for an external name counts as a finding.
+- **Only the observation window.** A check that runs later or on a timer (daily update checks) is missed if the window ends first. Rows state the window.
+- **Only exercised code paths.** Idle start-up plus the listed actions; other features may call out.
+- **IPv4 only.** Traffic from the browser, the host or other containers is not captured (see F5).
+- Needs Linux, root, `tcpdump`, `nsenter` and Docker. It is a measurement tool, not a runtime control: the runtime control is the network layout (internal networks without egress, `GRAND_DESIGN.md` §3) plus the switches above.
+
+## Sources
+
+[^polaris-otel]: Apache Polaris documentation, "Telemetry", main branch: <https://github.com/apache/polaris/blob/main/site/content/in-dev/unreleased/telemetry.md>; and `application.properties` inside `org.apache.polaris.polaris-runtime-defaults-1.9.1.jar` in the image above. Read 2026-12-10.
+[^dlt]: dlt documentation, "Telemetry": <https://dlthub.com/docs/reference/telemetry>. Read 2026-12-10.
+[^dbt]: dbt documentation, "Anonymous usage stats": <https://docs.getdbt.com/reference/global-configs/usage-stats> (source <https://github.com/dbt-labs/docs.getdbt.com/blob/current/website/docs/reference/global-configs/usage-stats.md>); events in <https://github.com/dbt-labs/dbt/blob/1.latest/core/dbt/tracking.py>. Read 2026-12-10.
+[^dagster]: Dagster documentation, "Telemetry": <https://dagster.io/docs/about/telemetry>. Read 2026-12-10.
+[^duckdb]: DuckDB 2.0 documentation, "Securing DuckDB" and "Securing extensions": <https://duckdb.org/docs/2.0/operations_manual/securing_duckdb/overview>, <https://duckdb.org/docs/2.0/operations_manual/securing_duckdb/securing_extensions>. Read 2026-12-10.
