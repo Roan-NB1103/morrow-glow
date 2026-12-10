@@ -15,11 +15,13 @@ cd "${CLAUDE_PROJECT_DIR:-.}"
 
 # --- Docker daemon -----------------------------------------------------------
 if command -v dockerd >/dev/null 2>&1 && ! docker info >/dev/null 2>&1; then
-  # Remove a pid file left by a previous container (its PID may be reused).
-  pid_file=/var/run/docker.pid
-  if [ -f "$pid_file" ] && [ "$(cat "/proc/$(cat "$pid_file")/comm" 2>/dev/null)" != dockerd ]; then
-    rm -f "$pid_file"
-  fi
+  # Remove pid files left by a previous container (their PIDs may be reused).
+  for entry in /var/run/docker.pid:dockerd /var/run/docker/containerd/containerd.pid:containerd; do
+    pid_file=${entry%:*} name=${entry##*:}
+    if [ -f "$pid_file" ] && [ "$(cat "/proc/$(cat "$pid_file")/comm" 2>/dev/null)" != "$name" ]; then
+      rm -f "$pid_file"
+    fi
+  done
   log=/tmp/dockerd.log
   # Detach so the daemon outlives this hook.
   setsid nohup dockerd >"$log" 2>&1 </dev/null &
