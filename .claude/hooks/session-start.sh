@@ -15,7 +15,7 @@ cd "${CLAUDE_PROJECT_DIR:-.}"
 
 # --- Docker daemon -----------------------------------------------------------
 if command -v dockerd >/dev/null 2>&1 && ! docker info >/dev/null 2>&1; then
-    # Remove pid files left by a previous container (their PIDs may be reused).
+  # Remove pid files left by a previous container (their PIDs may be reused).
   for entry in /var/run/docker.pid:dockerd /var/run/docker/containerd/containerd.pid:containerd; do
     pid_file=${entry%:*} name=${entry##*:}
     if [ -f "$pid_file" ] && [ "$(cat "/proc/$(cat "$pid_file")/comm" 2>/dev/null)" != "$name" ]; then
