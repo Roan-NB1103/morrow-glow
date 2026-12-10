@@ -8,7 +8,7 @@ What is enforced in this repository, how pinned tools are refreshed, and the Git
 
 | Control | Where | Verified |
 |---|---|---|
-| Secret scan of full history on every PR and push to `main` | `.github/workflows/ci.yml` (gitleaks) | Locally 2026-12-10: clean tree passes; a planted fake key fails |
+| Secret scan of full history on every PR and push to `main` | `.github/workflows/ci.yml` (gitleaks) | Locally 2026-12-10: clean tree passes; a planted fake key fails. On GitHub 2026-12-10: green on `main` (1e5880a) and PR #2 |
 | Secret scan of staged changes before commit | `.pre-commit-config.yaml` (gitleaks) | Locally 2026-12-10 |
 | Workflow lint | actionlint in CI and pre-commit | Locally 2026-12-10: injection pattern detected |
 | Workflow security audit | zizmor (offline, auditor persona) in CI and pre-commit | Locally 2026-12-10: dangerous trigger, template injection, unpinned action detected |
@@ -56,12 +56,14 @@ Why the 2026-12-10 request was not accepted:
 Least-privilege plan for reading CI results, in order:
 
 1. Until the repository is public: agents run the same pinned checks locally (`pre-commit run --all-files`), and the founder confirms the PR's Checks tab.
-2. After the switch to public: CI results of a public repository are readable without authentication; the agent tries that first.
+2. After the switch to public: CI results of a public repository are readable. **Verified 2026-12-10:** with the App's existing permissions, `GET /repos/Roan-NB1103/morrow-glow/commits/<sha>/check-runs` returns the results (`Secrets scan and workflow audit`: success on `main` at 1e5880a and on PR #2). Step 3 is not needed.
 3. Only if that fails, and only with the founder's approval: a fine-grained personal access token limited to this repository with **Actions: read-only**, an expiry of about 90 days, stored as a secret of the cloud environment. (Fine-grained tokens cannot call the Checks API; Actions read covers workflow runs, jobs and logs.)
 
 Re-evaluate if a later request asks only for read permissions, or if a needed feature cannot work without one of the declined permissions; record the outcome in this table.
 
 ## GitHub settings checklist (founder, by hand)
+
+> **Status 2026-12-10:** the founder switched the repository to public and reported part B complete. The agent verified through the public API: visibility public, wikis off, discussions off, and the required check green on `main` and on PR #2. The agent cannot read rulesets, private vulnerability reporting or secret-scanning settings (its permission rules deny those API paths), so those rely on the founder's report. Part A account items were not confirmed item by item.
 
 On **GitHub Free**, rulesets, branch protection, wikis, private vulnerability reporting, environment secrets and fork-approval settings are available only for **public** repositories (GitHub Docs, checked 2026-12-10). So the checklist has two parts: part A while the repository is still private, part B immediately after switching to public. On GitHub Pro, part B items other than private vulnerability reporting can be done before the switch.
 
