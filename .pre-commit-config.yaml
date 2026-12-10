@@ -23,3 +23,10 @@ repos:
         additional_dependencies: ["zizmor==1.33.1"]
         entry: zizmor --offline --persona=auditor
         files: ^\.github/workflows(-pending)?/.*\.ya?ml$
+
+      - id: license-inventory
+        name: dependency inventory (offline consistency)
+        language: python
+        entry: python tools/license_watch.py
+        pass_filenames: false
+        files: ^(docs/dependencies/inventory\.toml|tools/license_watch\.py|GRAND_DESIGN\.md|rust-toolchain\.toml|\.github/requirements-ci\.txt|.*\.ya?ml)$
