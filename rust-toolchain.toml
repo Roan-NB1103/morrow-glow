@@ -1,0 +1,7 @@
+# Pinned Rust toolchain for local work and CI. rustup installs it on first
+# use and verifies the SHA-256 of every downloaded component. Refresh
+# procedure: docs/security/repository-baseline.md ("Pinned tools").
+[toolchain]
+channel = "1.97.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
