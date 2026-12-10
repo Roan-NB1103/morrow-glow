@@ -1,0 +1,13 @@
+# Default owner for everything.
+*                       @Roan-NB1103
+
+# Files that steer agents, CI, security handling and decisions.
+# Enable "Require review from Code Owners" in branch protection once a
+# second reviewer exists (Phase O); until then they document ownership.
+/AGENTS.md              @Roan-NB1103
+/GRAND_DESIGN.md        @Roan-NB1103
+/ROADMAP_16_WEEKS.md    @Roan-NB1103
+/SECURITY.md            @Roan-NB1103
+/.github/               @Roan-NB1103
+/docs/adr/              @Roan-NB1103
+/.pre-commit-config.yaml @Roan-NB1103

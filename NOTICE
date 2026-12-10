@@ -1,0 +1,13 @@
+morrow-glow
+Copyright 2026 The morrow-glow authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party components used by this project are not distributed in this
+repository at this time; they are referenced by version or image digest and
+remain under their own licenses. When third-party material is included, its
+license and required notices will be listed here.
+
+All third-party names and trademarks (for example Apache Polaris, Apache
+Iceberg, dbt, DuckDB, Dagster, dlt, MetricFlow, RustFS, Open Ontologies) belong
+to their respective owners and are used for identification only.
