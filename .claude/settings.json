@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/session-start.sh"
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./secrets/**)",
+      "Read(**/*.pem)",
+      "Read(**/*.key)",
+      "Edit(./.claude/**)",
+      "Write(./.claude/**)",
+
+      "Bash(git push * main)",
+      "Bash(git push * main *)",
+      "Bash(git push *:main)",
+      "Bash(git push *:main *)",
+      "Bash(git push *:refs/heads/main*)",
+      "Bash(git push --force*)",
+      "Bash(git push * --force*)",
+      "Bash(git push -f *)",
+      "Bash(git push * -f)",
+      "Bash(git push * -f *)",
+      "Bash(git push * +*)",
+      "Bash(git push --tags*)",
+      "Bash(git push * --tags*)",
+      "Bash(git push --mirror*)",
+      "Bash(git push * --mirror*)",
+      "Bash(git push --delete*)",
+      "Bash(git push * --delete*)",
+      "Bash(git tag *)",
+      "Bash(git commit --no-verify*)",
+      "Bash(git commit * --no-verify*)",
+      "Bash(git commit -n *)",
+      "Bash(git commit * -n *)",
+      "Bash(SKIP=*)",
+      "Bash(git config * core.hooksPath*)",
+      "Bash(git config core.hooksPath*)",
+      "Bash(pre-commit uninstall*)",
+
+      "Bash(gh api *merge*)",
+      "Bash(gh api *auto_merge*)",
+      "Bash(gh api *ready_for_review*)",
+      "Bash(gh api *protection*)",
+      "Bash(gh api *rulesets*)",
+      "Bash(gh api *collaborators*)",
+      "Bash(gh api *actions/secrets*)",
+      "Bash(gh api *actions/variables*)",
+      "Bash(gh api *actions/permissions*)",
+      "Bash(gh api *environments*)",
+      "Bash(gh api *releases*)",
+      "Bash(gh api *git/refs/tags*)",
+      "Bash(gh api *hooks*)",
+      "Bash(gh api *keys*)",
+      "Bash(gh api *private-vulnerability-reporting*)",
+      "Bash(gh api * visibility=*)",
+      "Bash(gh api * private=*)",
+      "Bash(gh api -X DELETE *)",
+      "Bash(gh api --method DELETE *)"
+    ],
+    "allow": [
+      "Bash(cargo *)",
+      "Bash(rustup *)",
+      "Bash(uv *)",
+      "Bash(uvx *)",
+      "Bash(pre-commit run *)",
+      "Bash(npm *)",
+      "Bash(pnpm *)",
+      "Bash(docker info *)",
+      "Bash(docker ps *)",
+      "Bash(docker logs *)",
+      "Bash(docker image inspect *)",
+      "Bash(docker pull *)",
+      "Bash(docker compose *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git fetch *)",
+      "Bash(git switch *)",
+      "Bash(git branch *)",
+      "Bash(git rev-parse *)",
+      "Bash(git push -u origin *)",
+      "Bash(git push origin *)",
+      "Bash(gh api *)"
+    ]
+  }
+}

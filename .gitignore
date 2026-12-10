@@ -1,0 +1,29 @@
+# Local secrets and environment (never commit)
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Build outputs
+/target/
+**/target/
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.pyc
+
+# Local data and state produced by the demo
+/data/local/
+*.duckdb
+*.duckdb.wal
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
