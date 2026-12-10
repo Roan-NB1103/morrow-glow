@@ -86,12 +86,24 @@ if "$work/venv/bin/python" -I "$dir/spike.py"; then :; else failures=$((failures
 
 # What landed in the bucket.
 # shellcheck disable=SC2016 # expanded inside the container
-docker exec "$fs" sh -c 'curl -s --aws-sigv4 aws:amz:us-east-1:s3 --user "$(cat /run/secrets/rustfs_access_key):$(cat /run/secrets/rustfs_secret_key)" "http://127.0.0.1:9000/'"$SPIKE_BUCKET"'?list-type=2"' |
-  grep -o '<Key>[^<]*</Key>' | sed 's/<[^>]*>//g' >"$work/keys.txt" || true
-data=$(grep -c '/data/.*\.parquet$' "$work/keys.txt" || true)
-meta=$(grep -c '/metadata/.*\.metadata\.json$' "$work/keys.txt" || true)
+docker exec "$fs" sh -c 'curl -s --aws-sigv4 aws:amz:us-east-1:s3 --user "$(cat /run/secrets/rustfs_access_key):$(cat /run/secrets/rustfs_secret_key)" "http://127.0.0.1:9000/'"$SPIKE_BUCKET"'?list-type=2"' >"$work/list.xml"
+# One line per object: KEY SIZE ETAG.
+python3 -I - "$work/list.xml" >"$work/objects.txt" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+ns = {"s3": "http://s3.amazonaws.com/doc/2006-03-01/"}
+for c in ET.parse(sys.argv[1]).getroot().findall("s3:Contents", ns):
+    print(c.findtext("s3:Key", "", ns), c.findtext("s3:Size", "", ns), c.findtext("s3:ETag", "", ns).strip('"'))
+PY
+data=$(grep -c '/data/[^ ]*\.parquet ' "$work/objects.txt" || true)
+meta=$(grep -c '/metadata/[^ ]*\.metadata\.json ' "$work/objects.txt" || true)
 expect "RustFS holds the data and metadata files (data $data, metadata $meta)" \
   sh -c '[ "$1" -ge 2 ] && [ "$2" -ge 3 ]' sh "$data" "$meta"
+# A multipart upload gets an ETag of the form <md5>-<number of parts>.
+big=$(sort -k2 -n "$work/objects.txt" | tail -n 1)
+echo "# largest object: $big"
+expect "the largest data file was stored by multipart upload (ETag ends in -<parts>)" \
+  sh -c 'printf "%s\n" "$1" | grep -Eq " [0-9a-f]{32}-[0-9]+$"' sh "$big"
 
 # Polaris was given its root credentials, so it must not print one (telemetry inventory F3).
 docker logs "$pl" >"$work/polaris.log" 2>&1
