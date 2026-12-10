@@ -30,10 +30,13 @@ services:
     security_opt: ["no-new-privileges:true"]
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres", "-d", "postgres"]
+      # Probe every second while starting (up to 60 s, failures do not count),
+      # then every 5 s; three failures in a row mark the service unhealthy.
       interval: 5s
       timeout: 3s
-      retries: 20
-      start_period: 10s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
 
   rustfs:
     # RustFS 1.0.7, multi-arch index digest verified in ADR-0002.
@@ -63,10 +66,13 @@ services:
     security_opt: ["no-new-privileges:true"]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/health"]
+      # Probe every second while starting (up to 60 s, failures do not count),
+      # then every 5 s; three failures in a row mark the service unhealthy.
       interval: 5s
       timeout: 3s
-      retries: 20
-      start_period: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
 
 secrets:
   # Values come from the generated, git-ignored secrets/compose.env.
