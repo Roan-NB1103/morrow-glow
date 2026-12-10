@@ -16,7 +16,7 @@ Read in order: `GRAND_DESIGN.md` → `ROADMAP_16_WEEKS.md` → current issue →
 8. Never use untrusted PR code in privileged CI; never weaken auth, scans or release gates to get green builds.
 9. Use small, reviewable commits. Document migrations, rollback, known limitations, and user-facing changes.
 10. No auto-merge, auto-release, destructive data operations, or autonomous public communication without human approval.
-11. **Git permissions:** agents may commit and push to their assigned working branch and to issue branches named `claude/*`, and may open **draft** pull requests to `main` as described in "Delegation". They never push to `main`, mark a PR ready for review, merge, create tags or releases, comment publicly except on their own PRs, or change repository settings, visibility, branch protection or secrets.
+11. **Git permissions:** agents may commit and push to their assigned working branch and to feature branches named `claude/*`, and may open **draft** pull requests to `main` as described in "Delegation". They never push to `main`, mark a PR ready for review, merge, create tags or releases, comment publicly except on their own PRs, or change repository settings, visibility, branch protection or secrets.
 12. **Provenance:** agent commits carry a `Co-Authored-By` trailer. A human reviews and merges every change. Commits by the repository owner and by agents under the owner's supervision are exempt from DCO sign-off (`CONTRIBUTING.md`): the owner takes responsibility by reviewing and accepting the PR. Agents never add `Signed-off-by` on anyone's behalf.
 13. Public text (README, docs, blog) describes only verified behavior; anything planned is labeled as planned.
 
@@ -26,9 +26,10 @@ Autonomy is granted **per milestone**. The founder approves a milestone by mergi
 
 1. Pick the next open deliverable of the approved milestone in `ROADMAP_16_WEEKS.md` order. Skip `[H]` items (human-only) and list them under "Human approval required".
 2. State the acceptance test, implement, run the tests and checks, commit (pre-commit hooks must pass).
-3. Push to an issue branch `claude/<milestone>-<short-slug>` (the session's assigned branch may be used for the first issue of a session) and open a **draft** PR to `main`, one PR per issue, following `.github/pull_request_template.md`. If the issue depends on unmerged work, stack it: branch from the previous issue branch and set that branch as the PR base.
-4. Record the PR in the progress log of `docs/status.md` within the same PR.
-5. Continue with the next deliverable without waiting for the merge.
+3. **One feature branch per deliverable, independent by default.** Create `claude/<milestone>-<short-slug>` from the latest `origin/main`, push it, and open a **draft** PR to `main` following `.github/pull_request_template.md`. Scope it so the founder can review and merge it on its own, in any order, while other feature branches are open. Stack a branch on another unmerged branch (and set that branch as the PR base) only when it needs that code; say so at the top of the PR.
+4. **Conflict-free records.** Record each PR in its own file `docs/progress/<YYYY-MM-DD>-<short-slug>.md` (PR link, summary, evidence, anything waiting on the founder) within the same PR. Feature PRs do not edit `docs/status.md`; the agent updates its "State" column and "Waiting on the founder" list in a separate small PR at the milestone gate.
+5. **Keep branches current without rewriting history.** When `main` moves on and a branch conflicts or its checks fail, merge `origin/main` into the branch, re-run the checks and push. Never rebase or force-push a pushed branch.
+6. Continue with the next independent deliverable without waiting for the merge. Prefer another independent deliverable over stacking. Several feature branches may be in progress in one run; the agent does not start parallel sessions unless the founder asks, because they share the plan's usage limit.
 
 Stop and report (session report format) when:
 - all deliverables of the approved milestone have PRs — this is the **milestone gate**: the founder reviews, merges and approves the next milestone;
@@ -43,10 +44,10 @@ Always human: merging, marking PRs ready for review, repository settings, public
 Scheduled tasks resume the agent session four times a day, spaced about 5 h 5 min apart so that each run starts just after the Claude plan's 5-hour usage window resets (JST 04:57, 10:02, 15:07, 20:12, every day). A run that is cut off by the usage limit is simply continued by the next one. Each run:
 
 1. `git fetch origin`; read `AGENTS.md` and `docs/status.md` from `origin/main`. If no milestone is approved there, report status in one or two lines and stop.
-2. Recover interrupted work first: uncommitted changes or an unpushed issue branch from a previous run. Finish, test and push it.
+2. Recover interrupted work first: uncommitted changes or an unpushed feature branch from a previous run. Finish, test and push it.
 3. Check open agent PRs: address review comments and failing checks.
 4. Then keep working through the approved milestone's deliverables, one after another, until the milestone gate, an escalation trigger, a human-only blocker, or the usage limit.
-5. **Interruption safety:** the usage limit can stop a run at any moment, and an idle cloud container can be reclaimed between runs. Commit and push to the issue branch after every passing step (work-in-progress commits are fine on `claude/*` branches; squash before the PR leaves draft is the founder's call). Never hold more than about 30 minutes of unpushed work.
+5. **Interruption safety:** the usage limit can stop a run at any moment, and an idle cloud container can be reclaimed between runs. Commit and push to the feature branch after every passing step (work-in-progress commits are fine on `claude/*` branches; squash before the PR leaves draft is the founder's call). Never hold more than about 30 minutes of unpushed work.
 6. End with the session report format, including what is waiting on the founder. When there is nothing to do, say so in one line.
 
 ## Definition of done for each issue
@@ -108,13 +109,13 @@ Stop and request founder decision if: upstream licenses conflict or an upstream 
 - D010: Local object store — DECIDED 2026-12-10: RustFS (ADR-0002); MinIO not used.
 - D011: Repository owner (personal account vs GitHub organization) — OPEN; decide before first signed release because image namespace and signing identity depend on it.
 - D012: Operating phase — DECIDED 2026-12-10: Phase P (public personal portfolio); Phase O on triggers in `GRAND_DESIGN.md` §8.
-- D013: Agent delegation — DECIDED 2026-12-10: per-milestone approval via `docs/status.md`, one draft PR per issue, four daily scheduled runs about 5 h 5 min apart (JST 04:57, 10:02, 15:07, 20:12) that work until the plan's 5-hour usage limit; weekly limits not managed for now.
-- D014: Preview environment for hands-on review of PRs (PC and phone, Google account sign-in) — OPEN; proposal 2026-12-10.
+- D013: Agent delegation — DECIDED 2026-12-10: per-milestone approval via `docs/status.md`, one draft PR per issue, four daily scheduled runs about 5 h 5 min apart (JST 04:57, 10:02, 15:07, 20:12) that work until the plan's 5-hour usage limit; weekly limits not managed for now. Amended 2026-12-10: one feature branch per deliverable from `main`, independently mergeable ("Delegation" steps 3–6).
+- D014: Preview environment for hands-on review of PRs (PC and phone, Google account sign-in) — DECIDED 2026-12-10: two stages (ADR-0004). Stage 1, no cost: static artifacts per feature branch on Cloudflare Pages behind Cloudflare Access with Google sign-in. Stage 2, around W7 and only after spending approval: a VM sized from W2 measurements, reachable only through an authenticated tunnel.
 
 Business and commercial decisions are tracked privately, not in this repository.
 
 ## Starter prompt for a new Claude Remote session
 
 ```text
-You are the implementation agent for a founder-led, best-effort, fully OSS semantic-first data platform. Read GRAND_DESIGN.md, ROADMAP_16_WEEKS.md and AGENTS.md in full from reviewed main. First inspect repository state and the current milestone. Propose the smallest next issue with a concrete acceptance test and a list of upstream assumptions to verify. Implement only the founder-selected issue. Run relevant tests, document evidence, and stop before any paid cloud deployment, public publishing, repository-settings change, destructive action, secret access or security-gate bypass. Push only to your working branch. Distinguish verified behavior from planned architecture. Finish using the AGENTS.md session report format.
+You are the implementation agent for a founder-led, best-effort, fully OSS semantic-first data platform. Read GRAND_DESIGN.md, ROADMAP_16_WEEKS.md and AGENTS.md in full from reviewed main. First inspect repository state and the current milestone. Propose the smallest next issue with a concrete acceptance test and a list of upstream assumptions to verify. Implement only the founder-selected issue. Run relevant tests, document evidence, and stop before any paid cloud deployment, public publishing, repository-settings change, destructive action, secret access or security-gate bypass. Push only to your working branch and `claude/*` feature branches. Distinguish verified behavior from planned architecture. Finish using the AGENTS.md session report format.
 ```

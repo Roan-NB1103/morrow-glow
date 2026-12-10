@@ -53,6 +53,7 @@ Complete before switching the repository to public.
 - [ ] Restrict deletions; block force pushes.
 - [ ] Require a pull request before merging (required approvals: 0 while solo; raise in Phase O and enable "Require review from Code Owners").
 - [ ] Require status checks to pass: `Secrets scan and workflow audit`.
+- [ ] Leave "Require branches to be up to date before merging" off: parallel feature PRs would each need an update after every merge. CI runs again on `main` after each merge (`push: branches: [main]`), and agents merge `origin/main` into a branch when it conflicts (`AGENTS.md` "Delegation" step 5).
 - [ ] Bypass list: empty (or repository admin for emergencies only).
 - [ ] Second ruleset for tags `v*`: restrict creation, update and deletion to the repository admin.
 
