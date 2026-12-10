@@ -38,38 +38,52 @@ Refresh monthly or on a security advisory:
 
 ## GitHub settings checklist (founder, by hand)
 
-Complete before switching the repository to public.
+On **GitHub Free**, rulesets, branch protection, private vulnerability reporting, environment secrets and fork-approval settings are available only for **public** repositories (GitHub Docs, checked 2026-12-10). So the checklist has two parts: part A while the repository is still private, part B immediately after switching to public. On GitHub Pro, part B items other than private vulnerability reporting can be done before the switch.
+
+### Part A — while private
 
 **Account**
 - [ ] Two-factor authentication with a passkey or security key; recovery codes stored offline.
 - [ ] No classic personal access tokens; fine-grained tokens only, scoped and with expiry.
 - [ ] Review installed GitHub Apps (including the Claude GitHub App) and limit them to the repositories they need.
+- [ ] Settings → Emails: "Keep my email addresses private" and "Block command line pushes that expose my email" on.
 
 **Settings → General**
 - [ ] Features: Wiki off; Discussions off (Phase P); Issues on.
 - [ ] Pull requests: "Automatically delete head branches" on.
 
+**Settings → Actions → General**
+- [ ] Actions permissions: allow only actions owned by this account (no third-party actions are used). If offered, require actions to be pinned to a full-length commit SHA.
+- [ ] Workflow permissions: "Read repository contents and packages permissions"; "Allow GitHub Actions to create and approve pull requests" off.
+
+**Settings → Code security**
+- [ ] Dependabot alerts: on. Dependabot version updates use `.github/dependabot.yml`.
+
+**Content**
+- [ ] `ci.yml` moved from `.github/workflows-pending/` to `.github/workflows/` (see the note at the top).
+- [ ] CI has run green at least once on GitHub.
+- [ ] README states only verified behavior; `docs/review/` resolutions reviewed.
+- [ ] `git log` reviewed for anything that should not be public (commit messages, author identities). Checked 2026-12-10: the founder's commits use the GitHub `noreply` address; agent commits use `noreply@anthropic.com`.
+
+**Switch**
+- [ ] Settings → General → Danger Zone → Change repository visibility → Public.
+
+### Part B — immediately after switching to public
+
 **Settings → Rules → Rulesets** (ruleset targeting the default branch `main`)
 - [ ] Restrict deletions; block force pushes.
 - [ ] Require a pull request before merging (required approvals: 0 while solo; raise in Phase O and enable "Require review from Code Owners").
-- [ ] Require status checks to pass: `Secrets scan and workflow audit`.
+- [ ] Require status checks to pass: `Secrets scan and workflow audit` (the check appears in the search once CI has run).
 - [ ] Leave "Require branches to be up to date before merging" off: parallel feature PRs would each need an update after every merge. CI runs again on `main` after each merge (`push: branches: [main]`), and agents merge `origin/main` into a branch when it conflicts (`AGENTS.md` "Delegation" step 5).
 - [ ] Bypass list: empty (or repository admin for emergencies only).
 - [ ] Second ruleset for tags `v*`: restrict creation, update and deletion to the repository admin.
 
 **Settings → Actions → General**
-- [ ] Actions permissions: allow only actions owned by this account (no third-party actions are used). If offered, require actions to be pinned to a full-length commit SHA.
 - [ ] Fork pull request workflows: require approval for all external contributors.
-- [ ] Workflow permissions: "Read repository contents and packages permissions"; "Allow GitHub Actions to create and approve pull requests" off.
 
 **Settings → Code security**
 - [ ] Private vulnerability reporting: on (required by `SECURITY.md`).
-- [ ] Dependabot alerts: on. Dependabot version updates use `.github/dependabot.yml`.
 - [ ] Secret scanning and push protection: on.
 
-**Before switching to public**
-- [ ] `ci.yml` moved from `.github/workflows-pending/` to `.github/workflows/` (see the note at the top).
-- [ ] CI has run green at least once on GitHub (start it by hand on the working branch).
-- [ ] README states only verified behavior; `docs/review/` resolutions reviewed.
-- [ ] `git log` reviewed for anything that should not be public (commit messages, author identities).
-- [ ] Settings → Danger zone → Change visibility → Public.
+**Later (W6, ADR-0004)**
+- [ ] Settings → Environments → `preview` with deployment branches `claude/*` and the Cloudflare secrets.

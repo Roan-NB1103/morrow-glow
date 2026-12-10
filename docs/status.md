@@ -18,8 +18,7 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 
 - [ ] Review and merge the open agent PRs (merging is always human).
 - [ ] Move `.github/workflows-pending/ci.yml` to `.github/workflows/ci.yml` in the GitHub web UI; run CI once by hand.
-- [ ] GitHub settings checklist in `docs/security/repository-baseline.md`.
-- [ ] Switch the repository to public after the checklist.
+- [ ] GitHub settings checklist in `docs/security/repository-baseline.md`: part A while private, switch to public, then part B right away (on GitHub Free, rulesets and private vulnerability reporting exist only for public repositories).
 - [ ] Preview stage 1 setup (Cloudflare and GitHub steps in `docs/adr/0004-preview-environment.md`): needed only when the first preview deliverable arrives (W6).
 - [ ] Open decisions in `AGENTS.md`: D001 (name/namespace, W2), D011 (repository owner, before signing).
 
