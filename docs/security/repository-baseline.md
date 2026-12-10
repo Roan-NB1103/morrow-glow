@@ -2,7 +2,7 @@
 
 What is enforced in this repository, how pinned tools are refreshed, and the GitHub settings the founder applies by hand. Agents must not change repository settings (`AGENTS.md` rule 11).
 
-> **Pending step (founder):** the CI workflow is stored at `.github/workflows-pending/ci.yml` because the agent's GitHub App has no permission to create files under `.github/workflows/`. Move it in the GitHub web UI: open the file → Edit → change the path to `.github/workflows/ci.yml` → commit to the working branch (or to `main` through a pull request). Until then CI does not run on GitHub; the local pre-commit hooks lint the staged file.
+> **Workflow files:** the agent's GitHub App has no permission to create files under `.github/workflows/`, so agents stage workflow changes under `.github/workflows-pending/` and the founder moves them in the GitHub web UI (open the file → Edit → change the path → commit). The founder moved `ci.yml` this way on 2026-12-10 (df61402); confirmation of its first green run on GitHub is pending.
 
 ## Enforced in the repository
 
@@ -38,7 +38,7 @@ Refresh monthly or on a security advisory:
 
 ## GitHub settings checklist (founder, by hand)
 
-On **GitHub Free**, rulesets, branch protection, private vulnerability reporting, environment secrets and fork-approval settings are available only for **public** repositories (GitHub Docs, checked 2026-12-10). So the checklist has two parts: part A while the repository is still private, part B immediately after switching to public. On GitHub Pro, part B items other than private vulnerability reporting can be done before the switch.
+On **GitHub Free**, rulesets, branch protection, wikis, private vulnerability reporting, environment secrets and fork-approval settings are available only for **public** repositories (GitHub Docs, checked 2026-12-10). So the checklist has two parts: part A while the repository is still private, part B immediately after switching to public. On GitHub Pro, part B items other than private vulnerability reporting can be done before the switch.
 
 ### Part A — while private
 
@@ -49,7 +49,7 @@ On **GitHub Free**, rulesets, branch protection, private vulnerability reporting
 - [ ] Settings → Emails: "Keep my email addresses private" and "Block command line pushes that expose my email" on.
 
 **Settings → General**
-- [ ] Features: Wiki off; Discussions off (Phase P); Issues on.
+- [ ] Features: Discussions off (Phase P); Issues on. (The Wikis checkbox does not appear while the repository is private on GitHub Free; see part B.)
 - [ ] Pull requests: "Automatically delete head branches" on.
 
 **Settings → Actions → General**
@@ -60,7 +60,7 @@ On **GitHub Free**, rulesets, branch protection, private vulnerability reporting
 - [ ] Dependabot alerts: on. Dependabot version updates use `.github/dependabot.yml`.
 
 **Content**
-- [ ] `ci.yml` moved from `.github/workflows-pending/` to `.github/workflows/` (see the note at the top).
+- [x] `ci.yml` moved from `.github/workflows-pending/` to `.github/workflows/` (founder, df61402).
 - [ ] CI has run green at least once on GitHub.
 - [ ] README states only verified behavior; `docs/review/` resolutions reviewed.
 - [ ] `git log` reviewed for anything that should not be public (commit messages, author identities). Checked 2026-12-10: the founder's commits use the GitHub `noreply` address; agent commits use `noreply@anthropic.com`.
@@ -69,6 +69,9 @@ On **GitHub Free**, rulesets, branch protection, private vulnerability reporting
 - [ ] Settings → General → Danger Zone → Change repository visibility → Public.
 
 ### Part B — immediately after switching to public
+
+**Settings → General**
+- [ ] Features: Wikis off (the checkbox appears once the repository is public).
 
 **Settings → Rules → Rulesets** (ruleset targeting the default branch `main`)
 - [ ] Restrict deletions; block force pushes.
