@@ -36,6 +36,20 @@ deployments/compose/scripts/smoke-test.sh            # acceptance test in a sepa
 
 `compose.sh up -d --wait` already waits for the health checks; `health.sh` is for checking a running stack later.
 
+## Resources
+
+Measured on 2026-12-10 (linux/amd64, Docker Engine 29.9.3), 20 s after both services were healthy, with an empty store. These numbers are input to the ADR-0004 stage 2 sizing; data, Polaris (W3) and Dagster (W7) will add to them.
+
+| | PostgreSQL | RustFS |
+|---|---|---|
+| Memory (`docker stats`) | about 37 MiB | about 25 MiB (about 60 MiB after a 24 MiB upload in the W2 spike) |
+| CPU at idle | below 0.1 % | below 0.1 % |
+| Volume after first start | about 41 MB | about 7 kB |
+| Image size on disk | 449 MB | 502 MB |
+| Host ports | none | `127.0.0.1:9000` (S3; `MG_RUSTFS_S3_PORT`) |
+
+From `up -d --wait` to both services healthy: about 3 s with the images present. For comparison, Polaris 1.9.1 used about 320–340 MiB in the W2 compatibility spike.
+
 Keep `secrets/compose.env` private: it is plain text on disk (directory `0700`, file `0600`) and git-ignored. Do not paste it, or `docker compose` debug output, into issues.
 
 ## Security properties
@@ -58,6 +72,6 @@ Keep `secrets/compose.env` private: it is plain text on disk (directory `0700`, 
 - **The PostgreSQL password is set when its volume is first created.** Generating new secrets later breaks the login until `reset.sh --yes` (which deletes all data); `reset.sh --yes --secrets` does both in the right order. No rotation command exists yet.
 - **A reset cannot be undone.** There is no backup command yet; the dry run shows what would be deleted.
 - **Single superuser.** Per-service database roles (Polaris, Dagster) come with those services (W3, W7).
-- **No resource limits yet.** Memory and CPU are measured in W2 (input to ADR-0004 stage 2 sizing).
+- **No resource limits yet.** Idle measurements are under "Resources"; limits come once the full Playground has been measured.
 - `init-secrets.sh` and `compose.sh` are interim; the CLI's `init` and `up` (planned) will replace them. Names (`morrow-glow`, `MG_*`) are provisional under D001.
 - Secrets live in an environment file because Compose applies the owner and mode settings for secrets only to secrets that come from environment variables; secrets read from files are bind-mounted with host ownership and are unreadable for non-root services (checked with Compose v5.7.1).
