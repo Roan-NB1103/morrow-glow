@@ -16,9 +16,36 @@ Read in order: `GRAND_DESIGN.md` → `ROADMAP_16_WEEKS.md` → current issue →
 8. Never use untrusted PR code in privileged CI; never weaken auth, scans or release gates to get green builds.
 9. Use small, reviewable commits. Document migrations, rollback, known limitations, and user-facing changes.
 10. No auto-merge, auto-release, destructive data operations, or autonomous public communication without human approval.
-11. **Git permissions:** agents may commit and push to their assigned working branch. They never push to `main`, create tags or releases, open PRs unless asked, comment publicly unless asked, or change repository settings, visibility, branch protection or secrets.
+11. **Git permissions:** agents may commit and push to their assigned working branch and to issue branches named `claude/*`, and may open **draft** pull requests to `main` as described in "Delegation". They never push to `main`, mark a PR ready for review, merge, create tags or releases, comment publicly except on their own PRs, or change repository settings, visibility, branch protection or secrets.
 12. **Provenance:** agent commits carry a `Co-Authored-By` trailer. A human reviews every change and is the one who signs off (DCO) and merges; agents do not add `Signed-off-by` on a human's behalf.
 13. Public text (README, docs, blog) describes only verified behavior; anything planned is labeled as planned.
+
+## Delegation (founder decision 2026-12-10)
+
+Autonomy is granted **per milestone**. The founder approves a milestone by merging a change to `docs/status.md` that sets it to `approved`; only the version on `main` counts. Within an approved milestone the agent works without asking for each issue:
+
+1. Pick the next open deliverable of the approved milestone in `ROADMAP_16_WEEKS.md` order. Skip `[H]` items (human-only) and list them under "Human approval required".
+2. State the acceptance test, implement, run the tests and checks, commit (pre-commit hooks must pass).
+3. Push to an issue branch `claude/<milestone>-<short-slug>` (the session's assigned branch may be used for the first issue of a session) and open a **draft** PR to `main`, one PR per issue, following `.github/pull_request_template.md`. If the issue depends on unmerged work, stack it: branch from the previous issue branch and set that branch as the PR base.
+4. Record the PR in the progress log of `docs/status.md` within the same PR.
+5. Continue with the next deliverable without waiting for the merge.
+
+Stop and report (session report format) when:
+- all deliverables of the approved milestone have PRs — this is the **milestone gate**: the founder reviews, merges and approves the next milestone;
+- an escalation trigger fires;
+- a human-only step blocks every remaining deliverable;
+- the run budget is reached (below).
+
+Always human: merging, marking PRs ready for review, repository settings, publication, spending, credentials, and anything under "Escalation triggers". Agents also never change `.claude/` (hooks and permission rules) or `.github/workflows/`; they propose such changes in a PR description or under `.github/workflows-pending/`.
+
+### Scheduled runs
+
+A weekday scheduled task resumes the agent session. Each run:
+
+1. `git fetch origin`; read `AGENTS.md` and `docs/status.md` from `origin/main`. If no milestone is approved there, report status only and stop.
+2. Check open agent PRs: address review comments and failing checks first.
+3. Then work on **at most one** new deliverable (run budget).
+4. End with the session report format, including what is waiting on the founder.
 
 ## Definition of done for each issue
 
@@ -79,6 +106,8 @@ Stop and request founder decision if: upstream licenses conflict or an upstream 
 - D010: Local object store — DECIDED 2026-12-10: RustFS (ADR-0002); MinIO not used.
 - D011: Repository owner (personal account vs GitHub organization) — OPEN; decide before first signed release because image namespace and signing identity depend on it.
 - D012: Operating phase — DECIDED 2026-12-10: Phase P (public personal portfolio); Phase O on triggers in `GRAND_DESIGN.md` §8.
+- D013: Agent delegation — DECIDED 2026-12-10: per-milestone approval via `docs/status.md`, one draft PR per issue, weekday scheduled run with a one-deliverable budget.
+- D014: Preview environment for hands-on review of PRs (PC and phone, Google account sign-in) — OPEN; proposal 2026-12-10.
 
 Business and commercial decisions are tracked privately, not in this repository.
 
