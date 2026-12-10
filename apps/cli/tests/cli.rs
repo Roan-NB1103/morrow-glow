@@ -25,27 +25,25 @@ fn version_prints_name_and_version() {
 }
 
 #[test]
-fn help_succeeds_and_says_commands_are_planned() {
+fn help_succeeds_and_lists_doctor() {
     for args in [&["--help"][..], &[][..]] {
         let out = run(args);
         assert!(out.status.success(), "{args:?}");
         let stdout = text(&out.stdout);
         assert!(stdout.contains("Usage: morrow-glow"), "{stdout}");
-        assert!(
-            stdout.contains("No commands are implemented yet"),
-            "{stdout}"
-        );
+        assert!(stdout.contains("doctor [--project NAME]"), "{stdout}");
+        assert!(stdout.contains("Planned"), "{stdout}");
     }
 }
 
 #[test]
 fn planned_command_is_a_usage_error() {
-    let out = run(&["doctor"]);
+    let out = run(&["up"]);
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
     let stderr = text(&out.stderr);
     assert!(
-        stderr.contains("unknown command or option \"doctor\""),
+        stderr.contains("unknown command or option \"up\""),
         "{stderr}"
     );
     assert!(stderr.contains("--help"), "{stderr}");
@@ -67,4 +65,12 @@ fn terminal_escape_sequences_are_not_echoed() {
         "raw control bytes reached the terminal: {:?}",
         text(&out.stderr)
     );
+}
+
+#[test]
+fn doctor_usage_error_exits_2() {
+    let out = run(&["doctor", "--project"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    assert!(text(&out.stderr).contains("--project needs a value"));
 }

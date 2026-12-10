@@ -60,3 +60,8 @@ jobs:
 
       - name: Test
         run: cargo test --workspace --locked
+
+      # End-to-end tests of `doctor`: start the pinned RustFS and PostgreSQL
+      # images (pulled by digest) on the runner's Docker daemon.
+      - name: Docker end-to-end tests
+        run: cargo test --workspace --locked -- --ignored
