@@ -1,0 +1,41 @@
+//! Calls to the `docker` command-line client.
+//!
+//! The doctor shells out to the client instead of linking a Docker API
+//! crate: no new dependencies, and it sees the same daemon, context and
+//! configuration as the user's own `docker` commands.
+
+use std::process::{Command, Stdio};
+
+/// Result of one `docker` invocation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Output {
+    /// The process exited with status 0.
+    pub success: bool,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// Runs `docker` with the given arguments. A trait so that tests can
+/// replace the daemon with canned answers.
+pub trait Runner {
+    /// `Err` means `docker` could not be started at all.
+    fn run(&self, args: &[&str]) -> Result<Output, String>;
+}
+
+/// The real `docker` client found on `PATH`.
+pub struct DockerCli;
+
+impl Runner for DockerCli {
+    fn run(&self, args: &[&str]) -> Result<Output, String> {
+        let out = Command::new("docker")
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("cannot run docker: {e}"))?;
+        Ok(Output {
+            success: out.status.success(),
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        })
+    }
+}
