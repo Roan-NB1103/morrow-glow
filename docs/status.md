@@ -6,7 +6,7 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 
 | Milestone | Weeks | Delegation | State |
 |---|---|---|---|
-| M0 Public-ready baseline and skeleton | W1–2 | approved | **milestone gate** (2026-12-10): every W1–W2 deliverable has a draft PR (#4–#13); waiting on founder review |
+| M0 Public-ready baseline and skeleton | W1–2 | approved (effective when this file is merged to `main`) | **milestone gate** (2026-12-10): every W1–W2 deliverable has a draft PR (#4–#13); waiting on founder review |
 | M1 Local Iceberg lakehouse slice | W3–4 | not approved | not started |
 | M2 ELT and medallion with Dagster | W5–7 | not approved | not started |
 | M3 Ontology and metric semantics | W8–9 | not approved | not started |
