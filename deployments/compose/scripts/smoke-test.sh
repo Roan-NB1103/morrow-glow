@@ -119,6 +119,7 @@ check "PostgreSQL secret file is 0400 and owned by uid 70" sh -c "[ \"\$(docker 
 check "RustFS secret file is 0400 and owned by uid 10001" sh -c "[ \"\$(docker exec $fs stat -c '%a %u' /run/secrets/rustfs_secret_key)\" = '400 10001' ]"
 
 # 8. RustFS: console off, health on the loopback port, credentials enforced.
+check "RustFS update check is off" sh -c "docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $fs | grep -qx 'RUSTFS_CHECK_UPDATE=false'"
 check "RustFS console port 9001 is not listening" sh -c "! docker exec $fs curl -s -m 3 -o /dev/null http://127.0.0.1:9001/"
 check "RustFS health answers on 127.0.0.1:$port" curl -fsS -m 5 -o /dev/null "http://127.0.0.1:$port/health"
 s3() { # s3 USER_EXPR SECRET_EXPR CURL_ARGS...: signed request from inside the container

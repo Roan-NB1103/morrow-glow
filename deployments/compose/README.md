@@ -35,13 +35,14 @@ Keep `secrets/compose.env` private: it is plain text on disk (directory `0700`, 
 | No default credentials | Random credentials from `init-secrets.sh`; RustFS rejects its well-known default and a wrong secret; PostgreSQL rejects a wrong or missing password over TCP | Smoke test |
 | Fail closed on missing secrets | No secrets file: `compose.sh` refuses. Unset variable: Compose refuses to start. Empty value: no secret file is mounted and RustFS refuses to start (`*_FILE` unreadable). Without the `*_FILE` variables RustFS would silently use its default credential (ADR-0002) | Smoke test |
 | Secrets stay out of metadata | Passed as Compose secrets, read through `*_FILE`; inside the container each file is `0400` and owned by the service user; values do not appear in `docker inspect` or `docker compose config` | Smoke test |
+| No update check | `RUSTFS_CHECK_UPDATE=false`: by default RustFS 1.0.7 looks up `version.rustfs.com` at start-up; with the switch off, no DNS query or connection was seen in 120 s idle plus S3 operations (packet capture, 2026-12-10) | Smoke test checks the setting; the capture is manual (telemetry inventory) |
 | Admin console off | `RUSTFS_CONSOLE_ENABLE=false` (the image enables the console by default) | Smoke test: port 9001 does not answer |
 | PostgreSQL isolated | Only on the `internal` network (`internal: true`: no outbound access, no published ports) | Smoke test |
 | Reduced privileges | Both containers drop all capabilities and set `no-new-privileges`; PostgreSQL runs as uid 70, RustFS as uid 10001 | Services start and pass health checks |
 
 ## Known limitations
 
-- **RustFS has outbound network access.** A port can be published only from a non-internal network, so RustFS also joins the `published` network, which can reach the outside. Its outbound behavior and telemetry are measured in the W2 telemetry inventory (ADR-0002 validation step 5).
+- **RustFS has outbound network access.** A port can be published only from a non-internal network, so RustFS also joins the `published` network, which can reach the outside. With the update check off, no outbound traffic was observed (see "No update check"); the telemetry inventory (W2) records the measurement.
 - **The PostgreSQL password is set when its volume is first created.** Generating new secrets later breaks the login until `down -v` (which deletes all data). No rotation command exists yet.
 - **Single superuser.** Per-service database roles (Polaris, Dagster) come with those services (W3, W7).
 - **No resource limits yet.** Memory and CPU are measured in W2 (input to ADR-0004 stage 2 sizing).

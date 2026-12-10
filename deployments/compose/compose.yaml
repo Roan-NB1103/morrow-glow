@@ -43,6 +43,8 @@ services:
       RUSTFS_SECRET_KEY_FILE: /run/secrets/rustfs_secret_key
       # The console is on by default in this image; keep it off.
       RUSTFS_CONSOLE_ENABLE: "false"
+      # On by default: queries version.rustfs.com at start-up (observed 2026-12-10).
+      RUSTFS_CHECK_UPDATE: "false"
     secrets:
       - source: rustfs_access_key
         uid: "10001"
