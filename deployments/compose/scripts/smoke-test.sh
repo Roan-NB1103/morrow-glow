@@ -23,16 +23,26 @@ check() { # check DESCRIPTION COMMAND...
   if "$@" >/dev/null 2>&1; then ok "$desc"; else not_ok "$desc"; fi
 }
 
+# in_project PROJECT SECRETS_DIR COMMAND...: run a script against one throwaway project.
+in_project() {
+  p=$1 s=$2
+  shift 2
+  COMPOSE_PROJECT_NAME=$p MG_COMPOSE_SECRETS_DIR=$s MG_RUSTFS_S3_PORT=$port "$@"
+}
 # dc PROJECT SECRETS_DIR ARGS...: compose.sh for one throwaway project.
 dc() {
   p=$1 s=$2
   shift 2
-  COMPOSE_PROJECT_NAME=$p MG_COMPOSE_SECRETS_DIR=$s MG_RUSTFS_S3_PORT=$port "$scripts/compose.sh" "$@"
+  in_project "$p" "$s" "$scripts/compose.sh" "$@"
 }
 
+# Removes everything labelled with the test projects, independent of the scripts under test.
 cleanup() {
   for p in "$project" "$project-unset" "$project-empty"; do
-    dc "$p" "$work/good" down -v --remove-orphans >/dev/null 2>&1 || true
+    l="label=com.docker.compose.project=$p"
+    docker ps -aq --filter "$l" | xargs -r docker rm -f -v >/dev/null 2>&1
+    docker volume ls -q --filter "$l" | xargs -r docker volume rm >/dev/null 2>&1
+    docker network ls -q --filter "$l" | xargs -r docker network rm >/dev/null 2>&1
   done
   [ -n "${probe:-}" ] && docker rm -f -v "$probe" >/dev/null 2>&1
   rm -rf "$work"
@@ -159,6 +169,54 @@ expect "no secret value appears in docker inspect or compose config" "$leaks" 0
 check "PostgreSQL accepts the generated password over TCP" sh -c "[ \"\$(docker exec $pg sh -c 'PGPASSWORD=\$(cat /run/secrets/postgres_password) psql -h 127.0.0.1 -U postgres -d postgres -tAc \"select 1\"')\" = 1 ]"
 check "PostgreSQL rejects a wrong password over TCP" sh -c "! docker exec -e PGPASSWORD=wrong-password $pg psql -h 127.0.0.1 -U postgres -d postgres -tAc 'select 1'"
 check "PostgreSQL rejects a TCP login without password" sh -c "! docker exec $pg psql -w -h 127.0.0.1 -U postgres -d postgres -tAc 'select 1'"
+
+# 11. Health checks: defined for every service, reported by health.sh, and they
+# detect a hung service. SIGSTOP freezes each server (PID 1 in both images).
+nohc=0
+for svc in $(dc "$project" "$work/good" config --services); do
+  c=$(dc "$project" "$work/good" ps -q "$svc")
+  [ -n "$c" ] && [ "$(docker inspect -f '{{if .Config.Healthcheck}}{{len .Config.Healthcheck.Test}}{{else}}0{{end}}' "$c")" -gt 0 ] || nohc=$((nohc + 1))
+done
+expect "every service defines a health check" "$nohc" 0
+check "health.sh exits 0 when every service is healthy" in_project "$project" "$work/good" "$scripts/health.sh"
+# health_of CONTAINER...: distinct health states; "none" for a container without a health check.
+health_of() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$@" | sort -u | paste -sd ' ' -; }
+docker kill -s STOP "$pg" "$fs" >/dev/null
+waited=0
+while [ "$waited" -lt 60 ]; do
+  [ "$(health_of "$pg" "$fs")" = unhealthy ] && break
+  sleep 2
+  waited=$((waited + 2))
+done
+expect "frozen services are marked unhealthy within 60 s" "$(health_of "$pg" "$fs")" unhealthy
+in_project "$project" "$work/good" "$scripts/health.sh" >"$work/health.out" 2>&1
+rc=$?
+expect "health.sh exits 1 and names both unhealthy services" "$rc:$(grep -c ' unhealthy$' "$work/health.out")" 1:2
+docker kill -s CONT "$pg" "$fs" >/dev/null
+check "health.sh --wait reports recovery after the services resume" in_project "$project" "$work/good" "$scripts/health.sh" --wait 60
+
+# 12. Reset: dry run by default; --yes deletes data but keeps credentials;
+# --secrets also deletes the secrets file.
+volumes() { docker volume ls -q --filter "label=com.docker.compose.project=$project" | wc -l | tr -d ' '; }
+in_project "$project" "$work/good" "$scripts/reset.sh" >"$work/reset-dry.out" 2>&1
+rc=$?
+expect "reset.sh without --yes exits 0 and lists the volumes" "$rc:$(grep -c '^  volume ' "$work/reset-dry.out")" 0:2
+code=$(s3 "$real_user" "$real_key" http://127.0.0.1:9000/smoke-bucket/hello.txt)
+expect "the dry run keeps the data" "$(volumes):$code" 2:200
+check "reset.sh --yes succeeds" in_project "$project" "$work/good" "$scripts/reset.sh" --yes
+expect "reset.sh --yes removes the project's containers and volumes" "$(running_count "$project"):$(volumes)" 0:0
+check "health.sh exits 1 when the services are missing" sh -c "! COMPOSE_PROJECT_NAME=$project MG_COMPOSE_SECRETS_DIR=$work/good MG_RUSTFS_S3_PORT=$port '$scripts/health.sh'"
+if dc "$project" "$work/good" up -d --wait --wait-timeout 120 >"$work/up2.log" 2>&1; then
+  pg=$(dc "$project" "$work/good" ps -q postgres)
+  fs=$(dc "$project" "$work/good" ps -q rustfs)
+  code=$(s3 "$real_user" "$real_key" http://127.0.0.1:9000/smoke-bucket/hello.txt)
+  expect "after reset the stack starts empty (object gone)" "$code" 404
+  check "after reset the kept PostgreSQL password still works" sh -c "[ \"\$(docker exec $pg sh -c 'PGPASSWORD=\$(cat /run/secrets/postgres_password) psql -h 127.0.0.1 -U postgres -d postgres -tAc \"select 1\"')\" = 1 ]"
+else
+  not_ok "after reset the stack starts again"
+fi
+check "reset.sh --yes --secrets succeeds" in_project "$project" "$work/good" "$scripts/reset.sh" --yes --secrets
+expect "reset.sh --secrets removes the secrets file and the volumes" "$([ -e "$work/good/compose.env" ] && echo present || echo absent):$(volumes)" absent:0
 
 if [ "$failures" -eq 0 ]; then
   echo "# all checks passed"
