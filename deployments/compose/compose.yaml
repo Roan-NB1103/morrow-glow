@@ -1,0 +1,92 @@
+# Playground profile: PostgreSQL registry and RustFS object store.
+# Planned architecture: GRAND_DESIGN.md §3 "Local runtime rules", ADR-0002.
+# Start through scripts/compose.sh, which supplies the generated secrets file.
+# Rules for this file:
+# - publish ports only on the literal address 127.0.0.1;
+# - pass credentials only as secrets read through *_FILE;
+# - reference images by digest.
+name: morrow-glow
+
+services:
+  postgres:
+    # PostgreSQL 18.7, multi-arch index digest checked 2026-12-10.
+    image: postgres:18.7-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
+    user: "70:70"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      # Unix socket: peer (OS user must match); TCP: password (SCRAM).
+      POSTGRES_INITDB_ARGS: --auth-local=peer --auth-host=scram-sha-256
+    secrets:
+      - source: postgres_password
+        uid: "70"
+        gid: "70"
+        mode: 0400
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    networks: [internal]
+    # No published port: only services on the internal network reach PostgreSQL.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  rustfs:
+    # RustFS 1.0.7, multi-arch index digest verified in ADR-0002.
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    environment:
+      RUSTFS_ACCESS_KEY_FILE: /run/secrets/rustfs_access_key
+      RUSTFS_SECRET_KEY_FILE: /run/secrets/rustfs_secret_key
+      # The console is on by default in this image; keep it off.
+      RUSTFS_CONSOLE_ENABLE: "false"
+      # On by default: queries version.rustfs.com at start-up (observed 2026-12-10).
+      RUSTFS_CHECK_UPDATE: "false"
+    secrets:
+      - source: rustfs_access_key
+        uid: "10001"
+        gid: "10001"
+        mode: 0400
+      - source: rustfs_secret_key
+        uid: "10001"
+        gid: "10001"
+        mode: 0400
+    volumes:
+      - rustfs-data:/data
+    networks: [internal, published]
+    ports:
+      - "127.0.0.1:${MG_RUSTFS_S3_PORT:-9000}:9000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+secrets:
+  # Values come from the generated, git-ignored secrets/compose.env.
+  # An unset variable stops start-up; an empty one leaves no file, and each
+  # service then refuses to start because its *_FILE cannot be read.
+  postgres_password:
+    environment: MG_POSTGRES_PASSWORD
+  rustfs_access_key:
+    environment: MG_RUSTFS_ACCESS_KEY
+  rustfs_secret_key:
+    environment: MG_RUSTFS_SECRET_KEY
+
+networks:
+  # No outbound access and no published ports.
+  internal:
+    internal: true
+  # Only for publishing the RustFS S3 port on loopback. A container on this
+  # network can also reach the outside; see README "Known limitations".
+  published: {}
+
+volumes:
+  postgres-data: {}
+  rustfs-data: {}

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Run docker compose for the Playground with the generated secrets file.
+# Usage: scripts/compose.sh up -d --wait | ps | logs | down
+# Fails if scripts/init-secrets.sh has not been run. MG_COMPOSE_SECRETS_DIR
+# overrides the secrets directory (used by tests).
+set -eu
+dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+env_file="${MG_COMPOSE_SECRETS_DIR:-$dir/secrets}/compose.env"
+if [ ! -f "$env_file" ]; then
+  echo "error: $env_file not found; run scripts/init-secrets.sh first" >&2
+  exit 1
+fi
+exec docker compose --project-directory "$dir" --env-file "$env_file" -f "$dir/compose.yaml" "$@"
