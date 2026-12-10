@@ -108,6 +108,7 @@ Follows `GRAND_DESIGN.md` §7. A directory is created only when its first real c
 
 | Path | Purpose | State |
 |---|---|---|
+| `apps/web/` | React + TypeScript UI, calls only the control plane API | Planned (W11) |
 | `apps/cli/` | CLI (`init`, `doctor`, `up`, ...); binary name provisional (D001) | Skeleton in PR #4 (`--help`, `--version` only) |
 | `crates/control-plane/` | Axum service, REST/OpenAPI, MCP gateway | Planned (W10) |
 | `crates/metadata-core/` | Canonical IDs, resource graph, provenance | Planned (W4 registry ID schema) |
@@ -115,6 +116,7 @@ Follows `GRAND_DESIGN.md` §7. A directory is created only when its first real c
 | `crates/connector-sdk/` | Adapter traits | Planned (W4) |
 | `connectors/`, `services/*-adapter/` | Upstream-specific adapters | Planned (W3–W9) |
 | `deployments/compose/` | Playground profile | Planned (W2) |
+| `demo/` | Synthetic data generator, pipelines, ontology, metrics and dashboard for the guided demo (D005) | Planned (W5–W12) |
 
 ## Upstream verification
 
