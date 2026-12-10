@@ -15,6 +15,7 @@ morrow-glow aims to combine open-source data tools into one understandable, self
 | Architecture and design ([`GRAND_DESIGN.md`](GRAND_DESIGN.md)) | Published, under review |
 | 16-week plan ([`ROADMAP_16_WEEKS.md`](ROADMAP_16_WEEKS.md)) | Published; Week 1 in progress |
 | Repository security baseline (CI secret scanning, workflow audit) | In place |
+| Rust workspace skeleton; the CLI answers `--help` and `--version` only (name provisional) | Builds, formatting, lints and 12 tests pass locally; GitHub CI pending (workflow staged for the founder to move) |
 | Local stack (Docker Compose), demo pipeline, ontology, metrics, API, UI, MCP | **Planned — not implemented** |
 | Kubernetes / cloud deployment | **Design only — not planned for v0.1.0** |
 
