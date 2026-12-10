@@ -78,6 +78,7 @@ flowchart TB
   CP --> PO
   CP --> OO
   CP --> MF
+  MF -.->|compiled SQL| DQ
   CP --> DQ
   CP --> DG
   DG --> DB
@@ -89,7 +90,7 @@ flowchart TB
   DQ --> S3
 ```
 
-The edges between dbt, DuckDB, Polaris and the Iceberg tables depend on the Iceberg writer and catalog interaction chosen in W3 (D003); the diagram shows the intended zones, not a verified data path.
+The edges between dbt, DuckDB, Polaris and the Iceberg tables depend on the Iceberg writer and catalog interaction chosen in W3 (D003). The dashed edge is the intended MetricFlow path: MetricFlow compiles metric queries to SQL, and the engine that runs that SQL for the demo is decided in W9 (D004). The diagram shows the intended zones, not a verified data path.
 
 | Boundary | Main threats (expanded in threat model v1) | Planned control | Verified |
 |---|---|---|---|
