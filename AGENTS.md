@@ -17,7 +17,7 @@ Read in order: `GRAND_DESIGN.md` → `ROADMAP_16_WEEKS.md` → current issue →
 9. Use small, reviewable commits. Document migrations, rollback, known limitations, and user-facing changes.
 10. No auto-merge, auto-release, destructive data operations, or autonomous public communication without human approval.
 11. **Git permissions:** agents may commit and push to their assigned working branch and to issue branches named `claude/*`, and may open **draft** pull requests to `main` as described in "Delegation". They never push to `main`, mark a PR ready for review, merge, create tags or releases, comment publicly except on their own PRs, or change repository settings, visibility, branch protection or secrets.
-12. **Provenance:** agent commits carry a `Co-Authored-By` trailer. A human reviews every change and is the one who signs off (DCO) and merges; agents do not add `Signed-off-by` on a human's behalf.
+12. **Provenance:** agent commits carry a `Co-Authored-By` trailer. A human reviews and merges every change. Commits by the repository owner and by agents under the owner's supervision are exempt from DCO sign-off (`CONTRIBUTING.md`): the owner takes responsibility by reviewing and accepting the PR. Agents never add `Signed-off-by` on anyone's behalf.
 13. Public text (README, docs, blog) describes only verified behavior; anything planned is labeled as planned.
 
 ## Delegation (founder decision 2026-12-10)

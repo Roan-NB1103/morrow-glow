@@ -22,6 +22,8 @@ There is no promised response time.
   ```
 
   The sign-off must be made by a human who has the right to submit the change.
+
+  **Exemption:** commits by the repository owner, and by AI coding agents working under the owner's supervision (marked with a `Co-Authored-By` trailer), do not need a sign-off. The owner holds the rights to that work and takes responsibility for it by reviewing and accepting the pull request. Agents never add `Signed-off-by` on anyone's behalf. All other contributors must sign off.
 - **Small, focused changes** with documentation updated where behavior changes.
 - **CI must pass.** Run the same checks locally with `pre-commit run --all-files` (requires Docker for the secret-scanning and workflow-lint hooks).
 
@@ -33,7 +35,7 @@ AI tools are allowed, including for code, tests and documentation, under these c
 - You have reviewed, understood and tested the change, and you take responsibility for it. The DCO sign-off is yours, not the tool's.
 - Do not submit generated changes or reports you have not verified. Unverified, untested or bulk-generated submissions will be closed.
 
-The maintainer also works with AI coding agents; their commits carry a `Co-Authored-By` trailer and are reviewed and merged by the maintainer.
+The maintainer also works with AI coding agents; their commits carry a `Co-Authored-By` trailer, are reviewed and merged by the maintainer, and fall under the DCO exemption above.
 
 ## Conduct
 

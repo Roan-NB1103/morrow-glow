@@ -14,7 +14,7 @@ Closes #
 
 ## Checklist
 
-- [ ] Every commit is signed off (`git commit -s`, DCO 1.1) by a human who has the right to submit it.
+- [ ] Every commit is signed off (`git commit -s`, DCO 1.1) by a human who has the right to submit it, or the PR is by the repository owner or the owner's agent (exempt, see `CONTRIBUTING.md`).
 - [ ] No secrets, tokens, real personal/customer data or unlicensed data.
 - [ ] Docs updated where behavior changes; planned features are labeled as planned.
 - [ ] `pre-commit run --all-files` passes locally.

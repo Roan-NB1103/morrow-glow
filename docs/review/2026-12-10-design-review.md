@@ -34,7 +34,7 @@
 | ID | Sev. | Finding | Resolution |
 |---|---|---|---|
 | B-9 | Critical | Public `AGENTS.md`/ADRs/PR text are a prompt-injection channel to the founder's agents | Done: trust rule in `AGENTS.md`, `CODEOWNERS`; Human: branch protection with code-owner coverage |
-| B-10 | High | AI-generated code vs DCO undefined | Done: `CONTRIBUTING.md`, `AGENTS.md` rule 12, §7 |
+| B-10 | High | AI-generated code vs DCO undefined | Done: `CONTRIBUTING.md`, `AGENTS.md` rule 12, §7; owner and owner-supervised agent commits exempt from sign-off (founder decision 2026-12-10) |
 | B-11 | High | Flood of low-quality generated PRs/reports | Done: PR template and `CONTRIBUTING.md` evidence requirement; `SECURITY.md` reproduction requirement |
 | B-12 | High | Agent push permission contradicted `AGENTS.md` | Done: `AGENTS.md` rule 11, §12 |
 | B-13 | Medium | Session links in commit trailers | Accepted as is (links are private to the founder); revisit in Phase O |

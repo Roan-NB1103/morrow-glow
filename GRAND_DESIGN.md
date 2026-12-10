@@ -392,8 +392,8 @@ CODE_OF_CONDUCT.md GOVERNANCE.md SUPPORT.md MAINTAINERS.md  # Phase O
 ```
 
 - **License:** Apache-2.0 for original code; demo data licensed separately (D005); preserve all third-party licenses and notices. Audit licenses for **source and distributed container images** before release.
-- **Inbound contributions:** inbound = outbound (Apache-2.0) with DCO sign-off; no CLA. If later relicensing is contemplated, seek legal review rather than assuming DCO conveys copyright.
-- **AI-assisted contributions:** allowed when disclosed in the PR and when a human contributor takes responsibility for the change and signs off the DCO. Agent commits carry a `Co-Authored-By` trailer. Unverified, untested generated changes or reports may be closed without detailed review.
+- **Inbound contributions:** inbound = outbound (Apache-2.0) with DCO sign-off; no CLA. Commits by the repository owner and by agents under the owner's supervision are exempt from sign-off; the owner takes responsibility by reviewing and accepting the PR. If later relicensing is contemplated, seek legal review rather than assuming DCO conveys copyright.
+- **AI-assisted contributions:** allowed when disclosed in the PR and when a human contributor takes responsibility for the change and signs off the DCO. Agent commits carry a `Co-Authored-By` trailer; agents never add `Signed-off-by` on anyone's behalf. Unverified, untested generated changes or reports may be closed without detailed review.
 - **Trademarks:** third-party names (Apache Polaris, Apache Iceberg, dbt, DuckDB, Dagster, …) are used only descriptively ("works with X"); no third-party marks in the project name or logo; a trademark notice lives in the README. Project name/trademark policy is separate from the code license.
 - **Namespaces (D001):** before the first tagged release, fix the project name and reserve the owned domain or w3id.org namespace, crates.io/PyPI/npm names and container image namespace.
 
