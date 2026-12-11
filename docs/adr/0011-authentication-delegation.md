@@ -3,7 +3,7 @@
 - Status: Proposed. Founder decision of 2026-12-11, recorded here: sign-in through an external identity provider (OIDC) for a central team deployment is a **must requirement for v1.0.0** and is **not required for v0.1.0**. The rest of this record is a proposal.
 - Date: 2026-12-11
 - Deciders: founder
-- Related: D007 (authentication, open in `AGENTS.md`); threat model "D007: authentication approach", TM-C3, TM-C8, TM-C9, TM-E1–E6; ADR-0001 (control plane is the only policy enforcement point); ADR-0004 (preview behind Cloudflare Access); ADR-0010 (backup and restore, proposed in #28); roadmap W10 "auth boundary/local-demo mode", v0.2.x "external OIDC", v1.0 "secure auth"
+- Related: D007 (authentication, open in `AGENTS.md`); threat model "D007: authentication approach", TM-C3, TM-E1–E6, and TM-C8, TM-C9 (proposed in #28); ADR-0001 (control plane is the only policy enforcement point); ADR-0004 (preview behind Cloudflare Access); ADR-0010 (backup and restore, proposed in #28); roadmap W10 "auth boundary/local-demo mode", v0.2.x "external OIDC", v1.0 "secure auth"
 
 ## Context
 
@@ -22,7 +22,7 @@ With local auth only, a business trial lacks:
 - sign-in with company accounts (Google Workspace, Microsoft Entra ID, Okta, …);
 - the identity provider's controls: multi-factor authentication, conditional access, account suspension when someone leaves, sign-in monitoring;
 - an audit trail per person;
-- data in one managed place instead of on each user's device (TM-C8, TM-C9).
+- data in one managed place instead of on each user's device (TM-C8 and TM-C9, proposed in #28).
 
 The identity provider already does these well. Rebuilding them in the project would add a password store and account recovery, which the threat model rejects (E2).
 
@@ -111,7 +111,7 @@ Positive:
 
 - Authentication strength, MFA and offboarding come from the company's identity provider. The project holds no passwords.
 - Business trials sign in with company accounts, and every action is attributable to a person.
-- Central state can be backed up and managed in one place, which addresses TM-C8 and TM-C9 for business data.
+- Central state can be backed up and managed in one place, which addresses TM-C8 and TM-C9 (#28) for business data.
 
 Negative, and what becomes harder:
 
@@ -141,4 +141,4 @@ For v0.1.0: the W10 tests of local mode (TM-C3: foreign `Origin`, DNS rebinding)
 
 ## Replacement path
 
-OIDC is a standard, so any compliant identity provider works, including a self-hosted one such as Keycloak. The control plane depends on an authentication interface in `crates/security-core`, not on a provider, so the OIDC library or the provider can change without touching authorization.
+OIDC is a standard, so any compliant identity provider works, including a self-hosted one such as Keycloak. Proposed for W10: the control plane depends on an authentication interface in `crates/security-core` (planned, not built), not on a provider. Then the OIDC library or the provider can change without touching authorization.
