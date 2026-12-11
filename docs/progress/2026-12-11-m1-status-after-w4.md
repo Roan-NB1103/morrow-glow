@@ -1,6 +1,6 @@
 # 2026-12-11 — M1 status after the W4 PRs
 
-- **PR:** (draft) branch `claude/m1-status-after-w4`, from `main` (12aae6e).
+- **PR:** [#26](https://github.com/Roan-NB1103/morrow-glow/pull/26) (draft), branch `claude/m1-status-after-w4`, from `main` (12aae6e).
 - **Milestone:** M1 gate bookkeeping (`AGENTS.md` "Delegation": status updates go in a separate small PR).
 
 ## Summary
