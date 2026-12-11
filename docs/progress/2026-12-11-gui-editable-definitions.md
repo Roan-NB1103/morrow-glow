@@ -2,7 +2,7 @@
 
 - Date: 2026-12-11
 - Milestone: M2, roadmap W5, first deliverable
-- PR: draft PR to `main` from `claude/m2-gui-editable-definitions` (documentation only, no code)
+- PR: [#32](https://github.com/Roan-NB1103/morrow-glow/pull/32), draft, from `claude/m2-gui-editable-definitions` (documentation only, no code)
 
 ## Acceptance test
 
