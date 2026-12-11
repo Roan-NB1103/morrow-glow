@@ -47,7 +47,10 @@ cleanup() {
   [ -n "${probe:-}" ] && docker rm -f -v "$probe" >/dev/null 2>&1
   rm -rf "$work"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+# A handled signal would otherwise resume the checks after cleanup.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # running_count PROJECT: number of running containers in a project.
 running_count() {
@@ -96,6 +99,11 @@ fi
 dc "$project-empty" "$work/empty" down -v >/dev/null 2>&1
 
 # 5. The stack starts healthy with generated secrets.
+# A random source that yields nothing must stop init-secrets.sh, not write empty values.
+mkdir -p "$work/no-random/bin"
+printf '#!/bin/sh\nexit 0\n' >"$work/no-random/bin/tr"
+chmod +x "$work/no-random/bin/tr"
+check "init-secrets.sh fails and writes nothing without random values" sh -c "! PATH='$work/no-random/bin':\"\$PATH\" MG_COMPOSE_SECRETS_DIR='$work/no-random/secrets' '$scripts/init-secrets.sh' && [ -z \"\$(ls -A '$work/no-random/secrets' 2>/dev/null)\" ]"
 MG_COMPOSE_SECRETS_DIR="$work/good" "$scripts/init-secrets.sh" >/dev/null
 check "generated secrets file has mode 600" sh -c "[ \"\$(ls -l '$work/good/compose.env' | cut -c1-10)\" = '-rw-------' ]"
 if dc "$project" "$work/good" up -d --wait --wait-timeout 120 >"$work/up.log" 2>&1; then
@@ -169,6 +177,9 @@ expect "no secret value appears in docker inspect or compose config" "$leaks" 0
 check "PostgreSQL accepts the generated password over TCP" sh -c "[ \"\$(docker exec $pg sh -c 'PGPASSWORD=\$(cat /run/secrets/postgres_password) psql -h 127.0.0.1 -U postgres -d postgres -tAc \"select 1\"')\" = 1 ]"
 check "PostgreSQL rejects a wrong password over TCP" sh -c "! docker exec -e PGPASSWORD=wrong-password $pg psql -h 127.0.0.1 -U postgres -d postgres -tAc 'select 1'"
 check "PostgreSQL rejects a TCP login without password" sh -c "! docker exec $pg psql -w -h 127.0.0.1 -U postgres -d postgres -tAc 'select 1'"
+# Other containers connect to the network address, which a different pg_hba line covers.
+pg_ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$pg" | awk '{print $1}')
+check "PostgreSQL rejects a login without password on its network address" sh -c "[ -n '$pg_ip' ] && ! docker exec $pg psql -w -h '$pg_ip' -U postgres -d postgres -tAc 'select 1'"
 
 # 11. Health checks: defined for every service, reported by health.sh, and they
 # detect a hung service. SIGSTOP freezes each server (PID 1 in both images).

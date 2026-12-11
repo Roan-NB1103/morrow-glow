@@ -1,8 +1,8 @@
 # Playground Compose base: PostgreSQL and RustFS
 
-Status: **M0 / Week 2, first runtime piece.** This directory starts only the registry database (PostgreSQL) and the object store (RustFS) of the Playground profile. Nothing else of the platform runs yet. `doctor` and the CLI `init`/`up` commands are planned (W2), as are Polaris and Iceberg (W3).
+Status: **M0 / Week 2, first runtime piece.** This directory starts only the registry database (PostgreSQL) and the object store (RustFS) of the Playground profile. Nothing else of the platform runs yet. [`doctor`](../../apps/cli/README.md) checks a running stack (#11); the CLI `init`/`up` commands are planned, and Polaris and Iceberg follow in W3.
 
-What "verified" means below: checked by [`scripts/smoke-test.sh`](scripts/smoke-test.sh) on Linux amd64 with Docker Engine 29.9.3 and Docker Compose v5.7.1 (2026-12-10). The arm64 images exist but are not tested yet.
+What "verified" means below: checked by [`scripts/smoke-test.sh`](scripts/smoke-test.sh) on Linux amd64 with Docker Engine 29.9.3 and Docker Compose v5.7.1 (2026-12-10; 42 checks re-run 2026-12-11). The arm64 images exist but are not tested yet.
 
 ## Use
 
@@ -58,7 +58,7 @@ Keep `secrets/compose.env` private: it is plain text on disk (directory `0700`, 
 |---|---|---|
 | Images pinned | Multi-arch index digests (PostgreSQL 18.7 Alpine, RustFS 1.0.7) | Smoke test |
 | Nothing listens beyond loopback | Only RustFS's S3 port is published, on the literal `127.0.0.1`; PostgreSQL publishes nothing | Smoke test; also fails on a deliberately mutated `compose.yaml` |
-| No default credentials | Random credentials from `init-secrets.sh`; RustFS rejects its well-known default and a wrong secret; PostgreSQL rejects a wrong or missing password over TCP | Smoke test |
+| No default credentials | Random credentials from `init-secrets.sh`, which stops without writing anything if no random value can be generated; RustFS rejects its well-known default and a wrong secret; PostgreSQL rejects a wrong or missing password over TCP, on loopback and on its network address | Smoke test; the last two checks also fail on deliberately mutated scripts and `compose.yaml` (2026-12-11) |
 | Fail closed on missing secrets | No secrets file: `compose.sh` refuses. Unset variable: Compose refuses to start. Empty value: no secret file is mounted and RustFS refuses to start (`*_FILE` unreadable). Without the `*_FILE` variables RustFS would silently use its default credential (ADR-0002) | Smoke test |
 | Secrets stay out of metadata | Passed as Compose secrets, read through `*_FILE`; inside the container each file is `0400` and owned by the service user; values do not appear in `docker inspect` or `docker compose config` | Smoke test |
 | No update check | `RUSTFS_CHECK_UPDATE=false`: by default RustFS 1.0.7 looks up `version.rustfs.com` at start-up; with the switch off, no DNS query or connection was seen in 120 s idle plus S3 operations (packet capture, 2026-12-10) | Smoke test checks the setting; the capture is manual (telemetry inventory) |

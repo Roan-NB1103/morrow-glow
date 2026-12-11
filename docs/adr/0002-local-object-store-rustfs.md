@@ -40,10 +40,10 @@ Smoke test performed 2026-12-10 (scratch, not yet in CI): with random credential
 
 ## Validation plan (W2–3)
 
-1. Compose service with loopback bind, generated credentials, console off, healthcheck. `doctor` check: the well-known default credential is rejected.
-2. Polaris writes and reads an Iceberg table on RustFS (path-style addressing); credential vending off or scoped.
+1. Compose service with loopback bind, generated credentials, console off, healthcheck. `doctor` check: the well-known default credential is rejected. **Done:** `deployments/compose/` with its smoke test (#7, #10) and `doctor` (#11), merged 2026-12-11.
+2. Polaris writes and reads an Iceberg table on RustFS (path-style addressing); credential vending off or scoped. Shown in the W2 spike (draft PR #12) with vending off; the Playground service follows in W3.
 3. DuckDB reads the same table via the validated catalog path.
-4. Multipart upload and object overwrite semantics required by the Iceberg writer pass.
+4. Multipart upload and object overwrite semantics required by the Iceberg writer pass. Multipart shown in the W2 spike (#12: 24 MiB data file, ETag `…-3`, SHA-256 unchanged); overwrite semantics not tested yet.
 5. Telemetry and outbound connections at idle observed and disabled where present.
 
 If 2–4 fail, record the failure here and re-open D010 (candidates: another S3-compatible store with a permissive license, re-checked at that time).
