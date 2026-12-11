@@ -71,6 +71,7 @@ What Bronze already holds is read from the Bronze tables themselves. For each ta
 - **Why the tables and not a separate record.** dlt keeps its own state in files beside the tables. If a load stopped after some tables were written but before that state was saved, the two would disagree. Counting the rows in the tables cannot disagree with the data.
 - **Why batches and not a timestamp cursor.** A cursor on `updated_at` would miss late-arriving orders: they reach a later batch with their original, older `updated_at`. Tracking source files loads them with the batch they arrive in. The end-to-end test checks that Bronze holds every late-arriving order of the ground truth.
 - **Interrupted loads.** In dlt 1.33.0, all rows of one table in one run are appended in a single Iceberg commit (read in dlt's source: when a table's files of a run are written, dlt creates one follow-up job for that table with all of them, and that job, `IcebergLoadFilesystemJob`, calls `table.append` once). After an interruption, a table therefore holds all of the batch's rows or none, and the next `load` or `sync` loads only the missing tables. The unit tests check this with a simulated failure. A test with a real interruption is the next deliverable (idempotency and failure fixture).
+- **A new dlt working directory for every run.** When dlt finds a load package that an interrupted run left in its working directory, it loads that package first and does not extract the new data in that run (read in dlt's source, `Pipeline.run`). If the interruption came after the catalog applied an append but before dlt recorded it, that package appends the same rows again. `ingest.py` therefore gives dlt a new, empty working directory for each run and removes it afterwards; nothing of an earlier run is reused. Found with the crash test of the next deliverable: without this, a crash after an applied append loaded 3 rows twice.
 - **A changed file is never loaded twice.** If a batch that Bronze holds arrives again with other content (and a matching manifest), it is a conflict. Repairing it is a decision for a person; nothing is overwritten.
 - **One load at a time.** Two loads running at the same time could both see a file as pending and both append it. Dagster (W7) is planned to run the ingestion with a limit of one run at a time; until then, run one command at a time.
 - **Cost.** Each command reads two columns of every Bronze table. That is quick at demo sizes. Large tables would need a cheaper way, for example Iceberg metadata; that is not built.
@@ -97,7 +98,7 @@ What Bronze already holds is read from the Bronze tables themselves. For each ta
 ## Tests
 
 ```sh
-python3 -m unittest discover -s demo/ingestion/tests -v     # 38 unit tests, standard library only
+python3 -m unittest discover -s demo/ingestion/tests -v     # 39 unit tests, standard library only
 sudo demo/ingestion/tests/integration.sh                    # end to end; root only for the packet capture
 ```
 
