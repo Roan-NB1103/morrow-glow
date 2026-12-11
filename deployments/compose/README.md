@@ -2,7 +2,7 @@
 
 Status: **M1 / Week 3.** This directory starts the registry database (PostgreSQL), the object store (RustFS) and the Iceberg REST catalog (Apache Polaris 1.9.1, catalog state in PostgreSQL) of the Playground profile. A one-shot job creates the warehouse bucket, the catalog `playground`, a writer and a reader principal, and one empty synthetic demo table (`demo.events`). Nothing writes table data yet, and nothing else of the platform runs: the Iceberg writer waits on the founder's decision D003 (ADR-0006, proposed), DuckDB follows in W4. [`doctor`](../../apps/cli/README.md) checks a running stack; the CLI `init`/`up` commands are planned.
 
-What "verified" means below: checked by [`scripts/smoke-test.sh`](scripts/smoke-test.sh) on Linux amd64 with Docker Engine 29.9.3 and Docker Compose v5.7.1 (2026-12-10; Polaris on 2026-12-11; SMOKE_COUNT checks with the lakehouse bootstrap on 2026-12-11). The arm64 images exist but are not tested yet.
+What "verified" means below: checked by [`scripts/smoke-test.sh`](scripts/smoke-test.sh) on Linux amd64 with Docker Engine 29.9.3 and Docker Compose v5.7.1 (2026-12-10; Polaris on 2026-12-11; 87 checks with the lakehouse bootstrap on 2026-12-11). The arm64 images exist but are not tested yet.
 
 ## Use
 
@@ -17,7 +17,7 @@ deployments/compose/scripts/compose.sh down          # stop; data volumes are ke
 deployments/compose/scripts/reset.sh                 # dry run: lists what a reset would delete
 deployments/compose/scripts/reset.sh --yes           # DELETE all data; credentials are kept
 deployments/compose/scripts/reset.sh --yes --secrets # also delete the credentials (run init-secrets.sh again)
-deployments/compose/scripts/smoke-test.sh            # acceptance test in a separate, throwaway project, about 90 s
+deployments/compose/scripts/smoke-test.sh            # acceptance test in a separate, throwaway project, about 2 min
 ```
 
 `compose.sh` is `docker compose` with this directory's `compose.yaml` and the generated secrets file; any `docker compose` subcommand works.
@@ -67,7 +67,7 @@ The Polaris containers read their credentials from the secret files through [`po
 |---|---|---|
 | Container health checks | PostgreSQL: `pg_isready`. RustFS: `GET /health` on its S3 port. Polaris: `GET /q/health` on its management port. While a service starts, probes run every second (up to 60 s; Polaris 120 s) and failures do not count; afterwards every 5 s, and three failures in a row (about 25 s) mark it `unhealthy`. The one-shot jobs have no health check: they must exit with code 0 | Smoke test: every service except the jobs defines a health check; the three services frozen with `SIGSTOP` are marked unhealthy within 60 s and healthy again after `SIGCONT` |
 | `scripts/health.sh [--wait SECONDS]` | Prints `SERVICE STATE HEALTH` for every service in `compose.yaml`; a job (label `morrow-glow.role=job`) shows `exited completed` when it exited with code 0. Exit 0 only if every service is running and healthy and every job completed, 1 otherwise (missing, stopped, starting, unhealthy, a job failed or not finished) | Smoke test: exit 0 when healthy with the three jobs `completed`, 1 with the three services named when frozen, 1 when the services are missing, 0 after recovery with `--wait` |
-| `scripts/reset.sh` | Without `--yes`: lists the project's containers, volumes and networks and changes nothing. With `--yes`: `down --volumes --remove-orphans`, then checks that nothing labelled with the project is left. `--secrets` also deletes the secrets file. Only this Compose project is touched, and it works without the secrets file. The Polaris catalog lives in the PostgreSQL volume and goes with it | Smoke test: the dry run keeps data; `--yes` removes containers and volumes, the restarted stack is empty (no object, no catalog) and the kept PostgreSQL password and Polaris root secret still work; `--secrets` removes the file |
+| `scripts/reset.sh` | Without `--yes`: lists the project's containers, volumes and networks and changes nothing. With `--yes`: `down --volumes --remove-orphans`, then checks that nothing labelled with the project is left. `--secrets` also deletes the secrets file. Only this Compose project is touched, and it works without the secrets file. The Polaris catalog lives in the PostgreSQL volume and goes with it | Smoke test: the dry run keeps data; `--yes` removes containers and volumes, the restarted stack is empty (no object; only the catalog `playground` that `lakehouse-bootstrap` creates again) and the kept PostgreSQL password and Polaris root secret still work; `--secrets` removes the file |
 | Restart with data | `compose.sh down` then `up -d --wait`: containers are recreated, volumes kept | Smoke test: a Polaris catalog survives, the root secret still works, and the bootstrap job reports the realm as already bootstrapped; `lakehouse-bootstrap` creates nothing; `demo.events` loads with the same metadata file, a property committed before the restart is still there, and the metadata file is still in RustFS |
 
 `compose.sh up -d --wait` already waits for the health checks; `health.sh` is for checking a running stack later.

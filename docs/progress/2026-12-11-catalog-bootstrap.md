@@ -23,7 +23,7 @@
 8. The job's secret files are `0400` and owned by uid 10001. The job is attached only to the internal network. No secret value (writer and reader secrets included) appears in `docker inspect`, `docker compose config` or any log.
 9. `health.sh` reports the three jobs as `completed`. After `reset.sh --yes` the job creates everything again, and `playground` is the only catalog.
 
-Result: **SMOKE_COUNT/SMOKE_COUNT checks pass** (SMOKE_TIME, Linux amd64, Docker Engine 29.9.3, Compose v5.7.1).
+Result: **87/87 checks pass** (about 2 min, Linux amd64, Docker Engine 29.9.3, Compose v5.7.1).
 
 ## What changed
 
@@ -34,7 +34,7 @@ Result: **SMOKE_COUNT/SMOKE_COUNT checks pass** (SMOKE_TIME, Linux amd64, Docker
 | `deployments/compose/compose.yaml` | Service `lakehouse-bootstrap`: RustFS image, uid 10001, internal network only, starts after Polaris is healthy, all capabilities dropped. Secrets `polaris_writer_secret` and `polaris_reader_secret`. |
 | `deployments/compose/scripts/init-secrets.sh` | Generates `MG_POLARIS_WRITER_SECRET` and `MG_POLARIS_READER_SECRET`, and adds them to an existing secrets file. |
 | `deployments/compose/scripts/health.sh` | The service column is wide enough for `lakehouse-bootstrap`. |
-| `deployments/compose/scripts/smoke-test.sh` | SMOKE_DELTA checks. Generic Polaris helpers (`principal_token`, `polaris_call`, `json` through the jq of the RustFS image, so the host needs no jq). |
+| `deployments/compose/scripts/smoke-test.sh` | 62 → 87 checks. Generic Polaris helpers (`principal_token`, `polaris_call`, `json` through the jq of the RustFS image, so the host needs no jq). |
 | `deployments/compose/README.md` | Start-up in two commands and why; the lakehouse bootstrap section; new security properties; new limitations. |
 | `docs/security/threat-model.md` | Status of TM-D7 (vending and least privilege) and TM-C7 (Polaris and the principal secrets). |
 
@@ -64,6 +64,15 @@ Result: **SMOKE_COUNT/SMOKE_COUNT checks pass** (SMOKE_TIME, Linux amd64, Docker
 | 5 | Revoking a grant is a `POST` with the grant body to the grants endpoint; `DELETE` answers 405 | Polaris 1.9.1 docs (`access-control.md`) and the smoke test (201) | Documented in the README |
 | 6 | `GET /v1/config` needs a token (401 without), but no privilege | Manual run | Recorded in the README limitations; acceptable while Polaris is internal-only |
 | 7 | Management API answers: create catalog / principal role / catalog role 201 (409 if it exists); `PUT` grant or role assignment 201, also when repeated; create namespace / table 200 (409 if it exists) | Manual and smoke-test runs | The job accepts exactly these codes |
+
+## Mutants (each must fail)
+
+| Mutant of `lakehouse/bootstrap.sh` | Result |
+|---|---|
+| `TABLE_DROP` added to the writer's grants | 7 checks fail. The first is "mg_writer cannot drop a table" (got 204); the next five follow from the dropped table. The drift check does not fire, because the grant is now part of the definition. |
+| Catalog created with `stsUnavailable: false` | Polaris accepts the catalog. The job then stops itself with "catalog playground has credential vending on … (drift)", exit 1, and the smoke test fails at start-up. |
+
+`morrow-glow doctor` against a stack with the job reports 33 ok, 0 warnings and 0 failed. The job counts as a completed one-shot job, with no published port and no credentials in plain environment variables.
 
 ## Limitations and follow-ups
 
