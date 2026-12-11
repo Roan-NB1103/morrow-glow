@@ -77,6 +77,6 @@ The points that matter for the next deliverables:
 - Concurrent writers.
 - Least-privilege Polaris principals: the spike uses the root principal; the W3 bootstrap deliverable adds dedicated ones.
 - Format version 3 and deletion vectors.
-- DuckDB with the W4 sandbox settings.
+- DuckDB with the W4 sandbox settings: see [`../w4-duckdb-sandbox/`](../w4-duckdb-sandbox/).
 - dlt and dbt-duckdb (M2).
 - linux/arm64.

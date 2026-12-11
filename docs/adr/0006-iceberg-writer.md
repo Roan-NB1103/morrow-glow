@@ -112,6 +112,9 @@ Before Status becomes Accepted:
    - Vended credentials stay refused.
 3. Concurrent appends from PyIceberg and DuckDB to one table: no row is lost, and a conflicting commit fails cleanly or is retried.
 4. W4 DuckDB sandbox: the read path works with the sandbox settings (`lock_configuration`, no auto-install, read-only storage identity), or the ADR records what it needs.
+   - Measured 2026-12-11 in `spikes/w4-duckdb-sandbox/` ([progress](../progress/2026-12-11-duckdb-sandbox.md)). As `mg_reader`, the read path works with external access off, the local file system off, no auto-install or auto-load, and the configuration locked.
+   - It needs the catalog's REST prefix in `allowed_directories`: DuckDB loads tables lazily through its file system layer.
+   - Still missing: the read-only storage identity. With the RustFS root key, a session can write objects under the catalog's prefix (TM-E6).
 5. M2: dlt writes through Polaris with PyIceberg, and dbt-duckdb writes Silver/Gold through the attached catalog. Both are tested before the demo relies on them.
 6. The same run on linux/arm64, with that platform's extension checksums.
 

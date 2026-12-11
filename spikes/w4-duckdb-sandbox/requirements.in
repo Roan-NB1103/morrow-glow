@@ -1,0 +1,2 @@
+# Query engine for the W4 DuckDB sandbox spike (ADR-0006 validation plan item 4).
+duckdb==2.0.1
