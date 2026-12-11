@@ -90,7 +90,7 @@ What could fail and how to restore previous state.
 | v0.3.x | GKE reference profile, OpenTofu, workload identity, managed PostgreSQL | Cloud deployment guide, reproducible tests | Paid architecture assessment only if demand |
 | v0.4.x | EKS/AKS profiles; compatibility matrix; optional Trino/Spark/Delta | Provider-specific contributor ownership | Fixed-scope paid PoC |
 | v0.5.x | Cube optional serving, OpenLineage depth, policy and data contracts | Governance refinement, multi-maintainer release review | Workshops/training |
-| v1.0 candidate | Proven upgrade path, backup/restore, secure auth, observability, tested production topology. **Must** (founder decision 2026-12-11): Team mode with sign-in through an external identity provider (OIDC), [ADR-0011](docs/adr/0011-authentication-delegation.md) | Explicit support matrix and security response process | Limited professional support with separate contract |
+| v1.0 candidate | Proven upgrade path, backup/restore, secure auth, observability, tested production topology. **Must** (founder decision 2026-12-11): Team mode with sign-in through an external identity provider (OIDC), [ADR-0011](docs/adr/0011-authentication-delegation.md). Planned with Team mode (founder decision 2026-12-11): pipeline definitions editable from the GUI, with review and administrator elevation, [ADR-0012](docs/adr/0012-gui-editable-pipeline-definitions.md) | Explicit support matrix and security response process | Limited professional support with separate contract |
 
 No automatic promotion to `stable` because of version number. Production claims require evidence from deployment, recovery and security tests.
 
