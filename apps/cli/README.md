@@ -16,16 +16,22 @@ Checks a running Playground (the Compose stack in `deployments/compose/`) agains
 | `docker`, `compose` | the machine | the Docker daemon or the Compose plugin cannot be reached (versions are reported next to the tested ones) |
 | `ports` | every container of the project | a port is published on anything other than a loopback address (`0.0.0.0`, `::`, empty, or a LAN address) |
 | `isolation` | every container | it uses the host network or runs privileged |
-| `health` | every container | it is not running, or its health check is not `healthy` (a missing health check is a warning) |
+| `health` | every container | it is not running, or its health check is not `healthy` (a missing health check is a warning). A one-shot job (label `morrow-glow.role=job`) instead fails when it exited with a code other than 0, and warns while it has not finished |
+| `credentials` | one-shot jobs, Polaris and other containers | a known credential variable has a value in the container's environment (`POSTGRES_PASSWORD`, `PGPASSWORD`, `RUSTFS_*_KEY`, `QUARKUS_DATASOURCE_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `POLARIS_BOOTSTRAP_CREDENTIALS`, the `MG_*` secrets; property spellings such as `quarkus.datasource.password` count too). Only the names are printed |
 | `credentials` | RustFS | `RUSTFS_ACCESS_KEY`/`RUSTFS_SECRET_KEY` are plain environment variables, or no `*_FILE` is set (RustFS then falls back to its default credential) |
 | `default-credential` | RustFS | a signed request with the well-known default credential is accepted (probe with `curl` inside the container) |
 | `telemetry` | RustFS | `RUSTFS_CHECK_UPDATE` is not `false` (`docs/security/telemetry-inventory.md`) |
 | `console` | RustFS | `RUSTFS_CONSOLE_ENABLE` is not `false` |
 | `credentials` | PostgreSQL | `POSTGRES_HOST_AUTH_METHOD=trust`, `POSTGRES_PASSWORD` as a plain environment variable, or no password file |
 | `password-required` | PostgreSQL | a TCP login without password to the container's network address succeeds (probe with `psql` inside the container) |
+| `persistence` | Polaris | `POLARIS_PERSISTENCE_TYPE` is unset or `in-memory` (the catalog would be lost on restart); another type than `relational-jdbc` is a warning |
+| `telemetry` | Polaris | `QUARKUS_OTEL_SDK_DISABLED=false`, or `OTEL_JAVA_DISABLED_RESOURCE_PROVIDERS` does not name the GCP resource detector, which looks up `metadata.google.internal` at start-up |
+| `storage-types` | Polaris | warning: storage types other than S3 are enabled (the image enables GCS and Azure, whose credential chains look for a cloud metadata server) |
 
-Containers are recognised by image (`rustfs/rustfs`, `postgres`). The doctor calls the `docker` client, so it sees the same daemon and context as the user; it needs no extra dependency. It never prints environment values that may be secret, and it replaces control characters in text from the daemon.
+Containers are recognised by image (`rustfs/rustfs`, `postgres`, `apache/polaris`); the server checks of an image do not apply to a one-shot job that runs it (the Polaris database setup job runs the PostgreSQL image). The doctor calls the `docker` client, so it sees the same daemon and context as the user; it needs no extra dependency. It never prints environment values that may be secret, and it replaces control characters in text from the daemon.
 
 Verified on 2026-12-10 with Docker Engine 29.9.3 and Compose v5.7.1 on linux/amd64: unit tests with a fake daemon; end-to-end tests that start real RustFS and PostgreSQL containers (`cargo test -- --ignored`); and on the Playground of `deployments/compose/` it reports 14 ok, then fails with exit 1 once the RustFS port is changed to all interfaces.
 
-Not checked yet (planned): memory, disk, free ports and CPU architecture before start-up; image signatures; TLS and identity for exposed deployments; services added in later weeks (Polaris, Dagster, ...), whose rules are added with each service.
+Polaris and one-shot jobs added on 2026-12-11: unit tests, end-to-end tests with a real Polaris container at its image defaults (fails `persistence` and `telemetry`, warns `storage-types`) and with jobs that exit 0 and 1; on the Playground with Polaris it reports 29 ok.
+
+Not checked yet (planned): memory, disk, free ports and CPU architecture before start-up; image signatures; TLS and identity for exposed deployments; the Polaris root principal's secret and token signing keys; services added in later weeks (Dagster, ...), whose rules are added with each service.

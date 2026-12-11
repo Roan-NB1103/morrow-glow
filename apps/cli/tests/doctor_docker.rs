@@ -1,7 +1,7 @@
 //! End-to-end tests of `doctor` against real containers.
 //!
-//! They need a Docker daemon and pull the pinned RustFS and PostgreSQL
-//! images, so they are ignored by default:
+//! They need a Docker daemon and pull the pinned RustFS, PostgreSQL and
+//! Apache Polaris images, so they are ignored by default:
 //! `cargo test --workspace -- --ignored`.
 //! Each test uses its own Compose project label and random host ports, and
 //! removes its containers and files when it ends.
@@ -15,6 +15,8 @@ const RUSTFS_IMAGE: &str =
     "rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c";
 const PG_IMAGE: &str =
     "postgres:18.7-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58";
+const POLARIS_IMAGE: &str =
+    "apache/polaris:1.9.1@sha256:f2a9a03f4e6ef40045c629bbd0d83d404f638e5900759438f5f4b6711a93d61c";
 
 fn docker(args: &[&str]) -> Output {
     Command::new("docker")
@@ -129,6 +131,13 @@ impl Project {
         }
         args.push(PG_IMAGE);
         self.run("postgres", &args)
+    }
+
+    /// Waits until a container has stopped and returns its exit code.
+    fn wait_exited(&self, id: &str) -> String {
+        let out = docker(&["wait", id]);
+        assert!(out.status.success(), "docker wait: {}", text(&out.stderr));
+        text(&out.stdout).trim().to_owned()
     }
 
     fn wait_healthy(&self, id: &str) {
@@ -256,4 +265,67 @@ fn project_without_containers_is_skipped() {
     let (code, out) = p.doctor();
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("skip containers:"), "{out}");
+}
+
+#[test]
+#[ignore = "needs Docker; run with cargo test -- --ignored"]
+fn polaris_image_defaults_fail() {
+    let p = Project::new("polaris");
+    // No network: at its defaults Polaris looks up metadata.google.internal.
+    let pl = p.run(
+        "polaris",
+        &[
+            "--network",
+            "none",
+            "--health-cmd",
+            "curl -fsS -o /dev/null http://127.0.0.1:8182/q/health",
+            "--health-interval",
+            "2s",
+            "--health-start-period",
+            "120s",
+            "--health-start-interval",
+            "1s",
+            POLARIS_IMAGE,
+        ],
+    );
+    p.wait_healthy(&pl);
+    let (code, out) = p.doctor();
+    assert_eq!(code, 1, "{out}");
+    for line in [
+        "ok   health [",
+        "ok   credentials [",
+        "FAIL persistence [",
+        "FAIL telemetry [",
+        "warn storage-types [",
+    ] {
+        assert!(out.contains(line), "missing {line:?} in\n{out}");
+    }
+}
+
+#[test]
+#[ignore = "needs Docker; run with cargo test -- --ignored"]
+fn one_shot_jobs_pass_only_with_exit_code_zero() {
+    for (command, want_code, want_line) in
+        [("true", 0, "ok   health ["), ("false", 1, "FAIL health [")]
+    {
+        let p = Project::new(command);
+        let job = p.run(
+            "job",
+            &[
+                "--network",
+                "none",
+                "--label",
+                "morrow-glow.role=job",
+                "--entrypoint",
+                command,
+                PG_IMAGE,
+            ],
+        );
+        assert_eq!(p.wait_exited(&job), want_code.to_string());
+        let (code, out) = p.doctor();
+        assert_eq!(code, want_code, "{out}");
+        assert!(out.contains(want_line), "missing {want_line:?} in\n{out}");
+        // The PostgreSQL server checks do not apply to a job of that image.
+        assert!(!out.contains("password-required"), "{out}");
+    }
 }
