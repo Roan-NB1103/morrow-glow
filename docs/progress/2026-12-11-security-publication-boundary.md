@@ -1,6 +1,6 @@
 # 2026-12-11 — What the public repository does not publish (`SECURITY.md`)
 
-- **PR:** (draft) branch `claude/m1-security-publication-boundary`, from `main` (12aae6e). Independent of #26.
+- **PR:** [#27](https://github.com/Roan-NB1103/morrow-glow/pull/27) (draft), branch `claude/m1-security-publication-boundary`, from `main` (12aae6e). Independent of #26.
 - **Origin:** founder request of 2026-12-11. The founder asked for the agent's security view on putting design information in the public repository, then asked for a `SECURITY.md` addition, reviewed from an attacker's point of view. Not a roadmap deliverable.
 
 ## Acceptance test
