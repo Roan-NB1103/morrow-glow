@@ -15,3 +15,12 @@ Offline and online checks pass (15 licenses confirmed upstream, 4 manual). Negat
 
 - Move `license-watch.yml` into `.github/workflows/` on the PR branch; optionally make it a required check.
 - Review and accept PR #8.
+
+## Review 2026-12-11
+
+Founder-requested re-review after #4, #7, #10 and #11 were merged (`main` merged into this branch):
+
+- **Would have failed after merging:** with this PR and the W2 spike (#12) both on `main`, the offline check failed, because the spike pins Apache Polaris 1.9.1 by digest and the inventory listed Polaris only as an unpinned `latest` candidate. Polaris is now `proposed` with the spike's digest; the license label was checked on that digest.
+- **Stale status:** PostgreSQL and the Rust toolchain are now `pinned` (on `main` since #7 and #4); notes no longer say "arrives with PR #7"; the secrets entry no longer says `init` was planned for W2.
+- **Check tightened:** an `image:` in a tracked YAML file without a digest now fails (before, an unpinned image escaped both the inventory and the pinning rule), and a `pinned` entry fails if any file it names is missing (before, only if all were missing).
+- Evidence: offline check exit 0 on this branch and on `main` + #8 + #12 (one warning: set Polaris to `pinned` once #12 is merged); online license watch exit 0 (24 entries, 4 manual); negative tests for both new rules fail as expected.

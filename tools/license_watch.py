@@ -6,7 +6,8 @@ Default (offline, no network):
   * every Core concern of the GRAND_DESIGN.md §2 component matrix is covered;
   * every pin found in the repository (image digests in YAML files, hashed CI
     requirements, the Rust toolchain) is listed, and every listed pin appears
-    in the files the entry names.
+    in the files the entry names;
+  * every image reference in a YAML file is pinned by digest.
 
 --online (license watch): fetch the license that PyPI, crates.io, npm or an
 image label reports for each recorded version and compare it with the
@@ -59,6 +60,8 @@ WATCH_KEYS = {
 }
 SPDX_EXPR = re.compile(r"^[A-Za-z0-9.+-]+( (AND|OR|WITH) [A-Za-z0-9.+-]+)*$")
 DIGEST = re.compile(r"@(sha256:[0-9a-f]{64})")
+# A Compose/Kubernetes image reference; every one must carry a digest.
+IMAGE_LINE = re.compile(r"^\s*-?\s*image:\s*['\"]?([^\s'\"#]+)", re.M)
 EXACT_VERSION = re.compile(r"^\d+(\.\d+)*$")
 MANUAL_MAX_AGE_DAYS = 180
 
@@ -185,7 +188,11 @@ def check_pins(components: list[dict], report: Report) -> None:
         if not path.is_file():
             continue
         if path.suffix in (".yml", ".yaml"):
-            for digest in DIGEST.findall(path.read_text(encoding="utf-8", errors="replace")):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for ref in IMAGE_LINE.findall(text):
+                if not DIGEST.search(ref):
+                    report.error(f"{rel}: image '{ref}' is not pinned by digest")
+            for digest in DIGEST.findall(text):
                 found += 1
                 if digest not in pins:
                     report.error(f"{rel}: image digest {digest[:19]}… is not in the inventory")
@@ -208,12 +215,13 @@ def check_pins(components: list[dict], report: Report) -> None:
         for rel in existing:
             if pin not in (ROOT / rel).read_text(encoding="utf-8", errors="replace"):
                 report.error(f"{c['name']}: pin not found in {rel}")
-        if c["status"] == "pinned" and not existing:
-            report.error(f"{c['name']}: status pinned but none of {c['pinned_in']} exists")
+        if c["status"] == "pinned" and missing:
+            report.error(f"{c['name']}: status pinned but {', '.join(missing)} does not exist")
         if c["status"] == "proposed" and not missing:
             report.warn(f"{c['name']}: all pinned_in files now exist; set status to pinned")
-        for rel in missing:
-            print(f"note  {c['name']}: {rel} is not on this branch (status {c['status']})")
+        if c["status"] != "pinned":
+            for rel in missing:
+                print(f"note  {c['name']}: {rel} is not on this branch (status {c['status']})")
 
 
 # --- online license watch ---------------------------------------------------------------------

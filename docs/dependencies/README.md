@@ -15,7 +15,8 @@ Offline (no network; also a pre-commit hook):
 
 - every entry has the required fields with allowed values and an SPDX license expression;
 - every Core concern of the `GRAND_DESIGN.md` §2 matrix has an entry;
-- every image digest in a tracked YAML file, every hashed requirement in `.github/requirements-ci.txt` and the Rust toolchain in `rust-toolchain.toml` is in the inventory, and every listed pin appears in the files the entry names.
+- every image digest in a tracked YAML file, every hashed requirement in `.github/requirements-ci.txt` and the Rust toolchain in `rust-toolchain.toml` is in the inventory, and every listed pin appears in the files the entry names (for `pinned`, every named file must exist);
+- every `image:` reference in a tracked YAML file is pinned by digest.
 
 Online (license watch): for each entry the check asks the source named in `watch` for the license of the recorded version and compares it with `license`.
 
@@ -36,3 +37,5 @@ A difference at the recorded version fails the check (exit 1). A different licen
 3. For `manual` entries, re-read the source page and update `license_checked`.
 
 Verified 2026-12-10: both checks pass on this branch; a changed recorded license, a removed entry, a changed pin and an invalid status each fail; an unknown package exits 2.
+
+Re-verified 2026-12-11 after #4, #7, #10 and #11 were merged: both checks pass on this branch with `main` merged in, and the offline check passes on `main` with this branch and the W2 spike (#12) together; an image without a digest and a `pinned` entry naming a missing file each fail.
