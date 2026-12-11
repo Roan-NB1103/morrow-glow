@@ -129,7 +129,7 @@ Then, as `mg_reader`, it checks that:
 
 It also prints, per table, the number of data files in the bucket that no snapshot references: files written by the appends that the crashes stopped before their commit.
 
-It also checks that no secret value appears in any output or in the stack's logs. With root, `tcpdump` and `nsenter`, it captures the ingest container's outbound packets. A control connection to 192.0.2.1 must show up, and there must be no other lookup or connection. Last run 2026-12-11: 0 failures; DNS lookups only of `polaris` and `rustfs`.
+It also checks that no secret value appears in any output or in the stack's logs. With root, `tcpdump` and `nsenter`, it captures the ingest container's outbound packets. A control connection to 192.0.2.1 must show up, and there must be no other lookup or connection. Last run 2026-12-11: 0 failures (88 checks); DNS lookups only of `polaris`, `rustfs` and the test proxy `catalog-gate`; 7 data files left by the stopped appends, one per table.
 
 ## Known limitations
 

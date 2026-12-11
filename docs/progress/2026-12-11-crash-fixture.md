@@ -16,7 +16,12 @@ A real load is killed (SIGKILL) in the middle, in two places, and the next `sync
 
 ## Result
 
-RESULT_PLACEHOLDER
+All five hold on linux/amd64:
+
+- `demo/ingestion/tests/integration.sh` with the fix: 88 checks, 0 failures. In both crashes, exactly two table appends were applied before the kill, and `status` reported no conflict. The capture saw DNS lookups only of `polaris`, `rustfs` and the test proxy `catalog-gate`, and the control connection to 192.0.2.1.
+- The same test before the fix: 3 failures, all for `raw_customers` (see "Finding and fix").
+- 7 data files in the bucket were referenced by no snapshot after the run, one per table: the files of the appends that the crashes stopped before their commit.
+- 39 unit tests pass on Python 3.11.15, 3.12.13, 3.13.18 and 3.14.6. ruff, and mypy `--strict`, pass (the proxy included).
 
 ## Finding and fix
 
