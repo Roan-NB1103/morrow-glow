@@ -370,3 +370,19 @@ license_source = "PyPI license field"
 watch = { method = "pypi", package = "pre-commit" }
 redistribution = "not-distributed"
 notes = "Installed by each developer; not pinned in the repository. Its hooks are local and pinned above."
+
+[[component]]
+name = "Python base image (spikes)"
+concern = "Tooling"
+tier = "Tooling"
+kind = "container-image"
+status = "pinned"
+version = "3.13.18-slim"
+pin = "sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
+pinned_in = ["spikes/w4-duckdb-sandbox/compose.sandbox.yaml"]
+license = "PSF-2.0"
+license_checked = 2026-12-11
+license_source = "Docker official image python:3.13-slim (Debian 13); Python is PSF-2.0, the Debian packages in the image carry their own licenses; the image has no license label"
+watch = { method = "manual", url = "https://hub.docker.com/_/python" }
+redistribution = "not-distributed"
+notes = "Runs the W4 DuckDB sandbox spike clients; packages and extensions are mounted read-only, nothing is built on top of the image. The same digest is proposed for the W3 writer spike in #17; the two entries become one when both are on main."

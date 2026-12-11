@@ -1,0 +1,67 @@
+# Clients for the W4 DuckDB sandbox spike, added to the Playground stack
+# (deployments/compose/compose.yaml) as a second Compose file by run.sh.
+# Throwaway experiment, not product configuration.
+#
+# Both clients run on the stack's internal network only: they reach Polaris and
+# RustFS by service name and have no route to the internet. DuckDB and its
+# extensions are fetched on the host by run.sh (hashes and checksums verified)
+# and mounted read-only, so nothing is downloaded at run time.
+#
+# - seed:    writes a few synthetic rows into demo.events as mg_writer.
+# - sandbox: the query session under test, as mg_reader. It never receives the
+#            writer's secret.
+# Both use the RustFS root key for data files: the Playground has no read-only
+# storage identity yet (threat model TM-E6). The spike measures what that means.
+x-client: &client
+  # Python 3.13.18 on Debian, index digest checked 2026-12-11 (same as the W3 spike).
+  image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+  profiles: [spike]
+  user: "10011:10011"
+  entrypoint: ["python", "-I", "/opt/spike/sandbox.py"]
+  volumes:
+    - ${SPIKE_DIR:?}/sandbox.py:/opt/spike/sandbox.py:ro
+    - ${SPIKE_SITE:?}:/opt/spike/site:ro
+    - ${SPIKE_EXTENSIONS:?}:/opt/spike/duckdb-extensions:ro
+  # No read_only root file system: Compose 5.7.1 cannot place secrets that come
+  # from environment variables into a read-only container ("`file` is the sole
+  # supported option"). DuckDB's local file access is switched off inside the
+  # session instead (sandbox.py), which is what the spike tests.
+  networks: [internal]
+  restart: "no"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  seed:
+    <<: *client
+    command: ["seed"]
+    secrets:
+      - source: polaris_writer_secret
+        uid: "10011"
+        gid: "10011"
+        mode: 0400
+      - source: rustfs_access_key
+        uid: "10011"
+        gid: "10011"
+        mode: 0400
+      - source: rustfs_secret_key
+        uid: "10011"
+        gid: "10011"
+        mode: 0400
+
+  sandbox:
+    <<: *client
+    command: ["check"]
+    secrets:
+      - source: polaris_reader_secret
+        uid: "10011"
+        gid: "10011"
+        mode: 0400
+      - source: rustfs_access_key
+        uid: "10011"
+        gid: "10011"
+        mode: 0400
+      - source: rustfs_secret_key
+        uid: "10011"
+        gid: "10011"
+        mode: 0400
