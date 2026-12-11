@@ -11,7 +11,9 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 image=${EGRESS_HOLDER_IMAGE:-postgres:18.7-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58}
 out=$(mktemp)
-trap 'rm -f "$out"' EXIT INT TERM
+trap 'rm -f "$out"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 failed=0
 
 check() {  # check DESCRIPTION COMMAND...

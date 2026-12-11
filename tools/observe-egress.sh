@@ -48,7 +48,10 @@ cleanup() {
   docker network rm "$id-net" >/dev/null 2>&1
   rm -rf "$work"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+# A handled signal would otherwise resume the script after cleanup.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 die() { echo "error: $*" >&2; exit 2; }  # exit 1 is reserved for "something observed"
 
 docker network create "$id-net" >/dev/null || die "cannot create network $id-net"
