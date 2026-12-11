@@ -1,6 +1,6 @@
 # 2026-12-11 — Registry ID schema (M1 / W4)
 
-- **PR:** draft, branch `claude/m1-registry-ids`, from `main`. It is independent of #17, #18 and #19. ADR number 0006 is taken by #17.
+- **PR:** [#20](https://github.com/Roan-NB1103/morrow-glow/pull/20) (draft), branch `claude/m1-registry-ids`, from `main`. It is independent of #17, #18 and #19. ADR number 0006 is taken by #17.
 - **Milestone:** M1, roadmap W4 deliverable "registry ID schema". M1 is approved (`docs/status.md` on `main`).
 - **Skipped for now:** the first W4 deliverable, "DuckDB query integration with sandbox settings". How DuckDB attaches to the catalog is part of D003 (ADR-0006, #17), which waits on the founder.
 
