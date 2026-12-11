@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-11
 - Deciders: founder
-- Related: founder review of 2026-12-11; TM-C8 (data loss on a single device), TM-C9 (compromised user device); ADR-0007 (registry IDs minted once); D006 (Open Ontologies persistence, W8); D007 (authentication: the founder decided on 2026-12-11 that a central Team mode is a must for v1.0.0, ADR-0011 in #29); roadmap W15 "backup/restore smoke"
+- Related: founder review of 2026-12-11; TM-C8 (data loss on a single device), TM-C9 (compromised user device); ADR-0007 (registry IDs minted once); D006 (Open Ontologies persistence, W8); D007 (authentication: the founder decided on 2026-12-11 that a central Team mode is a must for v1.0.0; ADR-0011, accepted on 2026-12-11 by merging #29); roadmap W15 "backup/restore smoke"
 
 ## Context
 

@@ -40,7 +40,7 @@ The agent reviewed this PR again while the founder was away and found a gap in r
 
 - **The gap.** A restore on another device would come with a new secrets file. The Polaris root secret, however, is fixed in the catalog at the first start, and the bootstrap job needs it on every start (Compose README, "Known limitations"; `lakehouse/bootstrap.sh` gets a root token first). A restored catalog would lock the bootstrap job out.
 - **The fix.** Rule 2 now puts the secrets file into the encrypted archive, and the validation plan gains a restore into a new project without a secrets file. This is one more reason for rule 4: the archive then holds credentials.
-- **Also updated:** the D007 references, which now reflect the founder's decision of 2026-12-11 (Team mode is a v1.0.0 must).
+- **Also updated:** the D007 references, which now reflect the founder's decision of 2026-12-11 (Team mode is a v1.0.0 must). After #29 was merged, the Related line says that ADR-0011 is accepted.
 
 ## Waiting on the founder
 
