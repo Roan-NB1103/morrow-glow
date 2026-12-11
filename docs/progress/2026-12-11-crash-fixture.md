@@ -1,7 +1,7 @@
 # W5: idempotency and failure fixture (crash tests for the Bronze ingestion)
 
 - Date: 2026-12-11
-- PR: draft, stacked on [#37](https://github.com/Roan-NB1103/morrow-glow/pull/37) (incremental load), because it tests `sync` and `status` from that PR (link added when the PR is open)
+- PR: [#38](https://github.com/Roan-NB1103/morrow-glow/pull/38) (draft), stacked on [#37](https://github.com/Roan-NB1103/morrow-glow/pull/37) (incremental load), because it tests `sync` and `status` from that PR
 - Milestone: M2 (approved), roadmap W5, fifth and last deliverable
 
 ## Acceptance test
