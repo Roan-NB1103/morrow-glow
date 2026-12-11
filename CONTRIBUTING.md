@@ -25,7 +25,7 @@ There is no promised response time.
 
   **Exemption:** commits by the repository owner, and by AI coding agents working under the owner's supervision (marked with a `Co-Authored-By` trailer), do not need a sign-off. The owner holds the rights to that work and takes responsibility for it by reviewing and accepting the pull request. Agents never add `Signed-off-by` on anyone's behalf. All other contributors must sign off.
 - **Small, focused changes** with documentation updated where behavior changes.
-- **CI must pass.** Run the same checks locally with `pre-commit run --all-files` (requires Docker for the secret-scanning and workflow-lint hooks).
+- **CI must pass.** Run the same checks locally with `pre-commit run --all-files` (requires Docker for the secret-scanning and workflow-lint hooks). For Rust changes also run `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked`; `rust-toolchain.toml` makes rustup use the pinned toolchain.
 
 ## AI-assisted contributions
 
