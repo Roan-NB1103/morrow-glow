@@ -2,6 +2,8 @@
 # Run ingest.py in a container on the Playground's internal network, as the
 # least-privilege catalog principal mg_writer (compose.ingest.yaml).
 # Usage: demo/ingestion/scripts/ingest.sh batches
+#        demo/ingestion/scripts/ingest.sh sync
+#        demo/ingestion/scripts/ingest.sh status
 #        demo/ingestion/scripts/ingest.sh load --batch YYYY-MM-DD
 # Environment: MG_LANDING_DIR (default data/local/landing) and MG_INGEST_SITE
 # (default data/local/ingest-site, from scripts/install-packages.sh).
