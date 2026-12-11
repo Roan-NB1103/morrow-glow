@@ -5,6 +5,7 @@ come from /run/secrets files, never from the environment or the command line.
 
 Modes:
   offline   the container has no route to the internet (no DNS for public names)
+  probe     one connection attempt to 192.0.2.1 (control for run.sh's capture)
   write     set up the bucket and catalog, then write and read tables with both
             candidates and check that each reads the other's tables (default)
   verify    after a restart of the stack: the tables and rows are still there
@@ -412,6 +413,12 @@ if mode == "offline":
     except OSError:
         resolved = False
     report("no route to the internet: extensions.duckdb.org does not resolve", not resolved)
+elif mode == "probe":
+    # Control for run.sh's capture: one deliberate attempt to a documentation address.
+    try:
+        socket.create_connection(("192.0.2.1", 9), timeout=1).close()
+    except OSError:
+        pass
 elif mode == "write":
     setup()
     pyiceberg_writes()
@@ -423,5 +430,5 @@ elif mode == "verify":
 elif mode == "licenses":
     licenses()
 else:
-    raise SystemExit(f"usage: writer.py [write|verify|licenses], got {mode}")
+    raise SystemExit(f"usage: writer.py [offline|probe|write|verify|licenses], got {mode}")
 sys.exit(1 if failures else 0)

@@ -3,7 +3,7 @@
 # write and read Iceberg tables through the Playground's Polaris on RustFS.
 # Usage: spikes/w3-iceberg-writer/run.sh
 # Needs docker with compose, curl, gzip, sha256sum and uv on the host; root, tcpdump
-# and nsenter for the optional DNS observation. Starts the Playground stack in a
+# and nsenter for the optional observation of outbound connections. Starts the Playground stack in a
 # throwaway Compose project with generated credentials and removes it, its volumes
 # and the credentials at the end. Exit 0 only if every check passes.
 set -eu
@@ -29,6 +29,7 @@ dc() { "$compose_dir/scripts/compose.sh" --progress quiet -f "$dir/compose.write
 cleanup() {
   [ -n "$tcpdump_pid" ] && kill "$tcpdump_pid" 2>/dev/null
   docker rm -f -v "$writer" >/dev/null 2>&1 || true
+  docker network rm "$project-egress" >/dev/null 2>&1 || true
   dc down -v --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$work"
 }
@@ -109,18 +110,27 @@ else
   exit 1
 fi
 
-# 3. The writer container on the internal network. It idles until the DNS capture
+# 3. The writer container on the internal network. It idles until the capture
 #    runs, then the checks run in it with docker exec.
 dc run -d --no-deps --name "$writer" --entrypoint sleep writer infinity >/dev/null
 run_writer() { docker exec "$writer" python -I /opt/spike/writer.py "$@"; }
 run_writer offline || failures=$((failures + 1))
 
+# Outbound observation. On the internal network a connection to an outside address
+# fails before any packet leaves, so the capture could not see it. For the
+# observation the writer also gets a network with a route out, and every packet
+# that is not between the writer and the stack is captured.
 observe=no
 if [ "$(id -u)" = 0 ] && command -v tcpdump >/dev/null && command -v nsenter >/dev/null; then
+  docker network create "$project-egress" >/dev/null
+  # The writer starts on the internal network; without a gateway priority the
+  # new network would not become its default route.
+  docker network connect --gw-priority 1 "$project-egress" "$writer"
+  subnet=$(docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' "${project}_internal")
   pid=$(docker inspect -f '{{.State.Pid}}' "$writer")
-  # Docker's embedded resolver (127.0.0.11) is reached through a NAT-ed port, so
-  # its queries are captured by address; other resolvers by port 53.
-  nsenter -t "$pid" -n tcpdump -i any -n -U -w "$work/dns.pcap" '(udp and dst host 127.0.0.11) or dst port 53' \
+  # --immediate-mode: packets are handed over at once, not held in the capture
+  # buffer, so none are lost when the capture is stopped.
+  nsenter -t "$pid" -n tcpdump -i any -n -U --immediate-mode -w "$work/out.pcap" "not (src net $subnet and dst net $subnet)" \
     >"$work/tcpdump.log" 2>&1 &
   tcpdump_pid=$!
   # Wait until the capture is ready.
@@ -133,29 +143,42 @@ if [ "$(id -u)" = 0 ] && command -v tcpdump >/dev/null && command -v nsenter >/d
 fi
 
 run_writer write | tee "$work/writer.out"
+# Positive control for the capture: a deliberate connection attempt to 192.0.2.1
+# (TEST-NET-1, RFC 5737), which must show up below.
+[ "$observe" = yes ] && run_writer probe
 [ "$(grep -c '^not ok' "$work/writer.out")" -eq 0 ] || failures=$((failures + $(grep -c '^not ok' "$work/writer.out")))
 
 if [ "$observe" = yes ]; then
-  kill "$tcpdump_pid" 2>/dev/null || true
+  sleep 1
+  kill -INT "$tcpdump_pid" 2>/dev/null || true
   wait "$tcpdump_pid" 2>/dev/null || true
   tcpdump_pid=
-  # Names looked up (any query type), without the trailing dot.
+  # Names looked up (any query type), without the trailing dot. Docker's embedded
+  # resolver (127.0.0.11) is reached through a NAT-ed port, so its packets are
+  # decoded as DNS explicitly.
   {
-    tcpdump -n -r "$work/dns.pcap" -T domain 'udp and dst host 127.0.0.11' 2>/dev/null
-    tcpdump -n -r "$work/dns.pcap" 'dst port 53 and not dst host 127.0.0.11' 2>/dev/null
+    tcpdump -n -r "$work/out.pcap" -T domain 'udp and dst host 127.0.0.11' 2>/dev/null
+    tcpdump -n -r "$work/out.pcap" 'dst port 53 and not dst host 127.0.0.11' 2>/dev/null
   } | sed -n 's/.* [0-9]*[+%]* [A-Z][A-Z0-9]*? \([^ ]*\)\. .*/\1/p' | sort -u >"$work/names.txt"
-  echo "# DNS names looked up while writing: $(tr '\n' ' ' <"$work/names.txt")"
-  # The writers must have been seen looking up the two services; otherwise the
-  # capture saw nothing and "no other names" would mean nothing.
-  if grep -qx polaris "$work/names.txt" && grep -qx rustfs "$work/names.txt"; then
-    ok "DNS capture saw the lookups of polaris and rustfs"
+  # Destinations of outbound attempts (TCP SYN or UDP) other than loopback.
+  tcpdump -n -r "$work/out.pcap" 'tcp[tcpflags] & tcp-syn != 0 and tcp[tcpflags] & tcp-ack == 0 or udp' 2>/dev/null |
+    awk '{ for (i = 1; i <= NF; i++) if ($i == ">") { d = $(i + 1); sub(/:$/, "", d); sub(/\.[0-9]+$/, "", d); if (d !~ /^127\./) print d } }' |
+    sort -u >"$work/destinations.txt"
+  echo "# DNS names looked up: $(tr '\n' ' ' <"$work/names.txt")"
+  echo "# outbound destinations outside the stack: $(tr '\n' ' ' <"$work/destinations.txt")"
+  # The capture must have seen the lookups of the two services and the control
+  # connection; otherwise "nothing else" would mean nothing.
+  if grep -qx polaris "$work/names.txt" && grep -qx rustfs "$work/names.txt" && grep -qx 192.0.2.1 "$work/destinations.txt"; then
+    ok "capture saw the lookups of polaris and rustfs and the control connection to 192.0.2.1"
   else
-    not_ok "DNS capture saw the lookups of polaris and rustfs"
+    not_ok "capture saw the lookups of polaris and rustfs and the control connection to 192.0.2.1"
   fi
   others=$(grep -vx 'polaris\|rustfs' "$work/names.txt" | tr '\n' ' ' || true)
   if [ -z "$others" ]; then ok "writers looked up no other names"; else not_ok "writers looked up other names: $others"; fi
+  others=$(grep -vx '192\.0\.2\.1' "$work/destinations.txt" | tr '\n' ' ' || true)
+  if [ -z "$others" ]; then ok "writers made no other outbound connection attempts"; else not_ok "writers tried to reach: $others"; fi
 else
-  echo "# DNS observation skipped (needs root, tcpdump and nsenter)"
+  echo "# outbound observation skipped (needs root, tcpdump and nsenter)"
 fi
 
 # 4. No secret value in the writer's output or the stack's logs.
