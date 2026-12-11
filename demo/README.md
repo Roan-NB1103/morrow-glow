@@ -5,7 +5,7 @@ This directory will hold the demo's pipeline definitions, laid out as in [ADR-00
 | Path | Contents | State |
 |---|---|---|
 | [`generator/`](generator/) | Deterministic synthetic retail data generator: daily batches as JSON Lines, with manifests and ground truth | Implemented; 37 unit tests pass locally; CI workflow staged |
-| [`ingestion/`](ingestion/) | Bronze ingestion: dlt with PyIceberg appends each checked batch to Iceberg tables through Polaris | Implemented; 27 unit tests and the end-to-end test pass locally. Incremental load **planned (W5)**; declarative dlt source configuration for the GUI **planned** |
+| [`ingestion/`](ingestion/) | Bronze ingestion: dlt with PyIceberg appends each checked batch to Iceberg tables through Polaris | Implemented, with incremental load (`sync` loads each batch file once; `status` reports what Bronze holds); 38 unit tests and the end-to-end test pass locally. Fixture for a load interrupted mid-run **planned (W5)**; declarative dlt source configuration for the GUI **planned** |
 | `dbt/` | dbt project: Silver and Gold models | **Planned (W6)** |
 | `dagster/` | Dagster definitions from Components (`defs.yaml`) | **Planned (W7)** |
 | `pipeline.yaml` | Platform file with the layout's schema version | **Planned** |

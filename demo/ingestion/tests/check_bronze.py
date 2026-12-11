@@ -108,6 +108,17 @@ def main() -> int:
         types = {f.name: str(f.field_type) for f in iceberg.schema().fields if not f.name.startswith(("_mg_", "_dlt_"))}
         guessed = {k: v for k, v in types.items() if v not in SOURCE_TYPES}
         report(not guessed, f"{name}: source columns are string or long, no guessed types {guessed or ''}")
+
+        if table == "orders":
+            # Late arrivals: orders whose first ("placed") row reached a later batch
+            # than the day they were placed. A load that tracked a cursor on
+            # updated_at would have missed them; the batch-file ledger does not.
+            late = {r["order_id"] for r in rows if r["status"] == "placed" and r["_mg_batch_date"] > r["ordered_at"][:10]}
+            expected = last["truth_through_batch"]["orders"]["late_arrivals"]
+            report(
+                len(late) == expected and expected > 0,
+                f"{name}: {len(late)} late-arriving orders, ground truth {expected}",
+            )
     return 1 if failures else 0
 
 
