@@ -1,0 +1,33 @@
+# Throwaway spike for ADR-0011 (Team mode sign-in through an external identity
+# provider). Not product code and not part of the repository workspace: the
+# empty [workspace] table below keeps it out of the root Cargo.lock, clippy
+# and test runs.
+[package]
+name = "w10-oidc-mock"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+license = "Apache-2.0"
+
+[workspace]
+
+[dependencies]
+# Candidate under evaluation (ADR-0011, "Upstream verification"). Default
+# features are off: they pull in reqwest; the spike uses an in-process client.
+openidconnect = { version = "=4.1.0", default-features = false }
+# Already in openidconnect's dependency tree; used directly by the mock
+# identity provider and the reference checks.
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+http = "1"
+rand = "0.8.5"
+rsa = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+url = "2"
+
+# RSA key generation is slow without optimization.
+[profile.dev.package."*"]
+opt-level = 2

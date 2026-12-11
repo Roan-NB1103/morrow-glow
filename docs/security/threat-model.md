@@ -156,6 +156,8 @@ D007 stays **OPEN** in `AGENTS.md`; merging this document does not decide it. Co
 
 Recommended decision for the founder: **L2 for the Playground, E1 for any exposed profile; v0.1.0 supports only L2.** Latest point to decide: before the W10 auth boundary deliverable.
 
+**Founder decision of 2026-12-11:** sign-in through an external identity provider (E1, "Team mode") is a must requirement for v1.0.0 and is not required for v0.1.0. The design of Team mode is proposed in [ADR-0011](../adr/0011-authentication-delegation.md); D007 stays open in `AGENTS.md` until the founder records it there.
+
 ## Accepted risks (Phase P)
 
 | Risk | Reason | Revisit |
