@@ -52,6 +52,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import tomllib
 from collections import Counter
 from collections.abc import Iterator, Sequence
@@ -390,6 +391,12 @@ def run_dlt(config: dict[str, dict[str, Any]], props: dict[str, str], date: str,
 
     dlt commits each table's rows of one run as one Iceberg append, so a table
     holds either all of the batch's rows for it or none (README.md, "Incremental load").
+
+    Each run gets a new, empty dlt working directory. If dlt finds a load package
+    that an interrupted run left in its working directory, it loads that package
+    instead of the new data, and the package can hold an append that the catalog
+    has already applied: it would be appended twice. What Bronze holds is read from
+    Bronze (read_ledger); nothing of an earlier run is reused.
     """
     dlt = import_dlt()
     from dlt.common.configuration.specs import AwsCredentials
@@ -425,14 +432,16 @@ def run_dlt(config: dict[str, dict[str, Any]], props: dict[str, str], date: str,
     for detection in list(src.schema.settings.get("detections", [])):
         src.schema.remove_type_detection(detection)
 
-    pipeline = dlt.pipeline(
-        pipeline_name=bronze["pipeline_name"],
-        destination=destination,
-        dataset_name=bronze["dataset"],
-    )
-    info = pipeline.run(src, loader_file_format="parquet")
-    info.raise_on_failed_jobs()
-    return [str(load_id) for load_id in info.loads_ids]
+    with tempfile.TemporaryDirectory(prefix="mg-dlt-") as pipelines_dir:
+        pipeline = dlt.pipeline(
+            pipeline_name=bronze["pipeline_name"],
+            pipelines_dir=pipelines_dir,
+            destination=destination,
+            dataset_name=bronze["dataset"],
+        )
+        info = pipeline.run(src, loader_file_format="parquet")
+        info.raise_on_failed_jobs()
+        return [str(load_id) for load_id in info.loads_ids]
 
 
 # --------------------------------------------------------------------------------------

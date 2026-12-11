@@ -19,6 +19,7 @@ import re
 import sys
 import tempfile
 import tomllib
+import types
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -629,6 +630,39 @@ class IncrementalLoad(unittest.TestCase):
         code, out, _ = self.cli("status")
         self.assertEqual(code, 1)
         self.assertEqual(json.loads(out)["unknown_source_files"], ["orders/2020-01-01.jsonl"])
+
+
+class DltWorkingDirectory(unittest.TestCase):
+    """run_dlt with dlt replaced: each run gets its own, new, empty dlt working directory."""
+
+    def test_each_run_gets_a_new_working_directory_that_is_removed(self) -> None:
+        seen: list[str] = []
+
+        def pipeline(**kwargs: Any) -> Any:
+            directory = kwargs["pipelines_dir"]
+            # A leftover of an earlier run would be found here; the directory must be new.
+            self.assertTrue(Path(directory).is_dir())
+            self.assertEqual(list(Path(directory).iterdir()), [])
+            seen.append(directory)
+            run = mock.MagicMock()
+            run.return_value.loads_ids = [f"load-{len(seen)}"]
+            return mock.MagicMock(run=run)
+
+        fake_dlt = mock.MagicMock(secrets={}, config={})
+        fake_dlt.pipeline.side_effect = pipeline
+        fake_dlt.source.side_effect = lambda **_: lambda _fn: lambda: types.SimpleNamespace(schema=mock.MagicMock(settings={}))
+        specs = types.ModuleType("dlt.common.configuration.specs")
+        specs.AwsCredentials = mock.MagicMock()  # type: ignore[attr-defined]
+        modules = {name: types.ModuleType(name) for name in ("dlt", "dlt.common", "dlt.common.configuration")}
+        modules["dlt.common.configuration.specs"] = specs
+        config = ing.load_config(CONFIG)
+        props = {"s3.access-key-id": "x", "s3.secret-access-key": "x"}
+        with mock.patch.dict(sys.modules, modules), mock.patch.object(ing, "import_dlt", lambda: fake_dlt):
+            first = ing.run_dlt(config, props, "2026-01-01", [])
+            second = ing.run_dlt(config, props, "2026-01-02", [])
+        self.assertEqual((first, second), (["load-1"], ["load-2"]))
+        self.assertEqual(len(set(seen)), 2)
+        self.assertFalse(any(Path(d).exists() for d in seen))
 
 
 if __name__ == "__main__":
