@@ -72,7 +72,7 @@ It needs the pinned Rust toolchain and, for the first build, access to crates.io
 | Case | Finding |
 |---|---|
 | `iat` one hour in the future | **Accepted by the library's default verifier.** The product sets an `iat` check (2 minutes skew, 10 minutes maximum age in the spike); then it is rejected. |
-| Unknown signing key | The library reports `NoMatchingKey` and leaves refreshing to the application. The product refreshes the JWKS once: a rotated key is then accepted, and a foreign key is still rejected. |
+| Unknown signing key | The library reports `NoMatchingKey` and leaves refreshing to the application. The product refreshes the JWKS once: a rotated key is then accepted, and a foreign key is still rejected. In this flow ID tokens arrive only over the back channel from the token endpoint, but the product should still limit how often it refreshes. |
 | Nonce replay | The library only compares the nonce. Replay protection comes from the product's single-use login transaction. |
 | `azp` | Not checked by the library (see the comment in `verification/mod.rs`). Not needed while `aud` holds only this client, which the library enforces. |
 
