@@ -1,7 +1,7 @@
 # W5: dlt ingestion into Bronze Iceberg tables through Polaris
 
 - Date: 2026-12-11
-- PR: draft, stacked on [#34](https://github.com/Roan-NB1103/morrow-glow/pull/34) (it reads the generator's batches)
+- PR: [#35](https://github.com/Roan-NB1103/morrow-glow/pull/35) (draft), stacked on [#34](https://github.com/Roan-NB1103/morrow-glow/pull/34) (it reads the generator's batches)
 - Milestone: M2 (approved), roadmap W5, third deliverable
 
 ## Acceptance test
