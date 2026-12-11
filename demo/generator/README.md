@@ -118,8 +118,7 @@ The schema is not checked with a JSON Schema validator yet; that arrives with th
 
 ## Limitations
 
-- dlt ingestion, Bronze tables and the incremental load that use these batches are planned (W5), not implemented.
-- The data license (CC0-1.0) is a candidate until the founder confirms D005: see [`DATA-LICENSE.md`](DATA-LICENSE.md).
+- The Bronze ingestion of these batches is in [`../ingestion/`](../ingestion/). The incremental load is planned (W5), not implemented.
 - Planned for later deliverables, not built yet:
   - records with prompt-injection text for the MCP exfiltration fixture (W11);
   - a bring-your-own-data path (W13).

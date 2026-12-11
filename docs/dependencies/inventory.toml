@@ -4,7 +4,7 @@
 # status:  pinned    = referenced by an exact version and digest/hash in this repository
 #          proposed  = pinned in an open pull request (pinned_in files not on this branch yet)
 #          candidate = named by GRAND_DESIGN.md §2, not integrated; version is the one checked
-#          project   = this repository's own code (Apache-2.0); listed so every Core concern is covered
+#          project   = this repository's own code (Apache-2.0) or data (license as listed); listed so every Core concern is covered
 # license: SPDX expression as last seen upstream for `version`. A different value on upgrade
 #          blocks the upgrade until the founder reviews it (AGENTS.md escalation trigger).
 
@@ -303,11 +303,11 @@ name = "Demo data"
 concern = "Demo data"
 tier = "Core"
 kind = "data"
-status = "candidate"
+status = "project"
 version = "generator version 1 (demo/generator/generate.py, W5)"
 license = "CC0-1.0"
-license_checked = 2026-12-10
-license_source = "D005: self-generated synthetic data; CC0-1.0 is the candidate data license, waiting for the founder's confirmation (demo/generator/DATA-LICENSE.md)"
+license_checked = 2026-12-11
+license_source = "D005: self-generated synthetic data; CC0-1.0 confirmed by the founder on 2026-12-11 (demo/generator/DATA-LICENSE.md)"
 redistribution = "project"
 notes = "No third-party or real data. The generator is project code (Apache-2.0, standard library only); this entry covers the data it writes."
 
