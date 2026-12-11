@@ -52,7 +52,7 @@ report() {
     elif [ "$state" = running ] && [ "$health" = healthy ]; then
       ok=0
     fi
-    printf '%-18s %-10s %s\n' "$s" "$state" "$health"
+    printf '%-20s %-10s %s\n' "$s" "$state" "$health"
     [ "$ok" -eq 0 ] || all_ok=1
   done
   return "$all_ok"

@@ -1,0 +1,20 @@
+{
+  "schema": {
+    "type": "struct",
+    "schema-id": 0,
+    "identifier-field-ids": [1],
+    "fields": [
+      { "id": 1, "name": "event_id", "type": "long", "required": true, "doc": "Unique event number" },
+      { "id": 2, "name": "occurred_at", "type": "timestamptz", "required": true, "doc": "When the event happened (UTC)" },
+      { "id": 3, "name": "kind", "type": "string", "required": false, "doc": "Event type" }
+    ]
+  },
+  "partition-spec": {
+    "spec-id": 0,
+    "fields": [{ "source-id": 2, "field-id": 1000, "name": "occurred_day", "transform": "day" }]
+  },
+  "properties": {
+    "format-version": "2",
+    "comment": "Synthetic demo table of the local lakehouse slice (M1); holds no real data"
+  }
+}

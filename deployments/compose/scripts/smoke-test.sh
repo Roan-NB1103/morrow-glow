@@ -78,7 +78,7 @@ check "compose.sh refuses to run without a secrets file" sh -c "! COMPOSE_PROJEC
 
 # 3. Fail closed when a secret is unset.
 mkdir -p "$work/unset" "$work/empty"
-printf 'MG_POSTGRES_PASSWORD=unsetcaseonly0123456789\nMG_RUSTFS_ACCESS_KEY=unsetcase0123\nMG_POLARIS_DB_PASSWORD=unsetcase0123456789\nMG_POLARIS_ROOT_SECRET=unsetcase0123456789\n' >"$work/unset/compose.env"
+printf 'MG_POSTGRES_PASSWORD=unsetcaseonly0123456789\nMG_RUSTFS_ACCESS_KEY=unsetcase0123\nMG_POLARIS_DB_PASSWORD=unsetcase0123456789\nMG_POLARIS_ROOT_SECRET=unsetcase0123456789\nMG_POLARIS_WRITER_SECRET=unsetcase0123456789\nMG_POLARIS_READER_SECRET=unsetcase0123456789\n' >"$work/unset/compose.env"
 dc "$project-unset" "$work/unset" up -d --wait --wait-timeout 60 >"$work/unset.log" 2>&1
 rc=$?
 if [ "$rc" -ne 0 ] && grep -q 'MG_RUSTFS_SECRET_KEY' "$work/unset.log" && [ "$(running_count "$project-unset")" -eq 0 ]; then
@@ -88,7 +88,7 @@ else
 fi
 
 # 4. Fail closed when a secret is empty: no file is mounted and RustFS refuses to start.
-printf 'MG_POSTGRES_PASSWORD=emptycaseonly0123456789\nMG_RUSTFS_ACCESS_KEY=emptycase0123\nMG_RUSTFS_SECRET_KEY=\nMG_POLARIS_DB_PASSWORD=emptycase0123456789\nMG_POLARIS_ROOT_SECRET=emptycase0123456789\n' >"$work/empty/compose.env"
+printf 'MG_POSTGRES_PASSWORD=emptycaseonly0123456789\nMG_RUSTFS_ACCESS_KEY=emptycase0123\nMG_RUSTFS_SECRET_KEY=\nMG_POLARIS_DB_PASSWORD=emptycase0123456789\nMG_POLARIS_ROOT_SECRET=emptycase0123456789\nMG_POLARIS_WRITER_SECRET=emptycase0123456789\nMG_POLARIS_READER_SECRET=emptycase0123456789\n' >"$work/empty/compose.env"
 dc "$project-empty" "$work/empty" up -d --wait --wait-timeout 60 >"$work/empty.log" 2>&1
 rc=$?
 if [ "$rc" -ne 0 ] && dc "$project-empty" "$work/empty" logs rustfs 2>&1 | grep -q 'unreadable file'; then
@@ -111,7 +111,7 @@ chmod 600 "$work/upgrade/compose.env"
 MG_COMPOSE_SECRETS_DIR="$work/upgrade" "$scripts/init-secrets.sh" >/dev/null
 expect "init-secrets.sh adds missing values and keeps existing ones" \
   "$(grep -c '^MG_[A-Z_]*=..*$' "$work/upgrade/compose.env"):$(sed -n 's/^MG_RUSTFS_SECRET_KEY=//p' "$work/upgrade/compose.env"):$(grep -c '^MG_POLARIS_ROOT_SECRET=[A-Za-z0-9]\{40\}$' "$work/upgrade/compose.env")" \
-  5:keptkeptkeptkeptkept:1
+  7:keptkeptkeptkeptkept:1
 MG_COMPOSE_SECRETS_DIR="$work/good" "$scripts/init-secrets.sh" >/dev/null
 check "generated secrets file has mode 600" sh -c "[ \"\$(ls -l '$work/good/compose.env' | cut -c1-10)\" = '-rw-------' ]"
 if dc "$project" "$work/good" up -d --wait --wait-timeout 180 >"$work/up.log" 2>&1; then
@@ -125,7 +125,7 @@ fi
 pg=$(dc "$project" "$work/good" ps -q postgres)
 fs=$(dc "$project" "$work/good" ps -q rustfs)
 pl=$(dc "$project" "$work/good" ps -q polaris)
-jobs=$(dc "$project" "$work/good" ps -aq polaris-db-setup polaris-bootstrap)
+jobs=$(dc "$project" "$work/good" ps -aq polaris-db-setup polaris-bootstrap lakehouse-bootstrap)
 
 # 6. Network exposure.
 check "PostgreSQL has no published port" sh -c "[ -z \"\$(docker port $pg)\" ]"
@@ -177,7 +177,7 @@ expect "RustFS returns the stored object" "$body" smoke-payload
 
 # 9. Secret values do not leak into container metadata, logs or the rendered config.
 leaks=0
-for k in MG_POSTGRES_PASSWORD MG_RUSTFS_ACCESS_KEY MG_RUSTFS_SECRET_KEY MG_POLARIS_DB_PASSWORD MG_POLARIS_ROOT_SECRET; do
+for k in MG_POSTGRES_PASSWORD MG_RUSTFS_ACCESS_KEY MG_RUSTFS_SECRET_KEY MG_POLARIS_DB_PASSWORD MG_POLARIS_ROOT_SECRET MG_POLARIS_WRITER_SECRET MG_POLARIS_READER_SECRET; do
   v=$(sed -n "s/^$k=//p" "$work/good/compose.env")
   # shellcheck disable=SC2086 # $jobs holds container ids
   if [ -z "$v" ] || docker inspect "$pg" "$fs" "$pl" $jobs | grep -qF "$v" ||

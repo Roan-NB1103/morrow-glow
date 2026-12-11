@@ -1,5 +1,6 @@
 # Playground profile: PostgreSQL registry, RustFS object store and the Apache
-# Polaris Iceberg REST catalog, persisted in PostgreSQL.
+# Polaris Iceberg REST catalog, persisted in PostgreSQL, with a bootstrapped
+# catalog, principals and demo table (lakehouse-bootstrap).
 # Planned architecture: GRAND_DESIGN.md §3 "Local runtime rules", ADR-0002.
 # Start through scripts/compose.sh, which supplies the generated secrets file.
 # Rules for this file:
@@ -197,6 +198,50 @@ services:
       start_period: 120s
       start_interval: 1s
 
+  lakehouse-bootstrap:
+    # One-shot job: creates what is missing of the RustFS bucket "warehouse",
+    # the Polaris catalog "playground" (no credential vending), the principals
+    # mg_writer and mg_reader with least-privilege roles, and the tables in
+    # lakehouse/tables; fails on drift that widens access. lakehouse/bootstrap.sh
+    # has the details. Runs in the RustFS image for its curl 8 (S3 SigV4
+    # signing) and jq; it starts no RustFS server.
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    user: "10001:10001"
+    entrypoint: ["/bin/sh", "/opt/morrow-glow/bootstrap.sh"]
+    labels:
+      morrow-glow.role: job
+    secrets:
+      - source: rustfs_access_key
+        uid: "10001"
+        gid: "10001"
+        mode: 0400
+      - source: rustfs_secret_key
+        uid: "10001"
+        gid: "10001"
+        mode: 0400
+      - source: polaris_root_secret
+        uid: "10001"
+        gid: "10001"
+        mode: 0400
+      - source: polaris_writer_secret
+        uid: "10001"
+        gid: "10001"
+        mode: 0400
+      - source: polaris_reader_secret
+        uid: "10001"
+        gid: "10001"
+        mode: 0400
+    volumes:
+      - ./lakehouse/bootstrap.sh:/opt/morrow-glow/bootstrap.sh:ro
+      - ./lakehouse/tables:/opt/morrow-glow/tables:ro
+    networks: [internal]
+    depends_on:
+      polaris:
+        condition: service_healthy
+    restart: "no"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
 secrets:
   # Values come from the generated, git-ignored secrets/compose.env.
   # An unset variable stops start-up; an empty one leaves no file, and each
@@ -211,6 +256,11 @@ secrets:
     environment: MG_POLARIS_DB_PASSWORD
   polaris_root_secret:
     environment: MG_POLARIS_ROOT_SECRET
+  # Client secrets of the catalog principals mg_writer and mg_reader.
+  polaris_writer_secret:
+    environment: MG_POLARIS_WRITER_SECRET
+  polaris_reader_secret:
+    environment: MG_POLARIS_READER_SECRET
 
 networks:
   # No outbound access and no published ports.
