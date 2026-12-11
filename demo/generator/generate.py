@@ -61,7 +61,7 @@ from typing import Any
 GENERATOR_NAME = "morrow-glow synthetic retail generator"
 GENERATOR_VERSION = 1
 CONFIG_SCHEMA_VERSION = 1
-# D005 candidate data license; see DATA-LICENSE.md.
+# D005 data license, confirmed by the founder on 2026-12-11; see DATA-LICENSE.md.
 DATA_LICENSE = "CC0-1.0"
 DATA_LICENSE_URL = "https://creativecommons.org/publicdomain/zero/1.0/"
 

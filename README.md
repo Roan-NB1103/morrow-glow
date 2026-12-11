@@ -60,7 +60,7 @@ Please do not report vulnerabilities in public issues. See [`SECURITY.md`](SECUR
 ## License
 
 Source code: [Apache License 2.0](LICENSE). See [`NOTICE`](NOTICE).
-Demo data is licensed separately from the code. The candidate license for data written by the demo generator is CC0-1.0, waiting for the founder's confirmation (D005, [`demo/generator/DATA-LICENSE.md`](demo/generator/DATA-LICENSE.md)).
+Demo data is licensed separately from the code. Data written by the demo generator is licensed under CC0-1.0 (D005, [`demo/generator/DATA-LICENSE.md`](demo/generator/DATA-LICENSE.md)).
 
 ## Trademarks
 
