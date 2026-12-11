@@ -46,7 +46,14 @@ One file per agent PR in [`docs/progress/`](progress/), named `<YYYY-MM-DD>-<sho
 
 State of `main` at 12aae6e (2026-12-11). Solid boxes and lines exist on `main` and are tested; dashed ones are designed or planned and not built yet. The target architecture is in ADR-0001.
 
+The pictures are PNG files rendered from the Mermaid sources below them, so that they show everywhere, including the GitHub mobile app (which does not render Mermaid). After changing a source, save the block to a file and render it again: `npx -y @mermaid-js/mermaid-cli@11.17.1 -i <file> -o docs/architecture/<overview|core-concepts>.png -s 2 -b white`.
+
 ### Overall picture
+
+![Overall picture of the current architecture](architecture/overview.png)
+
+<details>
+<summary>Mermaid source of this picture</summary>
 
 ```mermaid
 flowchart TB
@@ -101,9 +108,16 @@ flowchart TB
   class COL,CP,UI,ELT,SEM planned
 ```
 
+</details>
+
 Repository checks (not in the diagram): pre-commit runs gitleaks, actionlint, zizmor, the dependency inventory check and the domain check (ADR-0009) on every commit. CI runs the hygiene workflow (`ci.yml`); the Rust, license-watch and integration workflows are staged for the founder to move.
 
 ### Core concepts
+
+![Core concepts of the current architecture](architecture/core-concepts.png)
+
+<details>
+<summary>Mermaid source of this picture</summary>
 
 ```mermaid
 flowchart TB
@@ -139,6 +153,8 @@ flowchart TB
   classDef planned stroke-dasharray: 5 5
   class EXE,ONT,MET,REG,CP,CLIENTS planned
 ```
+
+</details>
 
 Built today: the key and ID types and their tests (`crates/metadata-core`), the running catalog and storage, and the domain configuration. Not built: the registry, the collector and every other model; they are dashed.
 

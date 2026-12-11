@@ -29,7 +29,7 @@ Changes:
   - a Mermaid diagram of the overall picture;
   - a Mermaid diagram of the core concepts;
   - the project tree annotated with each part's development state.
-  Both diagrams render with `@mermaid-js/mermaid-cli` 11.17.1.
+  Both diagrams render with `@mermaid-js/mermaid-cli` 11.17.1. The founder could not see them: the PR diff shows Markdown as text, and the GitHub mobile app does not render Mermaid. The rendered pictures are therefore committed as `docs/architecture/overview.png` and `docs/architecture/core-concepts.png` and shown as images; the Mermaid sources stay below them in collapsed sections.
 
 ## Evidence
 
