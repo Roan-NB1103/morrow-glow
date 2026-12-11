@@ -1,0 +1,38 @@
+# Writer client for the W3 Iceberg writer spike, added to the Playground stack
+# (deployments/compose/compose.yaml) as a second Compose file by run.sh.
+# Throwaway experiment, not product configuration.
+#
+# The client runs on the stack's internal network: it reaches Polaris and RustFS
+# by service name and has no route to the internet. Its Python packages and DuckDB
+# extensions are fetched on the host by run.sh (hashes and checksums verified) and
+# mounted read-only, so nothing is downloaded at run time.
+services:
+  writer:
+    # Python 3.13.18 on Debian, index digest checked 2026-12-11.
+    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    profiles: [spike]
+    user: "10010:10010"
+    entrypoint: ["python", "-I", "/opt/spike/writer.py"]
+    environment:
+      SPIKE_CATALOG: ${SPIKE_CATALOG:?}
+    secrets:
+      - source: polaris_root_secret
+        uid: "10010"
+        gid: "10010"
+        mode: 0400
+      - source: rustfs_access_key
+        uid: "10010"
+        gid: "10010"
+        mode: 0400
+      - source: rustfs_secret_key
+        uid: "10010"
+        gid: "10010"
+        mode: 0400
+    volumes:
+      - ${SPIKE_DIR:?}/writer.py:/opt/spike/writer.py:ro
+      - ${SPIKE_SITE:?}:/opt/spike/site:ro
+      - ${SPIKE_EXTENSIONS:?}:/opt/spike/duckdb-extensions:ro
+    networks: [internal]
+    restart: "no"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

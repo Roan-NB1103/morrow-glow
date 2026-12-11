@@ -49,7 +49,7 @@ name = "Apache Polaris"
 concern = "Catalog"
 tier = "Core"
 kind = "container-image"
-status = "proposed"
+status = "pinned"
 version = "1.9.1"
 pin = "sha256:f2a9a03f4e6ef40045c629bbd0d83d404f638e5900759438f5f4b6711a93d61c"
 pinned_in = ["spikes/w2-iceberg-polaris-rustfs/compose.yaml", "deployments/compose/compose.yaml"]
@@ -58,14 +58,14 @@ license_checked = 2026-12-10
 license_source = "Image label org.opencontainers.image.licenses=Apache-2.0 on apache/polaris:1.9.1 (same digest as latest on 2026-12-10)"
 watch = { method = "oci-label", ref = "apache/polaris:1.9.1@sha256:f2a9a03f4e6ef40045c629bbd0d83d404f638e5900759438f5f4b6711a93d61c", label = "org.opencontainers.image.licenses" }
 redistribution = "reference-only"
-notes = "ASF top-level project. The image is built on Red Hat UBI (label com.redhat.license_terms: UBI EULA); referencing it is fine, redistributing a rebuilt image needs review. Pinned in the W2 spike (#12) and in the Playground (W3, draft PR #16); D002."
+notes = "ASF top-level project. The image is built on Red Hat UBI (label com.redhat.license_terms: UBI EULA); referencing it is fine, redistributing a rebuilt image needs review. Pinned in the W2 spike (#12) and in the Playground since #16 (merged 2026-12-11); D002."
 
 [[component]]
 name = "Apache Polaris admin tool"
 concern = "Catalog"
 tier = "Core"
 kind = "container-image"
-status = "proposed"
+status = "pinned"
 version = "1.9.1"
 pin = "sha256:813fddcd6e335e31e754d50fd47c3a3fb3e7fbbd20f015556a45990152c57e56"
 pinned_in = ["deployments/compose/compose.yaml"]
@@ -74,7 +74,7 @@ license_checked = 2026-12-11
 license_source = "Image label org.opencontainers.image.licenses=Apache-2.0 on apache/polaris-admin-tool:1.9.1 (multi-arch index; amd64 and arm64 manifests)"
 watch = { method = "oci-label", ref = "apache/polaris-admin-tool:1.9.1@sha256:813fddcd6e335e31e754d50fd47c3a3fb3e7fbbd20f015556a45990152c57e56", label = "org.opencontainers.image.licenses" }
 redistribution = "reference-only"
-notes = "Same project and release as the server. Runs once per start of the Playground to bootstrap the realm (draft PR #16). Built on Red Hat UBI (UBI EULA label), as the server image."
+notes = "Same project and release as the server. Runs once per start of the Playground to bootstrap the realm (#16, merged 2026-12-11). Built on Red Hat UBI (UBI EULA label), as the server image."
 
 [[component]]
 name = "PyIceberg"
@@ -88,7 +88,7 @@ license_checked = 2026-12-10
 license_source = "PyPI license_expression"
 watch = { method = "pypi", package = "pyiceberg" }
 redistribution = "not-distributed"
-notes = "One candidate Iceberg writer, pinned with hashes in the W2 spike (#12); the writer and catalog interaction are decided in W3 (D003). iceberg-rust (crate iceberg 0.11.0, Apache-2.0) is the Rust alternative."
+notes = "Pinned with hashes in the W2 (#12) and W3 writer spikes. ADR-0006 (Proposed, D003) makes it the reference Iceberg writer; dependency tree of 27 distributions under Apache-2.0, MIT, BSD, PSF-2.0 and MPL-2.0 (certifi), listed by spikes/w3-iceberg-writer/run.sh. iceberg-rust (crate iceberg 0.11.0, Apache-2.0) is not used as a writer."
 
 [[component]]
 name = "dlt"
@@ -158,7 +158,7 @@ license_checked = 2026-12-10
 license_source = "PyPI classifier 'MIT License'"
 watch = { method = "pypi", package = "duckdb" }
 redistribution = "not-distributed"
-notes = "Not a security boundary (GRAND_DESIGN.md §4). The Rust binding (crate duckdb 1.20001.0, MIT) is an alternative for the control plane. Extensions are separate artifacts, pre-fetched and checksummed in W4."
+notes = "Not a security boundary (GRAND_DESIGN.md §4). The Rust binding (crate duckdb 1.20001.0, MIT) is an alternative for the control plane. Extensions are separate, signed artifacts: iceberg, httpfs and avro v2.0.1 linux_amd64 are checksummed in spikes/w3-iceberg-writer/duckdb-extensions.sha256 (source repositories MIT; bundled third-party code not inventoried yet, W4). ADR-0006 (Proposed): query engine and transformation writer."
 
 [[component]]
 name = "Open Ontologies"
@@ -379,10 +379,10 @@ kind = "container-image"
 status = "pinned"
 version = "3.13.18-slim"
 pin = "sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
-pinned_in = ["spikes/w4-duckdb-sandbox/compose.sandbox.yaml"]
+pinned_in = ["spikes/w3-iceberg-writer/compose.writer.yaml", "spikes/w4-duckdb-sandbox/compose.sandbox.yaml"]
 license = "PSF-2.0"
 license_checked = 2026-12-11
 license_source = "Docker official image python:3.13-slim (Debian 13); Python is PSF-2.0, the Debian packages in the image carry their own licenses; the image has no license label"
 watch = { method = "manual", url = "https://hub.docker.com/_/python" }
 redistribution = "not-distributed"
-notes = "Runs the W4 DuckDB sandbox spike clients; packages and extensions are mounted read-only, nothing is built on top of the image. The same digest is proposed for the W3 writer spike in #17; the two entries become one when both are on main."
+notes = "Runs the W3 writer spike client (ADR-0006) and the W4 DuckDB sandbox spike clients; packages and extensions are mounted read-only, nothing is built on top of the image."
