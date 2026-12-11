@@ -16,7 +16,7 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 
 ## Waiting on the founder
 
-- [ ] Review and merge the open agent PRs (merging is always human): #17 ADR-0006 Iceberg writers and its spike; this PR. Done 2026-12-11: #4–#16.
+- [ ] Review and merge the open agent PRs (merging is always human): #17 ADR-0006 Iceberg writers and its spike; #18 (this status update). Done 2026-12-11: #4–#16.
 - [ ] Move the staged workflows into `.github/workflows/`: `rust.yml`, `license-watch.yml` and the updated `ci.yml` (replaces the current one). All three can be moved now that #8 and #15 are on `main`.
 - [ ] D003: accept, change or reject ADR-0006 (#17). PyIceberg as reference writer, DuckDB as query engine and job-only writer.
 - [ ] Decide how clients on the host reach the Polaris catalog: a loopback port on a network with outbound access (as RustFS), or clients only inside the internal network (#16; needed for W4 DuckDB on the host).
