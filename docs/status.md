@@ -7,7 +7,7 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 | Milestone | Weeks | Delegation | State |
 |---|---|---|---|
 | M0 Public-ready baseline and skeleton | W1–2 | approved (effective when this file is merged to `main`) | **milestone gate** (2026-12-10): every W1–W2 deliverable has a draft PR (#4–#13); #4, #7, #10 and #11 merged 2026-12-11; #5, #6, #8, #9, #12 and #13 waiting on founder review |
-| M1 Local Iceberg lakehouse slice | W3–4 | approved by the founder in the agent session on 2026-12-11 (recorded here; on `main` when this change is merged) | in progress (2026-12-11) |
+| M1 Local Iceberg lakehouse slice | W3–4 | approved by the founder in the agent session on 2026-12-11 (recorded here; on `main` when this change is merged) | in progress (2026-12-11): W3 Polaris service in draft #16 (stacked on #15) |
 | M2 ELT and medallion with Dagster | W5–7 | not approved | not started |
 | M3 Ontology and metric semantics | W8–9 | not approved | not started |
 | M4 API, UI and read-only MCP | W10–11 | not approved | not started |
@@ -16,8 +16,9 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 
 ## Waiting on the founder
 
-- [ ] Review and merge the open agent PRs (merging is always human). Done: #4, #11, #7, #10 (2026-12-11). Open and independent of each other, in any order: #5 ADR-0001, #6 threat model, #8 license inventory, #9 telemetry inventory, #12 compatibility spike, #13 D001 brief, #15 fixes from the review of `main` (2026-12-11; also stages a `ci.yml` change); then this PR (#14).
+- [ ] Review and merge the open agent PRs (merging is always human). Done: #4, #11, #7, #10 (2026-12-11). Open and independent of each other, in any order: #5 ADR-0001, #6 threat model, #8 license inventory, #9 telemetry inventory, #12 compatibility spike, #13 D001 brief, #15 fixes from the review of `main` (2026-12-11; also stages a `ci.yml` change); then this PR (#14). M1: #16 Polaris catalog service (stacked on #15: merge #15 first).
 - [ ] Move the staged workflows into `.github/workflows/`: `rust.yml` (on `main` since #4 and #11 were merged; can be moved now), `license-watch.yml` (after #8) and the updated `ci.yml` (after #15; replaces the current one).
+- [ ] Decide how clients on the host reach the Polaris catalog: a loopback port on a network with outbound access (as RustFS), or clients only inside the internal network (#16; needed for the W3 writer and W4 DuckDB).
 - [x] Approve the next milestone (M1): approved in the agent session on 2026-12-11; merging this PR records it on `main`.
 - [x] Move `.github/workflows-pending/ci.yml` to `.github/workflows/ci.yml` (done 2026-12-10, df61402); [x] green on `main` (94fe266) and on the agent PRs.
 - [x] SessionStart hook fix for a stale Docker pid file (done 2026-12-10, 79736a3).
