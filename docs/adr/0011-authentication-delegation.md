@@ -3,7 +3,7 @@
 - Status: Accepted. The founder accepted it on 2026-12-11 and merged #29 (a36ef27 on `main`). That covers the parts the agent had proposed: TLS, role-based authorization, per-person audit, and the validation plan as the v1.0.0 release check. Founder decision: sign-in through an external identity provider (OIDC) for a central team deployment is a **must requirement for v1.0.0** and is **not required for v0.1.0**. The OIDC library is not chosen yet.
 - Date: 2026-12-11
 - Deciders: founder
-- Related: D007 (authentication; decided by this record, and the `AGENTS.md` decision log entry is the founder's to update); threat model "D007: authentication approach", TM-C3, TM-E1–E6, and TM-C8, TM-C9 (proposed in #28); ADR-0001 (control plane is the only policy enforcement point); ADR-0004 (preview behind Cloudflare Access); ADR-0010 (backup and restore, proposed in #28); roadmap W10 "auth boundary/local-demo mode", v0.2.x "external OIDC", v1.0 "secure auth"
+- Related: D007 (authentication; decided by this record, and the `AGENTS.md` decision log entry is the founder's to update); threat model "D007: authentication approach", TM-C3, TM-E1–E6, TM-C8, TM-C9; ADR-0001 (control plane is the only policy enforcement point); ADR-0004 (preview behind Cloudflare Access); ADR-0010 (backup and restore; direction approved 2026-12-11); roadmap W10 "auth boundary/local-demo mode", v0.2.x "external OIDC", v1.0 "secure auth"
 
 ## Context
 
@@ -22,7 +22,7 @@ With local auth only, a business trial lacks:
 - sign-in with company accounts (Google Workspace, Microsoft Entra ID, Okta, …);
 - the identity provider's controls: multi-factor authentication, conditional access, account suspension when someone leaves, sign-in monitoring;
 - an audit trail per person;
-- data in one managed place instead of on each user's device (TM-C8 and TM-C9, proposed in #28).
+- data in one managed place instead of on each user's device (TM-C8 and TM-C9; ADR-0010).
 
 The identity provider already does these well. Rebuilding them in the project would add a password store and account recovery, which the threat model rejects (E2).
 
@@ -35,7 +35,7 @@ Sign-in is delegated to the organization's identity provider through OpenID Conn
 | Release | Authentication |
 |---|---|
 | v0.1.0 | Local mode only: the loopback Playground with per-install secret auth (L2 in the threat model). Team mode is not required and not claimed. Accepted with this record: the W10 auth boundary is built so that OIDC plugs in later without changing the API's authorization model. |
-| v1.0.0 | **Must (founder decision):** Team mode, in which people sign in through an external identity provider (OIDC). Also required, confirmed by the founder with this record: TLS, role-based authorization and per-person audit as designed below, and the validation plan below as the release check. Backup of the central state is proposed separately (ADR-0010, in #28). |
+| v1.0.0 | **Must (founder decision):** Team mode, in which people sign in through an external identity provider (OIDC). Also required, confirmed by the founder with this record: TLS, role-based authorization and per-person audit as designed below, and the validation plan below as the release check. Backup of the central state is covered separately (ADR-0010; direction approved 2026-12-11, built in M2). |
 
 ### Design of Team mode
 
@@ -111,7 +111,7 @@ Positive:
 
 - Authentication strength, MFA and offboarding come from the company's identity provider. The project holds no passwords.
 - Business trials sign in with company accounts, and every action is attributable to a person.
-- Central state can be backed up and managed in one place, which addresses TM-C8 and TM-C9 (#28) for business data.
+- Central state can be backed up and managed in one place, which addresses TM-C8 and TM-C9 (ADR-0010) for business data.
 
 Negative, and what becomes harder:
 

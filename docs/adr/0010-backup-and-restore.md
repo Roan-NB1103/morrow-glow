@@ -1,6 +1,6 @@
 # ADR-0010: Backup and restore of local state
 
-- Status: Proposed
+- Status: Proposed; direction and timing approved. The founder approved the five rules and the move from W15 to M2 on 2026-12-11, when merging #28. The record becomes Accepted when the validation plan below passes; the tool is chosen after the upstream verification.
 - Date: 2026-12-11
 - Deciders: founder
 - Related: founder review of 2026-12-11; TM-C8 (data loss on a single device), TM-C9 (compromised user device); ADR-0007 (registry IDs minted once); D006 (Open Ontologies persistence, W8); D007 (authentication: the founder decided on 2026-12-11 that a central Team mode is a must for v1.0.0; ADR-0011, accepted on 2026-12-11 by merging #29); roadmap W15 "backup/restore smoke"
@@ -14,7 +14,7 @@ Facts on `main` (12aae6e):
 - All Playground state is in two Docker volumes on the user's device: `postgres-data` (the Polaris catalog) and `rustfs-data` (Iceberg metadata and data files).
 - There is no backup command. The Compose README lists this as a known limitation.
 - `reset.sh` deletes both volumes. It is a dry run unless `--yes` is given.
-- The roadmap plans a "backup/restore smoke" only for W15.
+- The roadmap planned a "backup/restore smoke" only for W15 (moved to M2 by this record).
 - Binding to `127.0.0.1` protects against attackers on the network. It does not protect against an attacker who controls the device (TM-C9), and it does nothing for availability (TM-C8).
 
 What a loss would cost depends on the kind of data:
@@ -29,7 +29,7 @@ What a loss would cost depends on the kind of data:
 
 ## Decision
 
-Proposed. Five rules:
+Five rules (approved by the founder on 2026-12-11):
 
 1. **Definitions live as files in git.** Ontology changes, semantic contracts, dbt models and configuration are files in the user's repository. Pushing them to a remote gives a copy off the device, with history. D006 (W8) must keep the ontology exportable to files.
 2. **State has a backup and a restore command.**
@@ -48,7 +48,7 @@ Host guidance (TM-C9) goes into the Compose README:
 - keep the secrets file `0600`;
 - keep the backups and the key apart from the device.
 
-Timing: the roadmap places this in W15. This ADR proposes M2 (W5–W7) instead, and at the latest before the registry (W10) and before users load their own data (W13).
+Timing (founder decision 2026-12-11): M2 (W5–W7) instead of W15, and at the latest before the registry (W10) and before users load their own data (W13). The roadmap lists it in W7; W15 keeps a re-test with registry IDs and user data.
 
 ## Upstream verification
 
