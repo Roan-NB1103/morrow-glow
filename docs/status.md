@@ -6,8 +6,8 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 
 | Milestone | Weeks | Delegation | State |
 |---|---|---|---|
-| M0 Public-ready baseline and skeleton | W1–2 | approved (effective when this file is merged to `main`) | **milestone gate** (2026-12-10): every W1–W2 deliverable has a draft PR (#4–#13); waiting on founder review |
-| M1 Local Iceberg lakehouse slice | W3–4 | not approved | not started |
+| M0 Public-ready baseline and skeleton | W1–2 | approved (effective when this file is merged to `main`) | **milestone gate** (2026-12-10): every W1–W2 deliverable has a draft PR (#4–#13); #4, #7, #10 and #11 merged 2026-12-11; #5, #6, #8, #9, #12 and #13 waiting on founder review |
+| M1 Local Iceberg lakehouse slice | W3–4 | approved by the founder in the agent session on 2026-12-11 (recorded here; on `main` when this change is merged) | in progress (2026-12-11) |
 | M2 ELT and medallion with Dagster | W5–7 | not approved | not started |
 | M3 Ontology and metric semantics | W8–9 | not approved | not started |
 | M4 API, UI and read-only MCP | W10–11 | not approved | not started |
@@ -16,9 +16,9 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 
 ## Waiting on the founder
 
-- [ ] Review and merge the open agent PRs (merging is always human). Stacked PRs: review #4 before #11 and #7 before #10; after the base is merged, set the stacked PR's base to `main`. The others are independent: #5 ADR-0001, #6 threat model, #8 license inventory, #9 telemetry inventory, #12 compatibility spike, #13 D001 brief.
-- [ ] Move the staged workflows into `.github/workflows/`: `rust.yml` (#4, extended by #11) and `license-watch.yml` (#8).
-- [ ] Approve the next milestone (M1) by setting its Delegation to `approved` here.
+- [ ] Review and merge the open agent PRs (merging is always human). Done: #4, #11, #7, #10 (2026-12-11). Open and independent of each other, in any order: #5 ADR-0001, #6 threat model, #8 license inventory, #9 telemetry inventory, #12 compatibility spike, #13 D001 brief; then this PR (#14).
+- [ ] Move the staged workflows into `.github/workflows/`: `rust.yml` (on `main` since #4 and #11 were merged; can be moved now) and `license-watch.yml` (after #8).
+- [x] Approve the next milestone (M1): approved in the agent session on 2026-12-11; merging this PR records it on `main`.
 - [x] Move `.github/workflows-pending/ci.yml` to `.github/workflows/ci.yml` (done 2026-12-10, df61402); [x] green on `main` (94fe266) and on the agent PRs.
 - [x] SessionStart hook fix for a stale Docker pid file (done 2026-12-10, 79736a3).
 - [x] Switch to public and GitHub settings part B (founder, 2026-12-10). [ ] Part A account items in `docs/security/repository-baseline.md` not yet confirmed item by item.
