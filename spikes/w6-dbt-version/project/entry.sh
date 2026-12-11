@@ -5,6 +5,8 @@
 # target/ and logs/ next to it, and runs dbt with the given arguments.
 # MG_POLARIS_PRINCIPAL selects the catalog principal: mg_writer or mg_reader.
 set -eu
+# dbt creates its files world-writable under the container's default umask.
+umask 077
 case "${MG_POLARIS_PRINCIPAL:-}" in
   mg_writer) secret_file=polaris_writer_secret ;;
   mg_reader) secret_file=polaris_reader_secret ;;
@@ -18,4 +20,4 @@ export MG_POLARIS_CLIENT_ID MG_POLARIS_CLIENT_SECRET MG_RUSTFS_ACCESS_KEY MG_RUS
 rm -rf /tmp/project
 cp -R /opt/spike/project /tmp/project
 cd /tmp/project
-exec python -s -c 'import sys; sys.argv[0] = "dbt"; from dbt.cli.main import cli; cli()' "$@"
+exec python3 -s -c 'import sys; sys.argv[0] = "dbt"; from dbt.cli.main import cli; cli()' "$@"
