@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Bronze ingestion configuration",
+  "description": "Configuration of demo/ingestion/ingest.py. Secrets are named by reference only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "landing",
+    "bronze",
+    "catalog",
+    "storage"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Version of this format."
+    },
+    "landing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "require_synthetic"
+      ],
+      "properties": {
+        "format": {
+          "type": "string",
+          "const": "synthetic-retail-v1",
+          "description": "Layout of the landing directory."
+        },
+        "require_synthetic": {
+          "type": "boolean",
+          "const": true,
+          "description": "Refuse batches whose manifest is not labeled synthetic."
+        }
+      }
+    },
+    "bronze": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pipeline_name",
+        "dataset",
+        "table_prefix",
+        "tables"
+      ],
+      "properties": {
+        "pipeline_name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,62}$",
+          "description": "dlt pipeline name; also names the pipeline state."
+        },
+        "dataset": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,62}$",
+          "description": "Iceberg namespace of the Bronze tables."
+        },
+        "table_prefix": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,15}$",
+          "description": "Prefix of each Bronze table name."
+        },
+        "tables": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "stores",
+              "products",
+              "customers",
+              "orders",
+              "order_items",
+              "payments",
+              "returns"
+            ]
+          },
+          "description": "Source tables to load, in load order."
+        }
+      }
+    },
+    "catalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "uri",
+        "warehouse",
+        "principal",
+        "secret_ref"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "pattern": "^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*/?$",
+          "description": "Iceberg REST catalog endpoint."
+        },
+        "warehouse": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,62}$",
+          "description": "Polaris catalog name."
+        },
+        "principal": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,62}$",
+          "description": "Client ID of the catalog principal that writes."
+        },
+        "secret_ref": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,62}$",
+          "description": "Name of the secret file with the principal's client secret."
+        }
+      }
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bucket_url",
+        "endpoint",
+        "region",
+        "access_key_ref",
+        "secret_key_ref"
+      ],
+      "properties": {
+        "bucket_url": {
+          "type": "string",
+          "pattern": "^s3://[a-z0-9][a-z0-9.-]{1,61}[a-z0-9](/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$",
+          "description": "Base location of the tables; inside the catalog's allowed location."
+        },
+        "endpoint": {
+          "type": "string",
+          "pattern": "^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*/?$",
+          "description": "S3 endpoint of the object store."
+        },
+        "region": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]{1,32}$",
+          "description": "S3 region name."
+        },
+        "access_key_ref": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,62}$",
+          "description": "Name of the secret file with the S3 access key ID."
+        },
+        "secret_key_ref": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,62}$",
+          "description": "Name of the secret file with the S3 secret access key."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,8 @@
+# dlt settings for the Bronze ingestion. dlt reads this file from the working
+# directory (.dlt/ next to ingest.py). No secrets here: ingest.py reads them from files.
+
+[runtime]
+# dlt sends anonymous usage telemetry unless this is false (docs/security/telemetry-inventory.md).
+# ingest.py also sets RUNTIME__DLTHUB_TELEMETRY=false before importing dlt.
+dlthub_telemetry = false
+log_level = "WARNING"

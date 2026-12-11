@@ -1,0 +1,3 @@
+# Bronze ingestion (ingest.py). Compile with scripts/lock.sh; install only from requirements.txt (hashes).
+dlt[filesystem,pyiceberg,s3]==1.33.0
+pyiceberg[pyarrow]==0.12.0
