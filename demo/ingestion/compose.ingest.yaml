@@ -23,6 +23,9 @@ services:
       PYTHONDONTWRITEBYTECODE: "1"
       MG_LANDING_DIR: /data/landing
       MG_SECRETS_DIR: /run/secrets
+      # Also set by ingest.py before it imports dlt (README.md, "Security").
+      RUNTIME__DLTHUB_TELEMETRY: "false"
+      DLT_USE_JSON: simplejson
     secrets:
       - source: polaris_writer_secret
         uid: "10010"

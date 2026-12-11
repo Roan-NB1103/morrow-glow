@@ -106,7 +106,7 @@ license_checked = 2026-12-11
 license_source = "PyPI license_expression (dlt 1.33.0, released 2026-12-02)"
 watch = { method = "pypi", package = "dlt" }
 redistribution = "not-distributed"
-notes = "Company-led open-core project (GRAND_DESIGN.md risk register). Pinned in W5 for the Bronze ingestion (demo/ingestion/, ADR-0006): extras filesystem, pyiceberg and s3; 68 distributions with hashes, installed on the host and mounted read-only into the ingest container. Licenses of the 66 installed on Linux (package metadata, read 2026-12-11): Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, PSF-2.0, MIT OR AFL-2.1 (simplejson) and MPL-2.0 (certifi; orjson as MPL-2.0 AND (Apache-2.0 OR MIT)); no copyleft beyond MPL-2.0's file-level terms, and nothing is redistributed. Telemetry on by default, switched off (docs/security/telemetry-inventory.md)."
+notes = "Company-led open-core project (GRAND_DESIGN.md risk register). Pinned in W5 for the Bronze ingestion (demo/ingestion/, ADR-0006): extras filesystem, pyiceberg and s3; 67 distributions with hashes, installed on the host and mounted read-only into the ingest container. orjson (a dlt dependency) is left out because 3.13.0, its latest release, has unfixed advisories (PYSEC-2026-4403 to -4406); dlt uses simplejson (DLT_USE_JSON=simplejson). Licenses of the 65 installed on Linux (package metadata, read 2026-12-11): Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, PSF-2.0, MIT OR AFL-2.1 (simplejson) and MPL-2.0 (certifi); no copyleft beyond MPL-2.0's file-level terms, and nothing is redistributed. Telemetry on by default, switched off (docs/security/telemetry-inventory.md)."
 
 [[component]]
 name = "dbt Core"

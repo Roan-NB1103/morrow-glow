@@ -13,7 +13,7 @@
    - every landing line exactly once, equal to its row, with matching provenance columns;
    - source columns only as `string` or `long` (no guessed types).
 3. A batch whose file differs from its manifest is refused before anything is loaded (exit 1). A wrong catalog secret stops the load (exit 2). Neither loads anything.
-4. dlt's telemetry is off: every load reports the setting false and the tracker inactive. A packet capture with a positive control shows no lookup or connection outside the stack.
+4. dlt's telemetry is off: every load reports the setting false and the tracker inactive. dlt uses simplejson, and orjson is not installed. A packet capture with a positive control shows no lookup or connection outside the stack.
 5. No secret value appears in any output or in the stack's logs. Packages are installed from hashes. The container runs read-only mounted, unprivileged, on the internal network only.
 6. The configuration is validated strictly; the committed JSON Schema matches the validator. Unit tests cover the checks without dlt.
 
@@ -21,7 +21,7 @@
 
 All six hold on linux/amd64:
 
-- `demo/ingestion/tests/integration.sh`: 0 failures (75 checks). The capture saw DNS lookups only of `polaris` and `rustfs`, and the control connection to 192.0.2.1.
+- `demo/ingestion/tests/integration.sh`: 0 failures (77 checks). The capture saw DNS lookups only of `polaris` and `rustfs`, and the control connection to 192.0.2.1.
 - 27 unit tests pass on Python 3.11.15, 3.12.13, 3.13.18 and 3.14.6. ruff, and mypy `--strict`, pass.
 - dlt telemetry, measured without network: the default is on (endpoint `telemetry.scalevector.ai`). Each of the two switches alone turns it off.
 - `tools/license_watch.py`: 30 entries, 0 failures.
@@ -32,6 +32,7 @@ All six hold on linux/amd64:
 - Each table is its own Iceberg commit. A failure in the middle of a load can leave some tables appended and others not (seen during development with a schema conflict).
 - dlt detects ISO timestamps by default and would have typed timestamp strings. The detection is switched off, so Bronze keeps the values as they arrived.
 - `dlt[pyiceberg]` also installs pyiceberg-core 0.11.0 (Apache-2.0, iceberg-rust bindings).
+- dlt depends on orjson. orjson 3.13.0, its latest release, has four published advisories without a fixed version (PYSEC-2026-4403 to PYSEC-2026-4406, read from PyPI on 2026-12-11). orjson is left out of the lock, and dlt is set to simplejson (`DLT_USE_JSON`). The end-to-end test checks that every load used simplejson and that orjson is not importable. The other 67 pins, and the Python pins on `main`, have no published advisory on PyPI.
 
 ## What is in the PR
 

@@ -108,11 +108,13 @@ class Configuration(unittest.TestCase):
         self.assertIs(dlt_config["runtime"]["dlthub_telemetry"], False)
         self.assertNotIn("secrets", [p.stem for p in (INGESTION_DIR / ".dlt").iterdir()])
 
-    def test_load_sets_telemetry_off_before_importing_dlt(self) -> None:
+    def test_load_sets_dlt_environment_before_importing_dlt(self) -> None:
         source = (INGESTION_DIR / "ingest.py").read_text(encoding="utf-8")
-        off = source.index('os.environ["RUNTIME__DLTHUB_TELEMETRY"] = "false"')
-        self.assertLess(off, source.index("import dlt\n"))
+        first_import = source.index("import dlt\n")
         self.assertEqual(source.count("import dlt\n"), 1)
+        for setting in ('os.environ["RUNTIME__DLTHUB_TELEMETRY"] = "false"', 'os.environ["DLT_USE_JSON"] = "simplejson"'):
+            with self.subTest(setting=setting):
+                self.assertLess(source.index(setting), first_import)
 
 
 class Packaging(unittest.TestCase):
@@ -120,6 +122,9 @@ class Packaging(unittest.TestCase):
         lines = (INGESTION_DIR / "requirements.txt").read_text(encoding="utf-8").splitlines()
         pins = [line for line in lines if line and not line[0].isspace() and not line.startswith("#")]
         self.assertGreater(len(pins), 10)
+        # orjson 3.13.0 has unfixed advisories (PYSEC-2026-4403 to -4406); dlt uses simplejson instead.
+        self.assertFalse([p for p in pins if p.lower().startswith("orjson==")])
+        self.assertTrue([p for p in pins if p.startswith("simplejson==")])
         for i, line in enumerate(lines):
             if line in pins:
                 with self.subTest(pin=line):
@@ -141,6 +146,9 @@ class Packaging(unittest.TestCase):
                 self.assertIn('security_opt: ["no-new-privileges:true"]', text)
                 self.assertIn("networks: [internal]", text)
                 self.assertRegex(text, r'user: "[1-9][0-9]+:[1-9][0-9]+"')
+                if path.name == "compose.ingest.yaml":
+                    self.assertIn("DLT_USE_JSON: simplejson", text)
+                    self.assertIn('RUNTIME__DLTHUB_TELEMETRY: "false"', text)
                 for mount in re.findall(r"(?m)^      - (\$\{[A-Z_]+:\?\}:[^ \n]+)$", text):
                     self.assertTrue(mount.endswith(":ro"), mount)
 

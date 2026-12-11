@@ -353,9 +353,13 @@ def load_batch(config: dict[str, dict[str, Any]], landing: Path, date: str, secr
 
     # Telemetry off before dlt is imported (telemetry inventory; .dlt/config.toml says the same).
     os.environ["RUNTIME__DLTHUB_TELEMETRY"] = "false"
+    # simplejson, not orjson: orjson 3.13.0 has unfixed advisories and is not installed
+    # (scripts/lock.sh). dlt would fall back to simplejson anyway; this makes it explicit.
+    os.environ["DLT_USE_JSON"] = "simplejson"
     import dlt
     from dlt.common.configuration import resolve_configuration
     from dlt.common.configuration.specs import AwsCredentials, RuntimeConfiguration
+    from dlt.common.json import json as dlt_json
     from dlt.common.runtime import anon_tracker
 
     dlt.secrets["iceberg_catalog.iceberg_catalog_config"] = props
@@ -406,6 +410,7 @@ def load_batch(config: dict[str, dict[str, Any]], landing: Path, date: str, secr
             "dlthub_telemetry": bool(resolve_configuration(RuntimeConfiguration()).dlthub_telemetry),
             "anonymous_tracker_active": anon_tracker._ANON_TRACKER_ENDPOINT is not None,
         },
+        "json_library": getattr(dlt_json, "__name__", type(dlt_json).__name__),
     }
 
 

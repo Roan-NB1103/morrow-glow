@@ -107,6 +107,13 @@ for f in "$work"/load-*.out; do
 done
 [ "$telemetry_off" = yes ] && ok "dlt telemetry setting false and anonymous tracker inactive in every load" ||
   not_ok "dlt telemetry setting false and anonymous tracker inactive in every load"
+json_simple=yes
+for f in "$work"/load-*.out; do
+  python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["json_library"] == "dlt.common.json._simplejson" else 1)' "$f" 2>/dev/null ||
+    json_simple=no
+done
+[ "$json_simple" = yes ] && ok "dlt serializes with simplejson in every load" || not_ok "dlt serializes with simplejson in every load"
+if docker exec "$ingest" python -c 'import orjson' >/dev/null 2>&1; then not_ok "orjson is not installed"; else ok "orjson is not installed"; fi
 
 # 5. Refusals before the last batch: if either loaded anything, the exactly-once
 #    checks below would fail.
