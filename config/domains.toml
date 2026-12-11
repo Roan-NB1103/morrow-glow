@@ -1,0 +1,60 @@
+# Single source of truth for the domains and published identifiers that the
+# project controls. ADR-0009 describes the design.
+#
+# To change a value: edit it here, run `python3 tools/domains.py write`, commit
+# the result. The tool regenerates every dependent place: the files under
+# config/generated/ (for code and runtime) and the managed blocks in the files
+# listed under [managed]. `python3 tools/domains.py check` runs in pre-commit
+# and CI and fails if any of them is stale, or if a tracked code or config file
+# hard-codes one of these values instead of reading it from here.
+#
+# Scope: only names the project controls. Upstream hosts (github.com,
+# crates.io, pypi.org, docker.io, extensions.duckdb.org, ...) and the
+# repository URL are not managed here; they are pinned where they are used and
+# follow the D011 checklist in ADR-0005.
+#
+# Values may contain only the characters A-Z a-z 0-9 . : / _ - (they are
+# written into .env files and docs).
+
+[meta]
+# "placeholder": the values are not fixed yet (the project name is D001 and the
+#   repository owner D011, both open in AGENTS.md). Reserved names such as
+#   `*.example` are allowed.
+# "final": the founder has fixed the values. `check` then refuses any reserved
+#   or empty value in the identifiers and in every environment except dev.
+status = "placeholder"
+
+# Environments, in the order used by generated files and listings. Each one
+# gets config/generated/domains.<name>.env.
+environments = ["dev", "preview", "prod"]
+
+# Text files with managed blocks that `write` fills in. Listed explicitly so
+# that the set of propagation targets stays visible. Paths are relative to the
+# repository root. config/generated/ is always managed and is not listed.
+[managed]
+files = ["deployments/compose/README.md"]
+
+# Published identifiers: the same in every environment. An ontology IRI or an
+# apiVersion group that differed between dev and prod would give the same
+# thing two identities (GRAND_DESIGN.md §3: published identifiers are
+# permanent). TODO D001: replace with the owned domain or a w3id.org path
+# before the first tagged release or the first published IRI (W8).
+[identifiers]
+iri_base = "https://morrow-glow.example"
+api_group = "semantic.morrow-glow.example"
+
+# Local development and the loopback Playground. Must be a loopback name: the
+# Compose services bind to 127.0.0.1 and demo auth refuses any other bind
+# (D007). `check` enforces this.
+[environments.dev]
+site_domain = "localhost"
+
+# Hands-on review of feature branches (ADR-0004 stage 1): the Cloudflare Pages
+# project host, behind Cloudflare Access. TODO D001: the Pages project name
+# follows the project name.
+[environments.preview]
+site_domain = "morrow-glow.pages.dev"
+
+# Public production. TODO D001/D011: the owned domain.
+[environments.prod]
+site_domain = "morrow-glow.example"

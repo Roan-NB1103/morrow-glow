@@ -125,7 +125,7 @@ Define versioned identifiers for `SourceSystem`, `Catalog`, `Namespace`, `Physic
 - Never infer business meaning solely from column names; mark suggestions as proposed and require approval.
 - Avoid ingesting all Iceberg manifests, data files or per-row lineage into RDF. Store links to source systems and selected aggregate metadata.
 - Keep an append-only audit trail of semantic changes; separate from event-stream lineage.
-- **Published identifiers are permanent.** Vocabulary IRIs and `apiVersion` groups use a namespace the project controls (owned domain or w3id.org), fixed under D001 before the first tagged release. Until then, examples use reserved names (`.example` TLD, `example.org`, `urn:example:`).
+- **Published identifiers are permanent.** Vocabulary IRIs and `apiVersion` groups use a namespace the project controls (owned domain or w3id.org), fixed under D001 before the first tagged release. Until then, examples use reserved names (`.example` TLD, `example.org`, `urn:example:`). The project's domains and published identifiers, per environment where they differ, live only in `config/domains.toml`; code and docs receive them through `tools/domains.py` (ADR-0009), so a change is made in one place.
 
 ### Semantic Contract (proposed platform-owned schema)
 

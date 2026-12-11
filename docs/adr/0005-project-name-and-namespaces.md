@@ -57,7 +57,7 @@ Counted on 2026-12-10 over `main` and the open agent branches, re-checked on 202
 1. Shortlist names and run the trademark check (founder).
 2. Decide D011 (personal account or organization), since image names and signing identities follow it.
 3. Fix the slug and prefixes. An agent PR then renames the identifiers in the table above in one change (the comment in `.claude/hooks/session-start.sh` is the founder's to change). Until then, M1 work (approved 2026-12-11) keeps the working name and the same prefixes (`morrow-glow`, `MG_*`), so the rename stays one mechanical change; each week of W3–W4 adds identifiers (Polaris service, catalog bootstrap).
-4. Register the IRI namespace (`w3id.org` pull request or domain) before W8 publishes ontology IRIs. Replace the `*.example` placeholder in `GRAND_DESIGN.md`.
+4. Register the IRI namespace (`w3id.org` pull request or domain) before W8 publishes ontology IRIs. Replace the `*.example` placeholder in `GRAND_DESIGN.md`. Set the domains and the IRI namespace in `config/domains.toml` with `meta.status = "final"` and run `python3 tools/domains.py write`; `check` then verifies that no placeholder and no hard-coded copy is left (ADR-0009).
 5. Claim registry names at first publication (W14–W16), unless the founder prefers to claim them earlier.
 
 ## Validation plan

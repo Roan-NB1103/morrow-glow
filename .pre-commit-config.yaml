@@ -30,3 +30,17 @@ repos:
         entry: python tools/license_watch.py
         pass_filenames: false
         files: ^(docs/dependencies/inventory\.toml|tools/license_watch\.py|GRAND_DESIGN\.md|rust-toolchain\.toml|\.github/requirements-ci\.txt|.*\.ya?ml)$
+
+      - id: domains
+        name: domain configuration (offline consistency, ADR-0009)
+        language: python
+        entry: python tools/domains.py check
+        pass_filenames: false
+        always_run: true
+
+      - id: domains-selftest
+        name: domain configuration tool (self-test)
+        language: python
+        entry: python tools/domains.py selftest
+        pass_filenames: false
+        files: ^tools/domains\.py$
