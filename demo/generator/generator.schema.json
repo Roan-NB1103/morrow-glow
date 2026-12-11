@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Synthetic retail data generator configuration",
+  "description": "Configuration of demo/generator/generate.py. The generator also checks that fixture days are not later than `days`, which this schema does not express.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "seed",
+    "start_date",
+    "days",
+    "stores",
+    "products",
+    "initial_customers",
+    "new_customers_per_day",
+    "orders_per_day",
+    "max_items_per_order",
+    "customer_changes_per_day",
+    "late_arrival_per_mille",
+    "duplicate_per_mille",
+    "cancellation_per_mille",
+    "return_per_mille",
+    "fixtures"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1,
+      "description": "Version of this configuration format.",
+      "const": 1
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9223372036854775807,
+      "description": "Seed of all random choices."
+    },
+    "start_date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "Date of the first daily batch (YYYY-MM-DD)."
+    },
+    "days": {
+      "type": "integer",
+      "minimum": 3,
+      "maximum": 366,
+      "description": "Number of daily batches."
+    },
+    "stores": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50,
+      "description": "Number of stores; store S01 is the online store."
+    },
+    "products": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 5000,
+      "description": "Number of products."
+    },
+    "initial_customers": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200000,
+      "description": "Customers that exist before the first day."
+    },
+    "new_customers_per_day": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000,
+      "description": "Customers who sign up each day."
+    },
+    "orders_per_day": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5000,
+      "description": "Average orders per day (varies by weekday)."
+    },
+    "max_items_per_order": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10,
+      "description": "Maximum order lines in one order."
+    },
+    "customer_changes_per_day": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000,
+      "description": "Customers whose segment or city changes each day."
+    },
+    "late_arrival_per_mille": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000,
+      "description": "Orders that reach a later batch than the day they were placed, per 1000."
+    },
+    "duplicate_per_mille": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000,
+      "description": "Rows of orders, order_items and payments emitted twice in a batch, per 1000."
+    },
+    "cancellation_per_mille": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000,
+      "description": "Orders cancelled the day after they were placed, per 1000."
+    },
+    "return_per_mille": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000,
+      "description": "Delivered orders with one returned line, per 1000."
+    },
+    "fixtures": {
+      "type": "object",
+      "description": "Fixed cases that tests downstream rely on.",
+      "additionalProperties": false,
+      "required": [
+        "scd2_change_day",
+        "price_change_day"
+      ],
+      "properties": {
+        "scd2_change_day": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 366,
+          "description": "Day on which customer C000001 changes segment from 'standard' to 'gold'; at most `days`."
+        },
+        "price_change_day": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 366,
+          "description": "Day on which the price of product P0001 rises by 10 %; at most `days`."
+        }
+      }
+    }
+  }
+}

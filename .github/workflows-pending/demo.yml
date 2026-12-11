@@ -1,0 +1,61 @@
+# Demo data generator tests (demo/generator/README.md). Same hardening as ci.yml
+# (GRAND_DESIGN.md §4):
+# - no third-party actions: checkout is plain git and the token is never written to disk;
+# - least privilege: workflow default is no permissions, the job reads contents only;
+# - no event payload (PR title, branch name, ...) is expanded inside run:;
+# - the tests run once on the runner's Python and once each on the oldest and newest
+#   supported Python, in images pulled by digest, without network, as an unprivileged
+#   user, with the checkout mounted read-only. The golden checksums must match on all three.
+name: demo
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: demo-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # python:3.11-slim and python:3.14-slim, multi-platform index digests checked on 2026-12-11.
+  PYTHON_OLDEST_IMAGE: python@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
+  PYTHON_NEWEST_IMAGE: python@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58
+
+jobs:
+  generator:
+    name: Demo data generator tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out (plain git, credentials not persisted)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth 1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='Checked out %H'
+
+      - name: Unit tests (runner Python)
+        run: |
+          python3 --version
+          python3 -I -m unittest discover -s demo/generator/tests -v
+
+      - name: Unit tests (oldest and newest supported Python)
+        run: |
+          set -euo pipefail
+          for image in "$PYTHON_OLDEST_IMAGE" "$PYTHON_NEWEST_IMAGE"; do
+            docker run --rm --network none --user 65534:65534 \
+              -e PYTHONDONTWRITEBYTECODE=1 \
+              -v "$PWD:/repo:ro" --workdir /repo "$image" \
+              sh -c 'python --version && python -I -m unittest discover -s demo/generator/tests'
+          done

@@ -38,6 +38,13 @@ repos:
         pass_filenames: false
         always_run: true
 
+      - id: demo-generator-tests
+        name: demo data generator (unit tests)
+        language: python
+        entry: python -m unittest discover -s demo/generator/tests
+        pass_filenames: false
+        files: ^demo/generator/
+
       - id: domains-selftest
         name: domain configuration tool (self-test)
         language: python

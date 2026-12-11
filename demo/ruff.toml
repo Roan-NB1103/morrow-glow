@@ -1,0 +1,6 @@
+# Lint settings for the demo's Python code (not run in CI yet; see demo/generator/README.md).
+line-length = 130
+target-version = "py311"
+
+[lint]
+select = ["E", "F", "W", "B", "UP", "SIM", "I"]

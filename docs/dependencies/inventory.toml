@@ -300,12 +300,12 @@ concern = "Demo data"
 tier = "Core"
 kind = "data"
 status = "candidate"
-version = "generator planned (W5)"
+version = "generator version 1 (demo/generator/generate.py, W5)"
 license = "CC0-1.0"
 license_checked = 2026-12-10
-license_source = "D005: self-generated synthetic data; CC0-1.0 is the candidate data license, confirmed in W5"
+license_source = "D005: self-generated synthetic data; CC0-1.0 is the candidate data license, waiting for the founder's confirmation (demo/generator/DATA-LICENSE.md)"
 redistribution = "project"
-notes = "No third-party or real data."
+notes = "No third-party or real data. The generator is project code (Apache-2.0, standard library only); this entry covers the data it writes."
 
 # --- Repository tooling ----------------------------------------------------------------------
 
@@ -400,6 +400,38 @@ license_source = "PyPI license field"
 watch = { method = "pypi", package = "pre-commit" }
 redistribution = "not-distributed"
 notes = "Installed by each developer; not pinned in the repository. Its hooks are local and pinned above."
+
+[[component]]
+name = "Python 3.11 image (demo CI)"
+concern = "Tooling"
+tier = "Tooling"
+kind = "container-image"
+status = "pinned"
+version = "3.11.18-slim"
+pin = "sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34"
+pinned_in = [".github/workflows-pending/demo.yml"]
+license = "PSF-2.0"
+license_checked = 2026-12-11
+license_source = "Docker official image python:3.11-slim (PYTHON_VERSION=3.11.18 in the image config, read 2026-12-11); Python is PSF-2.0, the Debian packages in the image carry their own licenses; the image has no license label"
+watch = { method = "manual", url = "https://hub.docker.com/_/python" }
+redistribution = "not-distributed"
+notes = "Runs the demo generator's unit tests on the oldest supported Python, without network and as an unprivileged user; nothing is built on top of the image."
+
+[[component]]
+name = "Python 3.14 image (demo CI)"
+concern = "Tooling"
+tier = "Tooling"
+kind = "container-image"
+status = "pinned"
+version = "3.14.11-slim"
+pin = "sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58"
+pinned_in = [".github/workflows-pending/demo.yml"]
+license = "PSF-2.0"
+license_checked = 2026-12-11
+license_source = "Docker official image python:3.14-slim (python --version printed 3.14.11 in a local run, 2026-12-11); Python is PSF-2.0, the Debian packages in the image carry their own licenses; the image has no license label"
+watch = { method = "manual", url = "https://hub.docker.com/_/python" }
+redistribution = "not-distributed"
+notes = "Runs the demo generator's unit tests on the newest supported Python, without network and as an unprivileged user; nothing is built on top of the image."
 
 [[component]]
 name = "Python base image (spikes)"

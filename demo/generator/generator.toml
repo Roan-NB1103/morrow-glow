@@ -1,0 +1,25 @@
+# Configuration of the synthetic retail data generator (README.md).
+# Schema: generator.schema.json (python3 demo/generator/generate.py schema).
+# Changing any value changes the generated data; record the reason in the commit.
+
+schema_version = 1
+seed = 20260105
+start_date = "2026-01-05"   # a Monday
+days = 28
+
+stores = 5                  # S01 is the online store
+products = 60
+initial_customers = 500
+new_customers_per_day = 8
+orders_per_day = 150
+max_items_per_order = 4
+customer_changes_per_day = 3
+
+late_arrival_per_mille = 40
+duplicate_per_mille = 15
+cancellation_per_mille = 30
+return_per_mille = 50
+
+[fixtures]
+scd2_change_day = 15
+price_change_day = 10

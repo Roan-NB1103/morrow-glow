@@ -17,7 +17,8 @@ morrow-glow aims to combine open-source data tools into one understandable, self
 | Repository security baseline (CI secret scanning, workflow audit) | In place |
 | Rust workspace; the CLI answers `--help`, `--version` and a minimal [`doctor`](apps/cli/README.md) (name provisional) | Builds, formatting, lints and 38 tests pass locally, plus 7 end-to-end tests against real containers; GitHub CI pending (workflow staged for the founder to move) |
 | Local stack ([`deployments/compose/`](deployments/compose/)): PostgreSQL, RustFS and the Polaris catalog service (state in PostgreSQL, no published port), generated credentials, one port on `127.0.0.1` only, health checks and reset; a bootstrap job creates the warehouse bucket, a catalog without credential vending, a writer and a reader principal with least privilege, and an empty synthetic demo table | Smoke test with 88 checks passes locally (Linux amd64); not in CI yet |
-| Writing Iceberg table data, demo pipeline, ontology, metrics, API, UI, MCP | **Planned — not implemented** |
+| Synthetic retail data generator ([`demo/generator/`](demo/generator/)): deterministic daily batches of seven tables with manifests, SHA-256 and ground truth; covers updates, an SCD Type 2 change, late arrivals and duplicates | 37 unit tests pass locally on Python 3.11–3.14 with identical output; GitHub CI pending (workflow staged for the founder to move) |
+| Writing Iceberg table data, the rest of the demo pipeline (ingestion, transformations, orchestration), ontology, metrics, API, UI, MCP | **Planned — not implemented** |
 | Kubernetes / cloud deployment | **Design only — not planned for v0.1.0** |
 
 The table is updated only when something is verified by a test or a reproducible command.
@@ -58,7 +59,7 @@ Please do not report vulnerabilities in public issues. See [`SECURITY.md`](SECUR
 ## License
 
 Source code: [Apache License 2.0](LICENSE). See [`NOTICE`](NOTICE).
-Demo data will be licensed separately when it is added.
+Demo data is licensed separately from the code. The candidate license for data written by the demo generator is CC0-1.0, waiting for the founder's confirmation (D005, [`demo/generator/DATA-LICENSE.md`](demo/generator/DATA-LICENSE.md)).
 
 ## Trademarks
 
