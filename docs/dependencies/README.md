@@ -15,7 +15,8 @@ Offline (no network; also a pre-commit hook):
 
 - every entry has the required fields with allowed values and an SPDX license expression;
 - every Core concern of the `GRAND_DESIGN.md` §2 matrix has an entry;
-- every image digest in a tracked YAML file, every hashed requirement in `.github/requirements-ci.txt` and the Rust toolchain in `rust-toolchain.toml` is in the inventory, and every listed pin appears in the files the entry names (for `pinned`, every named file must exist);
+- every image digest in a tracked YAML file, every hashed requirement in `.github/requirements-ci.txt` and the Rust toolchain in `rust-toolchain.toml` is in the inventory;
+- a `pinned` entry's pin appears in every file the entry names, and each of those files exists. A `proposed` entry is pinned in an open pull request, so on other branches a named file may be missing or not carry the pin yet: that is a note, and once every named file carries the pin the check warns that the status should become `pinned`;
 - every `image:` reference in a tracked YAML file is pinned by digest.
 
 Online (license watch): for each entry the check asks the source named in `watch` for the license of the recorded version and compares it with `license`.
