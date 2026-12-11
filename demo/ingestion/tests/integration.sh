@@ -1,7 +1,9 @@
 #!/bin/sh
 # End-to-end test of the Bronze ingestion (README.md, "Tests"): a throwaway
-# Playground stack, the small generator configuration's batches, every batch
-# loaded through ingest.py as mg_writer, then the Bronze tables checked as
+# Playground stack and the small generator configuration's batches, delivered in
+# two steps (days 1 to 5, then 6 to 9) and loaded incrementally through
+# `ingest.py sync` as mg_writer. Repeats must load nothing; tampered, changed and
+# unauthorized loads must be refused. Then the Bronze tables are checked as
 # mg_reader against the landing files and the generator's ground truth.
 #
 # Needs on the host: docker with compose, python3 3.11+, and uv or pip.
@@ -39,7 +41,8 @@ trap cleanup EXIT INT TERM
 
 echo "# ingestion test project $project"
 
-# 1. Packages from hashes, and the landing batches from the small configuration.
+# 1. Packages from hashes, and the landing batches from the small configuration:
+#    first only days 1 to 5, as if the later days had not arrived yet.
 if [ -n "${MG_INGEST_SITE:-}" ]; then
   export MG_INGEST_SITE
 else
@@ -52,12 +55,11 @@ else
     exit 1
   fi
 fi
-python3 "$repo/demo/generator/generate.py" generate --config "$repo/demo/generator/tests/small.toml" --out "$MG_LANDING_DIR" >/dev/null
+small="$repo/demo/generator/tests/small.toml"
+python3 "$repo/demo/generator/generate.py" generate --config "$small" --out "$MG_LANDING_DIR" --through-day 5 >/dev/null
 chmod -R a+rX "$work"
-batches=$(python3 "$dir/ingest.py" batches --landing "$MG_LANDING_DIR" | cut -d' ' -f1)
-count=$(echo "$batches" | wc -l)
-last=$(echo "$batches" | tail -1)
-[ "$count" -ge 3 ] && ok "$count landing batches pass their checks" || not_ok "landing batches pass their checks"
+early=$(python3 "$dir/ingest.py" batches --landing "$MG_LANDING_DIR" | cut -d' ' -f1)
+[ "$(echo "$early" | wc -l)" -eq 5 ] && ok "5 landing batches pass their checks" || not_ok "5 landing batches pass their checks"
 
 # 2. The Playground stack with generated secrets; wait for the bootstrap job.
 "$compose_dir/scripts/init-secrets.sh" >/dev/null
@@ -75,6 +77,8 @@ fi
 #    the capture below sees all of them.
 dc run -d --no-deps --name "$ingest" --entrypoint sleep ingest infinity >/dev/null
 run_ingest() { docker exec "$ingest" python -s /opt/morrow-glow/ingestion/ingest.py "$@"; }
+# pyq FILE EXPR: evaluate a Python expression over the JSON document in FILE (as d).
+pyq() { python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$1" "$2" 2>/dev/null; }
 
 observe=no
 if [ "$(id -u)" = 0 ] && command -v tcpdump >/dev/null && command -v nsenter >/dev/null; then
@@ -93,52 +97,100 @@ if [ "$(id -u)" = 0 ] && command -v tcpdump >/dev/null && command -v nsenter >/d
   grep -q 'listening on' "$work/tcpdump.log" && observe=yes
 fi
 
-# 4. Load every batch but the last, once each.
-loaded=0
-for batch in $batches; do
-  [ "$batch" = "$last" ] && continue
-  if run_ingest load --batch "$batch" >"$work/load-$batch.out" 2>&1; then loaded=$((loaded + 1)); fi
-done
-[ "$loaded" -eq $((count - 1)) ] && ok "batches 1 to $((count - 1)) loaded" || not_ok "only $loaded of $((count - 1)) batches loaded"
-telemetry_off=yes
-for f in "$work"/load-*.out; do
-  python3 -c 'import json,sys; t=json.load(open(sys.argv[1]))["telemetry"]; sys.exit(0 if t == {"dlthub_telemetry": False, "anonymous_tracker_active": False} else 1)' "$f" 2>/dev/null ||
-    telemetry_off=no
-done
-[ "$telemetry_off" = yes ] && ok "dlt telemetry setting false and anonymous tracker inactive in every load" ||
-  not_ok "dlt telemetry setting false and anonymous tracker inactive in every load"
-json_simple=yes
-for f in "$work"/load-*.out; do
-  python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["json_library"] == "dlt.common.json._simplejson" else 1)' "$f" 2>/dev/null ||
-    json_simple=no
-done
-[ "$json_simple" = yes ] && ok "dlt serializes with simplejson in every load" || not_ok "dlt serializes with simplejson in every load"
-if docker exec "$ingest" python -c 'import orjson' >/dev/null 2>&1; then not_ok "orjson is not installed"; else ok "orjson is not installed"; fi
+# 4. Incremental load: sync loads days 1 to 5; a second sync and a repeated load of
+#    one batch load nothing, and Bronze keeps the same snapshots.
+run_ingest sync >"$work/sync-1.out" 2>"$work/sync-1.err" &&
+  [ "$(pyq "$work/sync-1.out" '" ".join(b["batch"] for b in d["loaded"])')" = "$(echo $early)" ] &&
+  ok "sync loads days 1 to 5, oldest first" || { not_ok "sync loads days 1 to 5, oldest first"; sed 's/^/#   /' "$work/sync-1.err"; }
+run_ingest status >"$work/status-1.out" 2>"$work/status-1.err" &&
+  [ "$(pyq "$work/status-1.out" '" ".join(sorted({b["state"] for b in d["batches"]}))')" = loaded ] &&
+  ok "status: every delivered batch is loaded" || not_ok "status: every delivered batch is loaded"
+run_ingest sync >"$work/sync-2.out" 2>"$work/sync-2.err" &&
+  [ "$(pyq "$work/sync-2.out" 'len(d["loaded"]), len(d["already_loaded"])')" = "(0, 5)" ] &&
+  ok "a second sync loads nothing (5 batches already loaded)" || not_ok "a second sync loads nothing"
+third=$(echo "$early" | sed -n 3p)
+run_ingest load --batch "$third" >"$work/load-again.out" 2>"$work/load-again.err" &&
+  [ "$(pyq "$work/load-again.out" 'd["loaded"], d["load_ids"], len(d["already_loaded"]) > 0')" = "({}, [], True)" ] &&
+  ok "loading a loaded batch again loads nothing" || not_ok "loading a loaded batch again loads nothing"
+run_ingest status >"$work/status-2.out" 2>"$work/status-2.err"
+[ "$(pyq "$work/status-1.out" 'd["tables"]')" = "$(pyq "$work/status-2.out" 'd["tables"]')" ] &&
+  ok "Bronze unchanged by the repeats: same row counts and snapshot IDs" || not_ok "Bronze unchanged by the repeats"
 
-# 5. Refusals before the last batch: if either loaded anything, the exactly-once
-#    checks below would fail.
-#    a) A landing file changed after its manifest was written.
+# 5. Days 6 to 9 arrive (the late orders of days 1 to 5 among them).
+python3 "$repo/demo/generator/generate.py" generate --config "$small" --out "$MG_LANDING_DIR" >/dev/null
+chmod -R a+rX "$MG_LANDING_DIR"
+batches=$(python3 "$dir/ingest.py" batches --landing "$MG_LANDING_DIR" | cut -d' ' -f1)
+count=$(echo "$batches" | wc -l)
+late=$(echo "$batches" | tail -n +6)
+sixth=$(echo "$late" | head -1)
+[ "$count" -eq 9 ] && ok "9 landing batches pass their checks" || not_ok "9 landing batches pass their checks"
+
+# 6. Refusals before the new batches are loaded: if any loaded anything, the
+#    exactly-once checks below would fail.
+#    a) A landing file changed after its manifest was written: sync stops there.
 cp -a "$MG_LANDING_DIR" "$work/tampered"
-sed -i '1s/"USD"/"usd"/' "$work/tampered/orders/$last.jsonl"
-MG_LANDING_DIR="$work/tampered" dc run --rm --no-deps ingest load --batch "$last" >"$work/tampered.out" 2>&1
+sed -i '1s/"USD"/"usd"/' "$work/tampered/orders/$sixth.jsonl"
+MG_LANDING_DIR="$work/tampered" dc run --rm --no-deps ingest sync >"$work/tampered.out" 2>"$work/tampered.err"
 rc=$?
-if [ "$rc" = 1 ] && grep -q 'SHA-256 differs' "$work/tampered.out"; then
-  ok "a tampered batch file is refused (exit 1) before anything is loaded"
+if [ "$rc" = 1 ] && grep -q 'SHA-256 differs' "$work/tampered.err" && [ "$(pyq "$work/tampered.out" 'len(d["loaded"])')" = 0 ]; then
+  ok "sync stops at a tampered batch (exit 1) and loads nothing"
 else
-  not_ok "a tampered batch file is refused (exit $rc)"
-  sed 's/^/#   /' "$work/tampered.out"
+  not_ok "sync stops at a tampered batch (exit $rc)"
+  sed 's/^/#   /' "$work/tampered.err"
 fi
-#    b) A wrong catalog secret: the catalog refuses the principal; no secret in the output.
+#    b) A loaded batch delivered again with other content and a matching manifest.
+cp -a "$MG_LANDING_DIR" "$work/changed"
+python3 - "$work/changed" "$third" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+landing, date = Path(sys.argv[1]), sys.argv[2]
+path = landing / "orders" / f"{date}.jsonl"
+content = path.read_bytes().replace(b'"USD"', b'"usd"', 1)
+path.write_bytes(content)
+manifest_path = landing / "_manifests" / f"{date}.json"
+manifest = json.loads(manifest_path.read_text())
+for entry in manifest["files"]:
+    if entry["table"] == "orders":
+        entry["sha256"] = hashlib.sha256(content).hexdigest()
+manifest_path.write_text(json.dumps(manifest))
+PY
+MG_LANDING_DIR="$work/changed" dc run --rm --no-deps ingest load --batch "$third" >"$work/changed.out" 2>"$work/changed.err"
+rc=$?
+MG_LANDING_DIR="$work/changed" dc run --rm --no-deps ingest status >"$work/changed-status.out" 2>"$work/changed-status.err"
+rc_status=$?
+if [ "$rc" = 1 ] && grep -q 'another version' "$work/changed.err" && [ "$rc_status" = 1 ] &&
+  [ "$(pyq "$work/changed-status.out" '[b["state"] for b in d["batches"] if b["batch"] == "'"$third"'"]')" = "['conflict']" ]; then
+  ok "a changed file of a loaded batch is a conflict (load exit 1, status exit 1), nothing loaded"
+else
+  not_ok "a changed file of a loaded batch is a conflict (load exit $rc, status exit $rc_status)"
+  sed 's/^/#   /' "$work/changed.err"
+fi
+#    c) A wrong catalog secret: the catalog refuses the principal; no secret in the output.
 docker exec "$ingest" sh -c 'mkdir -p /tmp/bad && cp /run/secrets/rustfs_access_key /run/secrets/rustfs_secret_key /tmp/bad/ &&
   printf wrong-secret > /tmp/bad/polaris_writer_secret' >/dev/null
-docker exec -e MG_SECRETS_DIR=/tmp/bad "$ingest" python -s /opt/morrow-glow/ingestion/ingest.py load --batch "$last" \
+docker exec -e MG_SECRETS_DIR=/tmp/bad "$ingest" python -s /opt/morrow-glow/ingestion/ingest.py sync \
   >"$work/wrong-secret.out" 2>&1
 rc=$?
-[ "$rc" = 2 ] && ok "a wrong catalog secret stops the load (exit 2)" || not_ok "a wrong catalog secret stops the load (exit $rc)"
+[ "$rc" = 2 ] && ok "a wrong catalog secret stops the sync (exit 2)" || not_ok "a wrong catalog secret stops the sync (exit $rc)"
 
-# 6. The last batch, then a positive control for the capture: a connection attempt
-#    to 192.0.2.1 (TEST-NET-1, RFC 5737) that must show up.
-run_ingest load --batch "$last" >"$work/load-$last.out" 2>&1 && ok "last batch loaded" || not_ok "last batch loaded"
+# 7. sync loads exactly the new days.
+run_ingest sync >"$work/sync-3.out" 2>"$work/sync-3.err" &&
+  [ "$(pyq "$work/sync-3.out" '" ".join(b["batch"] for b in d["loaded"])')" = "$(echo $late)" ] &&
+  [ "$(pyq "$work/sync-3.out" 'len(d["already_loaded"])')" = 5 ] &&
+  ok "sync loads days 6 to 9 only" || { not_ok "sync loads days 6 to 9 only"; sed 's/^/#   /' "$work/sync-3.err"; }
+telemetry_off=yes
+json_simple=yes
+for f in "$work"/sync-*.out "$work/load-again.out"; do
+  [ "$(pyq "$f" 'd["telemetry"] == {"dlthub_telemetry": False, "anonymous_tracker_active": False}')" = True ] || telemetry_off=no
+  [ "$(pyq "$f" 'd["json_library"]')" = dlt.common.json._simplejson ] || json_simple=no
+done
+[ "$telemetry_off" = yes ] && ok "dlt telemetry setting false and anonymous tracker inactive in every run" ||
+  not_ok "dlt telemetry setting false and anonymous tracker inactive in every run"
+[ "$json_simple" = yes ] && ok "dlt serializes with simplejson in every run" || not_ok "dlt serializes with simplejson in every run"
+if docker exec "$ingest" python -c 'import orjson' >/dev/null 2>&1; then not_ok "orjson is not installed"; else ok "orjson is not installed"; fi
+
+# 8. A positive control for the capture: a connection attempt to 192.0.2.1
+#    (TEST-NET-1, RFC 5737) that must show up.
 if [ "$observe" = yes ]; then
   docker exec "$ingest" python -c 'import socket; s = socket.socket(); s.settimeout(2); s.connect_ex(("192.0.2.1", 443))' || true
   sleep 1
@@ -167,19 +219,20 @@ else
   echo "# outbound observation skipped (needs root, tcpdump and nsenter)"
 fi
 
-# 7. Bronze as mg_reader: exactly once, equal to the source lines, ground truth.
+# 9. Bronze as mg_reader: exactly once, equal to the source lines, ground truth,
+#    late arrivals included.
 dc run --rm --no-deps bronze-check | tee "$work/check.out"
 grep -q '^ok' "$work/check.out" || not_ok "Bronze check ran"
 failures=$((failures + $(grep -c '^not ok' "$work/check.out")))
 
-# 8. No secret value in any output or in the stack's logs.
+# 10. No secret value in any output or in the stack's logs.
 dc logs --no-color >"$work/stack.log" 2>&1
 leaks=0
 for name in MG_POLARIS_WRITER_SECRET MG_POLARIS_READER_SECRET MG_POLARIS_ROOT_SECRET MG_RUSTFS_ACCESS_KEY MG_RUSTFS_SECRET_KEY \
   MG_POSTGRES_PASSWORD MG_POLARIS_DB_PASSWORD; do
   value=$(sed -n "s/^$name=//p" "$MG_COMPOSE_SECRETS_DIR/compose.env")
   [ -n "$value" ] || continue
-  if grep -aqF "$value" "$work"/*.out "$work/stack.log"; then leaks=$((leaks + 1)); fi
+  if grep -aqF "$value" "$work"/*.out "$work"/*.err "$work/stack.log"; then leaks=$((leaks + 1)); fi
 done
 [ "$leaks" -eq 0 ] && ok "no secret value in the ingestion output or the stack's logs" || not_ok "$leaks secret value(s) in output or logs"
 

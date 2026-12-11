@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import hashlib
 import io
 import json
 import os
@@ -18,7 +19,9 @@ import re
 import sys
 import tempfile
 import tomllib
+import types
 import unittest
+from collections import Counter
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -406,6 +409,260 @@ class CommandLine(unittest.TestCase):
                 (Path(tmp) / name).write_text("x", encoding="utf-8")
             ing.catalog_properties(config, Path(tmp))
         self.assertEqual(config, before)
+
+
+def full_ledger(batches: list[ing.Batch]) -> ing.Ledger:
+    """The ledger Bronze would show after every given batch was loaded once."""
+    ledger: ing.Ledger = {}
+    for batch in batches:
+        for f in batch.files:
+            ledger.setdefault(f.table, Counter())[(f.rel, f.sha256)] += f.rows
+    return ledger
+
+
+class IncrementalLoad(unittest.TestCase):
+    """plan_batch, load, sync and status, with the catalog and dlt replaced by an in-memory ledger."""
+
+    _tmp: tempfile.TemporaryDirectory[str]
+    source: Path
+    dates: list[str]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.source = Path(cls._tmp.name) / "landing"
+        config = gen.load_config(SMALL)
+        gen.generate(config, cls.source)
+        cls.dates = [config.date_of(d).isoformat() for d in range(1, config.days + 1)]
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._tmp.cleanup()
+
+    def setUp(self) -> None:
+        self._work = tempfile.TemporaryDirectory()
+        work = Path(self._work.name)
+        self.landing = work / "landing"
+        for path in self.source.rglob("*"):
+            target = self.landing / path.relative_to(self.source)
+            if path.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(path.read_bytes())
+        self.secrets = work / "secrets"
+        self.secrets.mkdir()
+        for name in ("polaris_writer_secret", "rustfs_access_key", "rustfs_secret_key"):
+            (self.secrets / name).write_text("x", encoding="utf-8")
+        self.config = ing.load_config(CONFIG)
+        self.tables = self.config["bronze"]["tables"]
+        # Bronze, as the ledger that read_ledger would return; run_dlt "loads" by recording calls.
+        self.ledger: ing.Ledger = {}
+        self.dlt_calls: list[tuple[str, list[str]]] = []
+        self.fail_on: str | None = None
+        for name, fake in (
+            ("read_ledger", self.fake_read_ledger),
+            ("run_dlt", self.fake_run_dlt),
+            ("dlt_report", lambda: {"telemetry": {}, "json_library": "test"}),
+        ):
+            self.enterContext(mock.patch.object(ing, name, fake))
+
+    def tearDown(self) -> None:
+        self._work.cleanup()
+
+    def fake_read_ledger(self, _config: Any, _props: Any) -> tuple[ing.Ledger, dict[str, int | None]]:
+        # A copy, as a fresh read from the catalog would be.
+        return {t: Counter(c) for t, c in self.ledger.items()}, {t: None for t in self.tables}
+
+    def fake_run_dlt(self, _config: Any, _props: Any, date: str, files: Any) -> list[str]:
+        if date == self.fail_on:
+            raise ConnectionError("catalog unreachable")
+        self.dlt_calls.append((date, [f.rel for f in files]))
+        for f in files:
+            self.ledger.setdefault(f.table, Counter())[(f.rel, f.sha256)] += f.rows
+        return [f"load-{date}"]
+
+    def batch(self, date: str) -> ing.Batch:
+        return ing.check_batch(self.landing, date)
+
+    def cli(self, *args: str) -> tuple[int, str, str]:
+        return run_cli(*args, "--landing", str(self.landing), env={"MG_SECRETS_DIR": str(self.secrets)})
+
+    def test_plan_of_a_new_batch_and_of_a_loaded_one(self) -> None:
+        batch = self.batch(self.dates[0])
+        plan = ing.plan_batch(batch, {}, self.tables)
+        self.assertEqual((plan.state, len(plan.pending), plan.loaded), (ing.PENDING, len(batch.files), ()))
+        plan = ing.plan_batch(batch, full_ledger([batch]), self.tables)
+        self.assertEqual((plan.state, plan.pending, len(plan.loaded)), (ing.LOADED, (), len(batch.files)))
+
+    def test_plan_resumes_a_batch_whose_load_stopped_between_tables(self) -> None:
+        batch = self.batch(self.dates[0])
+        ledger = full_ledger([batch])
+        del ledger["orders"], ledger["payments"]
+        plan = ing.plan_batch(batch, ledger, self.tables)
+        self.assertEqual(plan.state, ing.PENDING)
+        self.assertEqual(sorted(f.table for f in plan.pending), ["orders", "payments"])
+
+    def test_plan_conflicts(self) -> None:
+        batch = self.batch(self.dates[0])
+        orders = next(f for f in batch.files if f.table == "orders")
+        cases = {
+            "some rows": (orders.rel, orders.sha256, orders.rows - 1, f"holds {orders.rows - 1} row"),
+            "loaded twice": (orders.rel, orders.sha256, 2 * orders.rows, f"holds {2 * orders.rows} row"),
+            "another version": (orders.rel, "0" * 64, orders.rows, "another version"),
+        }
+        for name, (rel, sha, rows, message) in cases.items():
+            with self.subTest(case=name):
+                ledger: ing.Ledger = {"orders": Counter({(rel, sha): rows})}
+                plan = ing.plan_batch(batch, ledger, self.tables)
+                self.assertEqual(plan.state, ing.CONFLICT)
+                self.assertEqual(len(plan.conflicts), 1)
+                self.assertIn(orders.rel, plan.conflicts[0])
+                self.assertIn(message, plan.conflicts[0])
+
+    def test_plan_only_covers_the_configured_tables(self) -> None:
+        batch = self.batch(self.dates[0])
+        plan = ing.plan_batch(batch, {}, ["orders"])
+        self.assertEqual([f.table for f in plan.pending], ["orders"])
+
+    def test_sync_loads_each_batch_once_in_date_order(self) -> None:
+        code, out, err = self.cli("sync")
+        self.assertEqual((code, err), (0, ""))
+        summary = json.loads(out)
+        self.assertEqual([b["batch"] for b in summary["loaded"]], self.dates)
+        self.assertEqual([date for date, _ in self.dlt_calls], self.dates)
+        self.assertIsNone(summary["stopped"])
+        # Again: nothing is loaded, every batch is reported as already loaded.
+        code, out, _ = self.cli("sync")
+        summary = json.loads(out)
+        self.assertEqual((code, summary["loaded"], summary["already_loaded"]), (0, [], self.dates))
+        self.assertEqual(len(self.dlt_calls), len(self.dates))
+        self.assertEqual(self.ledger, full_ledger([self.batch(d) for d in self.dates]))
+
+    def test_sync_picks_up_new_batches(self) -> None:
+        manifests = self.landing / ing.MANIFEST_DIR
+        later = {d: (manifests / f"{d}.json").read_bytes() for d in self.dates[5:]}
+        for date in later:
+            (manifests / f"{date}.json").unlink()
+        self.assertEqual(self.cli("sync")[0], 0)
+        for date, content in later.items():
+            (manifests / f"{date}.json").write_bytes(content)
+        code, out, _ = self.cli("sync")
+        summary = json.loads(out)
+        self.assertEqual(code, 0)
+        self.assertEqual([b["batch"] for b in summary["loaded"]], self.dates[5:])
+        self.assertEqual(summary["already_loaded"], self.dates[:5])
+
+    def test_load_twice_loads_once(self) -> None:
+        date = self.dates[2]
+        code, out, _ = self.cli("load", "--batch", date)
+        first = json.loads(out)
+        self.assertEqual(code, 0)
+        self.assertEqual(sum(first["loaded"].values()), sum(f.rows for f in self.batch(date).files))
+        code, out, _ = self.cli("load", "--batch", date)
+        second = json.loads(out)
+        self.assertEqual((code, second["loaded"], second["load_ids"]), (0, {}, []))
+        self.assertEqual(second["already_loaded"], first["loaded"])
+        self.assertEqual(len(self.dlt_calls), 1)
+
+    def test_sync_stops_at_a_batch_that_fails_its_checks(self) -> None:
+        bad = self.dates[3]
+        path = self.landing / "orders" / f"{bad}.jsonl"
+        path.write_bytes(path.read_bytes().replace(b'"USD"', b'"usd"', 1))
+        code, out, err = self.cli("sync")
+        summary = json.loads(out)
+        self.assertEqual(code, 1)
+        self.assertEqual([b["batch"] for b in summary["loaded"]], self.dates[:3])
+        self.assertIn("SHA-256 differs", summary["stopped"])
+        self.assertIn("SHA-256 differs", err)
+        self.assertEqual([d for d, _ in self.dlt_calls], self.dates[:3])
+
+    def test_a_changed_file_of_a_loaded_batch_is_a_conflict(self) -> None:
+        # A batch re-delivered with other content and a consistent manifest.
+        self.assertEqual(self.cli("sync")[0], 0)
+        date = self.dates[1]
+        path = self.landing / "orders" / f"{date}.jsonl"
+        content = path.read_bytes().replace(b'"USD"', b'"usd"', 1)
+        path.write_bytes(content)
+        manifest_path = self.landing / ing.MANIFEST_DIR / f"{date}.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        for entry in manifest["files"]:
+            if entry["table"] == "orders":
+                entry["sha256"] = hashlib.sha256(content).hexdigest()
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        calls = len(self.dlt_calls)
+        for args in (("load", "--batch", date), ("sync",)):
+            with self.subTest(command=args[0]):
+                code, _, err = self.cli(*args)
+                self.assertEqual(code, 1)
+                self.assertIn("another version", err)
+                self.assertEqual(len(self.dlt_calls), calls)
+        code, out, _ = self.cli("status")
+        self.assertEqual(code, 1)
+        states = {b["batch"]: b["state"] for b in json.loads(out)["batches"]}
+        self.assertEqual(states[date], ing.CONFLICT)
+
+    def test_a_failed_load_is_resumed_by_the_next_sync(self) -> None:
+        self.fail_on = self.dates[4]
+        code, _, err = self.cli("sync")
+        self.assertEqual(code, 2)
+        self.assertEqual(err, "could not run: ConnectionError: catalog unreachable\n")
+        self.assertEqual([d for d, _ in self.dlt_calls], self.dates[:4])
+        self.fail_on = None
+        code, out, _ = self.cli("sync")
+        summary = json.loads(out)
+        self.assertEqual(code, 0)
+        self.assertEqual([b["batch"] for b in summary["loaded"]], self.dates[4:])
+        self.assertEqual(self.ledger, full_ledger([self.batch(d) for d in self.dates]))
+
+    def test_status(self) -> None:
+        self.assertEqual(self.cli("load", "--batch", self.dates[0])[0], 0)
+        code, out, _ = self.cli("status")
+        report = json.loads(out)
+        self.assertEqual(code, 0)
+        states = [b["state"] for b in report["batches"]]
+        self.assertEqual(states, [ing.LOADED] + [ing.PENDING] * (len(self.dates) - 1))
+        self.assertEqual(report["unknown_source_files"], [])
+        rows = sum(f.rows for f in self.batch(self.dates[0]).files)
+        self.assertEqual(sum(t["rows"] for t in report["tables"].values()), rows)
+        # Rows from a file that no manifest lists.
+        self.ledger.setdefault("orders", Counter())[("orders/2020-01-01.jsonl", "0" * 64)] = 3
+        code, out, _ = self.cli("status")
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out)["unknown_source_files"], ["orders/2020-01-01.jsonl"])
+
+
+class DltWorkingDirectory(unittest.TestCase):
+    """run_dlt with dlt replaced: each run gets its own, new, empty dlt working directory."""
+
+    def test_each_run_gets_a_new_working_directory_that_is_removed(self) -> None:
+        seen: list[str] = []
+
+        def pipeline(**kwargs: Any) -> Any:
+            directory = kwargs["pipelines_dir"]
+            # A leftover of an earlier run would be found here; the directory must be new.
+            self.assertTrue(Path(directory).is_dir())
+            self.assertEqual(list(Path(directory).iterdir()), [])
+            seen.append(directory)
+            run = mock.MagicMock()
+            run.return_value.loads_ids = [f"load-{len(seen)}"]
+            return mock.MagicMock(run=run)
+
+        fake_dlt = mock.MagicMock(secrets={}, config={})
+        fake_dlt.pipeline.side_effect = pipeline
+        fake_dlt.source.side_effect = lambda **_: lambda _fn: lambda: types.SimpleNamespace(schema=mock.MagicMock(settings={}))
+        specs = types.ModuleType("dlt.common.configuration.specs")
+        specs.AwsCredentials = mock.MagicMock()  # type: ignore[attr-defined]
+        modules = {name: types.ModuleType(name) for name in ("dlt", "dlt.common", "dlt.common.configuration")}
+        modules["dlt.common.configuration.specs"] = specs
+        config = ing.load_config(CONFIG)
+        props = {"s3.access-key-id": "x", "s3.secret-access-key": "x"}
+        with mock.patch.dict(sys.modules, modules), mock.patch.object(ing, "import_dlt", lambda: fake_dlt):
+            first = ing.run_dlt(config, props, "2026-01-01", [])
+            second = ing.run_dlt(config, props, "2026-01-02", [])
+        self.assertEqual((first, second), (["load-1"], ["load-2"]))
+        self.assertEqual(len(set(seen)), 2)
+        self.assertFalse(any(Path(d).exists() for d in seen))
 
 
 if __name__ == "__main__":

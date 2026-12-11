@@ -20,20 +20,27 @@ manifest (SHA-256 and row count), and the manifest must be labeled synthetic.
 Commands:
   batches [--landing DIR]    List the batches whose manifest and files check out.
   load [--landing DIR] --batch YYYY-MM-DD
-                             Check one batch, then append it to Bronze.
+                             Check one batch, then append the files of it that
+                             Bronze does not hold yet.
+  sync [--landing DIR]       Load every batch that Bronze does not fully hold,
+                             oldest first; stop at the first problem.
+  status [--landing DIR]     Compare each batch with what Bronze holds.
   check-config               Validate bronze.toml.
   schema                     Print the JSON Schema of bronze.toml.
 
-`load` appends: loading the same batch twice duplicates its rows. Tracking
-which batches are loaded is the next W5 deliverable (incremental load).
+Loading is idempotent per source file: what Bronze holds is read from its own
+provenance columns (rows per source file and SHA-256), and a file whose rows are
+all there is skipped. A file of which Bronze holds only some rows, too many, or
+rows of another version is a conflict: nothing of that batch is loaded, and the
+command exits 1. Run one load at a time (README.md, "Incremental load").
 
 --landing defaults to $MG_LANDING_DIR. Secrets are named in bronze.toml (`*_ref`) and read from files in
 MG_SECRETS_DIR (default /run/secrets), never from the configuration.
 
 Exit codes: 0 ok, 1 a problem (invalid configuration, a batch that fails its
 checks), 2 could not run (for example the catalog is unreachable).
-The checks and the configuration need only the standard library; `load`
-imports dlt. Python 3.11+.
+The checks and the configuration need only the standard library; `load`,
+`sync` and `status` import PyIceberg, and `load` and `sync` also dlt. Python 3.11+.
 """
 
 from __future__ import annotations
@@ -45,7 +52,9 @@ import json
 import os
 import re
 import sys
+import tempfile
 import tomllib
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -344,24 +353,55 @@ def catalog_properties(config: dict[str, dict[str, Any]], secrets_dir: Path) -> 
     }
 
 
-def load_batch(config: dict[str, dict[str, Any]], landing: Path, date: str, secrets_dir: Path) -> dict[str, Any]:
-    """Check one batch and append it to Bronze. Returns a summary without secret values."""
-    batch = check_batch(landing, date, config["landing"]["require_synthetic"])
-    bronze = config["bronze"]
-    wanted = [f for t in bronze["tables"] for f in batch.files if f.table == t]
-    props = catalog_properties(config, secrets_dir)
-
+def import_dlt() -> Any:
+    """Import dlt with its telemetry off and simplejson as its JSON library."""
     # Telemetry off before dlt is imported (telemetry inventory; .dlt/config.toml says the same).
     os.environ["RUNTIME__DLTHUB_TELEMETRY"] = "false"
     # simplejson, not orjson: orjson 3.13.0 has unfixed advisories and is not installed
     # (scripts/lock.sh). dlt would fall back to simplejson anyway; this makes it explicit.
     os.environ["DLT_USE_JSON"] = "simplejson"
     import dlt
+
+    return dlt
+
+
+def dlt_report() -> dict[str, Any]:
+    """dlt's telemetry state and JSON library, reported so that tests can check them.
+
+    The packet capture in tests/integration.sh is the check that matters: no
+    lookup outside the stack.
+    """
+    import_dlt()
     from dlt.common.configuration import resolve_configuration
-    from dlt.common.configuration.specs import AwsCredentials, RuntimeConfiguration
+    from dlt.common.configuration.specs import RuntimeConfiguration
     from dlt.common.json import json as dlt_json
     from dlt.common.runtime import anon_tracker
 
+    return {
+        "telemetry": {
+            "dlthub_telemetry": bool(resolve_configuration(RuntimeConfiguration()).dlthub_telemetry),
+            "anonymous_tracker_active": anon_tracker._ANON_TRACKER_ENDPOINT is not None,
+        },
+        "json_library": getattr(dlt_json, "__name__", type(dlt_json).__name__),
+    }
+
+
+def run_dlt(config: dict[str, dict[str, Any]], props: dict[str, str], date: str, files: Sequence[BatchFile]) -> list[str]:
+    """Append the given files of one batch to their Bronze tables. Returns dlt's load IDs.
+
+    dlt commits each table's rows of one run as one Iceberg append, so a table
+    holds either all of the batch's rows for it or none (README.md, "Incremental load").
+
+    Each run gets a new, empty dlt working directory. If dlt finds a load package
+    that an interrupted run left in its working directory, it loads that package
+    instead of the new data, and the package can hold an append that the catalog
+    has already applied: it would be appended twice. What Bronze holds is read from
+    Bronze (read_ledger); nothing of an earlier run is reused.
+    """
+    dlt = import_dlt()
+    from dlt.common.configuration.specs import AwsCredentials
+
+    bronze = config["bronze"]
     dlt.secrets["iceberg_catalog.iceberg_catalog_config"] = props
     dlt.config["iceberg_catalog.iceberg_catalog_name"] = config["catalog"]["warehouse"]
     dlt.config["iceberg_catalog.iceberg_catalog_type"] = "rest"
@@ -379,9 +419,9 @@ def load_batch(config: dict[str, dict[str, Any]], landing: Path, date: str, secr
     # Typed in dlt; untyped only when mypy runs without dlt installed.
     @dlt.source(name="synthetic_retail")  # type: ignore[untyped-decorator, unused-ignore]
     def source() -> Any:
-        for batch_file in wanted:
+        for batch_file in files:
             yield dlt.resource(
-                rows_of(batch_file, batch.date),
+                rows_of(batch_file, date),
                 name=f"{bronze['table_prefix']}{batch_file.table}",
                 write_disposition="append",
                 table_format="iceberg",
@@ -392,26 +432,196 @@ def load_batch(config: dict[str, dict[str, Any]], landing: Path, date: str, secr
     for detection in list(src.schema.settings.get("detections", [])):
         src.schema.remove_type_detection(detection)
 
-    pipeline = dlt.pipeline(
-        pipeline_name=bronze["pipeline_name"],
-        destination=destination,
-        dataset_name=bronze["dataset"],
-    )
-    info = pipeline.run(src, loader_file_format="parquet")
-    info.raise_on_failed_jobs()
-    return {
+    with tempfile.TemporaryDirectory(prefix="mg-dlt-") as pipelines_dir:
+        pipeline = dlt.pipeline(
+            pipeline_name=bronze["pipeline_name"],
+            pipelines_dir=pipelines_dir,
+            destination=destination,
+            dataset_name=bronze["dataset"],
+        )
+        info = pipeline.run(src, loader_file_format="parquet")
+        info.raise_on_failed_jobs()
+        return [str(load_id) for load_id in info.loads_ids]
+
+
+# --------------------------------------------------------------------------------------
+# Incremental load: what Bronze already holds
+# --------------------------------------------------------------------------------------
+
+# Rows in Bronze per (source file, its SHA-256), per source table. It is read from the
+# provenance columns of the Bronze tables themselves, so it cannot disagree with the
+# data: there is no separate record of loaded batches to keep in step with them.
+Ledger = dict[str, Counter[tuple[str, str]]]
+
+LOADED, PENDING, CONFLICT, INVALID = "loaded", "pending", "conflict", "invalid"
+
+
+@dataclass(frozen=True)
+class BatchPlan:
+    batch: Batch
+    pending: tuple[BatchFile, ...]
+    loaded: tuple[BatchFile, ...]
+    conflicts: tuple[str, ...]
+
+    @property
+    def state(self) -> str:
+        if self.conflicts:
+            return CONFLICT
+        return PENDING if self.pending else LOADED
+
+
+def plan_batch(batch: Batch, ledger: Ledger, tables: Sequence[str]) -> BatchPlan:
+    """Compare one checked batch with what Bronze holds, file by file.
+
+    A file is loaded if Bronze holds exactly its rows (same SHA-256, same count),
+    pending if Bronze holds none of them, and a conflict otherwise: some but not all
+    of its rows, more rows than it has, or rows of another version of the file.
+    """
+    pending: list[BatchFile] = []
+    loaded: list[BatchFile] = []
+    conflicts: list[str] = []
+    for table in tables:
+        held = ledger.get(table, Counter())
+        for f in batch.files:
+            if f.table != table:
+                continue
+            same = held.get((f.rel, f.sha256), 0)
+            other = sum(n for (rel, sha), n in held.items() if rel == f.rel and sha != f.sha256)
+            if other:
+                conflicts.append(f"{f.rel}: Bronze holds {other} row(s) of another version of this file (other SHA-256)")
+            elif same == 0:
+                pending.append(f)
+            elif same == f.rows:
+                loaded.append(f)
+            else:
+                conflicts.append(f"{f.rel}: Bronze holds {same} row(s) of this file, the manifest lists {f.rows}")
+    return BatchPlan(batch, tuple(pending), tuple(loaded), tuple(conflicts))
+
+
+def read_ledger(config: dict[str, dict[str, Any]], props: dict[str, str]) -> tuple[Ledger, dict[str, int | None]]:
+    """Rows per (source file, SHA-256) in each Bronze table, and each table's current snapshot ID."""
+    from pyiceberg.catalog import load_catalog
+    from pyiceberg.exceptions import NoSuchNamespaceError, NoSuchTableError
+
+    bronze = config["bronze"]
+    catalog = load_catalog(config["catalog"]["warehouse"], **props)
+    ledger: Ledger = {}
+    snapshots: dict[str, int | None] = {}
+    for table in bronze["tables"]:
+        name = f"{bronze['table_prefix']}{table}"
+        try:
+            iceberg_table = catalog.load_table((bronze["dataset"], name))
+        except (NoSuchTableError, NoSuchNamespaceError):
+            ledger[table], snapshots[table] = Counter(), None
+            continue
+        snapshot = iceberg_table.current_snapshot()
+        snapshots[table] = snapshot.snapshot_id if snapshot else None
+        columns = {f.name for f in iceberg_table.schema().fields}
+        if not {"_mg_source_file", "_mg_source_sha256"} <= columns:
+            raise IngestError(f"{bronze['dataset']}.{name}: no provenance columns; not a Bronze table of this pipeline")
+        data = iceberg_table.scan(selected_fields=("_mg_source_file", "_mg_source_sha256")).to_arrow()
+        files = data.column("_mg_source_file").to_pylist()
+        digests = data.column("_mg_source_sha256").to_pylist()
+        ledger[table] = Counter(zip(files, digests, strict=True))
+    return ledger, snapshots
+
+
+def manifest_dates(landing: Path) -> list[str]:
+    """The batch dates that have a manifest, oldest first (unchecked)."""
+    manifest_dir = landing / MANIFEST_DIR
+    if not manifest_dir.is_dir():
+        raise IngestError(f"{manifest_dir}: no manifests")
+    return sorted(path.stem for path in manifest_dir.glob("*.json"))
+
+
+def qualified(config: dict[str, dict[str, Any]], table: str) -> str:
+    bronze = config["bronze"]
+    return f"{bronze['dataset']}.{bronze['table_prefix']}{table}"
+
+
+def load_one(config: dict[str, dict[str, Any]], props: dict[str, str], batch: Batch, ledger: Ledger) -> dict[str, Any]:
+    """Load the files of a checked batch that Bronze does not hold yet; update the ledger."""
+    plan = plan_batch(batch, ledger, config["bronze"]["tables"])
+    if plan.conflicts:
+        details = "\n  ".join(plan.conflicts)
+        raise IngestError(f"batch {batch.date}: Bronze does not match the manifest; nothing loaded:\n  {details}")
+    summary: dict[str, Any] = {
         "batch": batch.date,
         "manifest_sha256": batch.manifest_sha256,
-        "tables": {f"{bronze['dataset']}.{bronze['table_prefix']}{f.table}": f.rows for f in wanted},
-        "load_ids": list(info.loads_ids),
-        # dlt's own state, reported so that tests can check it. The packet capture in
-        # tests/integration.sh is the check that matters: no lookup outside the stack.
-        "telemetry": {
-            "dlthub_telemetry": bool(resolve_configuration(RuntimeConfiguration()).dlthub_telemetry),
-            "anonymous_tracker_active": anon_tracker._ANON_TRACKER_ENDPOINT is not None,
-        },
-        "json_library": getattr(dlt_json, "__name__", type(dlt_json).__name__),
+        "loaded": {qualified(config, f.table): f.rows for f in plan.pending},
+        "already_loaded": {qualified(config, f.table): f.rows for f in plan.loaded},
+        "load_ids": [],
     }
+    if plan.pending:
+        summary["load_ids"] = run_dlt(config, props, batch.date, plan.pending)
+        for f in plan.pending:
+            ledger.setdefault(f.table, Counter())[(f.rel, f.sha256)] += f.rows
+    return summary
+
+
+def load_batch(config: dict[str, dict[str, Any]], landing: Path, date: str, secrets_dir: Path) -> dict[str, Any]:
+    """Check one batch and append the files of it that Bronze does not hold yet."""
+    batch = check_batch(landing, date, config["landing"]["require_synthetic"])
+    props = catalog_properties(config, secrets_dir)
+    ledger, _ = read_ledger(config, props)
+    return {**load_one(config, props, batch, ledger), **dlt_report()}
+
+
+def sync(config: dict[str, dict[str, Any]], landing: Path, secrets_dir: Path) -> tuple[dict[str, Any], str | None]:
+    """Load every batch that Bronze does not fully hold, oldest first.
+
+    Stops at the first batch that fails its checks or conflicts with Bronze, so that
+    batches are never loaded out of order past a problem. Returns the summary and
+    the problem, if any; the batches loaded before it stay loaded.
+    """
+    dates = manifest_dates(landing)
+    props = catalog_properties(config, secrets_dir)
+    ledger, _ = read_ledger(config, props)
+    loaded: list[dict[str, Any]] = []
+    already: list[str] = []
+    problem = None
+    for date in dates:
+        try:
+            batch = check_batch(landing, date, config["landing"]["require_synthetic"])
+            result = load_one(config, props, batch, ledger)
+        except IngestError as exc:
+            problem = str(exc)
+            break
+        if result["loaded"]:
+            loaded.append(result)
+        else:
+            already.append(date)
+    summary = {"loaded": loaded, "already_loaded": already, "stopped": problem, **dlt_report()}
+    return summary, problem
+
+
+def status(config: dict[str, dict[str, Any]], landing: Path, secrets_dir: Path) -> tuple[dict[str, Any], bool]:
+    """Each batch's state against Bronze, Bronze rows from unknown files, and each table's snapshot."""
+    props = catalog_properties(config, secrets_dir)
+    ledger, snapshots = read_ledger(config, props)
+    batches: list[dict[str, Any]] = []
+    known: set[tuple[str, str]] = set()
+    for date in manifest_dates(landing):
+        try:
+            batch = check_batch(landing, date, config["landing"]["require_synthetic"])
+        except IngestError as exc:
+            batches.append({"batch": date, "state": INVALID, "problems": [str(exc)]})
+            continue
+        known |= {(f.table, f.rel) for f in batch.files}
+        plan = plan_batch(batch, ledger, config["bronze"]["tables"])
+        entry: dict[str, Any] = {"batch": date, "state": plan.state}
+        if plan.pending and plan.loaded:
+            entry["pending_tables"] = [qualified(config, f.table) for f in plan.pending]
+        if plan.conflicts:
+            entry["problems"] = list(plan.conflicts)
+        batches.append(entry)
+    unknown = sorted({rel for table, held in ledger.items() for (rel, _sha) in held if (table, rel) not in known})
+    tables = {
+        qualified(config, table): {"rows": sum(held.values()), "snapshot_id": snapshots.get(table)}
+        for table, held in ledger.items()
+    }
+    ok = all(b["state"] in (LOADED, PENDING) for b in batches) and not unknown
+    return {"batches": batches, "unknown_source_files": unknown, "tables": tables}, ok
 
 
 # --------------------------------------------------------------------------------------
@@ -427,9 +637,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     landing_help = "landing directory (default: $MG_LANDING_DIR)"
     b = sub.add_parser("batches", help="list the batches that pass their checks")
     b.add_argument("--landing", type=Path, default=landing_default, required=not landing_default, help=landing_help)
-    ld = sub.add_parser("load", help="check one batch and append it to Bronze")
+    ld = sub.add_parser("load", help="check one batch and append the files of it that Bronze does not hold yet")
     ld.add_argument("--landing", type=Path, default=landing_default, required=not landing_default, help=landing_help)
     ld.add_argument("--batch", required=True)
+    sy = sub.add_parser("sync", help="load every batch that Bronze does not fully hold, oldest first")
+    sy.add_argument("--landing", type=Path, default=landing_default, required=not landing_default, help=landing_help)
+    st = sub.add_parser("status", help="compare each batch with what Bronze holds")
+    st.add_argument("--landing", type=Path, default=landing_default, required=not landing_default, help=landing_help)
     sub.add_parser("check-config", help="validate the configuration")
     sub.add_parser("schema", help="print the JSON Schema of the configuration")
     args = parser.parse_args(argv)
@@ -449,11 +663,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             for problem in problems:
                 print(f"problem: {problem}", file=sys.stderr)
             return 1 if problems else 0
+        secrets_dir = Path(os.environ.get("MG_SECRETS_DIR", "/run/secrets"))
         if args.command == "load":
-            secrets_dir = Path(os.environ.get("MG_SECRETS_DIR", "/run/secrets"))
-            summary = load_batch(config, args.landing, args.batch, secrets_dir)
-            print(json.dumps(summary, indent=2))
+            print(json.dumps(load_batch(config, args.landing, args.batch, secrets_dir), indent=2))
             return 0
+        if args.command == "sync":
+            summary, stopped = sync(config, args.landing, secrets_dir)
+            print(json.dumps(summary, indent=2))
+            if stopped:
+                print(f"error: {stopped}", file=sys.stderr)
+                return 1
+            return 0
+        if args.command == "status":
+            report, ok = status(config, args.landing, secrets_dir)
+            print(json.dumps(report, indent=2))
+            return 0 if ok else 1
     except IngestError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
