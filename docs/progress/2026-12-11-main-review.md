@@ -19,7 +19,7 @@
 ## Proposals that need the founder (not changed here)
 
 - Move `.github/workflows-pending/ci.yml` over `.github/workflows/ci.yml` (finding 4).
-- `.claude/settings.json` (agents must not change it): the deny rules are a second line of defense, and a few spellings are not covered, for example `gh api -XDELETE …` or `gh api --method=DELETE …` (the rules list `-X DELETE` and `--method DELETE` with a space). Consider adding those forms.
+- `.claude/settings.json` (agents must not change it): the deny rules are a second line of defense; some option spellings of the denied commands are not matched. The agent gave the founder the details in the session rather than in this public file.
 - `.claude/hooks/session-start.sh`: a fresh cloud container has no ShellCheck, which the agents use to lint shell scripts; consider installing it (`uv tool install shellcheck-py`) in the hook or the environment's setup script.
 
 ## Checks
