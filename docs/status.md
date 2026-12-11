@@ -7,7 +7,7 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 | Milestone | Weeks | Delegation | State |
 |---|---|---|---|
 | M0 Public-ready baseline and skeleton | W1–2 | approved | **gate passed** (2026-12-11): every agent deliverable of W1–W2 merged (#4–#13, #15); human items still open below (staged CI workflows, D001 reservation, settings part A) |
-| M1 Local Iceberg lakehouse slice | W3–4 | approved by the founder in the agent session on 2026-12-11; recorded on `main` by #14 | **milestone gate** (2026-12-11): every W3–W4 deliverable has a PR. Merged: #16 Polaris service, #17 Iceberg writers (ADR-0006, Proposed), #19 catalog bootstrap and persistence smoke. Draft: #20 registry IDs (ADR-0007, Proposed), #21 integration CI (staged workflow), #22 DuckDB sandbox spike, #23 collector and inspection design (ADR-0008, Proposed; the implementation waits on that decision). Founder request outside the roadmap: #25 domain configuration merged, ADR-0009 accepted |
+| M1 Local Iceberg lakehouse slice | W3–4 | approved by the founder in the agent session on 2026-12-11; recorded on `main` by #14 | **milestone gate** (2026-12-11): every W3–W4 PR is merged (#16, #17, #19–#23, #25). W3 done. W4: registry IDs done (#20, ADR-0007 accepted); integration CI staged (#21); DuckDB sandbox spike (#22) and collector/inspection design (#23) merged. Agent work left in M1: the collector and table inspection, after the ADR-0008 decision; the DuckDB product query path, after D003 (ADR-0006). Outside the roadmap: domain configuration (#25, ADR-0009 accepted) |
 | M2 ELT and medallion with Dagster | W5–7 | not approved | not started |
 | M3 Ontology and metric semantics | W8–9 | not approved | not started |
 | M4 API, UI and read-only MCP | W10–11 | not approved | not started |
@@ -16,22 +16,22 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 
 ## Waiting on the founder
 
-- [ ] Review and merge the open agent PRs (merging is always human). They are independent of each other: #20 registry IDs (ADR-0007), #21 integration CI, #22 DuckDB sandbox spike, #23 ADR-0008, and this status update. Done 2026-12-11: #4–#19, #25.
-- [ ] Move the staged workflows into `.github/workflows/`: `rust.yml`, `license-watch.yml` and the updated `ci.yml` (replaces the current one; it now also runs the domain configuration check of ADR-0009) can be moved now; `integration.yml` after #21. After the `integration.yml` move, the agent updates `pinned_in` of the Docker Compose inventory entry.
+- [ ] Review and merge this status update. Done 2026-12-11: #4–#25.
+- [ ] Move the staged workflows into `.github/workflows/`: `rust.yml`, `license-watch.yml` and the updated `ci.yml` (replaces the current one; it now also runs the domain configuration check of ADR-0009) and `integration.yml` (#21) can all be moved now. After the `integration.yml` move, the agent updates `pinned_in` of the Docker Compose inventory entry.
 - [ ] D003: accept, change or reject ADR-0006 (on `main`, Proposed). PyIceberg as reference writer, DuckDB as query engine and job-only writer. Validation item 4 (DuckDB sandbox) is measured in #22.
-- [ ] Accept, change or reject ADR-0007 (#20): registry IDs (UUIDv7) and canonical keys.
-- [ ] Accept, change or reject ADR-0008 (#23): Polaris collector and table inspection. It adds the first third-party Rust crates (`ureq`, `serde`, `serde_json`) with `cargo-deny`, and an `mg_collector` principal. The W4 collector and inspection implementation waits on this.
+- [ ] Accept, change or reject ADR-0008 (on `main`, Proposed; merging #23 did not decide it): Polaris collector and table inspection. It adds the first third-party Rust crates (`ureq`, `serde`, `serde_json`) with `cargo-deny`, and an `mg_collector` principal. The W4 collector and inspection implementation waits on this.
 - [ ] Decide whether the read-only storage identity for the DuckDB query path (part of TM-E6, planned W10) moves forward. #22 shows that a session holding the RustFS root key can write objects under the catalog's prefix.
 - [ ] Decide how clients on the host reach the Polaris catalog: a loopback port on a network with outbound access (as RustFS), or clients only inside the internal network. ADR-0008 proposes the collector inside the network; the question stays open for DuckDB and development tools on the host.
-- [ ] Approve the next milestone (M2) after reviewing M1's PRs.
+- [ ] Approve the next milestone (M2). M1's PRs are all merged; the remaining M1 implementation waits on ADR-0008 and D003, and M2 does not depend on it.
 - [ ] D002 for the pinned images: RustFS 1.0.7, PostgreSQL 18.7-alpine and Polaris 1.9.1 (server and admin tool) are pinned on `main` and recorded as `pinned` in `docs/dependencies/inventory.toml`; the decision log entry in `AGENTS.md` can record that.
 - [ ] Open decisions in `AGENTS.md`: D001 (name/namespace; brief in ADR-0005), D011 (repository owner, before signing), D007 (auth; options in the threat model, by W10).
 - [ ] Proposed `AGENTS.md` amendment from the threat model (TM-A8): a comment counts as the owner's only if it is by `Roan-NB1103` and not made through a GitHub App.
 - [ ] Part A account items in `docs/security/repository-baseline.md` not yet confirmed item by item.
 - [ ] Preview stage 1 setup (Cloudflare and GitHub steps in `docs/adr/0004-preview-environment.md`): needed only when the first preview deliverable arrives (W6).
-- [ ] Delete the stale branch `claude/m1-status-after-merges` (agents cannot delete branches).
+- [ ] Delete the merged agent branches (`claude/m1-registry-ids`, `claude/m1-integration-ci`, `claude/m1-duckdb-sandbox`, `claude/m1-polaris-collector-adr`, `claude/m1-gate-status`, `claude/m1-domain-config`) and the stale `claude/m1-status-after-merges`; agents cannot delete branches. Optional: turn on automatic deletion of head branches in the repository settings.
 - [x] Update the prompt of the four scheduled tasks to `docs/progress/` (done by the agent at the founder's request, 2026-12-11; times and session unchanged).
-- [x] Accept ADR-0009, domain configuration (2026-12-11, in the agent session, on its three points: identifiers shared by all environments, preview as the third environment, bind addresses out of scope; recorded by this PR).
+- [x] Accept ADR-0007, registry IDs and canonical keys (2026-12-11, by merging #20 as the ADR proposed).
+- [x] Accept ADR-0009, domain configuration (2026-12-11, in the agent session, on its three points: identifiers shared by all environments, preview as the third environment, bind addresses out of scope; recorded by #24).
 - [x] Approve M1 (2026-12-11, recorded by #14).
 - [x] Allow `extensions.duckdb.org` in the Claude Code cloud environment (approved 2026-12-11); the extensions are fetched and checksummed in the W3 and W4 spikes.
 - [x] Switch to public and GitHub settings part B (2026-12-10).
@@ -41,3 +41,162 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 ## Progress log
 
 One file per agent PR in [`docs/progress/`](progress/), named `<YYYY-MM-DD>-<short-slug>.md`, so that parallel feature branches never conflict on this file. Feature PRs do not edit this file; the agent updates the "State" column and the list above in a separate small PR at each milestone gate.
+
+## Current architecture
+
+State of `main` at 12aae6e (2026-12-11). Solid boxes and lines exist on `main` and are tested; dashed ones are designed or planned and not built yet. The target architecture is in ADR-0001.
+
+### Overall picture
+
+```mermaid
+flowchart TB
+  subgraph HOST["Developer host"]
+    CLI["morrow-glow CLI: doctor"]
+    TOOLS["Host S3 clients (development tools)"]
+  end
+
+  subgraph PLAY["Compose Playground (deployments/compose)"]
+    RFS[("RustFS 1.0.7: S3 storage; internal network + loopback 127.0.0.1:9000")]
+    subgraph INT["internal network: no outbound access, no published ports"]
+      LBOOT["lakehouse-bootstrap (job): bucket, catalog, roles, demo.events"]
+      POL["Apache Polaris 1.9.1: Iceberg REST catalog, credential vending off"]
+      PBOOT["polaris-bootstrap (job)"]
+      DBSETUP["polaris-db-setup (job)"]
+      PG[("PostgreSQL 18.7: Polaris persistence")]
+    end
+  end
+
+  subgraph SPIKES["Spikes on the internal network (measurements, not product code)"]
+    W3["W3 Iceberg writers: PyIceberg, DuckDB"]
+    W4["W4 DuckDB query sandbox"]
+  end
+
+  subgraph NEXT["Designed or planned (not built)"]
+    COL["Polaris collector + table inspection (ADR-0008, proposed)"]
+    CP["Control plane: REST/OpenAPI, MCP gateway (W10)"]
+    UI["Web UI (W11)"]
+    ELT["dlt, dbt, Dagster (W5-W7)"]
+    SEM["Open Ontologies, MetricFlow (W8-W9)"]
+  end
+
+  CLI -->|"inspects containers via docker"| PLAY
+  TOOLS -->|"S3 on loopback"| RFS
+  LBOOT -->|"management + REST API"| POL
+  LBOOT -->|"S3"| RFS
+  POL -->|"Iceberg metadata"| RFS
+  POL --> PG
+  PBOOT --> PG
+  DBSETUP --> PG
+  W3 --> POL
+  W4 --> POL
+  W3 --> RFS
+  W4 --> RFS
+  UI -.-> CP
+  CP -.-> COL
+  COL -.-> POL
+  CP -.-> SEM
+  ELT -.-> RFS
+
+  classDef planned stroke-dasharray: 5 5
+  class COL,CP,UI,ELT,SEM planned
+```
+
+Repository checks (not in the diagram): pre-commit runs gitleaks, actionlint, zizmor, the dependency inventory check and the domain check (ADR-0009) on every commit. CI runs the hygiene workflow (`ci.yml`); the Rust, license-watch and integration workflows are staged for the founder to move.
+
+### Core concepts
+
+```mermaid
+flowchart TB
+  subgraph MODELS["Separate models, each with one source of truth (ADR-0001)"]
+    PHY["Physical metadata: Polaris + Iceberg (running)"]
+    EXE["Execution lineage: Dagster, dbt, dlt (W5-W7)"]
+    ONT["Business ontology: Open Ontologies (W8)"]
+    MET["Metric semantics: MetricFlow (W9)"]
+  end
+
+  subgraph IDENT["One identity graph (ADR-0007, accepted)"]
+    KEY["CanonicalKey: identity in the source system, e.g. physical-table:v1:env/connector/catalog/namespace/table-uuid"]
+    RID["ResourceId: opaque UUIDv7 minted once by the registry, e.g. tbl_..."]
+    HIER["Key hierarchy: catalog > namespace > table > snapshot or column (field ID)"]
+  end
+
+  REG[("Registry in PostgreSQL: IDs, provenance, sync cursors (W10)")]
+  CP["Control plane: the only policy enforcement point (W10)"]
+  CLIENTS["UI, CLI, MCP agents"]
+  NAMES["config/domains.toml (ADR-0009): identifiers shared by all environments, site domains per environment"]
+
+  PHY -.->|"collector (ADR-0008, proposed)"| KEY
+  EXE -.-> KEY
+  ONT -.-> KEY
+  MET -.-> KEY
+  KEY -->|"maps to"| RID
+  HIER --- KEY
+  RID -.-> REG
+  CLIENTS -.-> CP
+  CP -.-> REG
+  NAMES -->|"IRI base and API group for published identifiers"| ONT
+
+  classDef planned stroke-dasharray: 5 5
+  class EXE,ONT,MET,REG,CP,CLIENTS planned
+```
+
+Built today: the key and ID types and their tests (`crates/metadata-core`), the running catalog and storage, and the domain configuration. Not built: the registry, the collector and every other model; they are dashed.
+
+### Project tree with status
+
+Legend: **done** = on `main` and tested; **spike** = measurement, not product code; **staged** = waits for the founder to move it; **design** = ADR proposed, not built; **planned** = roadmap week, nothing yet.
+
+```text
+morrow-glow/
+├── AGENTS.md, CLAUDE.md                  done     agent rules (founder-owned)
+├── GRAND_DESIGN.md, ROADMAP_16_WEEKS.md  done     design and plan
+├── README.md, LICENSE, NOTICE,
+│   CONTRIBUTING.md, SECURITY.md          done     Phase P baseline (W1)
+├── Cargo.toml, rust-toolchain.toml       done     workspace: apps/cli, crates/metadata-core
+├── .claude/                              done     session-start hook, permission rules (founder-owned)
+├── .github/
+│   ├── workflows/ci.yml                  done     hygiene: gitleaks, actionlint, zizmor
+│   ├── workflows-pending/                staged   ci.yml (adds the domains check), rust.yml,
+│   │                                              license-watch.yml, integration.yml
+│   ├── CODEOWNERS, dependabot.yml,
+│   │   pull_request_template.md          done
+│   └── ISSUE_TEMPLATE/                   planned
+├── apps/
+│   ├── cli/                              done     `doctor` (W2); `inspect` design (ADR-0008); `init`, `up` planned
+│   └── web/                              planned  React UI (W11)
+├── crates/
+│   ├── metadata-core/                    done     ResourceId, CanonicalKey (ADR-0007, W4); no caller yet
+│   ├── connector-sdk/                    design   CatalogSource trait (ADR-0008)
+│   ├── control-plane/                    planned  Axum, REST/OpenAPI, MCP gateway (W10)
+│   └── security-core/                    planned  authn/authz, audit (W10)
+├── connectors/
+│   ├── polaris/                          design   collector (ADR-0008)
+│   └── dbt/, dlt/, dagster/, duckdb/     planned  W5-W7
+├── services/*-adapter/                   planned  ontology, semantic, lineage adapters (W8-W9)
+├── config/
+│   ├── domains.toml                      done     single source of domains (ADR-0009)
+│   └── generated/                        done     written by tools/domains.py
+├── deployments/
+│   ├── compose/                          done     RustFS, PostgreSQL, Polaris, bootstrap jobs,
+│   │                                              compose.sh, health.sh, reset.sh, smoke-test.sh
+│   └── helm/, opentofu/, cloudflare/     planned  specification and dry runs only
+├── demo/                                 planned  data, ingestion, dbt, dagster, ontology,
+│                                                  metrics, mcp, dashboard (W5-W13)
+├── spikes/
+│   ├── w2-iceberg-polaris-rustfs/        spike    compatibility (#12)
+│   ├── w3-iceberg-writer/                spike    writers (#17; ADR-0006 proposed, D003)
+│   └── w4-duckdb-sandbox/                spike    query sandbox (#22; known gaps in TM-D1)
+├── tools/
+│   ├── domains.py                        done     ADR-0009
+│   ├── license_watch.py                  done     dependency inventory checks
+│   └── observe-egress*.sh                done     outbound traffic observation of an image
+└── docs/
+    ├── status.md                         done     this file
+    ├── adr/                              done     0001-0009: 0005, 0006, 0008 proposed; the rest accepted
+    ├── progress/                         done     one record per PR
+    ├── security/                         done     threat model, telemetry inventory, repository baseline
+    ├── dependencies/                     done     inventory.toml
+    ├── review/                           done     design review (2026-12-10)
+    └── architecture/, runbooks/,
+        tutorials/, blog/                 planned
+```
