@@ -2,7 +2,7 @@
 # name is decided (AGENTS.md D001); nothing here is published.
 [workspace]
 resolver = "3"
-members = ["apps/cli"]
+members = ["apps/cli", "crates/metadata-core"]
 
 [workspace.package]
 version = "0.0.0"
