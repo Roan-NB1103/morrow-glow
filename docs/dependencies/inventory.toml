@@ -269,6 +269,20 @@ license_source = "This repository's LICENSE"
 redistribution = "project"
 
 [[component]]
+name = "openidconnect (OIDC client library)"
+concern = "Human auth"
+tier = "Optional"
+kind = "rust-crate"
+status = "candidate"
+version = "4.1.0"
+license = "MIT"
+license_checked = 2026-12-11
+license_source = "crates.io version metadata"
+watch = { method = "crates", crate = "openidconnect" }
+redistribution = "statically-linked"
+notes = "ADR-0011 (Proposed): candidate for Team mode sign-in, not chosen. Evaluated against a mock identity provider in spikes/w10-oidc-mock (exact version in its own Cargo.lock, outside the workspace). Depends on rsa 0.9, affected by RUSTSEC-2023-0071 (fixed in rsa 0.10.0); see the spike README."
+
+[[component]]
 name = "Generated local secret files"
 concern = "Secrets"
 tier = "Core"

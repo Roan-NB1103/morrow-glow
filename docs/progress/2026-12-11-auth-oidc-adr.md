@@ -1,7 +1,7 @@
 # 2026-12-11 — ADR-0011: authentication delegated to an external identity provider (D007)
 
 - **PR:** [#29](https://github.com/Roan-NB1103/morrow-glow/pull/29) (draft), branch `claude/m1-auth-oidc-adr`, from `main` (independent of the other open PRs).
-- **Origin:** founder review of 2026-12-11 with usability and business trials in mind. Holding on to a closed environment means sign-in does not delegate security where it belongs. The founder asked for an ADR draft for D007. Founder decision in the same message: OIDC sign-in need not be on `main` in v0.1.0, and is a must requirement for v1.0.0. Not a roadmap deliverable; done during M1 (approved). Documentation only, no code.
+- **Origin:** founder review of 2026-12-11 with usability and business trials in mind. Holding on to a closed environment means sign-in does not delegate security where it belongs. The founder asked for an ADR draft for D007. Founder decision in the same message: OIDC sign-in need not be on `main` in v0.1.0, and is a must requirement for v1.0.0. Not a roadmap deliverable; done during M1 (approved). Documentation and a throwaway spike; no product code.
 
 ## Acceptance test
 
@@ -18,6 +18,22 @@
 | `docs/adr/0011-authentication-delegation.md` | New, Proposed: Local and Team modes, release requirements (founder decision), design of Team mode, optional interim step behind Cloudflare Access (spending decision first), upstream verification, consequences, validation plan, replacement path |
 | `ROADMAP_16_WEEKS.md` | v1.0 candidate: must-have Team mode with OIDC sign-in (ADR-0011). W10: the local auth boundary leaves room for OIDC |
 | `docs/security/threat-model.md` | D007 section: founder decision of 2026-12-11 and a link to ADR-0011; D007 stays open in `AGENTS.md` |
+| `spikes/w10-oidc-mock/` | Mock identity provider spike (see below) |
+| `docs/dependencies/inventory.toml` | Candidate entry for the OIDC client library |
+
+## Mock identity provider spike (added on 2026-12-11, founder request)
+
+The founder asked for whatever can be tested now with mocks. [`spikes/w10-oidc-mock`](../../spikes/w10-oidc-mock/README.md) runs the ADR-0011 validation items that need no control plane. It uses an in-process mock provider and the candidate library `openidconnect` 4.1.0. The library is evaluated, not chosen.
+
+- `spikes/w10-oidc-mock/run.sh`: `cargo fmt --check`, `clippy -D warnings`, then 34 tests. All pass in about 1 s once built.
+- **Mutation check.** Each product check and each relevant library setting was removed in a throwaway copy, one at a time: 16 mutations, and each made at least one test fail.
+- **Findings for the product:**
+  - The library accepts any `iat` by default, so the product bounds it.
+  - The library leaves the JWKS refresh, the `state` check, RFC 9207 `iss`, nonce single use, the tenant allowlist and the identity key to the application.
+  - `allow_any_alg()` would accept HS256 keyed with the client secret.
+- **Dependency.** `rsa` 0.9.10 is affected by RUSTSEC-2023-0071, a timing leak of the private key. A relying party that only verifies signatures holds no RSA private key, so it is not affected. It needs an exception or a newer release before W10.
+- **ADR-0011 updated:** token validation, the upstream verification table, and the status of the validation plan.
+- **Inventory:** candidate entry `openidconnect (OIDC client library)`, concern Human auth, tier Optional. `tools/license_watch.py` reports 28 entries and 0 failures.
 
 ## Evidence
 

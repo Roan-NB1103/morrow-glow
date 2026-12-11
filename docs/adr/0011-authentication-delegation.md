@@ -48,7 +48,11 @@ Sign-in is delegated to the organization's identity provider through OpenID Conn
    - `state` and `nonce` are required. The `iss` parameter is checked in the authorization response (RFC 9207). Redirect URIs match exactly.
    - No implicit flow, and no tokens in browser storage.
    - Follows RFC 9700 (OAuth 2.0 Security Best Current Practice).
-3. **Token validation.** Signature through the provider's JWKS, with key rotation. `iss`, `aud`, `exp`, `iat` and `nonce` are checked. Clock skew is bounded.
+3. **Token validation.**
+   - The signature is checked against the provider's JWKS. An unknown key triggers one JWKS refresh, for key rotation.
+   - Only asymmetric algorithms that the provider announces are allowed. HS256 keyed with the client secret is never allowed.
+   - `iss`, `aud`, `exp` and `nonce` are checked.
+   - The product bounds `iat` and clock skew itself: the library candidate accepts any `iat` by default ([spike](../../spikes/w10-oidc-mock/README.md)).
 4. **Who may sign in.** Deny by default. The configuration lists the allowed issuers and the tenant or domain:
    - Entra ID: the `tid` claim;
    - Google Workspace: the `hd` claim, together with `email_verified`.
@@ -97,7 +101,8 @@ For a business trial before the control plane exists (W10), a trial deployment m
 | OIDC Core 1.0, RFC 7636 (PKCE), RFC 8628 (device grant), RFC 9207 (issuer identification) | Cited from the standards; not re-read in this session | To re-read when implementing |
 | Provider claims for the allowlist (Google `hd` and `email_verified`, Entra ID `tid`) and logout support | From provider documentation as known to the agent; not re-read in this session | To verify per provider when implementing |
 | Cloudflare Access signed assertion (interim step only) | Not re-read in this session | To verify if the interim step is chosen |
-| Rust OIDC client library | Not chosen. Candidates must be verified for version, licence, maintenance and audit history before use (`AGENTS.md` rule 2) | To verify at implementation |
+| Rust OIDC client library | Not chosen. Candidate `openidconnect` 4.1.0 (MIT, released 2026-10-31), evaluated against a mock identity provider. Its own checks were verified, and so were the defaults the product must tighten (`iat`; JWKS refresh; never `allow_any_alg()`) | [`spikes/w10-oidc-mock`](../../spikes/w10-oidc-mock/README.md), 2026-12-11: 34 tests pass; 16 mutations of the checks are each caught |
+| Security advisories of the candidate | None found for `openidconnect` or `oauth2`. Dependency `rsa` 0.9.10 is affected by RUSTSEC-2023-0071, a timing leak of the private key. It is fixed in `rsa` 0.10.0. It does not apply to a relying party that only verifies signatures; it needs a documented exception, or a release on `rsa` 0.10, before W10 | rustsec.org, 2026-12-11 |
 | Identity providers for tests | At least one in CI (a local test provider) and two real ones before v1.0.0 (for example Google Workspace and Entra ID) | To decide; real tenants need the founder (accounts, possibly cost) |
 
 ## Consequences
@@ -121,6 +126,7 @@ v1.0.0 must pass all of these in CI against a test identity provider, and manual
 
 - A token with the wrong `iss` or `aud`, an expired token, a replayed `nonce` and a mismatched `state` are each rejected.
 - Mix-up: an authorization response whose `iss` does not match is rejected.
+- An unsigned token, an HS256 token keyed with the client secret, and a token signed with a foreign key are rejected. A rotated key is accepted after one JWKS refresh. An injected authorization code fails PKCE. A callback replayed or opened in another browser is rejected.
 - A user from another tenant or domain is refused. An unverified email is refused for Google.
 - Changing a user's email address keeps their identity and roles. A new user who gets a reused address gets none of them.
 - Session fixation fails. Sign-out ends access. The idle and absolute timeouts take effect.
@@ -128,6 +134,8 @@ v1.0.0 must pass all of these in CI against a test identity provider, and manual
 - Each role reaches only its endpoints, for the API and for MCP.
 - A binding other than loopback is refused without OIDC and TLS, and accepted with them. Demo auth still refuses any binding other than loopback.
 - Audit entries exist for sign-in, failed sign-in, role change and data access.
+
+Status on 2026-12-11: the token, authorization-response, allowlist and identity items above pass against a mock identity provider ([spike](../../spikes/w10-oidc-mock/README.md)). That shows the design is testable and which checks the product must own. It is not the v1.0.0 evidence: that needs the product's own code and real identity providers. Sessions, CSRF, roles per endpoint, audit and the binding rule need the control plane (W10, W11).
 
 For v0.1.0: the W10 tests of local mode (TM-C3: foreign `Origin`, DNS rebinding), and an interface test showing that an OIDC implementation can be added behind the same authorization calls.
 
