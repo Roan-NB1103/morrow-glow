@@ -1,6 +1,6 @@
 # 2026-12-11 — Review of merged M0 work on `main`
 
-- **PR:** draft, branch `claude/m0-main-review` (from `main` at 41ddda6)
+- **PR:** [#15](https://github.com/Roan-NB1103/morrow-glow/pull/15) (draft), branch `claude/m0-main-review` (from `main` at 41ddda6)
 - **Milestone:** M0 follow-up, requested by the founder on 2026-12-11 ("main もね": review `main` as strictly as the open PRs)
 
 ## Findings and changes
