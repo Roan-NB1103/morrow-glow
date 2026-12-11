@@ -1,0 +1,2 @@
+# dlt secrets are never kept here: ingest.py reads them from Compose secret files.
+.dlt/secrets.toml

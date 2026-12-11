@@ -1,0 +1,29 @@
+# Bronze ingestion of the synthetic retail batches (README.md).
+# Schema: bronze.schema.json (python3 demo/ingestion/ingest.py schema).
+# Secrets are named here by reference only; their values are files in
+# MG_SECRETS_DIR (/run/secrets in the container), never in this file.
+
+schema_version = 1
+
+[landing]
+format = "synthetic-retail-v1"      # output of demo/generator/generate.py
+require_synthetic = true            # refuse batches whose manifest is not labeled synthetic
+
+[bronze]
+pipeline_name = "synthetic_retail_bronze"
+dataset = "bronze"                  # Iceberg namespace
+table_prefix = "raw_"
+tables = ["stores", "products", "customers", "orders", "order_items", "payments", "returns"]
+
+[catalog]
+uri = "http://polaris:8181/api/catalog"
+warehouse = "playground"
+principal = "mg_writer"             # least-privilege writer principal (lakehouse-bootstrap)
+secret_ref = "polaris_writer_secret"
+
+[storage]
+bucket_url = "s3://warehouse/playground"   # the catalog's allowed location
+endpoint = "http://rustfs:9000"
+region = "us-east-1"
+access_key_ref = "rustfs_access_key"
+secret_key_ref = "rustfs_secret_key"

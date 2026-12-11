@@ -1,0 +1,50 @@
+# Bronze ingestion client (ingest.py), added to the Playground stack
+# (deployments/compose/compose.yaml) as a second Compose file by scripts/ingest.sh.
+#
+# - Runs on the stack's internal network only: it reaches Polaris and RustFS by
+#   service name and has no route to the internet.
+# - Its Python packages are installed on the host from hashes
+#   (scripts/install-packages.sh) and mounted read-only; nothing is downloaded at
+#   run time. Code and landing data are mounted read-only too.
+# - Catalog principal mg_writer (least privilege); secrets are Compose secret files.
+# - Known limitation: the S3 credentials are RustFS's own keys, as for Polaris
+#   (deployments/compose/README.md, "Known limitations").
+services:
+  ingest:
+    # Python 3.13.18 on Debian, index digest checked 2026-12-11.
+    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    profiles: [ingest]
+    user: "10010:10010"
+    entrypoint: ["python", "-s", "/opt/morrow-glow/ingestion/ingest.py"]
+    working_dir: /opt/morrow-glow/ingestion
+    environment:
+      HOME: /tmp
+      PYTHONPATH: /opt/morrow-glow/site
+      PYTHONDONTWRITEBYTECODE: "1"
+      MG_LANDING_DIR: /data/landing
+      MG_SECRETS_DIR: /run/secrets
+      # Also set by ingest.py before it imports dlt (README.md, "Security").
+      RUNTIME__DLTHUB_TELEMETRY: "false"
+      DLT_USE_JSON: simplejson
+    secrets:
+      - source: polaris_writer_secret
+        uid: "10010"
+        gid: "10010"
+        mode: 0400
+      - source: rustfs_access_key
+        uid: "10010"
+        gid: "10010"
+        mode: 0400
+      - source: rustfs_secret_key
+        uid: "10010"
+        gid: "10010"
+        mode: 0400
+    volumes:
+      - ${MG_INGESTION_DIR:?}:/opt/morrow-glow/ingestion:ro
+      - ${MG_INGEST_SITE:?}:/opt/morrow-glow/site:ro
+      - ${MG_LANDING_DIR:?}:/data/landing:ro
+    tmpfs: ["/tmp:size=256m,uid=10010,gid=10010,mode=0700"]
+    networks: [internal]
+    restart: "no"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

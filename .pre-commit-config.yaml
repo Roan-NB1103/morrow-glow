@@ -45,6 +45,13 @@ repos:
         pass_filenames: false
         files: ^demo/generator/
 
+      - id: demo-ingestion-tests
+        name: demo Bronze ingestion (unit tests)
+        language: python
+        entry: python -m unittest discover -s demo/ingestion/tests
+        pass_filenames: false
+        files: ^demo/(ingestion|generator)/
+
       - id: domains-selftest
         name: domain configuration tool (self-test)
         language: python

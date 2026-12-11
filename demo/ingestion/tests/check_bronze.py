@@ -1,0 +1,115 @@
+"""Check the Bronze tables against the landing batches, as the read-only principal mg_reader.
+
+Runs in the bronze-check container of tests/compose.test.yaml, after every batch
+was loaded exactly once. Prints TAP-style lines ("ok" / "not ok") and exits 1 on
+any failure. Reads secrets from /run/secrets; never prints their values.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+LANDING = Path("/data/landing")
+SECRETS = Path("/run/secrets")
+SOURCE_TABLES = ("stores", "products", "customers", "orders", "order_items", "payments", "returns")
+SOURCE_TYPES = {"string", "long"}  # JSON strings and integers, kept as they arrived
+
+failures = 0
+
+
+def report(passed: bool, text: str) -> None:
+    global failures
+    print(f"{'ok' if passed else 'not ok'} - {text}")
+    if not passed:
+        failures += 1
+
+
+def secret(name: str) -> str:
+    return (SECRETS / name).read_text(encoding="utf-8").strip()
+
+
+def main() -> int:
+    from pyiceberg.catalog import load_catalog
+
+    catalog = load_catalog(
+        "playground",
+        type="rest",
+        uri="http://polaris:8181/api/catalog",
+        warehouse="playground",
+        credential=f"mg_reader:{secret('polaris_reader_secret')}",
+        scope="PRINCIPAL_ROLE:ALL",
+        **{
+            "header.X-Iceberg-Access-Delegation": "",
+            "s3.endpoint": "http://rustfs:9000",
+            "s3.access-key-id": secret("rustfs_access_key"),
+            "s3.secret-access-key": secret("rustfs_secret_key"),
+            "s3.region": "us-east-1",
+            "s3.force-virtual-addressing": "false",
+        },
+    )
+
+    manifests = sorted((LANDING / "_manifests").glob("*.json"))
+    last = json.loads(manifests[-1].read_text())
+    truth = last["truth_through_batch"]["tables"]
+    files: dict[str, dict[str, Any]] = {}
+    for path in manifests:
+        for entry in json.loads(path.read_text())["files"]:
+            files[entry["path"]] = entry
+
+    expected_tables = {f"raw_{t}" for t in SOURCE_TABLES if truth[t]["rows"] > 0}
+    listed = {name for _, name in catalog.list_tables("bronze")}
+    report(listed == expected_tables, f"namespace bronze holds exactly {sorted(expected_tables)} (found {sorted(listed)})")
+
+    for table in SOURCE_TABLES:
+        if truth[table]["rows"] == 0:
+            continue
+        name = f"raw_{table}"
+        iceberg = catalog.load_table(("bronze", name))
+        rows = iceberg.scan().to_arrow().to_pylist()
+
+        report(iceberg.metadata.format_version == 2, f"{name}: Iceberg format version 2")
+        report(
+            iceberg.location().startswith("s3://warehouse/playground/bronze/"),
+            f"{name}: located under the catalog's base location",
+        )
+        report(len(rows) == truth[table]["rows"], f"{name}: {len(rows)} rows, ground truth {truth[table]['rows']}")
+
+        keys = Counter((r["_mg_source_file"], r["_mg_source_line"]) for r in rows)
+        report(max(keys.values()) == 1, f"{name}: every source line is loaded once")
+        per_file = Counter(r["_mg_source_file"] for r in rows)
+        mismatched = [rel for rel, entry in files.items() if entry["table"] == table and per_file.get(rel, 0) != entry["rows"]]
+        report(not mismatched, f"{name}: row count per batch file equals the manifest {mismatched or ''}")
+        report(
+            all(r["_mg_source_sha256"] == files[r["_mg_source_file"]]["sha256"] for r in rows),
+            f"{name}: _mg_source_sha256 equals the manifest's file checksum",
+        )
+        report(
+            all(r["_mg_batch_date"] + ".jsonl" == r["_mg_source_file"].split("/")[1] for r in rows),
+            f"{name}: _mg_batch_date matches the source file",
+        )
+
+        # Raw values kept: each row's source columns equal the parsed source line,
+        # types included (strings stay strings, integers stay integers).
+        lines: dict[tuple[str, int], dict[str, Any]] = {}
+        for rel in {r["_mg_source_file"] for r in rows}:
+            for n, line in enumerate((LANDING / rel).read_text(encoding="utf-8").splitlines(), start=1):
+                lines[(rel, n)] = json.loads(line)
+        different = 0
+        for r in rows:
+            source = {k: v for k, v in r.items() if not k.startswith(("_mg_", "_dlt_"))}
+            if source != lines[(r["_mg_source_file"], r["_mg_source_line"])]:
+                different += 1
+        report(different == 0, f"{name}: every row equals its source line ({different} differ)")
+
+        types = {f.name: str(f.field_type) for f in iceberg.schema().fields if not f.name.startswith(("_mg_", "_dlt_"))}
+        guessed = {k: v for k, v in types.items() if v not in SOURCE_TYPES}
+        report(not guessed, f"{name}: source columns are string or long, no guessed types {guessed or ''}")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -116,6 +116,9 @@ Before Status becomes Accepted:
    - It needs the catalog's REST prefix in `allowed_directories`: DuckDB loads tables lazily through its file system layer.
    - Still missing: the read-only storage identity. With the RustFS root key, a session can write objects under the catalog's prefix (TM-E6).
 5. M2: dlt writes through Polaris with PyIceberg, and dbt (dbt OSS v2 first, dbt-duckdb as fallback) writes Silver/Gold through the catalog. Both are tested before the demo relies on them.
+   - dlt part measured 2026-12-11 in `demo/ingestion/` ([progress](../progress/2026-12-11-dlt-bronze.md)). dlt 1.33.0 with PyIceberg 0.12.0 creates and appends seven Iceberg v2 tables through Polaris as `mg_writer`, with no credential vending. As `mg_reader`, every source line is found exactly once and equal to its landing file.
+   - dlt keeps its own bookkeeping (`_dlt_loads`, `_dlt_pipeline_state`, `_dlt_version`) as plain files under the bucket location, outside the catalog. A failure in the middle of a load can leave some tables appended and others not.
+   - Still missing: the dbt part (W6).
 6. The same run on linux/arm64, with that platform's extension checksums.
 
 ## Replacement path
