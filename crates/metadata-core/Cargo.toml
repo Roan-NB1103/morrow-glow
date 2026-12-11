@@ -1,0 +1,15 @@
+[package]
+name = "morrow-glow-metadata-core"
+description = "Canonical resource identifiers of the metadata registry (ADR-0007, proposed)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# No dependencies: IDs are minted by PostgreSQL 18 (uuidv7()), so this crate
+# only parses, checks and formats them.
+
+[lints]
+workspace = true
