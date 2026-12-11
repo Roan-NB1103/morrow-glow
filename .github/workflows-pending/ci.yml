@@ -1,0 +1,74 @@
+name: ci
+
+# Repository hygiene checks. Hardening rules (GRAND_DESIGN.md §4):
+# - no third-party actions: checkout is plain git, tools are pinned by
+#   image digest or by hash;
+# - least privilege: workflow default is no permissions, the job reads
+#   contents only, and the token is never written to disk;
+# - no event payload (PR title, branch name, ...) is expanded inside run:.
+# Staged workflows in .github/workflows-pending/ (agents cannot write
+# .github/workflows/) are linted and audited too, so a PR that proposes one
+# shows the result before the founder moves it.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GITLEAKS_IMAGE: zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  ACTIONLINT_IMAGE: rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+
+jobs:
+  hygiene:
+    name: Secrets scan and workflow audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out (plain git, credentials not persisted)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          # Full history so that the secret scan covers every commit.
+          git -c http.extraheader="$auth" fetch -q --no-tags origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='Checked out %H'
+
+      - name: Secret scan (gitleaks, full history)
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" "$GITLEAKS_IMAGE" \
+            git --no-banner --redact --exit-code 1 /repo
+
+      - name: Workflow lint (actionlint, active and staged workflows)
+        run: |
+          set -euo pipefail
+          dirs=(.github/workflows)
+          [ -d .github/workflows-pending ] && dirs+=(.github/workflows-pending)
+          find "${dirs[@]}" -maxdepth 1 -type f \( -name '*.yml' -o -name '*.yaml' \) -print0 |
+            sort -z |
+            xargs -0 docker run --rm -v "$PWD:/repo:ro" --workdir /repo "$ACTIONLINT_IMAGE" -color
+
+      - name: Workflow security audit (zizmor, offline, active and staged workflows)
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes --no-deps \
+            -r .github/requirements-ci.txt
+          dirs=(.github/workflows)
+          [ -d .github/workflows-pending ] && dirs+=(.github/workflows-pending)
+          find "${dirs[@]}" -maxdepth 1 -type f \( -name '*.yml' -o -name '*.yaml' \) -print0 |
+            sort -z |
+            xargs -0 "$RUNNER_TEMP/venv/bin/zizmor" --offline --persona=auditor

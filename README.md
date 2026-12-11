@@ -3,7 +3,7 @@
 ### A semantic-first, self-hostable modern data platform — design and reference implementation
 
 > **Status: early preview / personal portfolio project.**
-> Nothing in this repository is runnable yet. The design is published; the implementation is starting.
+> The data platform itself is not implemented yet. What runs today is a minimal local stack (PostgreSQL and RustFS) and a `doctor` check for it; the design is published and the implementation is in progress.
 > When software is released, `v0.1.0` will be a **local development preview only**: no production readiness, high availability, security certification or support commitment.
 
 morrow-glow aims to combine open-source data tools into one understandable, self-hostable platform. It covers ingestion, transformation, orchestration, lakehouse storage, business ontology, semantic metrics and read-only AI-agent access, and it uses open formats and interfaces so that every component can be replaced.
@@ -13,10 +13,11 @@ morrow-glow aims to combine open-source data tools into one understandable, self
 | Area | State |
 |---|---|
 | Architecture and design ([`GRAND_DESIGN.md`](GRAND_DESIGN.md)) | Published, under review |
-| 16-week plan ([`ROADMAP_16_WEEKS.md`](ROADMAP_16_WEEKS.md)) | Published; Week 1 in progress |
+| 16-week plan ([`ROADMAP_16_WEEKS.md`](ROADMAP_16_WEEKS.md)) | Published; Weeks 1–2 in review, Weeks 3–4 in progress |
 | Repository security baseline (CI secret scanning, workflow audit) | In place |
 | Rust workspace; the CLI answers `--help`, `--version` and a minimal [`doctor`](apps/cli/README.md) (name provisional) | Builds, formatting, lints and 30 tests pass locally, plus 5 end-to-end tests against real containers; GitHub CI pending (workflow staged for the founder to move) |
-| Local stack (Docker Compose), demo pipeline, ontology, metrics, API, UI, MCP | **Planned — not implemented** |
+| Local stack ([`deployments/compose/`](deployments/compose/)): PostgreSQL and RustFS only, generated credentials, port on `127.0.0.1` only, health checks and reset | Smoke test with 42 checks passes locally (Linux amd64); not in CI yet |
+| Catalog and tables (Polaris, Iceberg), demo pipeline, ontology, metrics, API, UI, MCP | **Planned — not implemented** |
 | Kubernetes / cloud deployment | **Design only — not planned for v0.1.0** |
 
 The table is updated only when something is verified by a test or a reproducible command.
