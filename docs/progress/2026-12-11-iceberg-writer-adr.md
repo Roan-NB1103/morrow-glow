@@ -1,6 +1,6 @@
 # 2026-12-11 — Iceberg writer choice: ADR-0006 and writer spike (M1 / W3)
 
-- **PR:** draft, branch `claude/m1-iceberg-writer-adr`. The branch started on #16; #16 is now on `main`, so the PR is against `main` and independent.
+- **PR:** [#17](https://github.com/Roan-NB1103/morrow-glow/pull/17) (draft), branch `claude/m1-iceberg-writer-adr`. The branch started on #16; #16 is now on `main`, so the PR is against `main` and independent.
 - **Milestone:** M1 (approved, recorded on `main` by #14), roadmap W3 deliverable "Iceberg writer choice/ADR"; decision log D003.
 
 ## Acceptance test
