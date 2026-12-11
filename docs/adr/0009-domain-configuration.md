@@ -1,6 +1,6 @@
 # ADR-0009: Domain configuration — one source, generated dependents
 
-- Status: Proposed
+- Status: Accepted — by the founder in the agent session on 2026-12-11, on three points: published identifiers have one value for every environment; preview is the third environment; bind addresses stay out of the config. Recorded on `main` by #24.
 - Date: 2026-12-11
 - Deciders: founder
 - Related: founder request of 2026-12-11; D001 (name, domain / IRI namespace), D011 (repository owner), D007 (loopback demo auth); ADR-0004 (preview environment), ADR-0005 (names and namespaces); `GRAND_DESIGN.md` §3 ("Published identifiers are permanent")
@@ -130,7 +130,7 @@ Limitations:
 
 ## Validation plan
 
-Before this ADR becomes Accepted:
+State on acceptance (2026-12-11): the first three items passed (#25); the CI step waits on the founder moving `ci.yml`. These checks must keep passing for the ADR to stay Accepted:
 
 - `python3 tools/domains.py selftest` passes (15 checks).
 - The scenarios in `docs/progress/2026-12-11-domain-config.md` behave as recorded:
