@@ -1,5 +1,8 @@
-# Test-only service for tests/integration.sh: checks the Bronze tables as the
-# read-only catalog principal mg_reader. Same isolation as the ingest service.
+# Test-only services for tests/integration.sh:
+# - bronze-check checks the Bronze tables as the read-only catalog principal
+#   mg_reader, with the same isolation as the ingest service;
+# - catalog-gate is a proxy in front of Polaris that stops a load at a chosen
+#   commit (catalog_gate.py). It holds no secret and only forwards requests.
 services:
   bronze-check:
     # Python 3.13.18 on Debian, index digest checked 2026-12-11.
@@ -29,6 +32,21 @@ services:
       - ${MG_INGEST_SITE:?}:/opt/morrow-glow/site:ro
       - ${MG_LANDING_DIR:?}:/data/landing:ro
     tmpfs: ["/tmp:size=64m,uid=10010,gid=10010,mode=0700"]
+    networks: [internal]
+    restart: "no"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  catalog-gate:
+    # Python 3.13.18 on Debian, index digest checked 2026-12-11.
+    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    profiles: [test]
+    user: "10010:10010"
+    entrypoint: ["python", "-s", "/opt/morrow-glow/tests/catalog_gate.py"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ${MG_INGESTION_DIR:?}/tests:/opt/morrow-glow/tests:ro
+    read_only: true
     networks: [internal]
     restart: "no"
     cap_drop: [ALL]

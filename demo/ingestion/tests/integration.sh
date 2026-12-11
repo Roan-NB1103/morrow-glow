@@ -2,7 +2,11 @@
 # End-to-end test of the Bronze ingestion (README.md, "Tests"): a throwaway
 # Playground stack and the small generator configuration's batches, delivered in
 # two steps (days 1 to 5, then 6 to 9) and loaded incrementally through
-# `ingest.py sync` as mg_writer. Repeats must load nothing; tampered, changed and
+# `ingest.py sync` as mg_writer. Two loads are killed in the middle (a crash),
+# through a proxy in front of the catalog (tests/catalog_gate.py): one before a
+# table commit reaches the catalog, one after the catalog applied a commit whose
+# answer never reached the client. The next sync must complete them without
+# loading anything twice. Repeats must load nothing; tampered, changed and
 # unauthorized loads must be refused. Then the Bronze tables are checked as
 # mg_reader against the landing files and the generator's ground truth.
 #
@@ -20,6 +24,7 @@ compose_dir=$repo/deployments/compose
 project="mg-ingest-$$"
 work=$(mktemp -d)
 ingest="$project-ingest"
+gate="$project-catalog-gate"
 failures=0
 tcpdump_pid=
 
@@ -32,7 +37,7 @@ not_ok() { echo "not ok - $1"; failures=$((failures + 1)); }
 
 cleanup() {
   [ -n "$tcpdump_pid" ] && kill "$tcpdump_pid" 2>/dev/null
-  docker rm -f -v "$ingest" >/dev/null 2>&1 || true
+  docker rm -f -v "$ingest" "$gate" >/dev/null 2>&1 || true
   docker network rm "$project-egress" >/dev/null 2>&1 || true
   dc down -v --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$work"
@@ -80,6 +85,41 @@ run_ingest() { docker exec "$ingest" python -s /opt/morrow-glow/ingestion/ingest
 # pyq FILE EXPR: evaluate a Python expression over the JSON document in FILE (as d).
 pyq() { python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$1" "$2" 2>/dev/null; }
 
+# crash NAME MODE AT ARGS...: a crash in the middle of a real load. ingest.py ARGS runs
+# in the ingest container with the catalog behind the gate (tests/catalog_gate.py),
+# which trips at table append commit AT, "before" or "after" the catalog applies
+# it. As soon as the gate has tripped, the process gets SIGKILL. It runs in the
+# same container as the commands after it, so whatever dlt left in its working
+# directory is still there for them.
+sed 's|^uri = "http://polaris:8181/api/catalog"|uri = "http://catalog-gate:8181/api/catalog"|' "$dir/bronze.toml" |
+  docker exec -i "$ingest" sh -c 'cat >/tmp/gate.toml'
+crash() {
+  name=$1 mode=$2 at=$3
+  shift 3
+  dc run -d --no-deps --use-aliases --name "$gate" catalog-gate --mode "$mode" --at "$at" >/dev/null
+  i=0
+  until docker logs "$gate" 2>&1 | grep -q '^listening' || [ $i -ge 100 ]; do i=$((i + 1)); sleep 0.1; done
+  docker exec "$ingest" sh -c 'echo $$ >/tmp/crash.pid; exec python -s /opt/morrow-glow/ingestion/ingest.py --config /tmp/gate.toml "$@"' \
+    sh "$@" >"$work/$name.out" 2>"$work/$name.err" &
+  crash_pid=$!
+  i=0
+  until docker logs "$gate" 2>&1 | grep -q '^tripped' || [ $i -ge 1800 ]; do i=$((i + 1)); sleep 0.1; done
+  docker exec "$ingest" sh -c 'kill -KILL "$(cat /tmp/crash.pid)"' 2>/dev/null
+  wait "$crash_pid"
+  crash_rc=$?
+  docker logs "$gate" >"$work/$name-gate.out" 2>&1
+  docker rm -f "$gate" >/dev/null 2>&1
+}
+# crash_status NAME BATCH: status after a crash. Sets crash_status_rc (0 when no batch
+# has a conflict, that is, every table holds all of a batch's rows or none) and
+# crash_state, "(state, number of pending tables, gated table pending)" for BATCH.
+crash_status() {
+  run_ingest status >"$work/$1-status.out" 2>"$work/$1-status.err"
+  crash_status_rc=$?
+  gated=$(sed -n 's/^tripped [a-z]* commit [0-9]* (\(.*\)): .*/\1/p' "$work/$1-gate.out")
+  crash_state=$(pyq "$work/$1-status.out" '[(b["state"], len(b.get("pending_tables", [])), "'"$gated"'" in b.get("pending_tables", [])) for b in d["batches"] if b["batch"] == "'"$2"'"][0]')
+}
+
 observe=no
 if [ "$(id -u)" = 0 ] && command -v tcpdump >/dev/null && command -v nsenter >/dev/null; then
   # On the internal network a packet to the outside fails before it leaves, so the
@@ -97,11 +137,30 @@ if [ "$(id -u)" = 0 ] && command -v tcpdump >/dev/null && command -v nsenter >/d
   grep -q 'listening on' "$work/tcpdump.log" && observe=yes
 fi
 
-# 4. Incremental load: sync loads days 1 to 5; a second sync and a repeated load of
-#    one batch load nothing, and Bronze keeps the same snapshots.
+# 4. A crash before a commit: the first load of day 1 is killed while the gate
+#    holds back its third table append. Bronze then holds two of day 1's tables,
+#    each whole, and the next sync completes day 1 and loads days 2 to 5.
+first=$(echo "$early" | head -1)
+first_tables=$(pyq "$MG_LANDING_DIR/_manifests/$first.json" 'len(d["files"])')
+crash crash-1 before 3 load --batch "$first"
+if [ "$crash_rc" = 137 ] && grep -q '^tripped before commit 3 ' "$work/crash-1-gate.out" &&
+  [ "$(grep -c '^commit [0-9]* (.*): forwarded, the catalog answered 200$' "$work/crash-1-gate.out")" = 2 ]; then
+  ok "a load of day 1 killed while its third table append is held back (2 appends applied)"
+else
+  not_ok "a load of day 1 killed while its third table append is held back (exit $crash_rc)"
+  sed 's/^/#   /' "$work/crash-1-gate.out" "$work/crash-1.err"
+fi
+crash_status crash-1 "$first"
+[ "$crash_state" = "('pending', $((first_tables - 2)), True)" ] && [ "$crash_status_rc" = 0 ] &&
+  ok "after the crash: status shows 2 of day 1's $first_tables tables loaded whole, the rest pending, no conflict" ||
+  not_ok "after the crash: status shows 2 of day 1's tables loaded, the rest pending (got $crash_state, exit $crash_status_rc)"
+
+# 5. Incremental load: sync completes day 1 and loads days 2 to 5; a second sync
+#    and a repeated load of one batch load nothing, and Bronze keeps the same snapshots.
 run_ingest sync >"$work/sync-1.out" 2>"$work/sync-1.err" &&
   [ "$(pyq "$work/sync-1.out" '" ".join(b["batch"] for b in d["loaded"])')" = "$(echo $early)" ] &&
-  ok "sync loads days 1 to 5, oldest first" || { not_ok "sync loads days 1 to 5, oldest first"; sed 's/^/#   /' "$work/sync-1.err"; }
+  ok "sync completes day 1 and loads days 2 to 5, oldest first" ||
+  { not_ok "sync completes day 1 and loads days 2 to 5, oldest first"; sed 's/^/#   /' "$work/sync-1.err"; }
 run_ingest status >"$work/status-1.out" 2>"$work/status-1.err" &&
   [ "$(pyq "$work/status-1.out" '" ".join(sorted({b["state"] for b in d["batches"]}))')" = loaded ] &&
   ok "status: every delivered batch is loaded" || not_ok "status: every delivered batch is loaded"
@@ -116,7 +175,7 @@ run_ingest status >"$work/status-2.out" 2>"$work/status-2.err"
 [ "$(pyq "$work/status-1.out" 'd["tables"]')" = "$(pyq "$work/status-2.out" 'd["tables"]')" ] &&
   ok "Bronze unchanged by the repeats: same row counts and snapshot IDs" || not_ok "Bronze unchanged by the repeats"
 
-# 5. Days 6 to 9 arrive (the late orders of days 1 to 5 among them).
+# 6. Days 6 to 9 arrive (the late orders of days 1 to 5 among them).
 python3 "$repo/demo/generator/generate.py" generate --config "$small" --out "$MG_LANDING_DIR" >/dev/null
 chmod -R a+rX "$MG_LANDING_DIR"
 batches=$(python3 "$dir/ingest.py" batches --landing "$MG_LANDING_DIR" | cut -d' ' -f1)
@@ -125,7 +184,7 @@ late=$(echo "$batches" | tail -n +6)
 sixth=$(echo "$late" | head -1)
 [ "$count" -eq 9 ] && ok "9 landing batches pass their checks" || not_ok "9 landing batches pass their checks"
 
-# 6. Refusals before the new batches are loaded: if any loaded anything, the
+# 7. Refusals before the new batches are loaded: if any loaded anything, the
 #    exactly-once checks below would fail.
 #    a) A landing file changed after its manifest was written: sync stops there.
 cp -a "$MG_LANDING_DIR" "$work/tampered"
@@ -173,7 +232,25 @@ docker exec -e MG_SECRETS_DIR=/tmp/bad "$ingest" python -s /opt/morrow-glow/inge
 rc=$?
 [ "$rc" = 2 ] && ok "a wrong catalog secret stops the sync (exit 2)" || not_ok "a wrong catalog secret stops the sync (exit $rc)"
 
-# 7. sync loads exactly the new days.
+# 8. A crash after a commit that the client never learned of: a sync of the new
+#    days is killed after the catalog applied day 6's second table append and the
+#    gate withheld its answer. Bronze holds that table's rows of day 6 (the catalog
+#    is the truth), so the next sync must not load them again: the exactly-once
+#    checks in step 11 would find them twice.
+sixth_tables=$(pyq "$MG_LANDING_DIR/_manifests/$sixth.json" 'len(d["files"])')
+crash crash-2 after 2 sync
+if [ "$crash_rc" = 137 ] && grep -q '^tripped after commit 2 (.*): the catalog answered 200; answer withheld$' "$work/crash-2-gate.out"; then
+  ok "a sync of days 6 to 9 killed after day 6's second table append was applied, its answer withheld"
+else
+  not_ok "a sync of days 6 to 9 killed after day 6's second table append was applied (exit $crash_rc)"
+  sed 's/^/#   /' "$work/crash-2-gate.out" "$work/crash-2.err"
+fi
+crash_status crash-2 "$sixth"
+[ "$crash_state" = "('pending', $((sixth_tables - 2)), False)" ] && [ "$crash_status_rc" = 0 ] &&
+  ok "after the crash: status shows the applied append as loaded (2 of day 6's $sixth_tables tables), no conflict" ||
+  not_ok "after the crash: status shows 2 of day 6's tables loaded (got $crash_state, exit $crash_status_rc)"
+
+# 9. sync loads exactly the new days.
 run_ingest sync >"$work/sync-3.out" 2>"$work/sync-3.err" &&
   [ "$(pyq "$work/sync-3.out" '" ".join(b["batch"] for b in d["loaded"])')" = "$(echo $late)" ] &&
   [ "$(pyq "$work/sync-3.out" 'len(d["already_loaded"])')" = 5 ] &&
@@ -189,7 +266,7 @@ done
 [ "$json_simple" = yes ] && ok "dlt serializes with simplejson in every run" || not_ok "dlt serializes with simplejson in every run"
 if docker exec "$ingest" python -c 'import orjson' >/dev/null 2>&1; then not_ok "orjson is not installed"; else ok "orjson is not installed"; fi
 
-# 8. A positive control for the capture: a connection attempt to 192.0.2.1
+# 10. A positive control for the capture: a connection attempt to 192.0.2.1
 #    (TEST-NET-1, RFC 5737) that must show up.
 if [ "$observe" = yes ]; then
   docker exec "$ingest" python -c 'import socket; s = socket.socket(); s.settimeout(2); s.connect_ex(("192.0.2.1", 443))' || true
@@ -211,7 +288,7 @@ if [ "$observe" = yes ]; then
   else
     not_ok "capture saw the lookups of polaris and rustfs and the control connection"
   fi
-  others=$(grep -vx 'polaris\|rustfs' "$work/names.txt" | tr '\n' ' ' || true)
+  others=$(grep -vx 'polaris\|rustfs\|catalog-gate' "$work/names.txt" | tr '\n' ' ' || true)
   [ -z "$others" ] && ok "ingestion looked up no other names (no telemetry)" || not_ok "ingestion looked up other names: $others"
   others=$(grep -vx '192\.0\.2\.1' "$work/destinations.txt" | tr '\n' ' ' || true)
   [ -z "$others" ] && ok "ingestion made no other outbound connection attempts" || not_ok "ingestion tried to reach: $others"
@@ -219,13 +296,13 @@ else
   echo "# outbound observation skipped (needs root, tcpdump and nsenter)"
 fi
 
-# 9. Bronze as mg_reader: exactly once, equal to the source lines, ground truth,
+# 11. Bronze as mg_reader: exactly once, equal to the source lines, ground truth,
 #    late arrivals included.
 dc run --rm --no-deps bronze-check | tee "$work/check.out"
 grep -q '^ok' "$work/check.out" || not_ok "Bronze check ran"
 failures=$((failures + $(grep -c '^not ok' "$work/check.out")))
 
-# 10. No secret value in any output or in the stack's logs.
+# 12. No secret value in any output or in the stack's logs.
 dc logs --no-color >"$work/stack.log" 2>&1
 leaks=0
 for name in MG_POLARIS_WRITER_SECRET MG_POLARIS_READER_SECRET MG_POLARIS_ROOT_SECRET MG_RUSTFS_ACCESS_KEY MG_RUSTFS_SECRET_KEY \
