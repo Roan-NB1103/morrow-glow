@@ -1,6 +1,6 @@
 # 2026-12-11 — ADR-0008: Polaris collector and table inspection (M1 / W4)
 
-- **PR:** draft, branch `claude/m1-polaris-collector-adr`, from `main`. It is independent of #20–#22. The ADR refers to ADR-0007, which is proposed in #20.
+- **PR:** [#23](https://github.com/Roan-NB1103/morrow-glow/pull/23) (draft), branch `claude/m1-polaris-collector-adr`, from `main`. It is independent of #20–#22. The ADR refers to ADR-0007, which is proposed in #20.
 - **Milestone:** M1, roadmap W4 deliverables "snapshot/schema inspection" and "Polaris collector prototype". M1 is approved (`docs/status.md` on `main`).
 - **Why an ADR first:** ADR-0001 requires an ADR with upstream verification before an adapter is written. The collector also brings the first third-party Rust crates. So this PR proposes; the implementation follows once the founder decides.
 
