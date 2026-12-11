@@ -3,7 +3,7 @@
 - Status: Proposed (2026-12-11); a founder decision is needed
 - Date: 2026-12-11
 - Deciders: founder
-- Related: roadmap W4 "snapshot/schema inspection" and "Polaris collector prototype"; ADR-0001 (adapters, one control plane); ADR-0007 (canonical resource IDs, proposed in #20); ADR-0006 (D003); lakehouse bootstrap (#19); threat model TM-D7, TM-E6
+- Related: roadmap W4 "snapshot/schema inspection" and "Polaris collector prototype"; ADR-0001 (adapters, one control plane); ADR-0007 (canonical resource IDs, accepted with #20); ADR-0006 (D003); lakehouse bootstrap (#19); threat model TM-D7, TM-E6
 
 ## Context
 
@@ -15,7 +15,7 @@ ADR-0001 fixes the frame:
 - Upstream-specific code lives in `connectors/*` behind traits in `crates/connector-sdk`. Core crates stay free of upstream SDKs.
 - Every adapter needs an ADR with upstream verification before it is written. This is that ADR.
 
-ADR-0007 (proposed in #20) defines the canonical keys the collector emits. Examples: `catalog:v1:<environment>/<connector>/<catalog>` and `physical-table:v1:…/<namespace levels>/<table-uuid>`.
+ADR-0007 (accepted with #20) defines the canonical keys the collector emits. Examples: `catalog:v1:<environment>/<connector>/<catalog>` and `physical-table:v1:…/<namespace levels>/<table-uuid>`.
 
 Open question on the founder's list: how clients on the host reach Polaris, which today is on the internal network only.
 
