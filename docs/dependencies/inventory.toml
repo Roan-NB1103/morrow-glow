@@ -358,6 +358,22 @@ redistribution = "not-distributed"
 notes = "Pinned since #4 (merged 2026-12-11)."
 
 [[component]]
+name = "Docker Compose"
+concern = "Tooling"
+tier = "Tooling"
+kind = "toolchain"
+status = "pinned"
+version = "5.7.1"
+pin = "af426722a8af5de812fcee30cc1c39f0639f5f723cbadefb25e5d4db054064cf"
+pinned_in = [".github/workflows-pending/integration.yml"]
+license = "Apache-2.0"
+license_checked = 2026-12-11
+license_source = "LICENSE at tag v5.7.1 of github.com/docker/compose (read 2026-12-11)"
+watch = { method = "manual", url = "https://github.com/docker/compose/blob/v5.7.1/LICENSE" }
+redistribution = "not-distributed"
+notes = "Release binary docker-compose-linux-x86_64 for the integration workflow, checked by SHA-256 (same as the published .sha256 and as the plugin the smoke test was verified with). Local runs use the Compose installed on the host."
+
+[[component]]
 name = "pre-commit"
 concern = "Tooling"
 tier = "Tooling"

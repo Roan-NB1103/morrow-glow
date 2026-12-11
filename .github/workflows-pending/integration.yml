@@ -1,0 +1,73 @@
+name: integration
+
+# Integration test of the Compose Playground: deployments/compose/scripts/
+# smoke-test.sh starts PostgreSQL, RustFS and Apache Polaris from the images
+# pinned by digest in compose.yaml (about 3 GB from Docker Hub), checks them
+# and removes everything it created. Same hardening as ci.yml
+# (GRAND_DESIGN.md §4):
+# - no third-party actions: checkout is plain git; Docker Compose is the
+#   upstream release binary of the version the smoke test is verified with,
+#   checked against the SHA-256 below, not the runner's preinstalled plugin;
+# - least privilege: workflow default is no permissions, the job reads
+#   contents only, and the token is never written to disk;
+# - no event payload (PR title, branch name, ...) is expanded inside run:.
+
+on:
+  pull_request:
+    paths:
+      - "deployments/compose/**"
+      - ".github/workflows/integration.yml"
+  push:
+    branches: [main]
+    paths:
+      - "deployments/compose/**"
+      - ".github/workflows/integration.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: integration-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Docker Compose release binary (Apache-2.0). The SHA-256 is the one GitHub
+  # publishes next to the release asset, re-computed on download 2026-12-11.
+  COMPOSE_VERSION: "5.7.1"
+  COMPOSE_SHA256: af426722a8af5de812fcee30cc1c39f0639f5f723cbadefb25e5d4db054064cf
+
+jobs:
+  compose-smoke:
+    name: Compose Playground smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out (plain git, credentials not persisted)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth 1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='Checked out %H'
+
+      # The user's plugin directory comes before the system one, so this
+      # binary replaces the runner's preinstalled Compose for this job.
+      - name: Install the pinned Docker Compose
+        run: |
+          set -euo pipefail
+          url="https://github.com/docker/compose/releases/download/v${COMPOSE_VERSION}/docker-compose-linux-x86_64"
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/docker-compose" "$url"
+          echo "${COMPOSE_SHA256}  $RUNNER_TEMP/docker-compose" | sha256sum -c -
+          mkdir -p "$HOME/.docker/cli-plugins"
+          install -m 0755 "$RUNNER_TEMP/docker-compose" "$HOME/.docker/cli-plugins/docker-compose"
+          test "$(docker compose version --short)" = "$COMPOSE_VERSION"
+          echo "Docker Engine $(docker version --format '{{.Server.Version}}'), Docker Compose $(docker compose version --short)"
+
+      - name: Compose smoke test
+        run: deployments/compose/scripts/smoke-test.sh
