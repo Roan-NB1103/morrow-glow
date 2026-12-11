@@ -1,0 +1,64 @@
+# Upstream compatibility spike (roadmap W2): Apache Polaris 1.9.1 as Iceberg REST
+# catalog on RustFS 1.0.7. Throwaway: started and removed by run.sh with generated
+# credentials. Not a product configuration: Polaris takes its credentials from
+# environment variables here, which the Playground must not do (see README).
+name: mg-spike
+
+services:
+  rustfs:
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    environment:
+      RUSTFS_ACCESS_KEY_FILE: /run/secrets/rustfs_access_key
+      RUSTFS_SECRET_KEY_FILE: /run/secrets/rustfs_secret_key
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_CHECK_UPDATE: "false"
+    secrets:
+      - { source: rustfs_access_key, uid: "10001", gid: "10001", mode: 0400 }
+      - { source: rustfs_secret_key, uid: "10001", gid: "10001", mode: 0400 }
+    networks: [internal, published]
+    ports:
+      - "127.0.0.1:${SPIKE_S3_PORT:?}:9000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+
+  polaris:
+    image: apache/polaris:1.9.1@sha256:f2a9a03f4e6ef40045c629bbd0d83d404f638e5900759438f5f4b6711a93d61c
+    environment:
+      # realm,clientId,clientSecret of the root principal (spike only).
+      POLARIS_BOOTSTRAP_CREDENTIALS: ${SPIKE_POLARIS_BOOTSTRAP:?}
+      # Static S3 credentials Polaris uses to write table metadata (stsUnavailable).
+      AWS_ACCESS_KEY_ID: ${SPIKE_S3_ACCESS_KEY:?}
+      AWS_SECRET_ACCESS_KEY: ${SPIKE_S3_SECRET_KEY:?}
+      AWS_REGION: us-east-1
+    networks: [internal, published]
+    ports:
+      - "127.0.0.1:${SPIKE_POLARIS_PORT:?}:8181"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      rustfs: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8182/q/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 120s
+      start_interval: 1s
+
+secrets:
+  rustfs_access_key:
+    environment: SPIKE_S3_ACCESS_KEY
+  rustfs_secret_key:
+    environment: SPIKE_S3_SECRET_KEY
+
+networks:
+  internal:
+    internal: true
+  published: {}

@@ -26,8 +26,8 @@ Use **RustFS** as the default local object store for the Playground and Develope
 | Default credentials | **Falls back to a built-in default credential** when `RUSTFS_ACCESS_KEY[_FILE]` / `RUSTFS_SECRET_KEY[_FILE]` are unset (warning in logs) | Container start without credentials, 2026-12-10 |
 | Console CORS | Image sets `RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS=*` | `docker image inspect` |
 | Credential files | `RUSTFS_ACCESS_KEY_FILE`, `RUSTFS_SECRET_KEY_FILE` supported | `rustfs server --help` |
-| Outbound integration | `rustfs connect` subcommand exists ("Configure outbound RustFS Connect integration") | `rustfs --help`; default behavior to be confirmed W2 |
-| Telemetry | Not yet determined | To verify W2 |
+| Outbound integration | `rustfs connect` subcommand exists ("Configure outbound RustFS Connect integration"); not configured by default | `rustfs --help`. With the update check off, no outbound DNS query or connection in 90 s idle or 60 s of S3 use, 2026-12-10 ([telemetry inventory](../security/telemetry-inventory.md)) |
+| Telemetry | **Update check at start-up on by default** (DNS query for `version.rustfs.com`); `RUSTFS_CHECK_UPDATE=false` turns it off | Egress capture with `tools/observe-egress.sh`, 2026-12-10 ([telemetry inventory](../security/telemetry-inventory.md), finding F1) |
 
 Smoke test performed 2026-12-10 (scratch, not yet in CI): with random credentials provided via `*_FILE`, console disabled and the S3 port bound to `127.0.0.1`, bucket creation, put, get and list succeeded with path-style addressing; a well-known default credential pair and a wrong secret were both rejected (`InvalidAccessKeyId`, `SignatureDoesNotMatch`).
 

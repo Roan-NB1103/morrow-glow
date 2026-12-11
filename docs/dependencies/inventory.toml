@@ -1,0 +1,372 @@
+# Dependency and license inventory (license watch).
+# Format and process: docs/dependencies/README.md. Checked by tools/license_watch.py.
+#
+# status:  pinned    = referenced by an exact version and digest/hash in this repository
+#          proposed  = pinned in an open pull request (pinned_in files not on this branch yet)
+#          candidate = named by GRAND_DESIGN.md §2, not integrated; version is the one checked
+#          project   = this repository's own code (Apache-2.0); listed so every Core concern is covered
+# license: SPDX expression as last seen upstream for `version`. A different value on upgrade
+#          blocks the upgrade until the founder reviews it (AGENTS.md escalation trigger).
+
+schema = 1
+
+# --- Core runtime components (GRAND_DESIGN.md §2) -------------------------------------------
+
+[[component]]
+name = "RustFS"
+concern = "Storage"
+tier = "Core"
+kind = "container-image"
+status = "pinned"
+version = "1.0.7"
+pin = "sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c"
+pinned_in = ["docs/adr/0002-local-object-store-rustfs.md", "deployments/compose/compose.yaml"]
+license = "Apache-2.0"
+license_checked = 2026-12-10
+license_source = "Image label license=Apache-2.0"
+watch = { method = "oci-label", ref = "rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c", label = "license" }
+redistribution = "reference-only"
+notes = "ADR-0002. Company-led; GA 2026-09. Pinned in the Compose Playground since #7 (merged 2026-12-11) and in the W2 spike (#12)."
+
+[[component]]
+name = "PostgreSQL"
+concern = "Registry and state"
+tier = "Core"
+kind = "container-image"
+status = "pinned"
+version = "18.7-alpine"
+pin = "sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58"
+pinned_in = ["deployments/compose/compose.yaml"]
+license = "PostgreSQL"
+license_checked = 2026-12-10
+license_source = "https://www.postgresql.org/about/licence/ (the official image carries no license label)"
+watch = { method = "manual", url = "https://www.postgresql.org/about/licence/" }
+redistribution = "reference-only"
+notes = "Docker official image (Alpine base); image layer licenses are audited with the SBOM in W14. Pinned in the Compose Playground since #7 (merged 2026-12-11)."
+
+[[component]]
+name = "Apache Polaris"
+concern = "Catalog"
+tier = "Core"
+kind = "container-image"
+status = "proposed"
+version = "1.9.1"
+pin = "sha256:f2a9a03f4e6ef40045c629bbd0d83d404f638e5900759438f5f4b6711a93d61c"
+pinned_in = ["spikes/w2-iceberg-polaris-rustfs/compose.yaml", "deployments/compose/compose.yaml"]
+license = "Apache-2.0"
+license_checked = 2026-12-10
+license_source = "Image label org.opencontainers.image.licenses=Apache-2.0 on apache/polaris:1.9.1 (same digest as latest on 2026-12-10)"
+watch = { method = "oci-label", ref = "apache/polaris:1.9.1@sha256:f2a9a03f4e6ef40045c629bbd0d83d404f638e5900759438f5f4b6711a93d61c", label = "org.opencontainers.image.licenses" }
+redistribution = "reference-only"
+notes = "ASF top-level project. The image is built on Red Hat UBI (label com.redhat.license_terms: UBI EULA); referencing it is fine, redistributing a rebuilt image needs review. Pinned in the W2 spike (#12) and in the Playground (W3, draft PR #16); D002."
+
+[[component]]
+name = "Apache Polaris admin tool"
+concern = "Catalog"
+tier = "Core"
+kind = "container-image"
+status = "proposed"
+version = "1.9.1"
+pin = "sha256:813fddcd6e335e31e754d50fd47c3a3fb3e7fbbd20f015556a45990152c57e56"
+pinned_in = ["deployments/compose/compose.yaml"]
+license = "Apache-2.0"
+license_checked = 2026-12-11
+license_source = "Image label org.opencontainers.image.licenses=Apache-2.0 on apache/polaris-admin-tool:1.9.1 (multi-arch index; amd64 and arm64 manifests)"
+watch = { method = "oci-label", ref = "apache/polaris-admin-tool:1.9.1@sha256:813fddcd6e335e31e754d50fd47c3a3fb3e7fbbd20f015556a45990152c57e56", label = "org.opencontainers.image.licenses" }
+redistribution = "reference-only"
+notes = "Same project and release as the server. Runs once per start of the Playground to bootstrap the realm (draft PR #16). Built on Red Hat UBI (UBI EULA label), as the server image."
+
+[[component]]
+name = "PyIceberg"
+concern = "Table format"
+tier = "Core"
+kind = "python-package"
+status = "candidate"
+version = "0.12.0"
+license = "Apache-2.0"
+license_checked = 2026-12-10
+license_source = "PyPI license_expression"
+watch = { method = "pypi", package = "pyiceberg" }
+redistribution = "not-distributed"
+notes = "One candidate Iceberg writer, pinned with hashes in the W2 spike (#12); the writer and catalog interaction are decided in W3 (D003). iceberg-rust (crate iceberg 0.11.0, Apache-2.0) is the Rust alternative."
+
+[[component]]
+name = "dlt"
+concern = "Ingest"
+tier = "Core"
+kind = "python-package"
+status = "candidate"
+version = "1.33.0"
+license = "Apache-2.0"
+license_checked = 2026-12-10
+license_source = "PyPI license_expression"
+watch = { method = "pypi", package = "dlt" }
+redistribution = "not-distributed"
+notes = "Company-led open-core project (GRAND_DESIGN.md risk register). Pinned in W5."
+
+[[component]]
+name = "dbt Core"
+concern = "Transform"
+tier = "Core"
+kind = "python-package"
+status = "candidate"
+version = "1.12.8"
+license = "Apache-2.0"
+license_checked = 2026-12-10
+license_source = "PyPI license_expression"
+watch = { method = "pypi", package = "dbt-core" }
+redistribution = "not-distributed"
+notes = "Same steward as MetricFlow after the Fivetran + dbt Labs merger. dbt Fusion (non-OSI license) must not be required. Pinned in W6."
+
+[[component]]
+name = "dbt-duckdb"
+concern = "Transform"
+tier = "Core"
+kind = "python-package"
+status = "candidate"
+version = "1.11.1"
+license = "Apache-2.0"
+license_checked = 2026-12-10
+license_source = "PyPI license field 'Apache-2' and classifier 'Apache Software License'"
+watch = { method = "pypi", package = "dbt-duckdb" }
+redistribution = "not-distributed"
+notes = "dbt adapter for DuckDB; needed if the demo dialect is DuckDB (D004, W9)."
+
+[[component]]
+name = "Dagster"
+concern = "Orchestrate"
+tier = "Core"
+kind = "python-package"
+status = "candidate"
+version = "1.13.33"
+license = "Apache-2.0"
+license_checked = 2026-12-10
+license_source = "PyPI license_expression (dagster and dagster-webserver)"
+watch = { method = "pypi", package = "dagster" }
+redistribution = "not-distributed"
+notes = "Company-led open-core project. Webserver has no built-in authentication: loopback only. Pinned in W7."
+
+[[component]]
+name = "DuckDB"
+concern = "Query"
+tier = "Core"
+kind = "python-package"
+status = "candidate"
+version = "2.0.1"
+license = "MIT"
+license_checked = 2026-12-10
+license_source = "PyPI classifier 'MIT License'"
+watch = { method = "pypi", package = "duckdb" }
+redistribution = "not-distributed"
+notes = "Not a security boundary (GRAND_DESIGN.md §4). The Rust binding (crate duckdb 1.20001.0, MIT) is an alternative for the control plane. Extensions are separate artifacts, pre-fetched and checksummed in W4."
+
+[[component]]
+name = "Open Ontologies"
+concern = "Ontology"
+tier = "Core"
+kind = "source"
+status = "candidate"
+version = "unreleased (commit pinned in W8)"
+license = "MIT"
+license_checked = 2026-12-10
+license_source = "GitHub repository metadata of fabio-rovai/open-ontologies (ADR-0003)"
+watch = { method = "manual", url = "https://github.com/fabio-rovai/open-ontologies" }
+redistribution = "undecided"
+notes = "Single-owner repository created 2026-03; not published to crates.io or PyPI (checked 2026-12-10). How it is built and shipped (and so redistribution) is decided with the pin in W8 (ADR-0003). Uses Oxigraph (crate oxigraph 0.5.14, MIT OR Apache-2.0)."
+
+[[component]]
+name = "MetricFlow"
+concern = "Semantic metrics"
+tier = "Core"
+kind = "python-package"
+status = "candidate"
+version = "0.214.0"
+license = "Apache-2.0"
+license_checked = 2026-12-10
+license_source = "PyPI license_expression (metricflow; dbt-metricflow 0.16.0 likewise)"
+watch = { method = "pypi", package = "metricflow" }
+redistribution = "not-distributed"
+notes = "Relicensed BSL -> Apache-2.0 in 2025-10: watch every upgrade. Dialect support tested in W9 (D004)."
+
+[[component]]
+name = "Axum"
+concern = "Control Plane"
+tier = "Core"
+kind = "rust-crate"
+status = "candidate"
+version = "0.8.9"
+license = "MIT"
+license_checked = 2026-12-10
+license_source = "crates.io version metadata"
+watch = { method = "crates", crate = "axum" }
+redistribution = "statically-linked"
+notes = "Added with the control plane in W10; transitive crates are checked by cargo-deny once dependencies exist."
+
+[[component]]
+name = "React"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "candidate"
+version = "19.3.1"
+license = "MIT"
+license_checked = 2026-12-10
+license_source = "npm registry metadata"
+watch = { method = "npm", package = "react" }
+redistribution = "bundled"
+notes = "UI in W11; bundled into the web build, so its notice must ship with the UI."
+
+[[component]]
+name = "TypeScript"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "candidate"
+version = "7.0.2"
+license = "Apache-2.0"
+license_checked = 2026-12-10
+license_source = "npm registry metadata"
+watch = { method = "npm", package = "typescript" }
+redistribution = "not-distributed"
+notes = "Build-time only."
+
+[[component]]
+name = "Read-only MCP gateway"
+concern = "Agent interface"
+tier = "Core"
+kind = "project"
+status = "project"
+version = "planned (W11)"
+license = "Apache-2.0"
+license_checked = 2026-12-10
+license_source = "This repository's LICENSE"
+redistribution = "project"
+notes = "Any MCP SDK used is added here when selected."
+
+[[component]]
+name = "Embedded demo dashboard"
+concern = "BI"
+tier = "Core"
+kind = "project"
+status = "project"
+version = "planned (W12)"
+license = "Apache-2.0"
+license_checked = 2026-12-10
+license_source = "This repository's LICENSE"
+redistribution = "project"
+notes = "Charting libraries are added here when selected."
+
+[[component]]
+name = "Local demo auth"
+concern = "Human auth"
+tier = "Core"
+kind = "project"
+status = "project"
+version = "planned (W10, D007)"
+license = "Apache-2.0"
+license_checked = 2026-12-10
+license_source = "This repository's LICENSE"
+redistribution = "project"
+
+[[component]]
+name = "Generated local secret files"
+concern = "Secrets"
+tier = "Core"
+kind = "project"
+status = "project"
+version = "interim script deployments/compose/scripts/init-secrets.sh (#7); CLI init planned"
+license = "Apache-2.0"
+license_checked = 2026-12-10
+license_source = "This repository's LICENSE"
+redistribution = "project"
+
+[[component]]
+name = "Demo data"
+concern = "Demo data"
+tier = "Core"
+kind = "data"
+status = "candidate"
+version = "generator planned (W5)"
+license = "CC0-1.0"
+license_checked = 2026-12-10
+license_source = "D005: self-generated synthetic data; CC0-1.0 is the candidate data license, confirmed in W5"
+redistribution = "project"
+notes = "No third-party or real data."
+
+# --- Repository tooling ----------------------------------------------------------------------
+
+[[component]]
+name = "gitleaks"
+concern = "Tooling"
+tier = "Tooling"
+kind = "container-image"
+status = "pinned"
+version = "8.30.1"
+pin = "sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f"
+pinned_in = [".github/workflows/ci.yml", ".pre-commit-config.yaml"]
+license = "MIT"
+license_checked = 2026-12-10
+license_source = "Image label org.opencontainers.image.licenses=MIT"
+watch = { method = "oci-label", ref = "zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f", label = "org.opencontainers.image.licenses" }
+redistribution = "not-distributed"
+
+[[component]]
+name = "actionlint"
+concern = "Tooling"
+tier = "Tooling"
+kind = "container-image"
+status = "pinned"
+version = "1.7.12"
+pin = "sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667"
+pinned_in = [".github/workflows/ci.yml", ".pre-commit-config.yaml"]
+license = "MIT"
+license_checked = 2026-12-10
+license_source = "pkg.go.dev license tab for github.com/rhysd/actionlint@v1.7.12 (the image carries no license label)"
+watch = { method = "manual", url = "https://pkg.go.dev/github.com/rhysd/actionlint?tab=licenses" }
+redistribution = "not-distributed"
+
+[[component]]
+name = "zizmor"
+concern = "Tooling"
+tier = "Tooling"
+kind = "python-package"
+status = "pinned"
+version = "1.33.1"
+pin = "zizmor==1.33.1"
+pinned_in = [".github/requirements-ci.txt", ".pre-commit-config.yaml"]
+license = "MIT"
+license_checked = 2026-12-10
+license_source = "PyPI license field"
+watch = { method = "pypi", package = "zizmor" }
+redistribution = "not-distributed"
+notes = "Hashes in .github/requirements-ci.txt; Dependabot proposes upgrades."
+
+[[component]]
+name = "Rust toolchain"
+concern = "Tooling"
+tier = "Tooling"
+kind = "toolchain"
+status = "pinned"
+version = "1.97.0"
+pin = "1.97.0"
+pinned_in = ["rust-toolchain.toml"]
+license = "MIT OR Apache-2.0"
+license_checked = 2026-12-10
+license_source = "https://www.rust-lang.org/policies/licenses"
+watch = { method = "manual", url = "https://www.rust-lang.org/policies/licenses" }
+redistribution = "not-distributed"
+notes = "Pinned since #4 (merged 2026-12-11)."
+
+[[component]]
+name = "pre-commit"
+concern = "Tooling"
+tier = "Tooling"
+kind = "python-package"
+status = "candidate"
+version = "4.7.0"
+license = "MIT"
+license_checked = 2026-12-10
+license_source = "PyPI license field"
+watch = { method = "pypi", package = "pre-commit" }
+redistribution = "not-distributed"
+notes = "Installed by each developer; not pinned in the repository. Its hooks are local and pinned above."
