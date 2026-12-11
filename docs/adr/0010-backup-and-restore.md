@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-11
 - Deciders: founder
-- Related: founder review of 2026-12-11; TM-C8 (data loss on a single device), TM-C9 (compromised user device); ADR-0007 (registry IDs minted once); D006 (Open Ontologies persistence, W8); D007 (authentication); roadmap W15 "backup/restore smoke"
+- Related: founder review of 2026-12-11; TM-C8 (data loss on a single device), TM-C9 (compromised user device); ADR-0007 (registry IDs minted once); D006 (Open Ontologies persistence, W8); D007 (authentication: the founder decided on 2026-12-11 that a central Team mode is a must for v1.0.0, ADR-0011 in #29); roadmap W15 "backup/restore smoke"
 
 ## Context
 
@@ -35,6 +35,7 @@ Proposed. Five rules:
 2. **State has a backup and a restore command.**
    - `backup` writes PostgreSQL (the Polaris catalog, and the registry from W10) and the RustFS objects to an encrypted archive.
    - `restore` loads such an archive into an empty Playground.
+   - The archive also holds the Playground's secrets file. The Polaris root secret is fixed in the catalog at the first start, and the bootstrap job needs it on every start (`deployments/compose/README.md`, "Known limitations"). A restored catalog with a newly generated secrets file would therefore lock the bootstrap job out. The alternative, a restore that issues new credentials, is weighed in validation.
    - Order: catalog first, then objects. Iceberg metadata and data files are written once and never changed, so objects copied after the catalog dump are a superset of what the dump points to. Table maintenance that deletes files (snapshot expiry, compaction) is paused during a backup. The validation plan tests this.
 3. **Off the device, and once out of reach.** The user chooses the target: an external disk, another machine or object storage. At least one copy must be out of the device's reach, offline or under a retention lock. A backup that stays connected to the device is encrypted by ransomware along with everything else.
 4. **The key stays apart from the device.** Backups are encrypted, and the key is not stored next to them or only on the same device. Otherwise a stolen backup is a leak, and a lost device takes the key with it.
@@ -68,7 +69,7 @@ Positive:
 
 - A lost or encrypted device no longer means lost data, provided the user keeps an off-device copy.
 - Registry IDs survive a rebuild, so references stay valid.
-- The same commands serve a central deployment if D007 leads to one.
+- The same commands serve the central Team-mode deployment, which the founder made a must for v1.0.0 (D007, 2026-12-11).
 
 Negative and limitations:
 
@@ -88,7 +89,8 @@ Before Accepted:
   - the objects named by the catalog exist;
   - resource IDs are unchanged (once the registry exists);
   - the archive is unreadable without the key;
-  - a restore into a non-empty project is refused.
+  - a restore into a non-empty project is refused;
+  - a restore into a new project that has no secrets file of its own starts, and the bootstrap job and both principals sign in.
 - Ordering test: commit to a table while a backup runs. Every table in the restored catalog must load.
 
 ## Replacement path
