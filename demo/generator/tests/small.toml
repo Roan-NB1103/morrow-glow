@@ -1,0 +1,22 @@
+# Small configuration for the tests: high rates so that every case occurs.
+schema_version = 1
+seed = 7
+start_date = "2026-03-28"   # crosses a month end
+days = 9
+
+stores = 3
+products = 8
+initial_customers = 12
+new_customers_per_day = 1
+orders_per_day = 10
+max_items_per_order = 3
+customer_changes_per_day = 2
+
+late_arrival_per_mille = 200
+duplicate_per_mille = 150
+cancellation_per_mille = 150
+return_per_mille = 400
+
+[fixtures]
+scd2_change_day = 4
+price_change_day = 2

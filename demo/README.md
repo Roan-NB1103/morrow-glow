@@ -1,0 +1,13 @@
+# Demo pipeline definitions
+
+This directory will hold the demo's pipeline definitions, laid out as in [ADR-0012](../docs/adr/0012-gui-editable-pipeline-definitions.md) section 9, so that the GUI can edit them later.
+
+| Path | Contents | State |
+|---|---|---|
+| [`generator/`](generator/) | Deterministic synthetic retail data generator: daily batches as JSON Lines, with manifests and ground truth | Implemented; 37 unit tests pass locally; CI workflow staged |
+| `ingestion/` | dlt source configurations (declarative) | **Planned (W5)** |
+| `dbt/` | dbt project: Silver and Gold models | **Planned (W6)** |
+| `dagster/` | Dagster definitions from Components (`defs.yaml`) | **Planned (W7)** |
+| `pipeline.yaml` | Platform file with the layout's schema version | **Planned** |
+
+All demo data is synthetic. See [`generator/DATA-LICENSE.md`](generator/DATA-LICENSE.md) for the data license.
