@@ -1,6 +1,6 @@
 # 2026-12-11 — Data loss and device compromise: threat model and ADR-0010 (proposed)
 
-- **PR:** (draft) branch `claude/m1-backup-restore-adr`, from `main` (12aae6e). Independent of #26 and #27.
+- **PR:** [#28](https://github.com/Roan-NB1103/morrow-glow/pull/28) (draft), branch `claude/m1-backup-restore-adr`, from `main` (12aae6e). Independent of #26 and #27.
 - **Origin:** founder review of 2026-12-11. A design closed to the network concentrates all data on one device, so an attack on that device by another route loses the data assets at once. The founder asked for the threat-model items and a backup/restore ADR. Not a roadmap deliverable yet; the ADR proposes moving the roadmap's W15 item earlier.
 
 ## Acceptance test
