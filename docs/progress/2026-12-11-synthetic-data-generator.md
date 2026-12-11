@@ -1,7 +1,7 @@
 # W5: deterministic synthetic retail data generator
 
 - Date: 2026-12-11
-- PR: draft PR to `main` from `claude/m2-synthetic-data`
+- PR: [#34](https://github.com/Roan-NB1103/morrow-glow/pull/34)
 - Milestone: M2 (approved), roadmap W5, second deliverable
 
 ## Acceptance test
