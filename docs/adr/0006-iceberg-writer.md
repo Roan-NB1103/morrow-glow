@@ -1,6 +1,6 @@
 # ADR-0006: Iceberg writers for the Playground (PyIceberg and DuckDB)
 
-- Status: Proposed (2026-12-11); a founder decision is needed (D003)
+- Status: Proposed; direction approved. The founder approved the direction (D003) on 2026-12-11 together with M2. It becomes Accepted when validation items 3, 5 and 6 below pass in M2.
 - Date: 2026-12-11
 - Deciders: founder
 - Related: D003; roadmap W3 "Iceberg writer choice/ADR"; ADR-0002 (RustFS); spike `spikes/w3-iceberg-writer/`; W2 spike `spikes/w2-iceberg-polaris-rustfs/` (#12); Polaris service (#16); `GRAND_DESIGN.md` §4 (DuckDB is not a security boundary)
@@ -26,7 +26,7 @@ Candidates:
 ## Decision (proposed)
 
 1. **PyIceberg is the reference writer.** It creates tables (explicit schema and partition spec), bootstraps the catalog and runs the smoke tests. In M2 it does the Bronze ingestion through dlt.
-2. **DuckDB is the query engine (W4).** M2 may also use it to write Silver/Gold tables from transformation jobs (dbt-duckdb), once M2 tests that path. The API/MCP query path never writes: it stays read-only and sandboxed, with a read-only storage identity (TM-E6).
+2. **DuckDB is the query engine (W4).** M2 may also use it to write Silver/Gold tables from transformation jobs through dbt, once M2 tests that path. Founder decision 2026-12-11: dbt OSS v2 (Apache-2.0, DuckDB adapter built in) is tried first; dbt Core 1.x with dbt-duckdb is the fallback. The API/MCP query path never writes: it stays read-only and sandboxed, with a read-only storage identity (TM-E6).
 3. **iceberg-rust is not a writer.** Its transaction API offers append only. W4 may use it to read metadata, if it does better than the plain REST API.
 4. **Catalog interaction, for both clients:**
    - They use the Iceberg REST API of Polaris with access delegation off: PyIceberg `header.X-Iceberg-Access-Delegation: ""`, DuckDB `ACCESS_DELEGATION_MODE 'none'`.
@@ -115,7 +115,7 @@ Before Status becomes Accepted:
    - Measured 2026-12-11 in `spikes/w4-duckdb-sandbox/` ([progress](../progress/2026-12-11-duckdb-sandbox.md)). As `mg_reader`, the read path works with external access off, the local file system off, no auto-install or auto-load, and the configuration locked.
    - It needs the catalog's REST prefix in `allowed_directories`: DuckDB loads tables lazily through its file system layer.
    - Still missing: the read-only storage identity. With the RustFS root key, a session can write objects under the catalog's prefix (TM-E6).
-5. M2: dlt writes through Polaris with PyIceberg, and dbt-duckdb writes Silver/Gold through the attached catalog. Both are tested before the demo relies on them.
+5. M2: dlt writes through Polaris with PyIceberg, and dbt (dbt OSS v2 first, dbt-duckdb as fallback) writes Silver/Gold through the catalog. Both are tested before the demo relies on them.
 6. The same run on linux/arm64, with that platform's extension checksums.
 
 ## Replacement path
