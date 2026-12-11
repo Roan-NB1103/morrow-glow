@@ -1,6 +1,6 @@
 # ADR-0012: Pipeline definitions editable from the GUI
 
-- Status: Proposed
+- Status: Proposed; direction approved. The founder approved the design and both open questions as proposed on 2026-12-11, after merging #32 (8966f0c on `main`). The record becomes Accepted when its validation plan passes.
 - Date: 2026-12-11
 - Deciders: founder
 - Related:
@@ -29,7 +29,7 @@ Upstream facts, checked on 2026-12-11:
 
 ## Decision
 
-Proposed. Pipeline definitions are files in a git repository, and the GUI edits those files. Every change goes through one flow: draft, machine checks, review, apply, run. In Team mode a second person approves. An administrator can instead elevate, sudo-like, for a short time and approve their own change. Elevation never skips the machine checks or the audit.
+Approved by the founder on 2026-12-11. Pipeline definitions are files in a git repository, and the GUI edits those files. Every change goes through one flow: draft, machine checks, review, apply, run. In Team mode a second person approves. An administrator can instead elevate, sudo-like, for a short time and approve their own change. Elevation never skips the machine checks or the audit.
 
 ### 1. Source of truth: files in git
 
@@ -127,7 +127,7 @@ Purpose: an administrator applies their own change without waiting for a second 
 **Protected targets**
 
 - The configuration can mark paths or assets as "always two people", for example the production environment or models that feed certified metrics. Elevation cannot approve changes to them.
-- Proposed default: in Team mode the production environment is protected, and an elevated administrator can lift the protection. Lifting it is itself an audited change. (Open question 2.)
+- Default (founder decision 2026-12-11): in Team mode the production environment is protected, and an elevated administrator can lift the protection. Lifting it is itself an audited change.
 
 **Visibility**
 
@@ -159,17 +159,17 @@ Nothing changes: MCP stays read-only, and agents get no write tools. A later opt
 
 ### 9. What M2 builds, and what waits
 
-| M2 (now) | Later (target release: open question 1) |
+| M2 (now) | Later (with Team mode, after v0.1.0) |
 |---|---|
 | The demo's file layout under `demo/` (`ingestion/`, `dbt/`, `dagster/`) and a `demo/pipeline.yaml` with the layout's schema version | The GUI editor, the change-set API, review and apply |
 | dlt sources as declarative configuration; Dagster assets from Components where possible | Elevation and protected targets |
 | Secrets by reference only | Definition revisions in the registry (with the registry, W10) |
 | The check script (section 4) as a command | The checks run by the control plane in an isolated worker |
 
-### Open questions for the founder
+### Founder decisions on the open questions (2026-12-11)
 
-1. **Target release for GUI editing.** Proposal: after v0.1.0, together with Team mode, which is a v1.0.0 must (ADR-0011). Editing that only one person on one device can do (Local mode) could come earlier.
-2. **Default protection of production in Team mode.** Proposal: protected by default; an elevated administrator can lift it, and lifting it is audited. The alternative is no protected target by default, which is more convenient but means that one administrator can change production alone.
+1. **Target release for GUI editing.** Decided as proposed: after v0.1.0, together with Team mode, which is a v1.0.0 must (ADR-0011). Editing that only one person on one device can do (Local mode) could come earlier.
+2. **Default protection of production in Team mode.** Decided as proposed: protected by default; an elevated administrator can lift it, and lifting it is audited. The alternative is no protected target by default, which is more convenient but means that one administrator can change production alone.
 
 ## Upstream verification
 
