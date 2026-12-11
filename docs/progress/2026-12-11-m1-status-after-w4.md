@@ -66,6 +66,15 @@ The agent reviewed the open PRs while the founder was away and fixed two problem
 
 `git grep "draft PR #"` outside `docs/progress/` now finds only TM-G3. All four open branches were merged together without conflicts. A relative-link and anchor check of the changed Markdown found no problems, on each branch and on the combination.
 
+## ADR-0011 accepted (later on 2026-12-11)
+
+The founder merged #29 (a36ef27 on `main`) and accepted ADR-0011 with the parts the agent had proposed: TLS, role-based authorization, per-person audit, and the validation plan as the v1.0.0 release check. `main` was merged into this branch, and this PR records the acceptance, as it did for ADR-0007 and ADR-0009:
+
+- ADR-0011: status Accepted; the v1.0.0 requirements no longer read as proposals; the OIDC library is still not chosen.
+- Threat model, D007 section: the decision is recorded and links to ADR-0011; the options stay as the analysis behind it.
+- `docs/dependencies/inventory.toml` (`openidconnect`) and the spike README: ADR-0011 is accepted, the library is a candidate.
+- `docs/status.md`: #29 leaves the review list, ADR-0011 is ticked, and `claude/m1-auth-oidc-adr` joins the branches to delete. The `AGENTS.md` entry for D007 stays with the founder; a suggested text is in the list.
+
 ## Waiting on the founder
 
 The list in `docs/status.md`. The decision that unblocks the remaining M1 agent work is ADR-0008.

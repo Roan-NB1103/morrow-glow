@@ -1,6 +1,6 @@
 # Spike: Team mode sign-in against a mock identity provider (ADR-0011)
 
-[ADR-0011](../../docs/adr/0011-authentication-delegation.md) (Proposed) delegates sign-in to an external identity provider through OpenID Connect. This spike runs the parts of its validation plan that need no control plane, against an in-process mock provider. It answers two questions:
+[ADR-0011](../../docs/adr/0011-authentication-delegation.md) (Accepted on 2026-12-11) delegates sign-in to an external identity provider through OpenID Connect. This spike runs the parts of its validation plan that need no control plane, against an in-process mock provider. It answers two questions:
 
 - Which checks does the candidate library `openidconnect` 4.1.0 enforce by itself?
 - Which must the product add?

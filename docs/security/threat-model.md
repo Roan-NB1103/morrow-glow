@@ -134,9 +134,9 @@ L = likelihood, I = impact, both for Phase P. Status: **In place** (evidence lin
 | TM-G3 | Name squatting or confusion: someone registers the project name, domain, package or image names first (S) | A-5, A-6 | M | M | D001 reservation before the first tag; D011 owner decision before signing | W2 namespace research (reservation is human) | Brief in draft PR #13 (ADR-0005); reservation: Founder |
 | TM-G4 | Public exposure of a Developer profile without TLS and real auth (S, I) | §3–§4 | M | H | Exposed mode requires TLS, OIDC, CSRF/session controls, RBAC and audit; demo auth refuses non-loopback bindings | W10 refusal test | Planned W10 |
 
-## D007: authentication approach (recommendation, not a decision)
+## D007: authentication approach
 
-D007 stays **OPEN** in `AGENTS.md`; merging this document does not decide it. Constraint already decided: demo auth refuses non-loopback bindings.
+The founder decided D007 on 2026-12-11 (see the end of this section and [ADR-0011](../adr/0011-authentication-delegation.md)). The `AGENTS.md` decision log still shows it as open until the founder updates it. The options below are the analysis behind the decision. Constraint already decided: demo auth refuses non-loopback bindings.
 
 **Loopback Playground.** Loopback alone is not authentication (TM-C3): any local process or user can call `127.0.0.1`, and a web page in the browser can send requests to it.
 
@@ -156,7 +156,7 @@ D007 stays **OPEN** in `AGENTS.md`; merging this document does not decide it. Co
 
 Recommended decision for the founder: **L2 for the Playground, E1 for any exposed profile; v0.1.0 supports only L2.** Latest point to decide: before the W10 auth boundary deliverable.
 
-**Founder decision of 2026-12-11:** sign-in through an external identity provider (E1, "Team mode") is a must requirement for v1.0.0 and is not required for v0.1.0. The design of Team mode is proposed in [ADR-0011](../adr/0011-authentication-delegation.md); D007 stays open in `AGENTS.md` until the founder records it there.
+**Founder decision of 2026-12-11:** sign-in through an external identity provider (E1, "Team mode") is a must requirement for v1.0.0 and is not required for v0.1.0. The design of Team mode is in [ADR-0011](../adr/0011-authentication-delegation.md), accepted on 2026-12-11 (#29). It also makes TLS, role-based authorization, per-person audit and its validation plan v1.0.0 requirements.
 
 ## Accepted risks (Phase P)
 
