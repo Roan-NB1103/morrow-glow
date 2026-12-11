@@ -1,4 +1,6 @@
-# Demo data generator tests (demo/generator/README.md). Same hardening as ci.yml
+# Demo unit tests: data generator (demo/generator/README.md) and Bronze ingestion checks
+# (demo/ingestion/README.md; its end-to-end test needs the local stack and is not here yet).
+# Same hardening as ci.yml
 # (GRAND_DESIGN.md §4):
 # - no third-party actions: checkout is plain git and the token is never written to disk;
 # - least privilege: workflow default is no permissions, the job reads contents only;
@@ -27,7 +29,7 @@ env:
 
 jobs:
   generator:
-    name: Demo data generator tests
+    name: Demo unit tests (generator, ingestion checks)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -49,6 +51,7 @@ jobs:
         run: |
           python3 --version
           python3 -I -m unittest discover -s demo/generator/tests -v
+          python3 -I -m unittest discover -s demo/ingestion/tests -v
 
       - name: Unit tests (oldest and newest supported Python)
         run: |
@@ -57,5 +60,6 @@ jobs:
             docker run --rm --network none --user 65534:65534 \
               -e PYTHONDONTWRITEBYTECODE=1 \
               -v "$PWD:/repo:ro" --workdir /repo "$image" \
-              sh -c 'python --version && python -I -m unittest discover -s demo/generator/tests'
+              sh -c 'python --version && python -I -m unittest discover -s demo/generator/tests &&
+                python -I -m unittest discover -s demo/ingestion/tests'
           done

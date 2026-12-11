@@ -81,28 +81,32 @@ name = "PyIceberg"
 concern = "Table format"
 tier = "Core"
 kind = "python-package"
-status = "candidate"
+status = "pinned"
 version = "0.12.0"
+pin = "pyiceberg==0.12.0"
+pinned_in = ["demo/ingestion/requirements.txt", "spikes/w3-iceberg-writer/requirements.txt", "spikes/w2-iceberg-polaris-rustfs/requirements.txt"]
 license = "Apache-2.0"
-license_checked = 2026-12-10
+license_checked = 2026-12-11
 license_source = "PyPI license_expression"
 watch = { method = "pypi", package = "pyiceberg" }
 redistribution = "not-distributed"
-notes = "Pinned with hashes in the W2 (#12) and W3 writer spikes. ADR-0006 (Proposed, D003) makes it the reference Iceberg writer; dependency tree of 27 distributions under Apache-2.0, MIT, BSD, PSF-2.0 and MPL-2.0 (certifi), listed by spikes/w3-iceberg-writer/run.sh. iceberg-rust (crate iceberg 0.11.0, Apache-2.0) is not used as a writer."
+notes = "Pinned with hashes in the W2 (#12) and W3 writer spikes. ADR-0006 (Proposed, D003) makes it the reference Iceberg writer; dependency tree of 27 distributions under Apache-2.0, MIT, BSD, PSF-2.0 and MPL-2.0 (certifi), listed by spikes/w3-iceberg-writer/run.sh. iceberg-rust (crate iceberg 0.11.0, Apache-2.0) is not used as a writer. W5 (Bronze ingestion): dlt writes through it, pinned with hashes in demo/ingestion/requirements.txt; dlt[pyiceberg] also installs pyiceberg-core 0.11.0 (Apache-2.0, iceberg-rust bindings)."
 
 [[component]]
 name = "dlt"
 concern = "Ingest"
 tier = "Core"
 kind = "python-package"
-status = "candidate"
+status = "pinned"
 version = "1.33.0"
+pin = "dlt==1.33.0"
+pinned_in = ["demo/ingestion/requirements.txt"]
 license = "Apache-2.0"
-license_checked = 2026-12-10
-license_source = "PyPI license_expression"
+license_checked = 2026-12-11
+license_source = "PyPI license_expression (dlt 1.33.0, released 2026-12-02)"
 watch = { method = "pypi", package = "dlt" }
 redistribution = "not-distributed"
-notes = "Company-led open-core project (GRAND_DESIGN.md risk register). Pinned in W5."
+notes = "Company-led open-core project (GRAND_DESIGN.md risk register). Pinned in W5 for the Bronze ingestion (demo/ingestion/, ADR-0006): extras filesystem, pyiceberg and s3; 68 distributions with hashes, installed on the host and mounted read-only into the ingest container. Licenses of the 66 installed on Linux (package metadata, read 2026-12-11): Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, PSF-2.0, MIT OR AFL-2.1 (simplejson) and MPL-2.0 (certifi; orjson as MPL-2.0 AND (Apache-2.0 OR MIT)); no copyleft beyond MPL-2.0's file-level terms, and nothing is redistributed. Telemetry on by default, switched off (docs/security/telemetry-inventory.md)."
 
 [[component]]
 name = "dbt Core"
@@ -434,17 +438,17 @@ redistribution = "not-distributed"
 notes = "Runs the demo generator's unit tests on the newest supported Python, without network and as an unprivileged user; nothing is built on top of the image."
 
 [[component]]
-name = "Python base image (spikes)"
+name = "Python base image (spikes and demo ingestion)"
 concern = "Tooling"
 tier = "Tooling"
 kind = "container-image"
 status = "pinned"
 version = "3.13.18-slim"
 pin = "sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
-pinned_in = ["spikes/w3-iceberg-writer/compose.writer.yaml", "spikes/w4-duckdb-sandbox/compose.sandbox.yaml"]
+pinned_in = ["spikes/w3-iceberg-writer/compose.writer.yaml", "spikes/w4-duckdb-sandbox/compose.sandbox.yaml", "demo/ingestion/compose.ingest.yaml", "demo/ingestion/tests/compose.test.yaml"]
 license = "PSF-2.0"
 license_checked = 2026-12-11
 license_source = "Docker official image python:3.13-slim (Debian 13); Python is PSF-2.0, the Debian packages in the image carry their own licenses; the image has no license label"
 watch = { method = "manual", url = "https://hub.docker.com/_/python" }
 redistribution = "not-distributed"
-notes = "Runs the W3 writer spike client (ADR-0006) and the W4 DuckDB sandbox spike clients; packages and extensions are mounted read-only, nothing is built on top of the image."
+notes = "Runs the W3 writer spike client (ADR-0006), the W4 DuckDB sandbox spike clients and the W5 Bronze ingestion and its check; packages and extensions are mounted read-only, nothing is built on top of the image."
