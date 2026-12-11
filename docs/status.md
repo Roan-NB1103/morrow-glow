@@ -6,8 +6,8 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 
 | Milestone | Weeks | Delegation | State |
 |---|---|---|---|
-| M0 Public-ready baseline and skeleton | W1–2 | approved (effective when this file is merged to `main`) | **milestone gate** (2026-12-10): every W1–W2 deliverable has a draft PR (#4–#13); #4, #7, #10 and #11 merged 2026-12-11; #5, #6, #8, #9, #12 and #13 waiting on founder review |
-| M1 Local Iceberg lakehouse slice | W3–4 | approved by the founder in the agent session on 2026-12-11 (recorded here; on `main` when this change is merged) | in progress (2026-12-11): W3 Polaris service in draft #16 (stacked on #15) |
+| M0 Public-ready baseline and skeleton | W1–2 | approved | **gate passed** (2026-12-11): every agent deliverable of W1–W2 merged (#4–#13, #15); human items still open below (staged CI workflows, D001 reservation, settings part A) |
+| M1 Local Iceberg lakehouse slice | W3–4 | approved by the founder in the agent session on 2026-12-11; recorded on `main` by #14 | in progress: W3 Polaris service merged (#16); Iceberg writer ADR-0006 in draft #17; next: catalog namespace/table bootstrap and object-store persistence smoke |
 | M2 ELT and medallion with Dagster | W5–7 | not approved | not started |
 | M3 Ontology and metric semantics | W8–9 | not approved | not started |
 | M4 API, UI and read-only MCP | W10–11 | not approved | not started |
@@ -16,18 +16,21 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 
 ## Waiting on the founder
 
-- [ ] Review and merge the open agent PRs (merging is always human). Done: #4, #11, #7, #10 (2026-12-11). Open and independent of each other, in any order: #5 ADR-0001, #6 threat model, #8 license inventory, #9 telemetry inventory, #12 compatibility spike, #13 D001 brief, #15 fixes from the review of `main` (2026-12-11; also stages a `ci.yml` change); then this PR (#14). M1: #16 Polaris catalog service (stacked on #15: merge #15 first).
-- [ ] Move the staged workflows into `.github/workflows/`: `rust.yml` (on `main` since #4 and #11 were merged; can be moved now), `license-watch.yml` (after #8) and the updated `ci.yml` (after #15; replaces the current one).
-- [ ] Decide how clients on the host reach the Polaris catalog: a loopback port on a network with outbound access (as RustFS), or clients only inside the internal network (#16; needed for the W3 writer and W4 DuckDB).
-- [x] Approve the next milestone (M1): approved in the agent session on 2026-12-11; merging this PR records it on `main`.
-- [x] Move `.github/workflows-pending/ci.yml` to `.github/workflows/ci.yml` (done 2026-12-10, df61402); [x] green on `main` (94fe266) and on the agent PRs.
-- [x] SessionStart hook fix for a stale Docker pid file (done 2026-12-10, 79736a3).
-- [x] Switch to public and GitHub settings part B (founder, 2026-12-10). [ ] Part A account items in `docs/security/repository-baseline.md` not yet confirmed item by item.
-- [ ] Preview stage 1 setup (Cloudflare and GitHub steps in `docs/adr/0004-preview-environment.md`): needed only when the first preview deliverable arrives (W6).
-- [ ] Open decisions in `AGENTS.md`: D001 (name/namespace; brief in #13), D011 (repository owner, before signing), D007 (auth; options in the threat model, #6, by W10).
-- [ ] Allow `extensions.duckdb.org` in the Claude Code cloud environment, so the DuckDB part of the compatibility spike can run and its extensions can be pre-fetched (W4; #12).
-- [ ] Proposed `AGENTS.md` amendment from the threat model (#6, TM-A8): a comment counts as the owner's only if it is by `Roan-NB1103` and not made through a GitHub App.
+- [ ] Review and merge the open agent PRs (merging is always human): #17 ADR-0006 Iceberg writers and its spike; this PR. Done 2026-12-11: #4–#16.
+- [ ] Move the staged workflows into `.github/workflows/`: `rust.yml`, `license-watch.yml` and the updated `ci.yml` (replaces the current one). All three can be moved now that #8 and #15 are on `main`.
+- [ ] D003: accept, change or reject ADR-0006 (#17). PyIceberg as reference writer, DuckDB as query engine and job-only writer.
+- [ ] Decide how clients on the host reach the Polaris catalog: a loopback port on a network with outbound access (as RustFS), or clients only inside the internal network (#16; needed for W4 DuckDB on the host).
+- [ ] D002 for the pinned images: RustFS 1.0.7, PostgreSQL 18.7-alpine and Polaris 1.9.1 (server and admin tool) are pinned on `main` and recorded as `pinned` in `docs/dependencies/inventory.toml`; the decision log entry in `AGENTS.md` can record that.
+- [ ] Open decisions in `AGENTS.md`: D001 (name/namespace; brief in ADR-0005), D011 (repository owner, before signing), D007 (auth; options in the threat model, by W10).
+- [ ] Proposed `AGENTS.md` amendment from the threat model (TM-A8): a comment counts as the owner's only if it is by `Roan-NB1103` and not made through a GitHub App.
 - [ ] The scheduled-run prompt still asks for a progress log in this file; `AGENTS.md` now uses `docs/progress/`. Update the prompt of the four scheduled tasks, or ask the agent to.
+- [ ] Part A account items in `docs/security/repository-baseline.md` not yet confirmed item by item.
+- [ ] Preview stage 1 setup (Cloudflare and GitHub steps in `docs/adr/0004-preview-environment.md`): needed only when the first preview deliverable arrives (W6).
+- [x] Approve M1 (2026-12-11, recorded by #14).
+- [x] Allow `extensions.duckdb.org` in the Claude Code cloud environment (approved 2026-12-11); the extensions are now fetched and checksummed in the W3 writer spike (#17).
+- [x] Switch to public and GitHub settings part B (2026-12-10).
+- [x] Move `.github/workflows-pending/ci.yml` to `.github/workflows/ci.yml` (2026-12-10, df61402); green on `main` and on the agent PRs.
+- [x] SessionStart hook fix for a stale Docker pid file (2026-12-10, 79736a3).
 
 ## Progress log
 
