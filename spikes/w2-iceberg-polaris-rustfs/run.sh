@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2016 # single-quoted sh -c scripts read their own positional parameters
 # Upstream compatibility spike (roadmap W2): Iceberg tables through Apache Polaris 1.9.1
 # on RustFS 1.0.7, written and read with PyIceberg 0.12.0.
 # Usage: spikes/w2-iceberg-polaris-rustfs/run.sh
@@ -28,7 +29,10 @@ cleanup() {
   dc down -v --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$work"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+# A handled signal would otherwise resume the script after cleanup.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 export SPIKE_S3_PORT="${SPIKE_S3_PORT:-19300}"
 export SPIKE_POLARIS_PORT="${SPIKE_POLARIS_PORT:-18181}"

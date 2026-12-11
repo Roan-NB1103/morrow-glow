@@ -1,6 +1,6 @@
 # Spike: Iceberg through Apache Polaris on RustFS (W2)
 
-Roadmap W2 deliverable "upstream compatibility spike". Question: do the pinned candidates work together locally before W3 builds the Playground service on them? It is a throwaway experiment, not a product configuration. Results are from 2026-12-10, Docker Engine 29.9.3, Compose v5.7.1, linux/amd64.
+Roadmap W2 deliverable "upstream compatibility spike". Question: do the pinned candidates work together locally before W3 builds the Playground service on them? It is a throwaway experiment, not a product configuration. Results are from 2026-12-10, Docker Engine 29.9.3, Compose v5.7.1, linux/amd64; re-run on 2026-12-11 in a fresh container with the same result (16 of 16, about 22 s).
 
 ```sh
 spikes/w2-iceberg-polaris-rustfs/run.sh   # about 20 s after images are pulled; needs docker, curl, uv, Python 3.13
@@ -30,7 +30,7 @@ spikes/w2-iceberg-polaris-rustfs/run.sh   # about 20 s after images are pulled; 
 | 24 MiB incompressible data file round-trips with the same SHA-256 | ok |
 | That file was stored by **multipart upload** (ETag `<md5>-3`) | ok (ADR-0002 validation item 4) |
 | RustFS holds the Parquet data and metadata JSON files | ok |
-| With bootstrap credentials supplied, Polaris prints no generated root secret | ok (telemetry inventory F3) |
+| With bootstrap credentials supplied, Polaris prints no generated root secret | ok (telemetry inventory F3). Negative control 2026-12-11: started without bootstrap credentials, the same image prints `realm: POLARIS root principal credentials: <id>:<secret>`, which this check would catch |
 
 Memory after the round trip (`docker stats`): Polaris about 320–340 MiB, RustFS about 30–60 MiB. These numbers are input for ADR-0004 stage 2 sizing; Dagster and the rest are not included yet.
 
