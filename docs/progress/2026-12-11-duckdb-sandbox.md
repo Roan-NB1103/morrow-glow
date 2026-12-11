@@ -1,8 +1,8 @@
 # 2026-12-11 — DuckDB query sandbox spike (M1 / W4)
 
-- **PR:** draft, branch `claude/m1-duckdb-sandbox`. **Stacked on #19** (catalog bootstrap): it needs the bootstrap's catalog, the `mg_reader`/`mg_writer` principals and `demo.events`. The PR base is `claude/m1-catalog-bootstrap`; merge #19 first.
+- **PR:** draft, branch `claude/m1-duckdb-sandbox`, to `main`. It uses the catalog, principals and table of the lakehouse bootstrap (#19) and the DuckDB pins of the W3 writer spike (#17), both on `main`.
 - **Milestone:** M1, roadmap W4 deliverable "DuckDB query integration with sandbox settings (external access off, config locked, pre-fetched extensions)". M1 is approved (`docs/status.md` on `main`).
-- **Scope:** a spike that answers ADR-0006 validation plan item 4 (#17). It does not decide D003 or how the product runs DuckDB.
+- **Scope:** a spike that answers ADR-0006 validation plan item 4. It does not decide D003 or how the product runs DuckDB.
 
 ## Acceptance test
 
@@ -20,7 +20,9 @@
 |---|---|
 | `spikes/w4-duckdb-sandbox/` | `run.sh` (harness), `sandbox.py` (seed and checks), `compose.sandbox.yaml` (two clients on the internal network), `requirements.in`/`.txt` (DuckDB 2.0.1 with hashes), `duckdb-extensions.sha256`, `README.md` (results and findings) |
 | `docs/security/threat-model.md` | TM-D1 status: measured, with what is open |
-| `docs/dependencies/inventory.toml` | Python base image of the spike (same digest as the W3 spike in #17; the two entries become one when both are on `main`) |
+| `docs/adr/0006-iceberg-writer.md` | Validation plan item 4: result and what is still missing |
+| `docs/dependencies/inventory.toml` | The spike's Python image added to the existing entry (same digest as the W3 spike); DuckDB note |
+| `spikes/w3-iceberg-writer/README.md` | "Not tested: DuckDB with the W4 sandbox settings" now links here |
 
 ## Evidence
 
@@ -49,12 +51,11 @@ These are in the spike's README, with details:
 
 ## Limitations and follow-ups
 
-- **ADR-0006 validation item 4:** to be recorded in ADR-0006 once #17 is on `main`. The read path works with the settings if the catalog prefix is allowed; the read-only storage identity is still missing.
 - **Read-only storage identity:** RustFS user and policy management is not verified yet. It is the next step for the query path.
 - Time and row limits, cancellation and the product's DuckDB process are W10 (API).
 - linux/amd64 only.
 
 ## Waiting on the founder
 
-- Review this PR after #19.
+- Review this PR.
 - Decide whether the read-only storage identity for the query path (part of TM-E6) moves forward from W10 to M1/M2.

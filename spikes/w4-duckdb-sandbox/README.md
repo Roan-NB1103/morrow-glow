@@ -1,6 +1,6 @@
 # Spike: DuckDB query sandbox on the Playground catalog (W4)
 
-Roadmap W4 deliverable "DuckDB query integration with sandbox settings" (threat model TM-D1). It answers ADR-0006 validation plan item 4 ([#17](https://github.com/Roan-NB1103/morrow-glow/pull/17)): does DuckDB's read path through Polaris still work with the sandbox settings, and what does it need?
+Roadmap W4 deliverable "DuckDB query integration with sandbox settings" (threat model TM-D1). It answers validation plan item 4 of [ADR-0006](../../docs/adr/0006-iceberg-writer.md): does DuckDB's read path through Polaris still work with the sandbox settings, and what does it need?
 
 This is a throwaway experiment, not product configuration. How the product runs DuckDB (process, API, query shapes) is not decided here.
 

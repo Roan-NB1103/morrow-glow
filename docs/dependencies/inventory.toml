@@ -158,7 +158,7 @@ license_checked = 2026-12-10
 license_source = "PyPI classifier 'MIT License'"
 watch = { method = "pypi", package = "duckdb" }
 redistribution = "not-distributed"
-notes = "Not a security boundary (GRAND_DESIGN.md §4). The Rust binding (crate duckdb 1.20001.0, MIT) is an alternative for the control plane. Extensions are separate, signed artifacts: iceberg, httpfs and avro v2.0.1 linux_amd64 are checksummed in spikes/w3-iceberg-writer/duckdb-extensions.sha256 (source repositories MIT; bundled third-party code not inventoried yet, W4). ADR-0006 (Proposed): query engine and transformation writer."
+notes = "Not a security boundary (GRAND_DESIGN.md §4). The Rust binding (crate duckdb 1.20001.0, MIT) is an alternative for the control plane. Extensions are separate, signed artifacts: iceberg, httpfs and avro v2.0.1 linux_amd64 are checksummed in spikes/w3-iceberg-writer/duckdb-extensions.sha256 and the same values in spikes/w4-duckdb-sandbox/ (source repositories MIT; bundled third-party code not inventoried yet, W4). ADR-0006 (Proposed): query engine and transformation writer. Sandbox settings measured in the W4 spike (TM-D1)."
 
 [[component]]
 name = "Open Ontologies"
