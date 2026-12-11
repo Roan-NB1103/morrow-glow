@@ -35,3 +35,9 @@ Founder-requested re-review after #7, #10 and #11 were merged:
 - Status cells updated for the merged #7 and #11 (`doctor` checks the RustFS switch); F3 links threat TM-C7 and the spike's log check.
 - Signal handling: INT and TERM now exit after cleanup instead of resuming the script (observer and self-test).
 - ShellCheck 0.11.0 clean.
+
+## Update 2026-12-11: Polaris findings from W3
+
+- **F2 source found:** the OpenTelemetry SDK autoconfiguration in Polaris 1.9.1 runs resource providers even with `quarkus.otel.sdk.disabled=true`, and the GCP resource provider looks up `metadata.google.internal`. Thread dumps taken while DNS queries were held unanswered show `GCPPlatformDetector.isRunningOnGcp` under `GCPResourceProvider` and `AutoConfiguredOpenTelemetrySdkBuilder.build`.
+- **Switch:** `OTEL_JAVA_DISABLED_RESOURCE_PROVIDERS=io.opentelemetry.contrib.gcp.resource.GCPResourceProvider`. Measured with the observer, 90 s: with this switch and the Playground's other Polaris settings, no DNS query or connection (exit 0); at defaults, `metadata.google.internal.` was queried (exit 1).
+- **Applied** in the Playground by draft PR #16, which also resolves F3 (bootstrap with a supplied secret, logs checked) and F4 (persistence in PostgreSQL). The rows now say "Fixed in draft PR #16"; once #16 is merged, they should read as done.
