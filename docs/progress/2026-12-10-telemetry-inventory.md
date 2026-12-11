@@ -24,3 +24,13 @@ F1 RustFS update check (fixed in PR #7). F2 Polaris GCP metadata lookup, F3 Pola
 
 - Review the inventory's "Rules" section (process proposal).
 - F2 and preview stage 2 (ADR-0004): no or a minimal VM service account and metadata blocked from containers, to be decided with the stage-2 spending approval.
+
+## Review 2026-12-11
+
+Founder-requested re-review after #7, #10 and #11 were merged:
+
+- **False-negative risks in the observer fixed:** the target started after a fixed 2 s wait, whether or not `tcpdump` was capturing (start-up lookups could be missed and reported as "none"); DNS questions were reported only for six query types (an MX or SVCB lookup was missed); a target that crashed at start reported exit 0 "nothing observed"; a Docker setup error could exit 1, the code for "something observed". Now: the target starts once `tcpdump` reports it is listening; any query type is reported; a crashed or unstartable target exits 2.
+- **Self-test extended** from 7 to 10 checks (MX query, failing target, missing image); two mutants (A/AAAA-only parsing, no incomplete-observation check) each fail the self-test.
+- **Re-measured** with the hardened observer, 90 s each: RustFS with the switch none (exit 0), RustFS at defaults `version.rustfs.com.` (exit 1), PostgreSQL none (exit 0), Polaris `metadata.google.internal.` (exit 1): unchanged.
+- Status cells updated for the merged #7 and #11 (`doctor` checks the RustFS switch); F3 links threat TM-C7 and the spike's log check.
+- ShellCheck 0.11.0 clean.

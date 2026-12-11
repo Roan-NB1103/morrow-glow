@@ -1,7 +1,8 @@
 #!/bin/sh
 # Self-test for tools/observe-egress.sh: a negative control that makes no network calls
 # must report nothing (exit 0); a positive control that resolves a name, connects to a
-# TEST-NET-1 address and to the bridge gateway (the host) must report all three (exit 1).
+# TEST-NET-1 address and to the bridge gateway (the host) and makes an MX query must
+# report all four (exit 1); a failing or missing target must exit 2.
 #
 # Usage: sudo tools/observe-egress-controls.sh
 # Exit 0 when both controls behave as expected, 1 otherwise.
@@ -39,11 +40,22 @@ rc=0
   wget -q -T 3 -O /dev/null http://example.org/ 2>/dev/null
   nc -w 2 192.0.2.10 443 </dev/null
   nc -w 1 "$gw" 9 </dev/null
+  nslookup -type=mx mx-probe.example.org >/dev/null 2>&1
   sleep 30' >"$out" 2>&1 || rc=$?
 check "positive control exits 1 (something observed)" test "$rc" -eq 1
 check "positive control reports the DNS name" grep -q '^  example\.org\.$' "$out"
 check "positive control reports the TEST-NET-1 connection" grep -qE ' 192\.0\.2\.10:443$' "$out"
 check "positive control reports the connection to the host gateway" grep -qE ' [0-9.]+\.1:9$' "$out"
+check "positive control reports a non-address query type (MX)" grep -q '^  mx-probe\.example\.org\.$' "$out"
 [ "$failed" -eq 0 ] || sed 's/^/# /' "$out"
+
+# Failure controls: a target that exits non-zero without network activity, and a target
+# that cannot be started, are incomplete observations (exit 2), not "nothing observed".
+rc=0
+"$here/observe-egress.sh" -t 3 -- --entrypoint false "$image" >"$out" 2>&1 || rc=$?
+check "failing target exits 2 (observation incomplete)" test "$rc" -eq 2
+rc=0
+"$here/observe-egress.sh" -t 3 -- --pull never --entrypoint sleep morrow-glow-no-such-image:0 30 >"$out" 2>&1 || rc=$?
+check "target that cannot start exits 2" test "$rc" -eq 2
 
 exit "$failed"

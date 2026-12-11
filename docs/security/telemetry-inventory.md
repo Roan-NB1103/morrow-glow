@@ -2,14 +2,14 @@
 
 Which components contact the network on their own, how that is switched off for each pinned version, and the evidence. It implements non-negotiable 9 and the Compose rule "upstream telemetry is disabled by configuration for every component" in `GRAND_DESIGN.md` §3, and threat TM-C4 of the threat model ([PR #6](https://github.com/Roan-NB1103/morrow-glow/pull/6)). When the compatibility matrix exists (upstream compatibility spike, W2–W3), it links here for the telemetry column.
 
-Status: 2026-12-10, roadmap W2. **Measured** means observed with [`tools/observe-egress.sh`](../../tools/observe-egress.sh) on that date. **Documented** means stated in upstream documentation and not yet measured here. **Unknown** means neither.
+Status: 2026-12-10, roadmap W2; re-reviewed 2026-12-11 (RustFS, PostgreSQL and Polaris re-measured with the hardened observer: same results). **Measured** means observed with [`tools/observe-egress.sh`](../../tools/observe-egress.sh) on that date. **Documented** means stated in upstream documentation and not yet measured here. **Unknown** means neither.
 
 ## Rules
 
 1. Every component that runs in a profile has a row here before it is pinned. The row names the version examined, the default outbound behavior, the switch and the evidence.
 2. The PR that adds or upgrades a pin runs `tools/observe-egress.sh` against the configuration that the profile ships and records the result here. A switch is recorded per pinned version, because upstreams rename switches (dbt did at 1.11).
 3. A shipped default profile has no row with status *open*. Release gate G2 holds a release with enabled telemetry (`ROADMAP_16_WEEKS.md`).
-4. `platform doctor` reads the switches of the running stack (planned, W2 doctor deliverable).
+4. `morrow-glow doctor` reads the switches of the running stack: today the RustFS update check ([#11](https://github.com/Roan-NB1103/morrow-glow/pull/11)); each newly pinned component's switch is added to `doctor` in the PR that pins it.
 
 ## Inventory
 
@@ -17,10 +17,10 @@ Status: 2026-12-10, roadmap W2. **Measured** means observed with [`tools/observe
 
 | Component | Tier | Version examined | Default outbound behavior | Switch | Evidence | Status |
 |---|---|---|---|---|---|---|
-| RustFS | Core | 1.0.7, `rustfs/rustfs@sha256:69bd3c4d…cc68c` | Update check at start-up: DNS query for `version.rustfs.com` | `RUSTFS_CHECK_UPDATE=false` (environment) | Measured: at defaults, `version.rustfs.com.` queried within 90 s. With the switch: nothing in 90 s idle, nothing in 60 s with S3 bucket and object put/get | Switch applied in `deployments/compose/compose.yaml` and checked by the smoke test ([PR #7](https://github.com/Roan-NB1103/morrow-glow/pull/7), draft) |
-| PostgreSQL | Core | 18.7-alpine, `postgres@sha256:160c9d77…bf58` | None observed | None needed | Measured: nothing in 90 s including `initdb` and start-up | Done ([PR #7](https://github.com/Roan-NB1103/morrow-glow/pull/7), draft) |
-| Apache Polaris | Core | 1.9.1, `apache/polaris@sha256:f2a9a03f…d61c` (candidate, not pinned) | OpenTelemetry export off: `quarkus.otel.sdk.disabled=true` in `polaris-runtime-defaults-1.9.1.jar` `application.properties`, and upstream docs [^polaris-otel]. **DNS query for `metadata.google.internal` (the GCP metadata server) at defaults** | OTel: leave `quarkus.otel.sdk.disabled` at `true`. Metadata lookup: no switch found yet; `NO_GCE_CHECK=true` did not stop it | Measured: `metadata.google.internal.` queried within 90 s at defaults, also with `NO_GCE_CHECK=true`; no connection attempts (the measuring host has no external DNS) | **Open**: find the source and the switch in the W3 spike; see finding F2 |
-| Apache Iceberg (PyIceberg, iceberg-rust) | Core | Not chosen | Unknown | — | — | Unknown; measure when the client library is pinned (W3) |
+| RustFS | Core | 1.0.7, `rustfs/rustfs@sha256:69bd3c4d…cc68c` | Update check at start-up: DNS query for `version.rustfs.com` | `RUSTFS_CHECK_UPDATE=false` (environment) | Measured: at defaults, `version.rustfs.com.` queried within 90 s. With the switch: nothing in 90 s idle, nothing in 60 s with S3 bucket and object put/get | Done: switch applied in `deployments/compose/compose.yaml`, checked by the smoke test ([#7](https://github.com/Roan-NB1103/morrow-glow/pull/7)) and by `doctor` ([#11](https://github.com/Roan-NB1103/morrow-glow/pull/11)) |
+| PostgreSQL | Core | 18.7-alpine, `postgres@sha256:160c9d77…bf58` | None observed | None needed | Measured: nothing in 90 s including `initdb` and start-up | Done ([#7](https://github.com/Roan-NB1103/morrow-glow/pull/7)) |
+| Apache Polaris | Core | 1.9.1, `apache/polaris@sha256:f2a9a03f…d61c` (pinned in the W2 spike, draft PR #12; Playground pin in W3) | OpenTelemetry export off: `quarkus.otel.sdk.disabled=true` in `polaris-runtime-defaults-1.9.1.jar` `application.properties`, and upstream docs [^polaris-otel]. **DNS query for `metadata.google.internal` (the GCP metadata server) at defaults** | OTel: leave `quarkus.otel.sdk.disabled` at `true`. Metadata lookup: no switch found yet; `NO_GCE_CHECK=true` did not stop it | Measured: `metadata.google.internal.` queried within 90 s at defaults, also with `NO_GCE_CHECK=true`; no connection attempts (the measuring host has no external DNS) | **Open**: find the source and the switch in the W3 spike; see finding F2 |
+| Apache Iceberg (PyIceberg, iceberg-rust) | Core | Not chosen; PyIceberg 0.12.0 used in the W2 spike (#12) | Unknown | — | — | Unknown; measure when the client library is pinned (W3) |
 | dlt | Core | Not pinned | Anonymous usage telemetry on by default [^dlt] | `[runtime] dlthub_telemetry=false` in `.dlt/config.toml` (project), or `dlt --disable-telemetry` (writes the global config). The environment-variable form follows dlt's configuration naming and is unverified | Documented | Planned W5: set in the project's `.dlt/config.toml`, measure a pipeline run |
 | dbt Core | Core | Not pinned | Anonymous usage events on by default; event definitions in `tracking.py` [^dbt] | `flags: send_anonymous_usage_stats: false` in `dbt_project.yml`; or `DO_NOT_TRACK=1`; or `DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=False` (1.11+; `DBT_SEND_ANONYMOUS_USAGE_STATS` up to 1.10) | Documented | Planned W6: set in `dbt_project.yml` so it travels with the project, measure `dbt build` |
 | Dagster | Core | Not pinned | Backend and frontend usage telemetry on by default. The webserver UI loads a script from `dagster.io`, so the **user's browser** contacts dagster.io [^dagster] | `telemetry: enabled: false` in `$DAGSTER_HOME/dagster.yaml` | Documented | Planned W7: set in `dagster.yaml`; measure the daemon and webserver, and check in a browser that the UI loads nothing from dagster.io with the switch set |
@@ -45,9 +45,9 @@ These run on developer machines and in CI, not in a profile, so they are outside
 
 | ID | Finding | Effect | Action | Status |
 |---|---|---|---|---|
-| F1 | RustFS 1.0.7 checks for updates at start-up by default. ADR-0002 had left telemetry to W2 and the first Compose draft did not set the switch; this measurement found it | Phones home on every start; breaks the offline promise | `RUSTFS_CHECK_UPDATE=false` in Compose, a smoke-test check, and a README row ([PR #7](https://github.com/Roan-NB1103/morrow-glow/pull/7)) | Fixed in PR #7 (draft) |
+| F1 | RustFS 1.0.7 checks for updates at start-up by default. ADR-0002 had left telemetry to W2 and the first Compose draft did not set the switch; this measurement found it | Phones home on every start; breaks the offline promise | `RUSTFS_CHECK_UPDATE=false` in Compose, a smoke-test check, and a README row ([PR #7](https://github.com/Roan-NB1103/morrow-glow/pull/7)) | Fixed in #7 (merged 2026-12-11) |
 | F2 | Polaris 1.9.1 at defaults looks up `metadata.google.internal` | On a GCP VM (preview stage 2, ADR-0004) the name resolves; a container that reaches the metadata server can obtain the VM service account's token | W3: identify the source and the switch. Keep Polaris on a network without egress, as PostgreSQL in Compose. For stage 2: no or minimal VM service account and block the metadata address from containers (proposal for the stage-2 plan) | Open |
-| F3 | Polaris 1.9.1 at defaults bootstraps realm `POLARIS` with a generated root principal and **prints its client secret to standard output**, so it lands in `docker logs` | A secret in logs, against the rule "never plaintext in repo, config exports or logs" (`GRAND_DESIGN.md` §2, TM-E6) | W3: bootstrap from a generated secret file and check that container logs contain no secret. Not telemetry; recorded here because the measurement found it | Open |
+| F3 | Polaris 1.9.1 at defaults bootstraps realm `POLARIS` with a generated root principal and **prints its client secret to standard output**, so it lands in `docker logs` | A secret in logs, against the rule "never plaintext in repo, config exports or logs" (`GRAND_DESIGN.md` §2; threat TM-C7, #6) | W3: bootstrap from a generated secret file and check that container logs contain no secret. Not telemetry; recorded here because the measurement found it | Open; the W2 spike (#12) shows that with bootstrap credentials supplied the log contains none of the generated secrets |
 | F4 | Polaris 1.9.1 defaults to `polaris.persistence.type=in-memory` | Catalog state is lost on restart | W3: configure the PostgreSQL-backed persistence | Open |
 | F5 | Dagster's UI loads telemetry JavaScript from dagster.io in the user's browser | Outbound from the browser, which a container capture does not see | W7: browser check with the switch set | Open |
 
@@ -55,10 +55,10 @@ These run on developer machines and in CI, not in a profile, so they are outside
 
 ```sh
 sudo tools/observe-egress.sh [-t SECONDS] [-x COMMAND] -- [DOCKER_RUN_OPTIONS...] IMAGE [ARGS...]
-sudo tools/observe-egress-controls.sh   # self-test of the observer, about 30 s
+sudo tools/observe-egress-controls.sh   # self-test of the observer (10 checks), about 30 s
 ```
 
-The observer starts a holder container on a fresh bridge network, runs `tcpdump` inside the holder's network namespace, then starts the target in that namespace. It prints the DNS names queried and the outbound TCP and UDP attempts, and exits 0 when there were none, 1 when there were, 2 when the observation failed. `-x` runs a host command after start-up to exercise the service; `$EGRESS_CONTAINER` names the target. The target's logs are not printed, because some images write secrets to them (F3).
+The observer starts a holder container on a fresh bridge network, runs `tcpdump` inside the holder's network namespace, then starts the target in that namespace. It prints the DNS names queried and the outbound TCP and UDP attempts, and exits 0 when there were none, 1 when there were, 2 when the observation failed. `-x` runs a host command after start-up to exercise the service; `$EGRESS_CONTAINER` names the target. The target's logs are not printed, because some images write secrets to them (F3). The target starts only once `tcpdump` reports that it is capturing. Exit 2 also covers an incomplete observation: setup failed, or the target exited with a non-zero code and nothing was seen (its code paths may not have run). DNS questions of any type are reported (A, AAAA, MX, SVCB, ...).
 
 Examples used for the rows above (throwaway credentials, observation only):
 
