@@ -1,10 +1,13 @@
-# Playground profile: PostgreSQL registry and RustFS object store.
+# Playground profile: PostgreSQL registry, RustFS object store and the Apache
+# Polaris Iceberg REST catalog, persisted in PostgreSQL.
 # Planned architecture: GRAND_DESIGN.md §3 "Local runtime rules", ADR-0002.
 # Start through scripts/compose.sh, which supplies the generated secrets file.
 # Rules for this file:
 # - publish ports only on the literal address 127.0.0.1;
 # - pass credentials only as secrets read through *_FILE;
-# - reference images by digest.
+# - reference images by digest;
+# - label one-shot jobs morrow-glow.role=job: health.sh and doctor expect them
+#   to have exited with code 0 instead of running.
 name: morrow-glow
 
 services:
@@ -74,6 +77,126 @@ services:
       start_period: 60s
       start_interval: 1s
 
+  polaris-db-setup:
+    # One-shot job: creates the role, database and schema Polaris persists its
+    # catalog in, and sets the role's password from the secret on every start.
+    image: postgres:18.7-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
+    user: "70:70"
+    entrypoint: ["/bin/sh", "/opt/morrow-glow/db-setup.sh"]
+    labels:
+      morrow-glow.role: job
+    secrets:
+      - source: postgres_password
+        uid: "70"
+        gid: "70"
+        mode: 0400
+      - source: polaris_db_password
+        uid: "70"
+        gid: "70"
+        mode: 0400
+    volumes:
+      - ./polaris/db-setup.sh:/opt/morrow-glow/db-setup.sh:ro
+    networks: [internal]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  polaris-bootstrap:
+    # One-shot job: bootstraps realm POLARIS with root principal "root" and the
+    # generated secret. Skips a realm that already exists, so the secret is
+    # fixed at the first start (change it with reset.sh --secrets).
+    # Apache Polaris admin tool 1.9.1, multi-arch index digest checked 2026-12-11.
+    image: apache/polaris-admin-tool:1.9.1@sha256:813fddcd6e335e31e754d50fd47c3a3fb3e7fbbd20f015556a45990152c57e56
+    entrypoint: ["/bin/sh", "/opt/morrow-glow/run.sh", "bootstrap"]
+    labels:
+      morrow-glow.role: job
+    # The JVM sizes its heap from the container's memory limit (80 %).
+    mem_limit: 1g
+    environment:
+      POLARIS_PERSISTENCE_TYPE: relational-jdbc
+      QUARKUS_DATASOURCE_USERNAME: polaris
+      QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://postgres:5432/polaris?currentSchema=polaris_schema
+    secrets:
+      - source: polaris_db_password
+        uid: "10000"
+        gid: "10001"
+        mode: 0400
+      - source: polaris_root_secret
+        uid: "10000"
+        gid: "10001"
+        mode: 0400
+    volumes:
+      - ./polaris/run.sh:/opt/morrow-glow/run.sh:ro
+    networks: [internal]
+    depends_on:
+      polaris-db-setup:
+        condition: service_completed_successfully
+    restart: "no"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  polaris:
+    # Apache Polaris 1.9.1, multi-arch index digest checked 2026-12-10 (spike #12).
+    image: apache/polaris:1.9.1@sha256:f2a9a03f4e6ef40045c629bbd0d83d404f638e5900759438f5f4b6711a93d61c
+    entrypoint: ["/bin/sh", "/opt/morrow-glow/run.sh", "server"]
+    # The JVM sizes its heap from the container's memory limit (80 %); without
+    # one, from the host's memory. About 290 MiB in use after start-up.
+    mem_limit: 1g
+    environment:
+      # Catalog state in PostgreSQL; the image default is in-memory.
+      POLARIS_PERSISTENCE_TYPE: relational-jdbc
+      QUARKUS_DATASOURCE_USERNAME: polaris
+      QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://postgres:5432/polaris?currentSchema=polaris_schema
+      # Only S3 storage (RustFS): GCS and Azure would use their default
+      # credential chains, which look for a cloud metadata server.
+      POLARIS_FEATURES__SUPPORTED_CATALOG_STORAGE_TYPES_: '["S3"]'
+      AWS_REGION: us-east-1
+      # No lookups of the EC2 instance metadata service for credentials.
+      AWS_EC2_METADATA_DISABLED: "true"
+      # On by default even with the OpenTelemetry SDK disabled: the GCP resource
+      # detector looks up metadata.google.internal at start-up (observed
+      # 2026-12-11, docs/security/telemetry-inventory.md finding F2).
+      OTEL_JAVA_DISABLED_RESOURCE_PROVIDERS: io.opentelemetry.contrib.gcp.resource.GCPResourceProvider
+      # Log to the console only (docker logs), not to files in the container.
+      QUARKUS_LOG_FILE_ENABLED: "false"
+    secrets:
+      - source: polaris_db_password
+        uid: "10000"
+        gid: "10001"
+        mode: 0400
+      - source: rustfs_access_key
+        uid: "10000"
+        gid: "10001"
+        mode: 0400
+      - source: rustfs_secret_key
+        uid: "10000"
+        gid: "10001"
+        mode: 0400
+    volumes:
+      - ./polaris/run.sh:/opt/morrow-glow/run.sh:ro
+    networks: [internal]
+    # No published port: only services on the internal network reach the
+    # catalog API (8181) and the management/health port (8182).
+    depends_on:
+      polaris-bootstrap:
+        condition: service_completed_successfully
+      rustfs:
+        condition: service_healthy
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8182/q/health"]
+      # Probe every second while starting (up to 120 s, failures do not count),
+      # then every 5 s; three failures in a row mark the service unhealthy.
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 120s
+      start_interval: 1s
+
 secrets:
   # Values come from the generated, git-ignored secrets/compose.env.
   # An unset variable stops start-up; an empty one leaves no file, and each
@@ -84,6 +207,10 @@ secrets:
     environment: MG_RUSTFS_ACCESS_KEY
   rustfs_secret_key:
     environment: MG_RUSTFS_SECRET_KEY
+  polaris_db_password:
+    environment: MG_POLARIS_DB_PASSWORD
+  polaris_root_secret:
+    environment: MG_POLARIS_ROOT_SECRET
 
 networks:
   # No outbound access and no published ports.

@@ -1,13 +1,16 @@
 //! `doctor`: checks a running Playground against the local runtime rules of
 //! `GRAND_DESIGN.md` §3.
 //!
-//! Minimal version (roadmap W2). For every container of one Compose project:
-//! ports published only on loopback, no host network or privileged mode, and
-//! health. For RustFS and PostgreSQL in addition: credentials read from files
-//! and not passed as plain environment variables, the well-known RustFS
-//! default credential rejected, a password required over TCP, and the
-//! switches of `docs/security/telemetry-inventory.md`. Machine checks
-//! (memory, disk, free ports, architecture) are planned.
+//! Minimal version (roadmap W2, Polaris added in W3). For every container of
+//! one Compose project: ports published only on loopback, no host network or
+//! privileged mode, and health (a one-shot job, label `morrow-glow.role=job`,
+//! must have exited with code 0). For RustFS and PostgreSQL in addition:
+//! credentials read from files and not passed as plain environment variables,
+//! the well-known RustFS default credential rejected, a password required over
+//! TCP, and the switches of `docs/security/telemetry-inventory.md`. For Apache
+//! Polaris: no credentials in plain environment variables, catalog persisted
+//! in PostgreSQL, the GCP metadata lookup off and only S3 storage enabled.
+//! Machine checks (memory, disk, free ports, architecture) are planned.
 //!
 //! Values read from containers are never printed when they may be secret:
 //! only variable names, port bindings and the settings checked here.
@@ -26,13 +29,39 @@ const TESTED_COMPOSE: &str = "5.7.1";
 const RUSTFS_DEFAULT_CREDENTIAL: &str = "rustfsadmin:rustfsadmin";
 
 /// One line per container: name, image, state, health, network mode,
-/// privileged flag, addresses on its networks and the configured port bindings.
+/// privileged flag, addresses on its networks, the configured port bindings,
+/// exit code and the value of the label `morrow-glow.role`, which is `job`
+/// for a one-shot job in `deployments/compose/compose.yaml`.
 const INSPECT_FORMAT: &str = "{{.Name}}\t{{.Config.Image}}\t{{.State.Status}}\t\
     {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}\t\
     {{.HostConfig.NetworkMode}}\t{{.HostConfig.Privileged}}\t\
     {{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}\t\
-    {{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{$p}}={{.HostIp}}:{{.HostPort}} {{end}}{{end}}";
+    {{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{$p}}={{.HostIp}}:{{.HostPort}} {{end}}{{end}}\t\
+    {{.State.ExitCode}}\t{{index .Config.Labels \"morrow-glow.role\"}}";
 const ENV_FORMAT: &str = "{{range .Config.Env}}{{println .}}{{end}}";
+
+/// Environment variables that carry a credential when set directly, compared
+/// after [`normalise_env_name`]. The Playground passes credentials as files.
+const SECRET_ENV: &[&str] = &[
+    "POSTGRES_PASSWORD",
+    "PGPASSWORD",
+    "RUSTFS_ACCESS_KEY",
+    "RUSTFS_SECRET_KEY",
+    "QUARKUS_DATASOURCE_PASSWORD",
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+    "POLARIS_BOOTSTRAP_CREDENTIALS",
+    "MG_POSTGRES_PASSWORD",
+    "MG_RUSTFS_ACCESS_KEY",
+    "MG_RUSTFS_SECRET_KEY",
+    "MG_POLARIS_DB_PASSWORD",
+    "MG_POLARIS_ROOT_SECRET",
+];
+
+/// The OpenTelemetry resource provider that looks up `metadata.google.internal`
+/// at Polaris start-up (telemetry inventory, finding F2).
+const GCP_RESOURCE_PROVIDER: &str = "io.opentelemetry.contrib.gcp.resource.GCPResourceProvider";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -125,6 +154,9 @@ struct Container {
     /// Addresses on the container's networks (what other containers connect to).
     addresses: Vec<String>,
     bindings: Vec<Binding>,
+    exit_code: String,
+    /// A one-shot job: label `morrow-glow.role` is `job`.
+    job: bool,
     env: Vec<(String, String)>,
 }
 
@@ -139,12 +171,33 @@ impl Container {
     fn has_value(&self, key: &str) -> bool {
         self.env(key).is_some_and(|v| !v.is_empty())
     }
+
+    /// Value of a setting that Quarkus also reads in property form
+    /// (`polaris.persistence.type` for `POLARIS_PERSISTENCE_TYPE`).
+    fn setting(&self, env_name: &str) -> Option<&str> {
+        self.env
+            .iter()
+            .find(|(k, _)| normalise_env_name(k) == env_name)
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+/// `quarkus.datasource.password` and `QUARKUS_DATASOURCE_PASSWORD` name the
+/// same setting for Quarkus: upper case, with `.`, `-` and `"` as `_`.
+fn normalise_env_name(name: &str) -> String {
+    name.chars()
+        .map(|c| match c {
+            '.' | '-' | '"' => '_',
+            c => c.to_ascii_uppercase(),
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     RustFs,
     Postgres,
+    Polaris,
     Other,
 }
 
@@ -189,6 +242,8 @@ fn parse_inspect(id: &str, line: &str) -> Result<Container, String> {
         privileged,
         addresses,
         bindings,
+        exit_code,
+        role,
     ] = fields[..]
     else {
         return Err(format!(
@@ -206,6 +261,8 @@ fn parse_inspect(id: &str, line: &str) -> Result<Container, String> {
         privileged: privileged == "true",
         addresses: addresses.split_whitespace().map(str::to_owned).collect(),
         bindings: parse_bindings(bindings),
+        exit_code: exit_code.to_owned(),
+        job: role == "job",
         env: Vec::new(),
     })
 }
@@ -244,6 +301,7 @@ fn kind(image: &str) -> Kind {
     match image_repo(image) {
         "rustfs/rustfs" => Kind::RustFs,
         "postgres" => Kind::Postgres,
+        "apache/polaris" => Kind::Polaris,
         _ => Kind::Other,
     }
 }
@@ -420,22 +478,148 @@ fn check_container(docker: &dyn Runner, c: &Container, report: &mut Report) {
         );
     }
 
-    match (c.state.as_str(), c.health.as_str()) {
-        ("running", "healthy") => report.add(Status::Ok, at("health"), "running and healthy"),
-        ("running", "none") => {
+    match (c.job, c.state.as_str(), c.health.as_str()) {
+        (true, "exited", _) if c.exit_code == "0" => {
+            report.add(Status::Ok, at("health"), "one-shot job completed")
+        }
+        (true, "exited", _) => report.add(
+            Status::Fail,
+            at("health"),
+            format!("one-shot job failed with exit code {}", clean(&c.exit_code)),
+        ),
+        (true, state, _) => report.add(
+            Status::Warn,
+            at("health"),
+            format!("one-shot job has not finished (state {})", clean(state)),
+        ),
+        (false, "running", "healthy") => {
+            report.add(Status::Ok, at("health"), "running and healthy")
+        }
+        (false, "running", "none") => {
             report.add(Status::Warn, at("health"), "running without a health check")
         }
-        (state, health) => report.add(
+        (false, state, health) => report.add(
             Status::Fail,
             at("health"),
             format!("state {}, health {}", clean(state), clean(health)),
         ),
     }
 
+    // A job runs a server image with its own entrypoint (the PostgreSQL image
+    // runs psql), so only the generic credential check applies to it.
+    if c.job {
+        check_plain_secrets(c, report, &at);
+        return;
+    }
     match kind(&c.image) {
         Kind::RustFs => check_rustfs(docker, c, report, &at),
         Kind::Postgres => check_postgres(docker, c, report, &at),
-        Kind::Other => {}
+        Kind::Polaris => check_polaris(c, report, &at),
+        Kind::Other => check_plain_secrets(c, report, &at),
+    }
+}
+
+/// Fails when a variable of [`SECRET_ENV`] has a value: it is then visible in
+/// `docker inspect`. Prints names only.
+fn check_plain_secrets(c: &Container, report: &mut Report, at: &dyn Fn(&str) -> String) {
+    let mut plain: Vec<String> = c
+        .env
+        .iter()
+        .filter(|(k, v)| !v.is_empty() && SECRET_ENV.contains(&normalise_env_name(k).as_str()))
+        .map(|(k, _)| clean(k))
+        .collect();
+    plain.sort();
+    plain.dedup();
+    if plain.is_empty() {
+        report.add(
+            Status::Ok,
+            at("credentials"),
+            "no credentials in plain environment variables",
+        );
+    } else {
+        report.add(
+            Status::Fail,
+            at("credentials"),
+            format!(
+                "{} passed as plain environment variables, visible in docker inspect; \
+                 pass them as secret files",
+                plain.join(", ")
+            ),
+        );
+    }
+}
+
+fn check_polaris(c: &Container, report: &mut Report, at: &dyn Fn(&str) -> String) {
+    check_plain_secrets(c, report, at);
+
+    match c.setting("POLARIS_PERSISTENCE_TYPE") {
+        Some("relational-jdbc") => report.add(
+            Status::Ok,
+            at("persistence"),
+            "catalog persisted in PostgreSQL (relational-jdbc)",
+        ),
+        None | Some("in-memory") => report.add(
+            Status::Fail,
+            at("persistence"),
+            "in-memory (the image default): the catalog is lost when the container restarts; \
+             set POLARIS_PERSISTENCE_TYPE=relational-jdbc",
+        ),
+        Some(other) => report.add(
+            Status::Warn,
+            at("persistence"),
+            format!(
+                "persistence type {:?} is not tested with the Playground",
+                clean(other)
+            ),
+        ),
+    }
+
+    let disabled_providers = c
+        .setting("OTEL_JAVA_DISABLED_RESOURCE_PROVIDERS")
+        .unwrap_or("");
+    if c.setting("QUARKUS_OTEL_SDK_DISABLED")
+        .is_some_and(|v| v.eq_ignore_ascii_case("false"))
+    {
+        report.add(
+            Status::Fail,
+            at("telemetry"),
+            "OpenTelemetry SDK enabled (QUARKUS_OTEL_SDK_DISABLED=false); leave it at the image default",
+        );
+    } else if !disabled_providers
+        .split(',')
+        .any(|p| p.trim() == GCP_RESOURCE_PROVIDER)
+    {
+        report.add(
+            Status::Fail,
+            at("telemetry"),
+            format!(
+                "GCP resource detector on: Polaris looks up metadata.google.internal at start-up; \
+                 set OTEL_JAVA_DISABLED_RESOURCE_PROVIDERS={GCP_RESOURCE_PROVIDER}"
+            ),
+        );
+    } else {
+        report.add(
+            Status::Ok,
+            at("telemetry"),
+            "OpenTelemetry SDK off, GCP metadata lookup off",
+        );
+    }
+
+    let storage: String = c
+        .setting("POLARIS_FEATURES__SUPPORTED_CATALOG_STORAGE_TYPES_")
+        .unwrap_or("")
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .collect();
+    if storage == r#"["S3"]"# {
+        report.add(Status::Ok, at("storage-types"), "only S3 storage enabled");
+    } else {
+        report.add(
+            Status::Warn,
+            at("storage-types"),
+            "GCS or Azure storage enabled (the image default): their credential chains look for a \
+             cloud metadata server; set POLARIS_FEATURES__SUPPORTED_CATALOG_STORAGE_TYPES_=[\"S3\"]",
+        );
     }
 }
 
@@ -660,7 +844,7 @@ mod tests {
             ["ps", ..] => ok("fs1\npg1\n"),
             ["inspect", "-f", f, "fs1"] if *f == INSPECT_FORMAT => ok(&fs_line),
             ["inspect", "-f", f, "pg1"] if *f == INSPECT_FORMAT => ok(&format!(
-                "/mg-postgres-1\t{PG_IMAGE}\trunning\thealthy\tmg_internal\tfalse\t172.21.0.2 \t\n"
+                "/mg-postgres-1\t{PG_IMAGE}\trunning\thealthy\tmg_internal\tfalse\t172.21.0.2 \t\t0\t\n"
             )),
             ["inspect", "-f", _, "fs1"] => ok(fs_env),
             ["inspect", "-f", _, "pg1"] => ok(pg_env),
@@ -674,7 +858,7 @@ mod tests {
     /// health and port bindings.
     fn fs_line(state: &str, health: &str, bindings: &str) -> String {
         format!(
-            "/mg-rustfs-1\t{RUSTFS_IMAGE}\t{state}\t{health}\tmg_published\tfalse\t172.20.0.3 \t{bindings}\n"
+            "/mg-rustfs-1\t{RUSTFS_IMAGE}\t{state}\t{health}\tmg_published\tfalse\t172.20.0.3 \t{bindings}\t0\t\n"
         )
     }
 
@@ -839,7 +1023,7 @@ mod tests {
     #[test]
     fn host_network_and_privileged_fail() {
         for (mode, privileged) in [("host", "false"), ("mg_internal", "true")] {
-            let line = format!("/x-1\talpine:3\trunning\tnone\t{mode}\t{privileged}\t\t\n");
+            let line = format!("/x-1\talpine:3\trunning\tnone\t{mode}\t{privileged}\t\t\t0\t\n");
             let docker = Fake(move |args: &[&str]| match args {
                 ["version", ..] | ["compose", ..] => ok("1\n"),
                 ["ps", ..] => ok("x1\n"),
@@ -863,7 +1047,7 @@ mod tests {
             ["version", ..] | ["compose", ..] => ok("1\n"),
             ["ps", ..] => ok("pg1\n"),
             ["inspect", "-f", f, "pg1"] if *f == INSPECT_FORMAT => ok(&format!(
-                "/pg\t{PG_IMAGE}\trunning\thealthy\tnone\tfalse\t\t\n"
+                "/pg\t{PG_IMAGE}\trunning\thealthy\tnone\tfalse\t\t\t0\t\n"
             )),
             ["inspect", ..] => ok(GOOD_PG_ENV),
             other => Err(format!("unexpected call {other:?}")),
@@ -899,7 +1083,7 @@ mod tests {
     #[test]
     fn daemon_text_cannot_inject_control_characters() {
         let line =
-            format!("/evil\u{1b}]0;x\u{7}\t{RUSTFS_IMAGE}\trunning\thealthy\tn\tfalse\t\t\n");
+            format!("/evil\u{1b}]0;x\u{7}\t{RUSTFS_IMAGE}\trunning\thealthy\tn\tfalse\t\t\t0\t\n");
         let docker = playground(line, GOOD_RUSTFS_ENV, GOOD_PG_ENV, "403", pg_rejects());
         let text: String = run(&docker, "mg")
             .findings
@@ -909,6 +1093,144 @@ mod tests {
         assert!(
             !text.contains('\u{1b}') && !text.contains('\u{7}'),
             "{text:?}"
+        );
+    }
+
+    const POLARIS_IMAGE: &str = "apache/polaris:1.9.1@sha256:f2a9a03f4e6ef40045c629bbd0d83d404f638e5900759438f5f4b6711a93d61c";
+    const GOOD_POLARIS_ENV: &str = "POLARIS_PERSISTENCE_TYPE=relational-jdbc\n\
+        QUARKUS_DATASOURCE_USERNAME=polaris\n\
+        POLARIS_FEATURES__SUPPORTED_CATALOG_STORAGE_TYPES_=[\"S3\"]\n\
+        OTEL_JAVA_DISABLED_RESOURCE_PROVIDERS=io.opentelemetry.contrib.gcp.resource.GCPResourceProvider\n\
+        AWS_REGION=us-east-1\n";
+
+    /// A daemon with one container `c1`: its inspect line and environment.
+    fn single(line: String, env: &'static str) -> impl Runner {
+        Fake(move |args: &[&str]| match args {
+            ["version", ..] | ["compose", ..] => ok("1\n"),
+            ["ps", ..] => ok("c1\n"),
+            ["inspect", "-f", f, "c1"] if *f == INSPECT_FORMAT => ok(&line),
+            ["inspect", "-f", _, "c1"] => ok(env),
+            other => Err(format!("unexpected call {other:?}")),
+        })
+    }
+
+    fn polaris_line() -> String {
+        format!(
+            "/mg-polaris-1\t{POLARIS_IMAGE}\trunning\thealthy\tmg_internal\tfalse\t172.21.0.4 \t\t0\t\n"
+        )
+    }
+
+    /// Inspect line of a one-shot job with the given state and exit code.
+    fn job_line(state: &str, code: &str) -> String {
+        format!(
+            "/mg-polaris-db-setup-1\t{PG_IMAGE}\t{state}\tnone\tmg_internal\tfalse\t\t\t{code}\tjob\n"
+        )
+    }
+
+    #[test]
+    fn secure_polaris_passes() {
+        let report = run(&single(polaris_line(), GOOD_POLARIS_ENV), "mg");
+        assert!(!report.failed(), "{:#?}", report.findings);
+        assert_eq!(report.count(Status::Warn), 0, "{:#?}", report.findings);
+        for check in ["credentials", "persistence", "telemetry", "storage-types"] {
+            assert_eq!(statuses(&report, check), [Status::Ok], "{check}");
+        }
+    }
+
+    #[test]
+    fn polaris_image_defaults_fail() {
+        let report = run(&single(polaris_line(), "PATH=/usr/bin\n"), "mg");
+        assert_eq!(statuses(&report, "persistence"), [Status::Fail]);
+        assert_eq!(statuses(&report, "telemetry"), [Status::Fail]);
+        assert_eq!(statuses(&report, "storage-types"), [Status::Warn]);
+        assert_eq!(statuses(&report, "credentials"), [Status::Ok]);
+    }
+
+    #[test]
+    fn polaris_settings_in_property_form_are_recognised() {
+        let env = "polaris.persistence.type=relational-jdbc\n\
+            polaris.features.\"SUPPORTED_CATALOG_STORAGE_TYPES\"=[ \"S3\" ]\n\
+            otel.java.disabled.resource.providers=a.B, io.opentelemetry.contrib.gcp.resource.GCPResourceProvider\n";
+        let report = run(&single(polaris_line(), env), "mg");
+        assert!(!report.failed(), "{:#?}", report.findings);
+        assert_eq!(report.count(Status::Warn), 0, "{:#?}", report.findings);
+    }
+
+    #[test]
+    fn polaris_otel_sdk_on_and_other_persistence_are_reported() {
+        let env = "POLARIS_PERSISTENCE_TYPE=nosql\nQUARKUS_OTEL_SDK_DISABLED=false\n\
+            OTEL_JAVA_DISABLED_RESOURCE_PROVIDERS=io.opentelemetry.contrib.gcp.resource.GCPResourceProvider\n";
+        let report = run(&single(polaris_line(), env), "mg");
+        assert_eq!(statuses(&report, "persistence"), [Status::Warn]);
+        assert_eq!(statuses(&report, "telemetry"), [Status::Fail]);
+    }
+
+    #[test]
+    fn plain_credentials_in_polaris_or_a_job_fail_without_printing_them() {
+        let env = "quarkus.datasource.password=visible-db-password\n\
+            AWS_SECRET_ACCESS_KEY=visible-s3-secret\nPOLARIS_BOOTSTRAP_CREDENTIALS=POLARIS,root,visible-root\n\
+            AWS_ACCESS_KEY_ID=\n";
+        for line in [polaris_line(), job_line("exited", "0")] {
+            let report = run(&single(line, env), "mg");
+            let creds: Vec<&Finding> = report
+                .findings
+                .iter()
+                .filter(|f| f.check.starts_with("credentials"))
+                .collect();
+            assert_eq!(creds.len(), 1, "{:#?}", report.findings);
+            assert_eq!(creds[0].status, Status::Fail);
+            for name in [
+                "quarkus.datasource.password",
+                "AWS_SECRET_ACCESS_KEY",
+                "POLARIS_BOOTSTRAP_CREDENTIALS",
+            ] {
+                assert!(creds[0].detail.contains(name), "{}", creds[0].detail);
+            }
+            // An empty variable carries nothing.
+            assert!(
+                !creds[0].detail.contains("AWS_ACCESS_KEY_ID"),
+                "{}",
+                creds[0].detail
+            );
+            let text: String = report.findings.iter().map(|f| format!("{f}\n")).collect();
+            for secret in ["visible-db-password", "visible-s3-secret", "visible-root"] {
+                assert!(!text.contains(secret), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn one_shot_jobs_must_exit_with_code_zero() {
+        for (state, code, want) in [
+            ("exited", "0", Status::Ok),
+            ("exited", "1", Status::Fail),
+            ("running", "0", Status::Warn),
+            ("created", "0", Status::Warn),
+        ] {
+            let report = run(&single(job_line(state, code), "PATH=/usr/bin\n"), "mg");
+            assert_eq!(statuses(&report, "health"), [want], "{state} {code}");
+            // The server checks of the image (here PostgreSQL) do not apply to a job.
+            assert!(statuses(&report, "password-required").is_empty());
+            assert_eq!(statuses(&report, "credentials"), [Status::Ok]);
+        }
+    }
+
+    #[test]
+    fn exited_service_without_job_label_fails() {
+        let line = format!("/mg-x-1\t{PG_IMAGE}\texited\tnone\tmg_internal\tfalse\t\t\t0\t\n");
+        let report = run(&single(line, GOOD_PG_ENV), "mg");
+        assert_eq!(statuses(&report, "health"), [Status::Fail]);
+    }
+
+    #[test]
+    fn env_names_normalise_like_quarkus() {
+        assert_eq!(
+            normalise_env_name("quarkus.datasource.password"),
+            "QUARKUS_DATASOURCE_PASSWORD"
+        );
+        assert_eq!(
+            normalise_env_name("polaris.features.\"SUPPORTED_CATALOG_STORAGE_TYPES\""),
+            "POLARIS_FEATURES__SUPPORTED_CATALOG_STORAGE_TYPES_"
         );
     }
 
@@ -949,6 +1271,8 @@ mod tests {
             (PG_IMAGE, Kind::Postgres),
             ("docker.io/library/postgres:18", Kind::Postgres),
             ("localhost:5000/postgres", Kind::Other),
+            (POLARIS_IMAGE, Kind::Polaris),
+            ("apache/polaris-admin-tool:1.9.1", Kind::Other),
             ("example/postgres-exporter:1", Kind::Other),
         ] {
             assert_eq!(kind(image), want, "{image}");

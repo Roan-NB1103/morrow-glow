@@ -1,5 +1,5 @@
 #!/bin/sh
-# Acceptance test for the Playground Compose base (PostgreSQL + RustFS).
+# Acceptance test for the Playground Compose stack (PostgreSQL, RustFS, Polaris).
 # Runs in its own Compose project with throwaway secrets and volumes, and
 # removes them at the end. It never touches the stack started by compose.sh.
 # Needs: docker with compose, curl on the host. Exit 0 only if every check passes.
@@ -64,7 +64,7 @@ loopback_only() {
   [ -z "$(printf '%s' "$ips" | sed 's/\[127\.0\.0\.1\]//g')" ]
 }
 
-echo "# Compose base smoke test (project $project, S3 port $port)"
+echo "# Compose smoke test (project $project, S3 port $port)"
 
 # 1. Static: every image is pinned by digest.
 if grep -E '^[[:space:]]+image:' "$compose_dir/compose.yaml" | grep -qv '@sha256:'; then
@@ -78,7 +78,7 @@ check "compose.sh refuses to run without a secrets file" sh -c "! COMPOSE_PROJEC
 
 # 3. Fail closed when a secret is unset.
 mkdir -p "$work/unset" "$work/empty"
-printf 'MG_POSTGRES_PASSWORD=unsetcaseonly0123456789\nMG_RUSTFS_ACCESS_KEY=unsetcase0123\n' >"$work/unset/compose.env"
+printf 'MG_POSTGRES_PASSWORD=unsetcaseonly0123456789\nMG_RUSTFS_ACCESS_KEY=unsetcase0123\nMG_POLARIS_DB_PASSWORD=unsetcase0123456789\nMG_POLARIS_ROOT_SECRET=unsetcase0123456789\n' >"$work/unset/compose.env"
 dc "$project-unset" "$work/unset" up -d --wait --wait-timeout 60 >"$work/unset.log" 2>&1
 rc=$?
 if [ "$rc" -ne 0 ] && grep -q 'MG_RUSTFS_SECRET_KEY' "$work/unset.log" && [ "$(running_count "$project-unset")" -eq 0 ]; then
@@ -88,7 +88,7 @@ else
 fi
 
 # 4. Fail closed when a secret is empty: no file is mounted and RustFS refuses to start.
-printf 'MG_POSTGRES_PASSWORD=emptycaseonly0123456789\nMG_RUSTFS_ACCESS_KEY=emptycase0123\nMG_RUSTFS_SECRET_KEY=\n' >"$work/empty/compose.env"
+printf 'MG_POSTGRES_PASSWORD=emptycaseonly0123456789\nMG_RUSTFS_ACCESS_KEY=emptycase0123\nMG_RUSTFS_SECRET_KEY=\nMG_POLARIS_DB_PASSWORD=emptycase0123456789\nMG_POLARIS_ROOT_SECRET=emptycase0123456789\n' >"$work/empty/compose.env"
 dc "$project-empty" "$work/empty" up -d --wait --wait-timeout 60 >"$work/empty.log" 2>&1
 rc=$?
 if [ "$rc" -ne 0 ] && dc "$project-empty" "$work/empty" logs rustfs 2>&1 | grep -q 'unreadable file'; then
@@ -104,21 +104,32 @@ mkdir -p "$work/no-random/bin"
 printf '#!/bin/sh\nexit 0\n' >"$work/no-random/bin/tr"
 chmod +x "$work/no-random/bin/tr"
 check "init-secrets.sh fails and writes nothing without random values" sh -c "! PATH='$work/no-random/bin':\"\$PATH\" MG_COMPOSE_SECRETS_DIR='$work/no-random/secrets' '$scripts/init-secrets.sh' && [ -z \"\$(ls -A '$work/no-random/secrets' 2>/dev/null)\" ]"
+# An existing file keeps its values and gets only the values it lacks.
+mkdir -p "$work/upgrade"
+printf 'MG_POSTGRES_PASSWORD=keptkeptkeptkeptkept\nMG_RUSTFS_ACCESS_KEY=keptkeptkept\nMG_RUSTFS_SECRET_KEY=keptkeptkeptkeptkept' >"$work/upgrade/compose.env"
+chmod 600 "$work/upgrade/compose.env"
+MG_COMPOSE_SECRETS_DIR="$work/upgrade" "$scripts/init-secrets.sh" >/dev/null
+expect "init-secrets.sh adds missing values and keeps existing ones" \
+  "$(grep -c '^MG_[A-Z_]*=..*$' "$work/upgrade/compose.env"):$(sed -n 's/^MG_RUSTFS_SECRET_KEY=//p' "$work/upgrade/compose.env"):$(grep -c '^MG_POLARIS_ROOT_SECRET=[A-Za-z0-9]\{40\}$' "$work/upgrade/compose.env")" \
+  5:keptkeptkeptkeptkept:1
 MG_COMPOSE_SECRETS_DIR="$work/good" "$scripts/init-secrets.sh" >/dev/null
 check "generated secrets file has mode 600" sh -c "[ \"\$(ls -l '$work/good/compose.env' | cut -c1-10)\" = '-rw-------' ]"
-if dc "$project" "$work/good" up -d --wait --wait-timeout 120 >"$work/up.log" 2>&1; then
-  ok "stack starts and both services become healthy"
+if dc "$project" "$work/good" up -d --wait --wait-timeout 180 >"$work/up.log" 2>&1; then
+  ok "stack starts: services healthy, one-shot jobs completed"
 else
-  not_ok "stack starts and both services become healthy"
+  not_ok "stack starts: services healthy, one-shot jobs completed"
   sed 's/^/#   /' "$work/up.log"
   echo "# $failures check(s) failed"
   exit 1
 fi
 pg=$(dc "$project" "$work/good" ps -q postgres)
 fs=$(dc "$project" "$work/good" ps -q rustfs)
+pl=$(dc "$project" "$work/good" ps -q polaris)
+jobs=$(dc "$project" "$work/good" ps -aq polaris-db-setup polaris-bootstrap)
 
 # 6. Network exposure.
 check "PostgreSQL has no published port" sh -c "[ -z \"\$(docker port $pg)\" ]"
+check "Polaris has no published port" sh -c "[ -z \"\$(docker port $pl)\" ]"
 check "RustFS publishes only on 127.0.0.1" loopback_only "$fs"
 check "PostgreSQL publishes only on 127.0.0.1 (none)" loopback_only "$pg"
 probe=$(docker create -p 5432 "$(docker inspect -f '{{.Config.Image}}' "$pg")")
@@ -129,12 +140,15 @@ else
 fi
 docker rm -f -v "$probe" >/dev/null 2>&1
 probe=
-check "PostgreSQL is attached only to the internal network" sh -c "[ \"\$(docker inspect -f '{{range \$k, \$v := .NetworkSettings.Networks}}{{\$k}} {{end}}' $pg)\" = '${project}_internal ' ]"
+for c in $pg $pl $jobs; do
+  check "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c") is attached only to the internal network" sh -c "[ \"\$(docker inspect -f '{{range \$k, \$v := .NetworkSettings.Networks}}{{\$k}} {{end}}' $c)\" = '${project}_internal ' ]"
+done
 check "the internal network has no outside access (internal: true)" sh -c "[ \"\$(docker network inspect -f '{{.Internal}}' ${project}_internal)\" = true ]"
 
 # 7. Secrets inside containers: owned by the service user, mode 0400.
 check "PostgreSQL secret file is 0400 and owned by uid 70" sh -c "[ \"\$(docker exec $pg stat -c '%a %u' /run/secrets/postgres_password)\" = '400 70' ]"
 check "RustFS secret file is 0400 and owned by uid 10001" sh -c "[ \"\$(docker exec $fs stat -c '%a %u' /run/secrets/rustfs_secret_key)\" = '400 10001' ]"
+check "Polaris secret files are 0400 and owned by uid 10000" sh -c "[ \"\$(docker exec $pl stat -c '%a %u' /run/secrets/polaris_db_password /run/secrets/rustfs_secret_key | sort -u)\" = '400 10000' ]"
 
 # 8. RustFS: console off, health on the loopback port, credentials enforced.
 check "RustFS update check is off" sh -c "docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $fs | grep -qx 'RUSTFS_CHECK_UPDATE=false'"
@@ -161,17 +175,20 @@ expect "RustFS stores an object" "$code" 200
 body=$(docker exec "$fs" sh -c "curl -s -m 10 --aws-sigv4 'aws:amz:us-east-1:s3' --user \"$real_user:$real_key\" http://127.0.0.1:9000/smoke-bucket/hello.txt")
 expect "RustFS returns the stored object" "$body" smoke-payload
 
-# 9. Secret values do not leak into container metadata or the rendered config.
+# 9. Secret values do not leak into container metadata, logs or the rendered config.
 leaks=0
-for k in MG_POSTGRES_PASSWORD MG_RUSTFS_ACCESS_KEY MG_RUSTFS_SECRET_KEY; do
+for k in MG_POSTGRES_PASSWORD MG_RUSTFS_ACCESS_KEY MG_RUSTFS_SECRET_KEY MG_POLARIS_DB_PASSWORD MG_POLARIS_ROOT_SECRET; do
   v=$(sed -n "s/^$k=//p" "$work/good/compose.env")
-  if [ -z "$v" ] || docker inspect "$pg" "$fs" | grep -qF "$v" ||
-    dc "$project" "$work/good" config 2>/dev/null | grep -qF "$v"; then
+  # shellcheck disable=SC2086 # $jobs holds container ids
+  if [ -z "$v" ] || docker inspect "$pg" "$fs" "$pl" $jobs | grep -qF "$v" ||
+    dc "$project" "$work/good" config 2>/dev/null | grep -qF "$v" ||
+    dc "$project" "$work/good" logs 2>&1 | grep -aqF "$v"; then
     leaks=$((leaks + 1))
   fi
 done
 v=
-expect "no secret value appears in docker inspect or compose config" "$leaks" 0
+expect "no secret value appears in docker inspect, container logs or compose config" "$leaks" 0
+check "Polaris printed no generated root credentials" sh -c "! docker logs $pl 2>&1 | grep -aq 'root principal credentials'"
 
 # 10. PostgreSQL: password required over TCP, generated password accepted.
 check "PostgreSQL accepts the generated password over TCP" sh -c "[ \"\$(docker exec $pg sh -c 'PGPASSWORD=\$(cat /run/secrets/postgres_password) psql -h 127.0.0.1 -U postgres -d postgres -tAc \"select 1\"')\" = 1 ]"
@@ -181,32 +198,95 @@ check "PostgreSQL rejects a TCP login without password" sh -c "! docker exec $pg
 pg_ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$pg" | awk '{print $1}')
 check "PostgreSQL rejects a login without password on its network address" sh -c "[ -n '$pg_ip' ] && ! docker exec $pg psql -w -h '$pg_ip' -U postgres -d postgres -tAc 'select 1'"
 
-# 11. Health checks: defined for every service, reported by health.sh, and they
-# detect a hung service. SIGSTOP freezes each server (PID 1 in both images).
+# 11. Polaris: catalog in PostgreSQL, root principal from the generated secret,
+# only S3 storage, GCP metadata lookup off, RustFS reachable.
+psql_super() { # psql_super DATABASE SQL: run SQL as the superuser inside the PostgreSQL container
+  docker exec "$pg" sh -c "PGPASSWORD=\$(cat /run/secrets/postgres_password) psql -h 127.0.0.1 -U postgres -d $1 -tAc \"$2\""
+}
+expect "Polaris persists its catalog in PostgreSQL (tables in polaris_schema)" \
+  "$(psql_super polaris "select count(*) > 0 from information_schema.tables where table_schema = 'polaris_schema'")" t
+expect "the polaris database role has no superuser, role or database rights" \
+  "$(psql_super postgres "select rolsuper or rolcreaterole or rolcreatedb from pg_roles where rolname = 'polaris'")" f
+check "Polaris is configured with relational-jdbc persistence" sh -c "docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $pl | grep -qx 'POLARIS_PERSISTENCE_TYPE=relational-jdbc'"
+check "Polaris GCP metadata lookup is off" sh -c "docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $pl | grep -qx 'OTEL_JAVA_DISABLED_RESOURCE_PROVIDERS=io.opentelemetry.contrib.gcp.resource.GCPResourceProvider'"
+root_secret=$(sed -n 's/^MG_POLARIS_ROOT_SECRET=//p' "$work/good/compose.env")
+# polaris_token SECRET: OAuth response for principal root. The form goes
+# through stdin: printf is a builtin, so the secret is in no command line.
+polaris_token() {
+  printf 'grant_type=client_credentials&client_id=root&client_secret=%s&scope=PRINCIPAL_ROLE:ALL' "$1" |
+    docker exec -i "$pl" curl -s -m 10 -w '\n%{http_code}' -d @- http://127.0.0.1:8181/api/catalog/v1/oauth/tokens
+}
+# polaris_api METHOD PATH [JSON]: call the API as root; prints "BODY HTTP-CODE".
+# Token and body go through a curl config on stdin, so they are in no command line.
+polaris_api() {
+  { printf 'header = "Authorization: Bearer %s"\n' "$token"
+    if [ -n "${3:-}" ]; then
+      printf 'header = "Content-Type: application/json"\ndata = "%s"\n' "$(printf '%s' "$3" | sed 's/["\\]/\\&/g')"
+    fi
+  } | docker exec -i "$pl" curl -s -m 10 -K - -X "$1" -w ' %{http_code}' "http://127.0.0.1:8181$2"
+}
+expect "Polaris rejects a wrong root secret" "$(polaris_token wrong-secret-0123456789 | tail -n 1)" 401
+response=$(polaris_token "$root_secret")
+expect "Polaris issues a token to root with the generated secret" "$(printf '%s\n' "$response" | tail -n 1)" 200
+token=$(printf '%s\n' "$response" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+response=
+code=$(polaris_api POST /api/management/v1/catalogs '{"catalog":{"name":"gcs_probe","type":"INTERNAL","properties":{"default-base-location":"gs://probe/gcs_probe"},"storageConfigInfo":{"storageType":"GCS","allowedLocations":["gs://probe/"]}}}' | awk '{print $NF}')
+expect "Polaris refuses a catalog on GCS storage (only S3 enabled)" "$code" 400
+code=$(polaris_api POST /api/management/v1/catalogs '{"catalog":{"name":"smoke_catalog","type":"INTERNAL","properties":{"default-base-location":"s3://smoke-bucket/smoke_catalog"},"storageConfigInfo":{"storageType":"S3","allowedLocations":["s3://smoke-bucket/"],"endpoint":"http://rustfs:9000","pathStyleAccess":true,"stsUnavailable":true,"region":"us-east-1"}}}' | awk '{print $NF}')
+expect "Polaris creates a catalog on RustFS without credential vending" "$code" 201
+expect "Polaris reaches RustFS on the internal network" "$(docker exec "$pl" curl -s -m 5 -o /dev/null -w '%{http_code}' http://rustfs:9000/health)" 200
+# Restart without the volumes: the catalog and the root secret must survive,
+# and the bootstrap job must skip the existing realm.
+dc "$project" "$work/good" down >/dev/null 2>&1
+if dc "$project" "$work/good" up -d --wait --wait-timeout 180 >"$work/up-restart.log" 2>&1; then
+  pg=$(dc "$project" "$work/good" ps -q postgres)
+  fs=$(dc "$project" "$work/good" ps -q rustfs)
+  pl=$(dc "$project" "$work/good" ps -q polaris)
+  if dc "$project" "$work/good" logs polaris-bootstrap 2>&1 | grep -q 'already bootstrapped'; then
+    ok "the bootstrap job skips the existing realm on restart"
+  else
+    not_ok "the bootstrap job skips the existing realm on restart"
+  fi
+  response=$(polaris_token "$root_secret")
+  token=$(printf '%s\n' "$response" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+  response=
+  expect "after a restart the catalog is still there" "$(polaris_api GET /api/management/v1/catalogs | grep -o '"name":"smoke_catalog"')" '"name":"smoke_catalog"'
+else
+  not_ok "the stack restarts with its data"
+  sed 's/^/#   /' "$work/up-restart.log"
+fi
+
+# 12. Health checks: defined for every service that is not a one-shot job,
+# reported by health.sh, and they detect a hung service. SIGSTOP freezes each
+# server (PID 1 in every image).
 nohc=0
 for svc in $(dc "$project" "$work/good" config --services); do
-  c=$(dc "$project" "$work/good" ps -q "$svc")
-  [ -n "$c" ] && [ "$(docker inspect -f '{{if .Config.Healthcheck}}{{len .Config.Healthcheck.Test}}{{else}}0{{end}}' "$c")" -gt 0 ] || nohc=$((nohc + 1))
+  c=$(dc "$project" "$work/good" ps -aq "$svc")
+  [ -n "$c" ] || { nohc=$((nohc + 1)); continue; }
+  [ "$(docker inspect -f '{{index .Config.Labels "morrow-glow.role"}}' "$c")" = job ] && continue
+  [ "$(docker inspect -f '{{if .Config.Healthcheck}}{{len .Config.Healthcheck.Test}}{{else}}0{{end}}' "$c")" -gt 0 ] || nohc=$((nohc + 1))
 done
-expect "every service defines a health check" "$nohc" 0
+expect "every service that is not a one-shot job defines a health check" "$nohc" 0
 check "health.sh exits 0 when every service is healthy" in_project "$project" "$work/good" "$scripts/health.sh"
+in_project "$project" "$work/good" "$scripts/health.sh" >"$work/health-ok.out" 2>&1
+expect "health.sh reports both one-shot jobs as completed" "$(grep -c '^polaris-[a-z-]* *exited *completed$' "$work/health-ok.out")" 2
 # health_of CONTAINER...: distinct health states; "none" for a container without a health check.
 health_of() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$@" | sort -u | paste -sd ' ' -; }
-docker kill -s STOP "$pg" "$fs" >/dev/null
+docker kill -s STOP "$pg" "$fs" "$pl" >/dev/null
 waited=0
 while [ "$waited" -lt 60 ]; do
-  [ "$(health_of "$pg" "$fs")" = unhealthy ] && break
+  [ "$(health_of "$pg" "$fs" "$pl")" = unhealthy ] && break
   sleep 2
   waited=$((waited + 2))
 done
-expect "frozen services are marked unhealthy within 60 s" "$(health_of "$pg" "$fs")" unhealthy
+expect "frozen services are marked unhealthy within 60 s" "$(health_of "$pg" "$fs" "$pl")" unhealthy
 in_project "$project" "$work/good" "$scripts/health.sh" >"$work/health.out" 2>&1
 rc=$?
-expect "health.sh exits 1 and names both unhealthy services" "$rc:$(grep -c ' unhealthy$' "$work/health.out")" 1:2
-docker kill -s CONT "$pg" "$fs" >/dev/null
+expect "health.sh exits 1 and names the three unhealthy services" "$rc:$(grep -c ' unhealthy$' "$work/health.out")" 1:3
+docker kill -s CONT "$pg" "$fs" "$pl" >/dev/null
 check "health.sh --wait reports recovery after the services resume" in_project "$project" "$work/good" "$scripts/health.sh" --wait 60
 
-# 12. Reset: dry run by default; --yes deletes data but keeps credentials;
+# 13. Reset: dry run by default; --yes deletes data but keeps credentials;
 # --secrets also deletes the secrets file.
 volumes() { docker volume ls -q --filter "label=com.docker.compose.project=$project" | wc -l | tr -d ' '; }
 in_project "$project" "$work/good" "$scripts/reset.sh" >"$work/reset-dry.out" 2>&1
@@ -217,12 +297,18 @@ expect "the dry run keeps the data" "$(volumes):$code" 2:200
 check "reset.sh --yes succeeds" in_project "$project" "$work/good" "$scripts/reset.sh" --yes
 expect "reset.sh --yes removes the project's containers and volumes" "$(running_count "$project"):$(volumes)" 0:0
 check "health.sh exits 1 when the services are missing" sh -c "! COMPOSE_PROJECT_NAME=$project MG_COMPOSE_SECRETS_DIR=$work/good MG_RUSTFS_S3_PORT=$port '$scripts/health.sh'"
-if dc "$project" "$work/good" up -d --wait --wait-timeout 120 >"$work/up2.log" 2>&1; then
+if dc "$project" "$work/good" up -d --wait --wait-timeout 180 >"$work/up2.log" 2>&1; then
   pg=$(dc "$project" "$work/good" ps -q postgres)
   fs=$(dc "$project" "$work/good" ps -q rustfs)
+  pl=$(dc "$project" "$work/good" ps -q polaris)
   code=$(s3 "$real_user" "$real_key" http://127.0.0.1:9000/smoke-bucket/hello.txt)
   expect "after reset the stack starts empty (object gone)" "$code" 404
   check "after reset the kept PostgreSQL password still works" sh -c "[ \"\$(docker exec $pg sh -c 'PGPASSWORD=\$(cat /run/secrets/postgres_password) psql -h 127.0.0.1 -U postgres -d postgres -tAc \"select 1\"')\" = 1 ]"
+  response=$(polaris_token "$root_secret")
+  token=$(printf '%s\n' "$response" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+  response=
+  expect "after reset Polaris is bootstrapped again with the kept root secret, without catalogs" \
+    "$(polaris_api GET /api/management/v1/catalogs)" '{"catalogs":[]} 200'
 else
   not_ok "after reset the stack starts again"
 fi
