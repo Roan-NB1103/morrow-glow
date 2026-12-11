@@ -52,13 +52,29 @@ kind = "container-image"
 status = "proposed"
 version = "1.9.1"
 pin = "sha256:f2a9a03f4e6ef40045c629bbd0d83d404f638e5900759438f5f4b6711a93d61c"
-pinned_in = ["spikes/w2-iceberg-polaris-rustfs/compose.yaml"]
+pinned_in = ["spikes/w2-iceberg-polaris-rustfs/compose.yaml", "deployments/compose/compose.yaml"]
 license = "Apache-2.0"
 license_checked = 2026-12-10
 license_source = "Image label org.opencontainers.image.licenses=Apache-2.0 on apache/polaris:1.9.1 (same digest as latest on 2026-12-10)"
 watch = { method = "oci-label", ref = "apache/polaris:1.9.1@sha256:f2a9a03f4e6ef40045c629bbd0d83d404f638e5900759438f5f4b6711a93d61c", label = "org.opencontainers.image.licenses" }
 redistribution = "reference-only"
-notes = "ASF top-level project. The image is built on Red Hat UBI (label com.redhat.license_terms: UBI EULA); referencing it is fine, redistributing a rebuilt image needs review. Pinned in the W2 spike (#12); the Playground pin follows in W3 (D002, D003)."
+notes = "ASF top-level project. The image is built on Red Hat UBI (label com.redhat.license_terms: UBI EULA); referencing it is fine, redistributing a rebuilt image needs review. Pinned in the W2 spike (#12) and in the Playground (W3, draft PR #16); D002."
+
+[[component]]
+name = "Apache Polaris admin tool"
+concern = "Catalog"
+tier = "Core"
+kind = "container-image"
+status = "proposed"
+version = "1.9.1"
+pin = "sha256:813fddcd6e335e31e754d50fd47c3a3fb3e7fbbd20f015556a45990152c57e56"
+pinned_in = ["deployments/compose/compose.yaml"]
+license = "Apache-2.0"
+license_checked = 2026-12-11
+license_source = "Image label org.opencontainers.image.licenses=Apache-2.0 on apache/polaris-admin-tool:1.9.1 (multi-arch index; amd64 and arm64 manifests)"
+watch = { method = "oci-label", ref = "apache/polaris-admin-tool:1.9.1@sha256:813fddcd6e335e31e754d50fd47c3a3fb3e7fbbd20f015556a45990152c57e56", label = "org.opencontainers.image.licenses" }
+redistribution = "reference-only"
+notes = "Same project and release as the server. Runs once per start of the Playground to bootstrap the realm (draft PR #16). Built on Red Hat UBI (UBI EULA label), as the server image."
 
 [[component]]
 name = "PyIceberg"

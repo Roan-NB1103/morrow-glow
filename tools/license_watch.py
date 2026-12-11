@@ -208,20 +208,26 @@ def check_pins(components: list[dict], report: Report) -> None:
                 report.error(f"{rel}: Rust toolchain {channel} is not in the inventory")
     report.ok(f"{found} pins found in the repository were compared with the inventory")
 
-    # Inventory -> repository.
+    # Inventory -> repository. A "pinned" entry must be pinned in every file it
+    # names. A "proposed" entry is pinned in an open pull request, so on another
+    # branch a named file may be missing or may not carry the pin yet.
     for pin, c in sorted(by_pin.items(), key=lambda item: item[1]["name"]):
-        existing = [p for p in c.get("pinned_in", []) if (ROOT / p).is_file()]
-        missing = [p for p in c.get("pinned_in", []) if p not in existing]
-        for rel in existing:
-            if pin not in (ROOT / rel).read_text(encoding="utf-8", errors="replace"):
+        named = c.get("pinned_in", [])
+        missing = [p for p in named if not (ROOT / p).is_file()]
+        without_pin = [p for p in named if p not in missing and
+                       pin not in (ROOT / p).read_text(encoding="utf-8", errors="replace")]
+        if c["status"] == "pinned":
+            if missing:
+                report.error(f"{c['name']}: status pinned but {', '.join(missing)} does not exist")
+            for rel in without_pin:
                 report.error(f"{c['name']}: pin not found in {rel}")
-        if c["status"] == "pinned" and missing:
-            report.error(f"{c['name']}: status pinned but {', '.join(missing)} does not exist")
-        if c["status"] == "proposed" and not missing:
-            report.warn(f"{c['name']}: all pinned_in files now exist; set status to pinned")
-        if c["status"] != "pinned":
+        else:
             for rel in missing:
                 print(f"note  {c['name']}: {rel} is not on this branch (status {c['status']})")
+            for rel in without_pin:
+                print(f"note  {c['name']}: {rel} does not carry the pin on this branch (status {c['status']})")
+            if c["status"] == "proposed" and named and not missing and not without_pin:
+                report.warn(f"{c['name']}: pinned in every pinned_in file; set status to pinned")
 
 
 # --- online license watch ---------------------------------------------------------------------
