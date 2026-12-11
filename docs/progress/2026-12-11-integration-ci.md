@@ -1,6 +1,6 @@
 # 2026-12-11 — First integration CI (M1 / W4)
 
-- **PR:** draft, branch `claude/m1-integration-ci`, from `main`. It is independent of #17–#20.
+- **PR:** [#21](https://github.com/Roan-NB1103/morrow-glow/pull/21) (draft), branch `claude/m1-integration-ci`, from `main`. It is independent of #17–#20.
 - **Milestone:** M1, roadmap W4 deliverable "first integration CI". M1 is approved (`docs/status.md` on `main`).
 
 ## Acceptance test
