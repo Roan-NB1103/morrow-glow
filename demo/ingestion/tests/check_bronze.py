@@ -32,6 +32,31 @@ def secret(name: str) -> str:
     return (SECRETS / name).read_text(encoding="utf-8").strip()
 
 
+def unreferenced_data_files(iceberg: Any) -> int:
+    """Data files in the table's location that no snapshot references.
+
+    An append writes its data files first and commits them afterwards. If the
+    commit never happens (a crash), the files stay in the bucket; no read sees them.
+    """
+    from pyarrow import fs  # type: ignore[import-untyped, unused-ignore]
+
+    s3 = fs.S3FileSystem(
+        access_key=secret("rustfs_access_key"),
+        secret_key=secret("rustfs_secret_key"),
+        endpoint_override="rustfs:9000",
+        scheme="http",
+        region="us-east-1",
+    )
+    location = iceberg.location().removeprefix("s3://").rstrip("/")
+    stored = {
+        f"s3://{info.path}"
+        for info in s3.get_file_info(fs.FileSelector(location, recursive=True, allow_not_found=True))
+        if info.type == fs.FileType.File and info.path.endswith(".parquet")
+    }
+    referenced = set(iceberg.inspect.all_files().column("file_path").to_pylist())
+    return len(stored - referenced)
+
+
 def main() -> int:
     from pyiceberg.catalog import load_catalog
 
@@ -64,6 +89,7 @@ def main() -> int:
     listed = {name for _, name in catalog.list_tables("bronze")}
     report(listed == expected_tables, f"namespace bronze holds exactly {sorted(expected_tables)} (found {sorted(listed)})")
 
+    unreferenced = 0
     for table in SOURCE_TABLES:
         if truth[table]["rows"] == 0:
             continue
@@ -105,6 +131,13 @@ def main() -> int:
                 different += 1
         report(different == 0, f"{name}: every row equals its source line ({different} differ)")
 
+        try:
+            orphans = unreferenced_data_files(iceberg)
+            unreferenced += orphans
+            print(f"# {name}: {orphans} data file(s) in its location that no snapshot references")
+        except Exception as exc:  # noqa: BLE001 - informational only; the message could hold the endpoint
+            print(f"# {name}: data files not listed ({type(exc).__name__})")
+
         types = {f.name: str(f.field_type) for f in iceberg.schema().fields if not f.name.startswith(("_mg_", "_dlt_"))}
         guessed = {k: v for k, v in types.items() if v not in SOURCE_TYPES}
         report(not guessed, f"{name}: source columns are string or long, no guessed types {guessed or ''}")
@@ -119,6 +152,7 @@ def main() -> int:
                 len(late) == expected and expected > 0,
                 f"{name}: {len(late)} late-arriving orders, ground truth {expected}",
             )
+    print(f"# {unreferenced} data file(s) in total that no snapshot references (left by interrupted appends)")
     return 1 if failures else 0
 
 
