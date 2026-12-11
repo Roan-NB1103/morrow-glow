@@ -1,6 +1,6 @@
 # 2026-12-11 — ADR-0011: authentication delegated to an external identity provider (D007)
 
-- **PR:** (draft), branch `claude/m1-auth-oidc-adr`, from `main` (independent of the other open PRs).
+- **PR:** [#29](https://github.com/Roan-NB1103/morrow-glow/pull/29) (draft), branch `claude/m1-auth-oidc-adr`, from `main` (independent of the other open PRs).
 - **Origin:** founder review of 2026-12-11 with usability and business trials in mind. Holding on to a closed environment means sign-in does not delegate security where it belongs. The founder asked for an ADR draft for D007. Founder decision in the same message: OIDC sign-in need not be on `main` in v0.1.0, and is a must requirement for v1.0.0. Not a roadmap deliverable; done during M1 (approved). Documentation only, no code.
 
 ## Acceptance test
@@ -28,7 +28,7 @@
   - provider claims (Google `hd`, Entra ID `tid`);
   - the Cloudflare Access assertion;
   - a Rust OIDC library.
-- `pre-commit run --all-files`: see the PR's checks.
+- `pre-commit run --all-files`: all six hooks passed; `python3 tools/domains.py check`: 0 problems.
 
 ## Limitations
 
