@@ -1,6 +1,6 @@
 # 2026-12-11 — Domain configuration: one source, generated dependents
 
-- **PR:** (draft) branch `claude/m1-domain-config`, from `main` (independent of the other open PRs).
+- **PR:** [#25](https://github.com/Roan-NB1103/morrow-glow/pull/25) (draft), branch `claude/m1-domain-config`, from `main` (independent of the other open PRs).
 - **Origin:** founder request of 2026-12-11 (keep the dev and prod domains in one config, so that a change there reaches every dependent place). Not a roadmap deliverable; done during M1 (approved). Design: ADR-0009 (Proposed).
 
 ## Acceptance test
