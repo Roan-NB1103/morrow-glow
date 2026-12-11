@@ -1,6 +1,6 @@
 # 2026-12-11 — Polaris catalog service in the Playground (M1 / W3)
 
-- **PR:** draft, branch `claude/m1-polaris-service`. **Stacked on [#15](https://github.com/Roan-NB1103/morrow-glow/pull/15)** (`claude/m0-main-review`): both change `init-secrets.sh` and `smoke-test.sh`. Merge #15 first; this PR's base then moves to `main`.
+- **PR:** [#16](https://github.com/Roan-NB1103/morrow-glow/pull/16) (draft), branch `claude/m1-polaris-service`. **Stacked on [#15](https://github.com/Roan-NB1103/morrow-glow/pull/15)** (`claude/m0-main-review`): both change `init-secrets.sh` and `smoke-test.sh`. Merge #15 first; this PR's base then moves to `main`.
 - **Milestone:** M1, roadmap W3 deliverable "Polaris Compose service on RustFS (credential vending off or scoped)". M1 was approved by the founder in the agent session on 2026-12-11; the formal record is in #14.
 
 ## Acceptance test
