@@ -50,6 +50,22 @@ two further runs: 7 passed, 0 failed (about 8 s each); the test alone: passed
 
 The first-run failure did not come back. It looks timing-dependent on a cold start and is left as a follow-up: find which line was missing and make the test wait for it.
 
+## Review pass (later on 2026-12-11)
+
+The agent reviewed the open PRs while the founder was away and fixed two problems in this one.
+
+- **The status was stale.** The waiting list did not mention #27, #28 and #29, which were opened after this PR. D007 also still read as open with no decision. Both are added, and so is the note that ADR-0010 would add backup to M2.
+- **Wrong labels and references.**
+  - The project tree listed `docs/architecture/` as planned, although this PR adds the pictures there.
+  - Seven references on `main` still called merged PRs (#8, #9, #12, #16) "draft PR":
+    - in ADR-0001's verification table, which also still said "to be written" for ADR-0006 and the DuckDB sandbox;
+    - in ADR-0002;
+    - in the telemetry inventory;
+    - in threat model rows TM-R5 and TM-C4.
+  - Those are corrected here. TM-G3 has the same problem, but #27 changes that row, so it is corrected there to avoid a conflict.
+
+`git grep "draft PR #"` outside `docs/progress/` now finds only TM-G3. All four open branches were merged together without conflicts. A relative-link and anchor check of the changed Markdown found no problems, on each branch and on the combination.
+
 ## Waiting on the founder
 
 The list in `docs/status.md`. The decision that unblocks the remaining M1 agent work is ADR-0008.

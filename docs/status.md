@@ -17,14 +17,18 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 ## Waiting on the founder
 
 - [ ] Review and merge this status update. Done 2026-12-11: #4–#25.
+- [ ] Review the open agent PRs outside the roadmap. Each can be merged on its own, in any order:
+  - #27: `SECURITY.md`, what this repository never publishes;
+  - #28: ADR-0010 backup and restore (TM-C8, TM-C9); it proposes moving backup from W15 to M2;
+  - #29: ADR-0011 sign-in through an external identity provider (D007), with a mock identity provider spike.
 - [ ] Move the staged workflows into `.github/workflows/`: `rust.yml`, `license-watch.yml` and the updated `ci.yml` (replaces the current one; it now also runs the domain configuration check of ADR-0009) and `integration.yml` (#21) can all be moved now. After the `integration.yml` move, the agent updates `pinned_in` of the Docker Compose inventory entry.
 - [ ] D003: accept, change or reject ADR-0006 (on `main`, Proposed). PyIceberg as reference writer, DuckDB as query engine and job-only writer. Validation item 4 (DuckDB sandbox) is measured in #22.
 - [ ] Accept, change or reject ADR-0008 (on `main`, Proposed; merging #23 did not decide it): Polaris collector and table inspection. It adds the first third-party Rust crates (`ureq`, `serde`, `serde_json`) with `cargo-deny`, and an `mg_collector` principal. The W4 collector and inspection implementation waits on this.
 - [ ] Decide whether the read-only storage identity for the DuckDB query path (part of TM-E6, planned W10) moves forward. #22 shows that a session holding the RustFS root key can write objects under the catalog's prefix.
 - [ ] Decide how clients on the host reach the Polaris catalog: a loopback port on a network with outbound access (as RustFS), or clients only inside the internal network. ADR-0008 proposes the collector inside the network; the question stays open for DuckDB and development tools on the host.
-- [ ] Approve the next milestone (M2). M1's PRs are all merged; the remaining M1 implementation waits on ADR-0008 and D003, and M2 does not depend on it.
+- [ ] Approve the next milestone (M2). M1's PRs are all merged; the remaining M1 implementation waits on ADR-0008 and D003, and M2 does not depend on it. If ADR-0010 (#28) is accepted, its backup and restore work joins M2.
 - [ ] D002 for the pinned images: RustFS 1.0.7, PostgreSQL 18.7-alpine and Polaris 1.9.1 (server and admin tool) are pinned on `main` and recorded as `pinned` in `docs/dependencies/inventory.toml`; the decision log entry in `AGENTS.md` can record that.
-- [ ] Open decisions in `AGENTS.md`: D001 (name/namespace; brief in ADR-0005), D011 (repository owner, before signing), D007 (auth; options in the threat model, by W10).
+- [ ] Open decisions in `AGENTS.md`: D001 (name/namespace; brief in ADR-0005), D011 (repository owner, before signing). D007 (auth): the founder decided on 2026-12-11 that Team mode with sign-in through an external identity provider is a must for v1.0.0 and not required for v0.1.0. ADR-0011 (#29) proposes the design, and the decision log entry is the founder's to write.
 - [ ] Proposed `AGENTS.md` amendment from the threat model (TM-A8): a comment counts as the owner's only if it is by `Roan-NB1103` and not made through a GitHub App.
 - [ ] Part A account items in `docs/security/repository-baseline.md` not yet confirmed item by item.
 - [ ] Preview stage 1 setup (Cloudflare and GitHub steps in `docs/adr/0004-preview-environment.md`): needed only when the first preview deliverable arrives (W6).
@@ -213,6 +217,6 @@ morrow-glow/
     ├── security/                         done     threat model, telemetry inventory, repository baseline
     ├── dependencies/                     done     inventory.toml
     ├── review/                           done     design review (2026-12-10)
-    └── architecture/, runbooks/,
-        tutorials/, blog/                 planned
+    ├── architecture/                     done     pictures of this file (rendered Mermaid)
+    └── runbooks/, tutorials/, blog/      planned
 ```
