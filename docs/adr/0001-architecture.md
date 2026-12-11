@@ -113,8 +113,8 @@ Follows `GRAND_DESIGN.md` §7. A directory is created only when its first real c
 | `crates/control-plane/` | Axum service, REST/OpenAPI, MCP gateway | Planned (W10) |
 | `crates/metadata-core/` | Canonical IDs, resource graph, provenance | Planned (W4 registry ID schema) |
 | `crates/security-core/` | Authn/authz abstractions, audit | Planned (W10) |
-| `crates/connector-sdk/` | Adapter traits | Planned (W4) |
-| `connectors/`, `services/*-adapter/` | Upstream-specific adapters | Planned (W3–W9) |
+| `crates/connector-sdk/` | Adapter traits | Planned (W4): `CatalogSource` proposed in ADR-0008 |
+| `connectors/`, `services/*-adapter/` | Upstream-specific adapters | Planned (W3–W9); the Polaris collector is proposed in ADR-0008 |
 | `deployments/compose/` | Playground profile | PostgreSQL and RustFS with health checks and reset (#7, #10); Polaris planned (W3) |
 | `demo/` | Synthetic data generator, pipelines, ontology, metrics and dashboard for the guided demo (D005) | Planned (W5–W12) |
 

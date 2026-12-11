@@ -1,0 +1,125 @@
+# ADR-0008: Polaris collector and table inspection
+
+- Status: Proposed (2026-12-11); a founder decision is needed
+- Date: 2026-12-11
+- Deciders: founder
+- Related: roadmap W4 "snapshot/schema inspection" and "Polaris collector prototype"; ADR-0001 (adapters, one control plane); ADR-0007 (canonical resource IDs, proposed in #20); ADR-0006 (D003); lakehouse bootstrap (#19); threat model TM-D7, TM-E6
+
+## Context
+
+W4's exit criterion is "table discoverable by canonical ID, data queried, catalog metadata round-trip". Two deliverables are left for it: inspecting a table's schema and snapshots, and a prototype collector. The collector reads Polaris and produces the registry's view of catalogs, namespaces, tables, columns and table versions.
+
+ADR-0001 fixes the frame:
+
+- Polaris is the source of truth for physical metadata. The control plane's registry keeps links and selected aggregates; it never copies manifests or data files.
+- Upstream-specific code lives in `connectors/*` behind traits in `crates/connector-sdk`. Core crates stay free of upstream SDKs.
+- Every adapter needs an ADR with upstream verification before it is written. This is that ADR.
+
+ADR-0007 (proposed in #20) defines the canonical keys the collector emits. Examples: `catalog:v1:<environment>/<connector>/<catalog>` and `physical-table:v1:…/<namespace levels>/<table-uuid>`.
+
+Open question on the founder's list: how clients on the host reach Polaris, which today is on the internal network only.
+
+## Decision (proposed)
+
+Details and measurements are under "Upstream verification".
+
+1. **A read-only adapter behind a small trait.**
+   - `crates/connector-sdk` gets a `CatalogSource` trait with three operations: list namespaces, list tables (both paginated) and load table metadata. It has no upstream types.
+   - `connectors/polaris` implements it over the Iceberg REST API. It follows `next-page-token` until null, with a configurable page size.
+   - `crates/metadata-core` maps the result to ADR-0007's keys:
+     - catalog, namespace, table (by `table-uuid`);
+     - one column key per field of the current schema (by field ID);
+     - the current snapshot as a table version.
+2. **Inspection is a view of the same load.** `morrow-glow inspect table <canonical key>` prints the current schema (field ID, name, type, required) and the snapshots: ID, parent, timestamp, operation, and the summary's added/removed records and files. It also prints the metadata location. No data files are read.
+3. **Its own principal with metadata grants only.**
+   - The lakehouse bootstrap creates `mg_collector`, with the four metadata privileges measured below (`NAMESPACE_LIST`, `NAMESPACE_READ_PROPERTIES`, `TABLE_LIST`, `TABLE_READ_PROPERTIES`), and checks it for drift like the other roles.
+   - The collector holds no storage credentials at all.
+   - Its client secret is a generated Compose secret, like the other principals.
+4. **Inside the internal network.**
+   - The collector is part of the control plane. The control plane runs on the Compose network (ADR-0001, Z1), so Polaris stays unpublished.
+   - The W4 prototype is a CLI subcommand. The integration test runs it in a container on the internal network.
+   - This answers the host-access question for the collector. It does not answer it for DuckDB or development tools on the host.
+5. **HTTP client: `ureq` without default features, with `serde`/`serde_json`.**
+   - The Playground's Polaris speaks plain HTTP inside the internal network, so no TLS stack is pulled in.
+   - TLS becomes a feature when a deployment beyond the Playground needs it.
+   - The trait boundary keeps the choice local. If the control plane's async runtime makes `reqwest` the better fit at W10, only `connectors/polaris` changes.
+6. **Supply-chain gate with the first third-party crates.**
+   - The same PR adds `cargo-deny`: licenses from an allowlist, crates.io as the only source, advisories checked.
+   - The check is a staged workflow change for the founder to move.
+   - Every new crate is recorded in `docs/dependencies/inventory.toml`.
+7. **Output, not storage, for W4.**
+   - The prototype prints one JSON record per resource: canonical key, kind, provenance (catalog, endpoint, metadata location, time of collection) and the selected attributes.
+   - Persisting them in the registry (PostgreSQL, registry IDs per ADR-0007) comes with the control plane.
+
+## Upstream verification
+
+Measured on 2026-12-11 against the Playground's Polaris 1.9.1, started from `main` in a throwaway Compose project. The calls ran from a container on the internal network as a dedicated principal (see "Least privilege" below). The catalog `playground` and the table `demo.events` come from the lakehouse bootstrap; a second table, `demo.second`, was added for pagination.
+
+| Call (Iceberg REST, prefix `/api/catalog`) | Result |
+|---|---|
+| `POST /v1/oauth/tokens` (client credentials, scope `PRINCIPAL_ROLE:ALL`) | 200, bearer token. A principal's client ID is generated by `reset` unless one is supplied; the bootstrap supplies the principal's name |
+| `GET /v1/config?warehouse=playground` | 200: `defaults.default-base-location`; `overrides.prefix` = `playground`, `overrides.namespace-separator` = `%1F`; `endpoints` lists the supported calls |
+| `GET /v1/playground/namespaces` | 200, `{"namespaces":[["demo"]],"next-page-token":null}` |
+| `GET /v1/playground/namespaces/demo` | 200, properties including `location` |
+| `GET …/namespaces/demo/tables` | 200, all identifiers, `next-page-token` null |
+| `GET …/namespaces/demo/tables?pageSize=1&pageToken=` | 200, one identifier and a `next-page-token`; the next request with that token returns the second table and null |
+| `GET …/tables/events` (load) | 200: `metadata-location`, `metadata`, `config`. `config` holds only `client.region`, `s3.endpoint`, `s3.path-style-access`: no storage credentials |
+| `HEAD …/tables/events` | 204 |
+| `POST …/tables/events` (commit) | 403 |
+| Load with `X-Iceberg-Access-Delegation: vended-credentials` | 403 (the principal lacks `TABLE_READ_DATA`) |
+
+The `metadata` object of a load is the standard Iceberg table metadata. It has these keys:
+- table identity and format: `table-uuid`, `format-version`, `location`, `properties`;
+- schema: `schemas`, `current-schema-id`, `last-column-id`;
+- partitioning: `partition-specs`, `default-spec-id`, `last-partition-id`;
+- sorting: `sort-orders`, `default-sort-order-id`;
+- snapshots: `snapshots`, `current-snapshot-id`, `refs`, `snapshot-log`, `last-sequence-number`;
+- history and statistics: `metadata-log`, `statistics`, `partition-statistics`, `last-updated-ms`.
+
+For `demo.events` it shows:
+- format version 2;
+- fields `1 event_id long required`, `2 occurred_at timestamptz required`, `3 kind string optional`;
+- `current-snapshot-id` -1 before any write.
+
+Polaris's pagination is configured by `LIST_PAGINATION_ENABLED` and `LIST_PAGINATION_MAX_PAGE_SIZE`; the maximum defaults to unlimited (Polaris 1.9.1 documentation, read via Context7). The Playground sets neither, and the paginated calls above worked.
+
+Identity behaviour that matters for the keys was measured earlier (ADR-0007):
+- `table-uuid` is a v4 UUID;
+- a rename within a namespace keeps it;
+- drop and re-create gives a new one;
+- a rename across namespaces is refused (403).
+
+**Least privilege.** The measurements above used a principal whose catalog role has only `NAMESPACE_LIST`, `NAMESPACE_READ_PROPERTIES`, `TABLE_LIST` and `TABLE_READ_PROPERTIES`. That is enough for every read the collector needs. It is refused commits and vended credentials. The bootstrap's `mg_reader` also has `TABLE_READ_DATA`, which the collector does not need.
+
+### Client libraries
+
+| Candidate | Version, license | Notes |
+|---|---|---|
+| `ureq` (blocking HTTP) with `serde`/`serde_json` | 3.6.0 (2026-12-05), 1.0.230, 1.0.157; all `MIT OR Apache-2.0`; MSRV 1.85 (workspace pins 1.97) | Without default features (no TLS), about 20 crates in the tree. Licenses in the tree: MIT, Apache-2.0, Unicode-3.0 (`unicode-ident`), `Unlicense OR MIT` (`memchr`). Checked with `cargo tree` and `cargo metadata` on 2026-12-11 |
+| `reqwest` (async, on tokio/hyper) | not evaluated in detail | The control plane (Axum, W10) brings tokio and hyper anyway; for a CLI prototype it is a much larger tree |
+| `iceberg` crates (iceberg-rust REST catalog) | `iceberg` 0.11.0, Apache-2.0 | A full Iceberg client including table scans and Arrow. The collector only needs listing and table metadata |
+
+Versions and licenses are from the crates.io API on 2026-12-11.
+
+## Consequences
+
+- The first third-party Rust crates enter the workspace, with `cargo-deny` as their gate.
+- The collector sees only table metadata. Statistics that need data files are out of scope. Examples: row counts beyond the snapshot summaries, and column sizes.
+- One more Polaris principal and generated secret in the Playground.
+- Without a registry, canonical keys are stable but registry IDs are not minted yet. "Discoverable by canonical ID" in W4 means a lookup by canonical key in the collector's output.
+- Multi-level namespaces are encoded with the separator from `/v1/config` (`%1F`). The Playground has only single-level ones, so a test must create a nested namespace.
+
+## Validation plan
+
+The acceptance test for the implementation PR, run against the Playground with synthetic rows (the W4 sandbox spike's seed):
+
+1. The collector emits the catalog, namespace, table, column and table-version keys of `demo.events`. Its `table-uuid`, field IDs and current snapshot ID equal what Polaris returns.
+2. **Round trip.** After another commit, a new collection shows the new snapshot as the current table version, and the table key is unchanged. A rename within the namespace keeps the table key. Drop and re-create gives a new one.
+3. **Pagination.** With a page size of 1, the listing over several pages equals the unpaginated one.
+4. **Least privilege.** `mg_collector` is refused commits and vended credentials, and its container holds no storage key.
+5. **Errors.** An unreachable Polaris, a wrong secret (401) or a missing table (404) give a structured error and a non-zero exit, with nothing printed as if collected.
+6. **Contract fixtures.** Load and list responses recorded from Polaris 1.9.1 (synthetic data only) are parsed in unit tests, so an upstream change shows up as a failing contract test.
+
+## Replacement path
+
+The adapter uses only Iceberg REST catalog calls, no Polaris management API. Authentication is configured separately: today Polaris's built-in OAuth2 client-credentials endpoint, later what D007 decides. Any Iceberg REST catalog can therefore stand behind `CatalogSource`. Replacing the HTTP client touches one crate. The canonical keys do not depend on Polaris (ADR-0007).
