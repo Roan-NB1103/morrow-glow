@@ -148,6 +148,15 @@ for c in $pg $pl $jobs; do
   check "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c") is attached only to the internal network" sh -c "[ \"\$(docker inspect -f '{{range \$k, \$v := .NetworkSettings.Networks}}{{\$k}} {{end}}' $c)\" = '${project}_internal ' ]"
 done
 check "the internal network has no outside access (internal: true)" sh -c "[ \"\$(docker network inspect -f '{{.Internal}}' ${project}_internal)\" = true ]"
+# A container whose image declares a volume gets an anonymous volume unless
+# something is mounted there; "down" leaves those behind, unlabelled.
+anon=0
+for c in $pg $fs $pl $jobs; do
+  for v in $(docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}' "$c"); do
+    [ "$(docker volume inspect -f '{{index .Labels "com.docker.compose.project"}}' "$v")" = "$project" ] || anon=$((anon + 1))
+  done
+done
+expect "containers mount only the project's named volumes (no anonymous volumes)" "$anon" 0
 
 # 7. Secrets inside containers: owned by the service user, mode 0400.
 check "PostgreSQL secret file is 0400 and owned by uid 70" sh -c "[ \"\$(docker exec $pg stat -c '%a %u' /run/secrets/postgres_password)\" = '400 70' ]"

@@ -97,6 +97,9 @@ services:
         mode: 0400
     volumes:
       - ./polaris/db-setup.sh:/opt/morrow-glow/db-setup.sh:ro
+    # The image declares a volume here; a small tmpfs keeps Docker from
+    # creating an anonymous volume that "down" would leave behind.
+    tmpfs: ["/var/lib/postgresql:size=64k"]
     networks: [internal]
     depends_on:
       postgres:
@@ -234,6 +237,9 @@ services:
     volumes:
       - ./lakehouse/bootstrap.sh:/opt/morrow-glow/bootstrap.sh:ro
       - ./lakehouse/tables:/opt/morrow-glow/tables:ro
+    # The image declares a volume here; a small tmpfs keeps Docker from
+    # creating an anonymous volume that "down" would leave behind.
+    tmpfs: ["/data:size=64k"]
     networks: [internal]
     depends_on:
       polaris:

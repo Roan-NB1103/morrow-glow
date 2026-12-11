@@ -16,7 +16,7 @@ morrow-glow aims to combine open-source data tools into one understandable, self
 | 16-week plan ([`ROADMAP_16_WEEKS.md`](ROADMAP_16_WEEKS.md)) | Published; Weeks 1–2 in review, Weeks 3–4 in progress |
 | Repository security baseline (CI secret scanning, workflow audit) | In place |
 | Rust workspace; the CLI answers `--help`, `--version` and a minimal [`doctor`](apps/cli/README.md) (name provisional) | Builds, formatting, lints and 38 tests pass locally, plus 7 end-to-end tests against real containers; GitHub CI pending (workflow staged for the founder to move) |
-| Local stack ([`deployments/compose/`](deployments/compose/)): PostgreSQL, RustFS and the Polaris catalog service (state in PostgreSQL, no published port), generated credentials, one port on `127.0.0.1` only, health checks and reset; a bootstrap job creates the warehouse bucket, a catalog without credential vending, a writer and a reader principal with least privilege, and an empty synthetic demo table | Smoke test with 87 checks passes locally (Linux amd64); not in CI yet |
+| Local stack ([`deployments/compose/`](deployments/compose/)): PostgreSQL, RustFS and the Polaris catalog service (state in PostgreSQL, no published port), generated credentials, one port on `127.0.0.1` only, health checks and reset; a bootstrap job creates the warehouse bucket, a catalog without credential vending, a writer and a reader principal with least privilege, and an empty synthetic demo table | Smoke test with 88 checks passes locally (Linux amd64); not in CI yet |
 | Writing Iceberg table data, demo pipeline, ontology, metrics, API, UI, MCP | **Planned — not implemented** |
 | Kubernetes / cloud deployment | **Design only — not planned for v0.1.0** |
 

@@ -2,7 +2,7 @@
 
 Status: **M1 / Week 3.** This directory starts the registry database (PostgreSQL), the object store (RustFS) and the Iceberg REST catalog (Apache Polaris 1.9.1, catalog state in PostgreSQL) of the Playground profile. A one-shot job creates the warehouse bucket, the catalog `playground`, a writer and a reader principal, and one empty synthetic demo table (`demo.events`). Nothing writes table data yet, and nothing else of the platform runs: the Iceberg writer waits on the founder's decision D003 (ADR-0006, proposed), DuckDB follows in W4. [`doctor`](../../apps/cli/README.md) checks a running stack; the CLI `init`/`up` commands are planned.
 
-What "verified" means below: checked by [`scripts/smoke-test.sh`](scripts/smoke-test.sh) on Linux amd64 with Docker Engine 29.9.3 and Docker Compose v5.7.1 (2026-12-10; Polaris on 2026-12-11; 87 checks with the lakehouse bootstrap on 2026-12-11). The arm64 images exist but are not tested yet.
+What "verified" means below: checked by [`scripts/smoke-test.sh`](scripts/smoke-test.sh) on Linux amd64 with Docker Engine 29.9.3 and Docker Compose v5.7.1 (2026-12-10; Polaris on 2026-12-11; 88 checks with the lakehouse bootstrap on 2026-12-11). The arm64 images exist but are not tested yet.
 
 ## Use
 
@@ -103,6 +103,7 @@ Keep `secrets/compose.env` private: it is plain text on disk (directory `0700`, 
 | Polaris catalog persisted | `relational-jdbc` in database `polaris`, schema `polaris_schema` (the image default is in memory, lost on restart) | Smoke test: tables in the schema; a catalog survives a restart |
 | No credential vending | Catalog `playground` has `stsUnavailable: true`; a table load returns only the S3 endpoint, region and path-style setting, no storage credentials; a load that asks for vended credentials (`X-Iceberg-Access-Delegation: vended-credentials`) is refused with 400; `lakehouse-bootstrap` stops if vending is switched on | Smoke test |
 | Least-privilege catalog principals | Clients use `mg_writer` or `mg_reader`, not `root`. Measured boundary: `mg_writer` creates a table (a second create of the same name gets 409) and commits a metadata change, but cannot drop a table (403); `mg_reader` lists and loads tables, but cannot create a namespace or table, commit or drop (403). A wrong client secret gets 401. `lakehouse-bootstrap` stops on an extra grant (drift) | Smoke test, including the drift case: an extra `TABLE_DROP` grant stops the job with exit 1, and it completes again once the grant is revoked |
+| No leftover anonymous volumes | The PostgreSQL and RustFS images declare a volume; the two jobs that use these images mount a 64 KiB tmpfs there, so Docker creates no anonymous volume that `down` would leave behind | Smoke test: every container mounts only the project's named volumes |
 | PostgreSQL, Polaris and the jobs isolated | Only on the `internal` network (`internal: true`: no outbound access, no published ports) | Smoke test |
 | Reduced privileges | Every container drops all capabilities and sets `no-new-privileges`; PostgreSQL and `polaris-db-setup` run as uid 70, RustFS as uid 10001, Polaris and its admin tool as uid 10000. The `polaris` database role has no superuser, role, database or replication rights | Services start and pass health checks; smoke test checks the role |
 
