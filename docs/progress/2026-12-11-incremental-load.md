@@ -1,7 +1,7 @@
 # W5: incremental load into Bronze
 
 - Date: 2026-12-11
-- PR: draft, based on `main` (link added when the PR is open)
+- PR: [#37](https://github.com/Roan-NB1103/morrow-glow/pull/37) (draft), based on `main`
 - Milestone: M2 (approved), roadmap W5, fourth deliverable
 
 ## Acceptance test
