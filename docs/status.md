@@ -16,8 +16,8 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 
 ## Waiting on the founder
 
-- [ ] Review and merge the open agent PRs (merging is always human). Done: #4, #11, #7, #10 (2026-12-11). Open and independent of each other, in any order: #5 ADR-0001, #6 threat model, #8 license inventory, #9 telemetry inventory, #12 compatibility spike, #13 D001 brief; then this PR (#14).
-- [ ] Move the staged workflows into `.github/workflows/`: `rust.yml` (on `main` since #4 and #11 were merged; can be moved now) and `license-watch.yml` (after #8).
+- [ ] Review and merge the open agent PRs (merging is always human). Done: #4, #11, #7, #10 (2026-12-11). Open and independent of each other, in any order: #5 ADR-0001, #6 threat model, #8 license inventory, #9 telemetry inventory, #12 compatibility spike, #13 D001 brief, #15 fixes from the review of `main` (2026-12-11; also stages a `ci.yml` change); then this PR (#14).
+- [ ] Move the staged workflows into `.github/workflows/`: `rust.yml` (on `main` since #4 and #11 were merged; can be moved now), `license-watch.yml` (after #8) and the updated `ci.yml` (after #15; replaces the current one).
 - [x] Approve the next milestone (M1): approved in the agent session on 2026-12-11; merging this PR records it on `main`.
 - [x] Move `.github/workflows-pending/ci.yml` to `.github/workflows/ci.yml` (done 2026-12-10, df61402); [x] green on `main` (94fe266) and on the agent PRs.
 - [x] SessionStart hook fix for a stale Docker pid file (done 2026-12-10, 79736a3).
