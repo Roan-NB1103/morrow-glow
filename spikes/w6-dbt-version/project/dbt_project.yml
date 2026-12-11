@@ -1,0 +1,10 @@
+# Throwaway dbt project for the W6 dbt version check (not product code).
+name: mg_dbt_spike
+version: "0.1.0"
+profile: mg_dbt_spike
+model-paths: ["models"]
+flags:
+  use_catalogs_v2: true
+models:
+  mg_dbt_spike:
+    +schema: spike_dbt

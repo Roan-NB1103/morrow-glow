@@ -1,0 +1,5 @@
+# dbt v2 open source distribution (Apache-2.0) for the W6 dbt version check.
+# PyPI has only an sdist whose build backend downloads these same wheels from
+# the GitHub release, so the wheels are taken from the release directly.
+dbt-oss @ https://github.com/dbt-labs/dbt/releases/download/v2.0.15/dbt_oss-2.0.15-cp310-abi3-manylinux_2_28_x86_64.whl ; platform_machine == "x86_64"
+dbt-oss @ https://github.com/dbt-labs/dbt/releases/download/v2.0.15/dbt_oss-2.0.15-cp310-abi3-manylinux_2_28_aarch64.whl ; platform_machine == "aarch64"

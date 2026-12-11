@@ -1,0 +1,78 @@
+# dbt client for the W6 dbt version check, added to the Playground stack
+# (deployments/compose/compose.yaml) as a second Compose file by run.sh.
+# Throwaway experiment, not product configuration.
+#
+# - Runs on the stack's internal network only: it reaches Polaris and RustFS by
+#   service name and has no route to the internet.
+# - dbt-oss and its Python packages are installed on the host from hashes; the
+#   DuckDB shared library (ADBC driver) and the DuckDB extensions are fetched on
+#   the host and checked against recorded SHA-256 values. All are mounted
+#   read-only, so nothing is downloaded at run time.
+# - The driver manifest is mounted at /etc/adbc/drivers, where dbt looks for a
+#   DuckDB driver before it falls back to the dbt Labs CDN.
+x-dbt: &dbt
+  # Python 3.13.18 on Debian, index digest checked 2026-12-11 (as the W3/W4 spikes).
+  image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+  profiles: [spike]
+  user: "10012:10012"
+  entrypoint: ["/opt/spike/project/entry.sh"]
+  volumes:
+    - ${SPIKE_DIR:?}/project:/opt/spike/project:ro
+    - ${SPIKE_DIR:?}/adbc:/etc/adbc/drivers:ro
+    - ${SPIKE_SITE:?}:/opt/spike/site:ro
+    - ${SPIKE_DUCKDB:?}:/opt/spike/duckdb:ro
+    - ${SPIKE_EXTENSIONS:?}:/tmp/.duckdb/extensions:ro
+  networks: [internal]
+  restart: "no"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-environment: &environment
+  HOME: /tmp
+  PYTHONPATH: /opt/spike/site
+  PYTHONDONTWRITEBYTECODE: "1"
+  # dbt v2's documented telemetry opt-outs ("Anonymous usage stats"); run.sh
+  # measures each of them and a run with neither (positive control).
+  DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS: "false"
+  DO_NOT_TRACK: "1"
+
+x-storage-secrets:
+  - &rustfs_access_key
+    source: rustfs_access_key
+    uid: "10012"
+    gid: "10012"
+    mode: 0400
+  - &rustfs_secret_key
+    source: rustfs_secret_key
+    uid: "10012"
+    gid: "10012"
+    mode: 0400
+
+services:
+  # Builds the models as the least-privilege writer principal.
+  dbt-writer:
+    <<: *dbt
+    environment:
+      <<: *environment
+      MG_POLARIS_PRINCIPAL: mg_writer
+    secrets:
+      - source: polaris_writer_secret
+        uid: "10012"
+        gid: "10012"
+        mode: 0400
+      - *rustfs_access_key
+      - *rustfs_secret_key
+
+  # Reads the result back as the reader principal; never gets the writer's secret.
+  dbt-reader:
+    <<: *dbt
+    environment:
+      <<: *environment
+      MG_POLARIS_PRINCIPAL: mg_reader
+    secrets:
+      - source: polaris_reader_secret
+        uid: "10012"
+        gid: "10012"
+        mode: 0400
+      - *rustfs_access_key
+      - *rustfs_secret_key

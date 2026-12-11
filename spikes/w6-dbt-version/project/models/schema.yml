@@ -1,0 +1,14 @@
+version: 2
+models:
+  - name: probe_orders
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+  - name: probe_events_append
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+  - name: probe_customers_merge
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]

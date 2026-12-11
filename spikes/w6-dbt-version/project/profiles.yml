@@ -1,0 +1,30 @@
+# Secrets come from environment variables that entry.sh sets from the Compose
+# secret files for the dbt process only. No secret is written here.
+mg_dbt_spike:
+  target: playground
+  outputs:
+    playground:
+      type: duckdb
+      path: ":memory:"
+      threads: 1
+      extensions: [httpfs, avro, iceberg]
+      settings:
+        autoinstall_known_extensions: false
+        autoload_known_extensions: false
+        allow_community_extensions: false
+      secrets:
+        - type: s3
+          name: rustfs
+          key_id: "{{ env_var('MG_RUSTFS_ACCESS_KEY') }}"
+          secret: "{{ env_var('MG_RUSTFS_SECRET_KEY') }}"
+          endpoint: rustfs:9000
+          url_style: path
+          use_ssl: false
+          region: us-east-1
+          scope: s3://warehouse/playground/
+        - type: iceberg
+          name: polaris
+          client_id: "{{ env_var('MG_POLARIS_CLIENT_ID') }}"
+          client_secret: "{{ env_var('MG_POLARIS_CLIENT_SECRET') }}"
+          oauth2_server_uri: http://polaris:8181/api/catalog/v1/oauth/tokens
+          oauth2_scope: PRINCIPAL_ROLE:ALL
