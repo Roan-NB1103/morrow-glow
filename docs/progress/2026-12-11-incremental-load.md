@@ -20,7 +20,7 @@
 
 All six hold on linux/amd64:
 
-- `demo/ingestion/tests/integration.sh`: 84 checks, 0 failures. It delivers days 1 to 5 first, then days 6 to 9. It found 18 late-arriving orders in Bronze, and the ground truth says 18. The capture saw DNS lookups only of `polaris` and `rustfs`, and the control connection to 192.0.2.1.
+- `demo/ingestion/tests/integration.sh`: 84 checks, 0 failures. It delivers days 1 to 5 first, then days 6 to 9. It found 18 late-arriving orders in Bronze, and the ground truth says 18. Re-run with the fix below (commit cb041ff): 84 checks, 0 failures. The capture saw DNS lookups only of `polaris` and `rustfs`, and the control connection to 192.0.2.1.
 - 38 unit tests pass on Python 3.11.15, 3.12.13, 3.13.18 and 3.14.6 (39 with the fix below). ruff, and mypy `--strict`, pass.
 - `tools/license_watch.py`: 30 entries, 0 failures. Link and anchor check over all Markdown files: 0 problems.
 
