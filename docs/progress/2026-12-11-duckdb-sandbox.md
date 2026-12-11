@@ -1,6 +1,6 @@
 # 2026-12-11 — DuckDB query sandbox spike (M1 / W4)
 
-- **PR:** draft, branch `claude/m1-duckdb-sandbox`, to `main`. It uses the catalog, principals and table of the lakehouse bootstrap (#19) and the DuckDB pins of the W3 writer spike (#17), both on `main`.
+- **PR:** [#22](https://github.com/Roan-NB1103/morrow-glow/pull/22) (draft), branch `claude/m1-duckdb-sandbox`, to `main`. It uses the catalog, principals and table of the lakehouse bootstrap (#19) and the DuckDB pins of the W3 writer spike (#17), both on `main`.
 - **Milestone:** M1, roadmap W4 deliverable "DuckDB query integration with sandbox settings (external access off, config locked, pre-fetched extensions)". M1 is approved (`docs/status.md` on `main`).
 - **Scope:** a spike that answers ADR-0006 validation plan item 4. It does not decide D003 or how the product runs DuckDB.
 
