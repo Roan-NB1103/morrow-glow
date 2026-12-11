@@ -42,6 +42,10 @@ gitleaks / actionlint / zizmor / dependency inventory / domains / domains-selfte
 
 The CommonMark render (markdown-it-py 3.0.0) of the new section: 20 list items in the expected structure.
 
+## Review pass (later on 2026-12-11)
+
+TM-G3 still called the merged #13 a "draft PR". Corrected here, because this PR changes that row; #26 corrects the other references of this kind. CI's gitleaks job was checked: it scans the full history, as item 5 of the new section says.
+
 ## Limitations
 
 - These are rules, not checks. gitleaks catches credential patterns only; the other items depend on review.
