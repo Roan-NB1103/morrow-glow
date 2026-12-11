@@ -72,3 +72,9 @@ jobs:
           find "${dirs[@]}" -maxdepth 1 -type f \( -name '*.yml' -o -name '*.yaml' \) -print0 |
             sort -z |
             xargs -0 "$RUNNER_TEMP/venv/bin/zizmor" --offline --persona=auditor
+
+      - name: Domain configuration (offline, ADR-0009)
+        run: |
+          set -euo pipefail
+          python3 tools/domains.py selftest
+          python3 tools/domains.py check
