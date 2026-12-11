@@ -124,10 +124,10 @@ This ADR fixes structure, not versions. Each upstream is verified in its own ADR
 
 | Component | ADR | Status |
 |---|---|---|
-| RustFS | [ADR-0002](0002-local-object-store-rustfs.md) | Image digest, license, default-credential fallback and console CORS verified 2026-12-10; Iceberg round trip through Polaris in the W2 spike (draft PR #12); DuckDB path pending W4 |
+| RustFS | [ADR-0002](0002-local-object-store-rustfs.md) | Image digest, license, default-credential fallback and console CORS verified 2026-12-10; Iceberg round trip through Polaris in the W2 spike (#12) and in the Playground (#16, #19); DuckDB read path through Polaris measured in the W4 sandbox spike (#22) |
 | Open Ontologies | [ADR-0003](0003-open-ontologies-as-core.md) | Pin, contract tests and isolation pending W8 |
-| Apache Polaris, Apache Iceberg writer | to be written (W3, D003) | Spike only (draft PR #12): Polaris 1.9.1 on RustFS 1.0.7 with PyIceberg 0.12.0, credential vending off |
-| DuckDB sandbox settings | to be written (W4) | Not verified |
+| Apache Polaris, Apache Iceberg writer | [ADR-0006](0006-iceberg-writer.md) (Proposed, D003); collector: [ADR-0008](0008-polaris-collector.md) (Proposed) | Polaris 1.9.1 on RustFS 1.0.7 runs in the Playground with credential vending off (#16, #19); writers measured in the W2 (#12) and W3 (#17) spikes |
+| DuckDB sandbox settings | [ADR-0006](0006-iceberg-writer.md), validation item 4 | Measured in the W4 spike (#22); known gaps in threat model TM-D1 |
 | dlt, dbt Core, Dagster | to be written (W5–W7) | Not verified |
 | MetricFlow dialect support | to be written (W9, D004) | Not verified |
 | Demo and public authentication | threat model v1 (W1), D007 | Not decided |

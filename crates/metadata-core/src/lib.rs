@@ -1,4 +1,4 @@
-//! Canonical resource identifiers of the metadata registry (ADR-0007, proposed).
+//! Canonical resource identifiers of the metadata registry (ADR-0007, accepted).
 //!
 //! Every resource in the canonical resource graph (`GRAND_DESIGN.md`) has two
 //! identifiers:

@@ -1,6 +1,6 @@
 # ADR-0007: Canonical resource identifiers of the registry
 
-- Status: Proposed. The founder accepts it by merging the PR.
+- Status: Accepted — the founder merged #20 on 2026-12-11 (0aed12a on `main`), which accepted it as this record proposed.
 - Date: 2026-12-11
 - Deciders: founder
 - Related:
