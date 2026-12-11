@@ -72,6 +72,28 @@ The Polaris containers read their credentials from the secret files through [`po
 
 `compose.sh up -d --wait` already waits for the health checks; `health.sh` is for checking a running stack later.
 
+## Project domains
+
+The project's own domains and published identifiers live in one file,
+[`config/domains.toml`](../../config/domains.toml). The values below are filled
+in from it by `python3 tools/domains.py write` and verified by
+`python3 tools/domains.py check` (pre-commit and CI); do not edit them by hand.
+They are placeholders until the founder fixes the project name (D001) and the
+repository owner (D011). Design: [ADR-0009](../../docs/adr/0009-domain-configuration.md).
+
+- Local stack (this Compose project), loopback only:
+  <!-- domains:begin env=dev key=site_domain fmt="`{}`" -->
+  `localhost`
+  <!-- domains:end -->
+- Production site:
+  <!-- domains:begin env=prod key=site_domain fmt="`{}`" -->
+  `morrow-glow.example`
+  <!-- domains:end -->
+- Ontology IRI base (the same in every environment):
+  <!-- domains:begin key=iri_base fmt="`{}`" -->
+  `https://morrow-glow.example`
+  <!-- domains:end -->
+
 ## Resources
 
 Measured on 2026-12-10 (linux/amd64, Docker Engine 29.9.3), 20 s after both services were healthy, with an empty store; Polaris on 2026-12-11 after start-up with one catalog. These numbers are input to the ADR-0004 stage 2 sizing; data and Dagster (W7) will add to them.
