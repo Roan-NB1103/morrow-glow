@@ -7,7 +7,7 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 | Milestone | Weeks | Delegation | State |
 |---|---|---|---|
 | M0 Public-ready baseline and skeleton | W1–2 | approved | **gate passed** (2026-12-11): every agent deliverable of W1–W2 merged (#4–#13, #15); human items still open below (staged CI workflows, D001 reservation, settings part A) |
-| M1 Local Iceberg lakehouse slice | W3–4 | approved by the founder in the agent session on 2026-12-11; recorded on `main` by #14 | **milestone gate** (2026-12-11): every W3–W4 deliverable has a PR. Merged: #16 Polaris service, #17 Iceberg writers (ADR-0006, Proposed), #19 catalog bootstrap and persistence smoke. Draft: #20 registry IDs (ADR-0007, Proposed), #21 integration CI (staged workflow), #22 DuckDB sandbox spike, #23 collector and inspection design (ADR-0008, Proposed; the implementation waits on that decision) |
+| M1 Local Iceberg lakehouse slice | W3–4 | approved by the founder in the agent session on 2026-12-11; recorded on `main` by #14 | **milestone gate** (2026-12-11): every W3–W4 deliverable has a PR. Merged: #16 Polaris service, #17 Iceberg writers (ADR-0006, Proposed), #19 catalog bootstrap and persistence smoke. Draft: #20 registry IDs (ADR-0007, Proposed), #21 integration CI (staged workflow), #22 DuckDB sandbox spike, #23 collector and inspection design (ADR-0008, Proposed; the implementation waits on that decision). Founder request outside the roadmap: #25 domain configuration (ADR-0009, Proposed) merged |
 | M2 ELT and medallion with Dagster | W5–7 | not approved | not started |
 | M3 Ontology and metric semantics | W8–9 | not approved | not started |
 | M4 API, UI and read-only MCP | W10–11 | not approved | not started |
@@ -16,11 +16,12 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 
 ## Waiting on the founder
 
-- [ ] Review and merge the open agent PRs (merging is always human). They are independent of each other: #20 registry IDs (ADR-0007), #21 integration CI, #22 DuckDB sandbox spike, #23 ADR-0008, and this status update. Done 2026-12-11: #4–#19.
-- [ ] Move the staged workflows into `.github/workflows/`: `rust.yml`, `license-watch.yml` and the updated `ci.yml` (replaces the current one) can be moved now; `integration.yml` after #21. After the `integration.yml` move, the agent updates `pinned_in` of the Docker Compose inventory entry.
+- [ ] Review and merge the open agent PRs (merging is always human). They are independent of each other: #20 registry IDs (ADR-0007), #21 integration CI, #22 DuckDB sandbox spike, #23 ADR-0008, and this status update. Done 2026-12-11: #4–#19, #25.
+- [ ] Move the staged workflows into `.github/workflows/`: `rust.yml`, `license-watch.yml` and the updated `ci.yml` (replaces the current one; it now also runs the domain configuration check of ADR-0009) can be moved now; `integration.yml` after #21. After the `integration.yml` move, the agent updates `pinned_in` of the Docker Compose inventory entry.
 - [ ] D003: accept, change or reject ADR-0006 (on `main`, Proposed). PyIceberg as reference writer, DuckDB as query engine and job-only writer. Validation item 4 (DuckDB sandbox) is measured in #22.
 - [ ] Accept, change or reject ADR-0007 (#20): registry IDs (UUIDv7) and canonical keys.
 - [ ] Accept, change or reject ADR-0008 (#23): Polaris collector and table inspection. It adds the first third-party Rust crates (`ureq`, `serde`, `serde_json`) with `cargo-deny`, and an `mg_collector` principal. The W4 collector and inspection implementation waits on this.
+- [ ] Accept, change or reject ADR-0009 (on `main`, Proposed): domains and published identifiers in `config/domains.toml`, propagated and checked by `tools/domains.py`.
 - [ ] Decide whether the read-only storage identity for the DuckDB query path (part of TM-E6, planned W10) moves forward. #22 shows that a session holding the RustFS root key can write objects under the catalog's prefix.
 - [ ] Decide how clients on the host reach the Polaris catalog: a loopback port on a network with outbound access (as RustFS), or clients only inside the internal network. ADR-0008 proposes the collector inside the network; the question stays open for DuckDB and development tools on the host.
 - [ ] Approve the next milestone (M2) after reviewing M1's PRs.
