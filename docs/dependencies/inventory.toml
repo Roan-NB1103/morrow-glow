@@ -26,14 +26,14 @@ license_checked = 2026-12-10
 license_source = "Image label license=Apache-2.0"
 watch = { method = "oci-label", ref = "rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c", label = "license" }
 redistribution = "reference-only"
-notes = "ADR-0002. Company-led; GA 2026-09. compose.yaml arrives with PR #7."
+notes = "ADR-0002. Company-led; GA 2026-09. Pinned in the Compose Playground since #7 (merged 2026-12-11) and in the W2 spike (#12)."
 
 [[component]]
 name = "PostgreSQL"
 concern = "Registry and state"
 tier = "Core"
 kind = "container-image"
-status = "proposed"
+status = "pinned"
 version = "18.7-alpine"
 pin = "sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58"
 pinned_in = ["deployments/compose/compose.yaml"]
@@ -42,21 +42,23 @@ license_checked = 2026-12-10
 license_source = "https://www.postgresql.org/about/licence/ (the official image carries no license label)"
 watch = { method = "manual", url = "https://www.postgresql.org/about/licence/" }
 redistribution = "reference-only"
-notes = "Docker official image (Alpine base); image layer licenses are audited with the SBOM in W14. Pinned in PR #7."
+notes = "Docker official image (Alpine base); image layer licenses are audited with the SBOM in W14. Pinned in the Compose Playground since #7 (merged 2026-12-11)."
 
 [[component]]
 name = "Apache Polaris"
 concern = "Catalog"
 tier = "Core"
 kind = "container-image"
-status = "candidate"
-version = "latest (checked 2026-12-10; pin in W3)"
+status = "proposed"
+version = "1.9.1"
+pin = "sha256:f2a9a03f4e6ef40045c629bbd0d83d404f638e5900759438f5f4b6711a93d61c"
+pinned_in = ["spikes/w2-iceberg-polaris-rustfs/compose.yaml"]
 license = "Apache-2.0"
 license_checked = 2026-12-10
-license_source = "Image label org.opencontainers.image.licenses=Apache-2.0 on apache/polaris:latest"
-watch = { method = "oci-label", ref = "apache/polaris:latest", label = "org.opencontainers.image.licenses" }
+license_source = "Image label org.opencontainers.image.licenses=Apache-2.0 on apache/polaris:1.9.1 (same digest as latest on 2026-12-10)"
+watch = { method = "oci-label", ref = "apache/polaris:1.9.1@sha256:f2a9a03f4e6ef40045c629bbd0d83d404f638e5900759438f5f4b6711a93d61c", label = "org.opencontainers.image.licenses" }
 redistribution = "reference-only"
-notes = "ASF top-level project. The image is built on Red Hat UBI (label com.redhat.license_terms: UBI EULA); referencing it is fine, redistributing a rebuilt image needs review. Version and digest chosen in W3 (D002, D003)."
+notes = "ASF top-level project. The image is built on Red Hat UBI (label com.redhat.license_terms: UBI EULA); referencing it is fine, redistributing a rebuilt image needs review. Pinned in the W2 spike (#12); the Playground pin follows in W3 (D002, D003)."
 
 [[component]]
 name = "PyIceberg"
@@ -70,7 +72,7 @@ license_checked = 2026-12-10
 license_source = "PyPI license_expression"
 watch = { method = "pypi", package = "pyiceberg" }
 redistribution = "not-distributed"
-notes = "One candidate Iceberg writer; the writer and catalog interaction are decided in W3 (D003). iceberg-rust (crate iceberg 0.11.0, Apache-2.0) is the Rust alternative."
+notes = "One candidate Iceberg writer, pinned with hashes in the W2 spike (#12); the writer and catalog interaction are decided in W3 (D003). iceberg-rust (crate iceberg 0.11.0, Apache-2.0) is the Rust alternative."
 
 [[component]]
 name = "dlt"
@@ -256,7 +258,7 @@ concern = "Secrets"
 tier = "Core"
 kind = "project"
 status = "project"
-version = "interim script in PR #7; CLI init planned (W2)"
+version = "interim script deployments/compose/scripts/init-secrets.sh (#7); CLI init planned"
 license = "Apache-2.0"
 license_checked = 2026-12-10
 license_source = "This repository's LICENSE"
@@ -328,7 +330,7 @@ name = "Rust toolchain"
 concern = "Tooling"
 tier = "Tooling"
 kind = "toolchain"
-status = "proposed"
+status = "pinned"
 version = "1.97.0"
 pin = "1.97.0"
 pinned_in = ["rust-toolchain.toml"]
@@ -337,7 +339,7 @@ license_checked = 2026-12-10
 license_source = "https://www.rust-lang.org/policies/licenses"
 watch = { method = "manual", url = "https://www.rust-lang.org/policies/licenses" }
 redistribution = "not-distributed"
-notes = "Pinned in PR #4."
+notes = "Pinned since #4 (merged 2026-12-11)."
 
 [[component]]
 name = "pre-commit"
