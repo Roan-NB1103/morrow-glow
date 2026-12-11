@@ -1,54 +1,67 @@
-# Playground Compose base: PostgreSQL and RustFS
+# Playground Compose stack: PostgreSQL, RustFS and Apache Polaris
 
-Status: **M0 / Week 2, first runtime piece.** This directory starts only the registry database (PostgreSQL) and the object store (RustFS) of the Playground profile. Nothing else of the platform runs yet. [`doctor`](../../apps/cli/README.md) checks a running stack (#11); the CLI `init`/`up` commands are planned, and Polaris and Iceberg follow in W3.
+Status: **M1 / Week 3.** This directory starts the registry database (PostgreSQL), the object store (RustFS) and the Iceberg REST catalog (Apache Polaris 1.9.1, catalog state in PostgreSQL) of the Playground profile. No Iceberg table is created yet, and nothing else of the platform runs: the catalog and table bootstrap and the Iceberg writer follow in W3, DuckDB in W4. [`doctor`](../../apps/cli/README.md) checks a running stack; the CLI `init`/`up` commands are planned.
 
-What "verified" means below: checked by [`scripts/smoke-test.sh`](scripts/smoke-test.sh) on Linux amd64 with Docker Engine 29.9.3 and Docker Compose v5.7.1 (2026-12-10; 42 checks re-run 2026-12-11). The arm64 images exist but are not tested yet.
+What "verified" means below: checked by [`scripts/smoke-test.sh`](scripts/smoke-test.sh) on Linux amd64 with Docker Engine 29.9.3 and Docker Compose v5.7.1 (2026-12-10; 62 checks with Polaris on 2026-12-11). The arm64 images exist but are not tested yet.
 
 ## Use
 
 Prerequisites: Docker Engine with the Compose plugin; `curl` for the smoke test.
 
 ```sh
-deployments/compose/scripts/init-secrets.sh          # once: random credentials, git-ignored
-deployments/compose/scripts/compose.sh up -d --wait  # start; returns when both services are healthy
+deployments/compose/scripts/init-secrets.sh          # random credentials, git-ignored; adds missing ones to an existing file
+deployments/compose/scripts/compose.sh up -d --wait  # start; returns when every service is healthy and both jobs have completed
 deployments/compose/scripts/health.sh                # one line per service; exit 0 only if all are healthy
 deployments/compose/scripts/compose.sh down          # stop; data volumes are kept
 deployments/compose/scripts/reset.sh                 # dry run: lists what a reset would delete
 deployments/compose/scripts/reset.sh --yes           # DELETE all data; credentials are kept
 deployments/compose/scripts/reset.sh --yes --secrets # also delete the credentials (run init-secrets.sh again)
-deployments/compose/scripts/smoke-test.sh            # acceptance test in a separate, throwaway project, about 50 s
+deployments/compose/scripts/smoke-test.sh            # acceptance test in a separate, throwaway project, about 90 s
 ```
 
 `compose.sh` is `docker compose` with this directory's `compose.yaml` and the generated secrets file; any `docker compose` subcommand works.
+
+**Upgrading an existing Playground:** run `init-secrets.sh` again before `up`. It keeps every value in `secrets/compose.env` and adds the two Polaris values; without them Compose refuses to start and names the missing variable. The data volumes are kept.
 
 | Service | Reach it at | Credentials |
 |---|---|---|
 | RustFS S3 API | `http://127.0.0.1:9000`, path-style addressing (`MG_RUSTFS_S3_PORT` changes the port) | `MG_RUSTFS_ACCESS_KEY` / `MG_RUSTFS_SECRET_KEY` in `secrets/compose.env` |
 | PostgreSQL | No published port. `scripts/compose.sh exec postgres psql -U postgres` (Unix socket, peer authentication); services on the internal network use TCP with the password | `MG_POSTGRES_PASSWORD` in `secrets/compose.env` |
+| Polaris Iceberg REST catalog and management API | No published port: `http://polaris:8181` from containers on the internal network (`/api/catalog`, `/api/management/v1`); health on `8182` (`/q/health`). A client on the host has no access yet: the W3 writer and the W4 DuckDB integration decide how clients reach it | Realm `POLARIS`, principal `root`, client secret `MG_POLARIS_ROOT_SECRET` in `secrets/compose.env` (OAuth client credentials at `/api/catalog/v1/oauth/tokens`) |
+
+Polaris starts after two one-shot jobs, which run on every `up` and then exit (`docker compose ps -a` lists them as `exited (0)`):
+
+| Job | What it does |
+|---|---|
+| `polaris-db-setup` | With the PostgreSQL superuser password: creates role `polaris` (no superuser, role, database or replication rights), database `polaris` (connect only for that role) and schema `polaris_schema` owned by it, and sets the role's password from `MG_POLARIS_DB_PASSWORD`. Idempotent. Script: [`polaris/db-setup.sh`](polaris/db-setup.sh) |
+| `polaris-bootstrap` | Apache Polaris admin tool: bootstraps realm `POLARIS` with principal `root` and the secret `MG_POLARIS_ROOT_SECRET`. A realm that exists is skipped, so the root secret is fixed at the first start |
+
+The Polaris containers read their credentials from the secret files through [`polaris/run.sh`](polaris/run.sh), which sets them for the Java process only: Polaris takes them from environment variables, and variables set in `compose.yaml` would be visible in `docker inspect`. The bootstrap credentials reach the admin tool through a pipe.
 
 ## Health and reset
 
 | Command | What it does | Verified |
 |---|---|---|
-| Container health checks | PostgreSQL: `pg_isready`. RustFS: `GET /health` on its S3 port. While a service starts, probes run every second for up to 60 s and failures do not count; afterwards every 5 s, and three failures in a row (about 25 s) mark it `unhealthy` | Smoke test: every service defines a health check; both services frozen with `SIGSTOP` are marked unhealthy within 60 s and healthy again after `SIGCONT` |
-| `scripts/health.sh [--wait SECONDS]` | Prints `SERVICE STATE HEALTH` for every service in `compose.yaml`; exit 0 only if all are running and healthy, 1 otherwise (missing, stopped, starting, unhealthy) | Smoke test: exit 0 when healthy, 1 with both services named when frozen, 1 when the services are missing, 0 after recovery with `--wait` |
-| `scripts/reset.sh` | Without `--yes`: lists the project's containers, volumes and networks and changes nothing. With `--yes`: `down --volumes --remove-orphans`, then checks that nothing labelled with the project is left. `--secrets` also deletes the secrets file. Only this Compose project is touched, and it works without the secrets file | Smoke test: the dry run keeps data; `--yes` removes containers and volumes, the restarted stack is empty and the kept PostgreSQL password still works; `--secrets` removes the file |
+| Container health checks | PostgreSQL: `pg_isready`. RustFS: `GET /health` on its S3 port. Polaris: `GET /q/health` on its management port. While a service starts, probes run every second (up to 60 s; Polaris 120 s) and failures do not count; afterwards every 5 s, and three failures in a row (about 25 s) mark it `unhealthy`. The one-shot jobs have no health check: they must exit with code 0 | Smoke test: every service except the jobs defines a health check; the three services frozen with `SIGSTOP` are marked unhealthy within 60 s and healthy again after `SIGCONT` |
+| `scripts/health.sh [--wait SECONDS]` | Prints `SERVICE STATE HEALTH` for every service in `compose.yaml`; a job (label `morrow-glow.role=job`) shows `exited completed` when it exited with code 0. Exit 0 only if every service is running and healthy and every job completed, 1 otherwise (missing, stopped, starting, unhealthy, a job failed or not finished) | Smoke test: exit 0 when healthy with both jobs `completed`, 1 with the three services named when frozen, 1 when the services are missing, 0 after recovery with `--wait` |
+| `scripts/reset.sh` | Without `--yes`: lists the project's containers, volumes and networks and changes nothing. With `--yes`: `down --volumes --remove-orphans`, then checks that nothing labelled with the project is left. `--secrets` also deletes the secrets file. Only this Compose project is touched, and it works without the secrets file. The Polaris catalog lives in the PostgreSQL volume and goes with it | Smoke test: the dry run keeps data; `--yes` removes containers and volumes, the restarted stack is empty (no object, no catalog) and the kept PostgreSQL password and Polaris root secret still work; `--secrets` removes the file |
+| Restart with data | `compose.sh down` then `up -d --wait`: containers are recreated, volumes kept | Smoke test: a Polaris catalog survives, the root secret still works, and the bootstrap job reports the realm as already bootstrapped |
 
 `compose.sh up -d --wait` already waits for the health checks; `health.sh` is for checking a running stack later.
 
 ## Resources
 
-Measured on 2026-12-10 (linux/amd64, Docker Engine 29.9.3), 20 s after both services were healthy, with an empty store. These numbers are input to the ADR-0004 stage 2 sizing; data, Polaris (W3) and Dagster (W7) will add to them.
+Measured on 2026-12-10 (linux/amd64, Docker Engine 29.9.3), 20 s after both services were healthy, with an empty store; Polaris on 2026-12-11 after start-up with one catalog. These numbers are input to the ADR-0004 stage 2 sizing; data and Dagster (W7) will add to them.
 
-| | PostgreSQL | RustFS |
-|---|---|---|
-| Memory (`docker stats`) | about 37 MiB | about 25 MiB (about 60 MiB after a 24 MiB upload in the W2 spike) |
-| CPU at idle | below 0.1 % | below 0.1 % |
-| Volume after first start | about 41 MB | about 7 kB |
-| Image size on disk | 449 MB | 502 MB |
-| Host ports | none | `127.0.0.1:9000` (S3; `MG_RUSTFS_S3_PORT`) |
+| | PostgreSQL | RustFS | Polaris |
+|---|---|---|---|
+| Memory (`docker stats`) | about 37 MiB (28 MiB on 2026-12-11) | about 25 MiB (about 60 MiB after a 24 MiB upload in the W2 spike) | about 290 MiB; limit 1 GiB (`mem_limit`), from which the JVM sizes its heap |
+| CPU at idle | below 0.1 % | below 0.1 % | not measured yet |
+| Volume after first start | about 41 MB | about 7 kB | none (state in PostgreSQL) |
+| Image size on disk | 449 MB | 502 MB | 1.17 GB; admin tool 852 MB |
+| Host ports | none | `127.0.0.1:9000` (S3; `MG_RUSTFS_S3_PORT`) | none |
 
-From `up -d --wait` to both services healthy: about 3 s with the images present. For comparison, Polaris 1.9.1 used about 320–340 MiB in the W2 compatibility spike.
+From `up -d --wait` to all services healthy and both jobs completed: about 3 s without Polaris, about 8–9 s with it, images present.
 
 Keep `secrets/compose.env` private: it is plain text on disk (directory `0700`, file `0600`) and git-ignored. Do not paste it, or `docker compose` debug output, into issues.
 
@@ -56,22 +69,29 @@ Keep `secrets/compose.env` private: it is plain text on disk (directory `0700`, 
 
 | Property | How | Verified |
 |---|---|---|
-| Images pinned | Multi-arch index digests (PostgreSQL 18.7 Alpine, RustFS 1.0.7) | Smoke test |
-| Nothing listens beyond loopback | Only RustFS's S3 port is published, on the literal `127.0.0.1`; PostgreSQL publishes nothing | Smoke test; also fails on a deliberately mutated `compose.yaml` |
-| No default credentials | Random credentials from `init-secrets.sh`, which stops without writing anything if no random value can be generated; RustFS rejects its well-known default and a wrong secret; PostgreSQL rejects a wrong or missing password over TCP, on loopback and on its network address | Smoke test; the last two checks also fail on deliberately mutated scripts and `compose.yaml` (2026-12-11) |
+| Images pinned | Multi-arch index digests (PostgreSQL 18.7 Alpine, RustFS 1.0.7, Apache Polaris 1.9.1 server and admin tool) | Smoke test |
+| Nothing listens beyond loopback | Only RustFS's S3 port is published, on the literal `127.0.0.1`; PostgreSQL and Polaris publish nothing | Smoke test; also fails on a deliberately mutated `compose.yaml` (Polaris port published, 2026-12-11) |
+| No default credentials | Random credentials from `init-secrets.sh`, which stops without writing anything if no random value can be generated; RustFS rejects its well-known default and a wrong secret; PostgreSQL rejects a wrong or missing password over TCP, on loopback and on its network address; Polaris's root principal is bootstrapped with the generated secret (at its defaults Polaris generates one and prints it), and a wrong secret is rejected | Smoke test; the PostgreSQL checks also fail on deliberately mutated scripts and `compose.yaml`; the Polaris checks fail when the server is left in memory (2026-12-11) |
 | Fail closed on missing secrets | No secrets file: `compose.sh` refuses. Unset variable: Compose refuses to start. Empty value: no secret file is mounted and RustFS refuses to start (`*_FILE` unreadable). Without the `*_FILE` variables RustFS would silently use its default credential (ADR-0002) | Smoke test |
-| Secrets stay out of metadata | Passed as Compose secrets, read through `*_FILE`; inside the container each file is `0400` and owned by the service user; values do not appear in `docker inspect` or `docker compose config` | Smoke test |
+| Secrets stay out of metadata and logs | Passed as Compose secrets, read through `*_FILE` or, for Polaris, by `polaris/run.sh`; inside the container each file is `0400` and owned by the service user; no value appears in `docker inspect`, `docker compose config` or any container's log, and Polaris prints no generated root credentials | Smoke test; also fails when the Polaris database password is set as a plain environment variable (2026-12-11) |
 | No update check | `RUSTFS_CHECK_UPDATE=false`: by default RustFS 1.0.7 looks up `version.rustfs.com` at start-up; with the switch off, no DNS query or connection was seen in 120 s idle plus S3 operations (packet capture, 2026-12-10) | Smoke test checks the setting; the capture is manual (telemetry inventory) |
 | Admin console off | `RUSTFS_CONSOLE_ENABLE=false` (the image enables the console by default) | Smoke test: port 9001 does not answer |
-| PostgreSQL isolated | Only on the `internal` network (`internal: true`: no outbound access, no published ports) | Smoke test |
-| Reduced privileges | Both containers drop all capabilities and set `no-new-privileges`; PostgreSQL runs as uid 70, RustFS as uid 10001 | Services start and pass health checks |
+| No cloud metadata lookups from Polaris | `OTEL_JAVA_DISABLED_RESOURCE_PROVIDERS` names the OpenTelemetry GCP resource detector, which looks up `metadata.google.internal` at start-up even though the OpenTelemetry SDK is off; only S3 storage is enabled (`["S3"]`), because the GCS and Azure credential chains look for a metadata server; `AWS_EC2_METADATA_DISABLED=true`. With these settings no DNS query or connection was seen in 90 s (packet capture, 2026-12-11) | Smoke test checks the detector setting and that a GCS catalog is refused; also fails when the setting is removed (2026-12-11); the capture is manual (telemetry inventory) |
+| Polaris catalog persisted | `relational-jdbc` in database `polaris`, schema `polaris_schema` (the image default is in memory, lost on restart) | Smoke test: tables in the schema; a catalog survives a restart |
+| PostgreSQL, Polaris and the jobs isolated | Only on the `internal` network (`internal: true`: no outbound access, no published ports) | Smoke test |
+| Reduced privileges | Every container drops all capabilities and sets `no-new-privileges`; PostgreSQL and `polaris-db-setup` run as uid 70, RustFS as uid 10001, Polaris and its admin tool as uid 10000. The `polaris` database role has no superuser, role, database or replication rights | Services start and pass health checks; smoke test checks the role |
 
 ## Known limitations
 
 - **RustFS has outbound network access.** A port can be published only from a non-internal network, so RustFS also joins the `published` network, which can reach the outside. With the update check off, no outbound traffic was observed (see "No update check"); the telemetry inventory (W2) records the measurement.
 - **The PostgreSQL password is set when its volume is first created.** Generating new secrets later breaks the login until `reset.sh --yes` (which deletes all data); `reset.sh --yes --secrets` does both in the right order. No rotation command exists yet.
 - **A reset cannot be undone.** There is no backup command yet; the dry run shows what would be deleted.
-- **Single superuser.** Per-service database roles (Polaris, Dagster) come with those services (W3, W7).
-- **No resource limits yet.** Idle measurements are under "Resources"; limits come once the full Playground has been measured.
-- `init-secrets.sh` and `compose.sh` are interim; the CLI's `init` and `up` (planned) will replace them. Names (`morrow-glow`, `MG_*`) are provisional under D001.
+- **Polaris uses RustFS's own credentials.** It needs S3 credentials to write table metadata; it gets the RustFS root access key, so it can read and write every bucket. A RustFS user limited to the warehouse bucket is planned (threat model TM-E6). Credential vending is off per catalog (`stsUnavailable`), and a catalog on GCS or Azure is refused.
+- **No client on the host can reach Polaris yet.** Clients run on the internal network for now; publishing the catalog port on loopback would put Polaris on a network with outbound access, like RustFS. The W3 writer and the W4 DuckDB integration decide.
+- **The Polaris root secret is fixed at the first start.** The bootstrap job skips an existing realm, so a new `MG_POLARIS_ROOT_SECRET` has no effect until `reset.sh --yes` (which deletes all data). `MG_POLARIS_DB_PASSWORD`, in contrast, is set on every start. No rotation command exists yet.
+- **Polaris signs tokens with a key pair generated at each start**, so tokens do not survive a Polaris restart; clients request a new one. Polaris also reports, at start-up, that requests without a realm header go to the default realm and that `GET /v1/config` is not authorization-gated: acceptable for one local realm, to be revisited with the catalog bootstrap (W3).
+- **No read-only root file system.** Compose copies secrets that come from environment variables into the container, which it refuses for a `read_only` service (Compose v5.7.1).
+- **Single superuser for the setup job.** `polaris-db-setup` uses the PostgreSQL superuser password to create the Polaris role; Polaris itself connects with its own role. Dagster's role comes with Dagster (W7).
+- **Resource limits only for Polaris.** The JVM would otherwise size its heap from the host's memory. Idle measurements are under "Resources"; limits for the other services come once the full Playground has been measured.
+- `init-secrets.sh` and `compose.sh` are interim; the CLI's `init` and `up` (planned) will replace them. Names (`morrow-glow`, `MG_*`, the label `morrow-glow.role`) are provisional under D001.
 - Secrets live in an environment file because Compose applies the owner and mode settings for secrets only to secrets that come from environment variables; secrets read from files are bind-mounted with host ownership and are unreadable for non-root services (checked with Compose v5.7.1).
