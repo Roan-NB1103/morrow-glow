@@ -1,6 +1,6 @@
 # 2026-12-11 — Catalog bootstrap and object-store persistence smoke (M1 / W3)
 
-- **PR:** draft, branch `claude/m1-catalog-bootstrap`, from `main` (independent of #17 and #18).
+- **PR:** [#19](https://github.com/Roan-NB1103/morrow-glow/pull/19) (draft), branch `claude/m1-catalog-bootstrap`, from `main` (independent of #17 and #18).
 - **Milestone:** M1, roadmap W3 deliverables "catalog namespace/table bootstrap" and "object store persistence smoke". M1 is approved (`docs/status.md` on `main`).
 
 ## Acceptance test
