@@ -1,5 +1,7 @@
-# Secrets come from environment variables that entry.sh sets from the Compose
-# secret files for the dbt process only. No secret is written here.
+# Template: entry.sh writes profiles.yml from it at start-up, in a directory
+# only the container user can read, with the @NAME@ placeholders replaced by
+# the Compose secret files. Secrets never pass through environment variables
+# or the command line (ADR-0006).
 mg_dbt_spike:
   target: playground
   outputs:
@@ -15,8 +17,8 @@ mg_dbt_spike:
       secrets:
         - type: s3
           name: rustfs
-          key_id: "{{ env_var('MG_RUSTFS_ACCESS_KEY') }}"
-          secret: "{{ env_var('MG_RUSTFS_SECRET_KEY') }}"
+          key_id: "@MG_RUSTFS_ACCESS_KEY@"
+          secret: "@MG_RUSTFS_SECRET_KEY@"
           endpoint: rustfs:9000
           url_style: path
           use_ssl: false
@@ -24,7 +26,7 @@ mg_dbt_spike:
           scope: s3://warehouse/playground/
         - type: iceberg
           name: polaris
-          client_id: "{{ env_var('MG_POLARIS_CLIENT_ID') }}"
-          client_secret: "{{ env_var('MG_POLARIS_CLIENT_SECRET') }}"
+          client_id: "@MG_POLARIS_CLIENT_ID@"
+          client_secret: "@MG_POLARIS_CLIENT_SECRET@"
           oauth2_server_uri: http://polaris:8181/api/catalog/v1/oauth/tokens
           oauth2_scope: PRINCIPAL_ROLE:ALL

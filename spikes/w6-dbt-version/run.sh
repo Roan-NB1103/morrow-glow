@@ -104,9 +104,9 @@ image=${SPIKE_IMAGE:-python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a
 docker run --rm --network none ${platform:+--platform "$platform"} --user 10012:10012 \
   -e HOME=/tmp -e PYTHONPATH=/opt/spike/site -e PYTHONDONTWRITEBYTECODE=1 \
   -e DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false -e DO_NOT_TRACK=1 \
-  -e MG_POLARIS_CLIENT_ID=unused -e MG_POLARIS_CLIENT_SECRET=unused -e MG_RUSTFS_ACCESS_KEY=unused -e MG_RUSTFS_SECRET_KEY=unused \
   -v "$SPIKE_SITE:/opt/spike/site:ro" -v "$dir/project:/opt/spike/project:ro" \
   --entrypoint sh "$image" -c 'cp -R /opt/spike/project /tmp/p && cd /tmp/p &&
+    sed "s/@MG_[A-Z_]*@/unused/" profiles.yml.in >profiles.yml &&
     exec python3 -s -c "import sys; sys.argv[0] = \"dbt\"; from dbt.cli.main import cli; cli()" debug' \
   >"$work/no-driver.out" 2>&1 || true
 # shellcheck disable=SC2016 # backquotes are literal text in dbt's message
