@@ -1,7 +1,7 @@
 # W6: dbt version check (dbt-oss v2 with DuckDB's own driver)
 
 - Date: 2026-12-12
-- PR: draft, branch `claude/m2-dbt-version-check` (link added when the PR is opened)
+- PR: [#39](https://github.com/Roan-NB1103/morrow-glow/pull/39) (draft), branch `claude/m2-dbt-version-check`, independent of other open PRs
 - Milestone: M2 (approved), roadmap W6, first deliverable
 - Decision record: [ADR-0013](../adr/0013-dbt-v2-with-duckdb-driver.md) (Proposed)
 
