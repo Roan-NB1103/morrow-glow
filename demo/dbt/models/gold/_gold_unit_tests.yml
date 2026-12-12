@@ -1,0 +1,182 @@
+version: 2
+
+# Deterministic fixtures for the SCD2 dimension and the store-time-zone dates
+# (README.md, "Gold", "Edge cases"). dbt unit tests: hand-written input rows
+# replace the models' refs, and the model's whole result must equal the
+# expected rows, every column. All values are synthetic; customer IDs C9xxxxx
+# and order IDs U9xxxxxx are not in the generator's data.
+#
+# Inputs and expected rows are written as SQL (format: sql), not as YAML
+# rows: dbt-oss 2.0.15 reads a timestamptz column of these Iceberg tables as
+# a struct and refuses it in YAML fixtures ("Only primitive types ... are
+# supported for unit_testing"; README.md, "Known limitations"). With SQL
+# fixtures dbt compares every column of the model, so each expected row is
+# complete.
+#
+# Each test sets is_incremental to false. The Gold models do not use it (they
+# are recomputed in full), but without the override dbt-oss 2.0.15 looks up
+# the model's existing table first and fails the first build on an empty lake.
+#
+# dbt-oss 2.0.15 does not compare timestamptz columns (measured: a wrong
+# valid_to still passes; the other timestamptz columns are most likely alike,
+# not measured one by one). They are covered by the SQL tests in data-tests/
+# and by tests/check_gold.py, which compares every column.
+
+unit_tests:
+  - name: scd2_versions_from_unordered_history
+    description: >-
+      Versions arrive in any order and a customer can change twice on one day:
+      they are numbered by updated_at, each window ends where the next one
+      starts, and only the latest version is current. A customer with a
+      single version has one current version with no end.
+    model: dim_customer_scd2
+    overrides:
+      macros:
+        is_incremental: false
+    given:
+      - input: ref('customer_versions')
+        format: sql
+        rows: |
+          -- Out of order on purpose: the latest version of C900001 first.
+          select * from (values
+              ('C900001@2026-03-05T17:30:00Z', 'C900001', 'gold', 'Tovaria', date '2026-03-01', timestamptz '2026-03-01 08:00:00+00', timestamptz '2026-03-05 17:30:00+00'),
+              ('C900001@2026-03-01T08:00:00Z', 'C900001', 'standard', 'Tovaria', date '2026-03-01', timestamptz '2026-03-01 08:00:00+00', timestamptz '2026-03-01 08:00:00+00'),
+              ('C900001@2026-03-05T09:00:00Z', 'C900001', 'plus', 'Tovaria', date '2026-03-01', timestamptz '2026-03-01 08:00:00+00', timestamptz '2026-03-05 09:00:00+00'),
+              ('C900002@2026-02-10T12:00:00Z', 'C900002', 'standard', 'Melbrook', date '2026-02-10', timestamptz '2026-02-10 12:00:00+00', timestamptz '2026-02-10 12:00:00+00')
+          ) as v(customer_version_id, customer_id, segment, city, signup_date, created_at, updated_at)
+    expect:
+      format: sql
+      rows: |
+        select * from (values
+            ('C900001@2026-03-01T08:00:00Z', 'C900001', 1::bigint, 'standard', 'Tovaria', date '2026-03-01', timestamptz '2026-03-01 08:00:00+00', timestamptz '2026-03-05 09:00:00+00', false),
+            ('C900001@2026-03-05T09:00:00Z', 'C900001', 2::bigint, 'plus', 'Tovaria', date '2026-03-01', timestamptz '2026-03-05 09:00:00+00', timestamptz '2026-03-05 17:30:00+00', false),
+            ('C900001@2026-03-05T17:30:00Z', 'C900001', 3::bigint, 'gold', 'Tovaria', date '2026-03-01', timestamptz '2026-03-05 17:30:00+00', null::timestamptz, true),
+            ('C900002@2026-02-10T12:00:00Z', 'C900002', 1::bigint, 'standard', 'Melbrook', date '2026-02-10', timestamptz '2026-02-10 12:00:00+00', null::timestamptz, true)
+        ) as v(customer_version_id, customer_id, version_number, segment, city, signup_date, valid_from, valid_to, is_current)
+
+  - name: scd2_order_resolves_version_valid_at_order_time
+    description: >-
+      An order line gets the customer version whose window contains the
+      order's time: the window includes its start and excludes its end, so an
+      order placed at the exact time of a change gets the new version, one
+      placed a second earlier the old one. An order placed before the
+      customer's first version gets none (the not_null test reports that in
+      real data).
+    model: fct_order_items
+    overrides:
+      macros:
+        is_incremental: false
+    given:
+      - input: ref('dim_customer_scd2')
+        format: sql
+        rows: |
+          select * from (values
+              ('C900001@2026-03-01T08:00:00Z', 'C900001', timestamptz '2026-03-01 08:00:00+00', timestamptz '2026-03-05 09:00:00+00'),
+              ('C900001@2026-03-05T09:00:00Z', 'C900001', timestamptz '2026-03-05 09:00:00+00', timestamptz '2026-03-05 17:30:00+00'),
+              ('C900001@2026-03-05T17:30:00Z', 'C900001', timestamptz '2026-03-05 17:30:00+00', null::timestamptz)
+          ) as v(customer_version_id, customer_id, valid_from, valid_to)
+      - input: ref('stores')
+        format: sql
+        rows: select 'S01' as store_id, 'UTC' as timezone
+      - input: ref('orders')
+        format: sql
+        rows: |
+          select *, ordered_at as updated_at, 'USD' as currency from (values
+              ('U9000001', 'C900001', 'S01', timestamptz '2026-03-05 08:59:59+00', 'delivered'),
+              ('U9000002', 'C900001', 'S01', timestamptz '2026-03-05 09:00:00+00', 'delivered'),
+              ('U9000003', 'C900001', 'S01', timestamptz '2026-03-05 17:29:59+00', 'shipped'),
+              ('U9000004', 'C900001', 'S01', timestamptz '2026-03-06 00:00:00+00', 'placed'),
+              ('U9000005', 'C900001', 'S01', timestamptz '2026-02-28 23:00:00+00', 'cancelled')
+          ) as v(order_id, customer_id, store_id, ordered_at, status)
+      - input: ref('order_items')
+        format: sql
+        rows: |
+          select order_id || '-1' as order_item_id, order_id, 1::bigint as line_number, 'P0001' as product_id,
+              1::bigint as quantity, 10.00::decimal(18, 2) as unit_price, 10.00::decimal(18, 2) as line_amount
+          from (values ('U9000001'), ('U9000002'), ('U9000003'), ('U9000004'), ('U9000005')) as v(order_id)
+      - input: ref('returns')
+        format: sql
+        rows: |
+          select null::varchar as order_item_id, null::bigint as quantity, null::decimal(18, 2) as refund_amount
+          where false
+    expect:
+      format: sql
+      rows: |
+        select
+            order_id || '-1' as order_item_id, order_id, 1::bigint as line_number, 'P0001' as product_id,
+            'C900001' as customer_id, customer_version_id, 'S01' as store_id, ordered_at,
+            cast(ordered_at as date) as order_date_local, order_status,
+            1::bigint as quantity, 10.00::decimal(18, 2) as unit_price, 10.00::decimal(18, 2) as line_amount,
+            0::bigint as returned_quantity, 0.00::decimal(18, 2) as refund_amount, 'USD' as currency,
+            ordered_at as order_updated_at
+        from (values
+            ('U9000001', timestamptz '2026-03-05 08:59:59+00', 'delivered', 'C900001@2026-03-01T08:00:00Z'),
+            ('U9000002', timestamptz '2026-03-05 09:00:00+00', 'delivered', 'C900001@2026-03-05T09:00:00Z'),
+            ('U9000003', timestamptz '2026-03-05 17:29:59+00', 'shipped', 'C900001@2026-03-05T09:00:00Z'),
+            ('U9000004', timestamptz '2026-03-06 00:00:00+00', 'placed', 'C900001@2026-03-05T17:30:00Z'),
+            ('U9000005', timestamptz '2026-02-28 23:00:00+00', 'cancelled', null::varchar)
+        ) as v(order_id, ordered_at, order_status, customer_version_id)
+
+  - name: local_order_date_follows_store_time_zone_and_dst
+    description: >-
+      order_date_local is the date in the store's time zone. Tokyo is nine
+      hours ahead, so an order at 15:30 UTC falls on the next day. London
+      follows British Summer Time in 2026 (from 01:00 UTC on 29 March to
+      01:00 UTC on 25 October), so 23:30 UTC is the next day in summer and the
+      same day in winter. The online store counts in UTC.
+    model: fct_order_items
+    overrides:
+      macros:
+        is_incremental: false
+    given:
+      - input: ref('dim_customer_scd2')
+        format: sql
+        rows: |
+          select 'C900003@2020-01-01T00:00:00Z' as customer_version_id, 'C900003' as customer_id,
+              timestamptz '2020-01-01 00:00:00+00' as valid_from, null::timestamptz as valid_to
+      - input: ref('stores')
+        format: sql
+        rows: |
+          select * from (values ('S01', 'UTC'), ('S02', 'Asia/Tokyo'), ('S03', 'Europe/London')) as v(store_id, timezone)
+      - input: ref('orders')
+        format: sql
+        rows: |
+          select *, 'C900003' as customer_id, 'delivered' as status, 'USD' as currency, ordered_at as updated_at from (values
+              ('U9000011', 'S02', timestamptz '2026-03-28 14:59:59+00'),
+              ('U9000012', 'S02', timestamptz '2026-03-28 15:30:00+00'),
+              ('U9000013', 'S03', timestamptz '2026-03-28 23:30:00+00'),
+              ('U9000014', 'S03', timestamptz '2026-03-29 23:30:00+00'),
+              ('U9000015', 'S03', timestamptz '2026-10-24 23:30:00+00'),
+              ('U9000016', 'S03', timestamptz '2026-10-25 23:30:00+00'),
+              ('U9000017', 'S01', timestamptz '2026-03-28 23:59:59+00')
+          ) as v(order_id, store_id, ordered_at)
+      - input: ref('order_items')
+        format: sql
+        rows: |
+          select order_id || '-1' as order_item_id, order_id, 1::bigint as line_number, 'P0001' as product_id,
+              1::bigint as quantity, 10.00::decimal(18, 2) as unit_price, 10.00::decimal(18, 2) as line_amount
+          from (values ('U9000011'), ('U9000012'), ('U9000013'), ('U9000014'), ('U9000015'), ('U9000016'), ('U9000017')) as v(order_id)
+      - input: ref('returns')
+        format: sql
+        rows: |
+          select null::varchar as order_item_id, null::bigint as quantity, null::decimal(18, 2) as refund_amount
+          where false
+    expect:
+      format: sql
+      rows: |
+        select
+            order_id || '-1' as order_item_id, order_id, 1::bigint as line_number, 'P0001' as product_id,
+            'C900003' as customer_id, 'C900003@2020-01-01T00:00:00Z' as customer_version_id, store_id, ordered_at,
+            order_date_local, 'delivered' as order_status,
+            1::bigint as quantity, 10.00::decimal(18, 2) as unit_price, 10.00::decimal(18, 2) as line_amount,
+            0::bigint as returned_quantity, 0.00::decimal(18, 2) as refund_amount, 'USD' as currency,
+            ordered_at as order_updated_at
+        from (values
+            ('U9000011', 'S02', timestamptz '2026-03-28 14:59:59+00', date '2026-03-28'),
+            ('U9000012', 'S02', timestamptz '2026-03-28 15:30:00+00', date '2026-03-29'),
+            ('U9000013', 'S03', timestamptz '2026-03-28 23:30:00+00', date '2026-03-28'),
+            ('U9000014', 'S03', timestamptz '2026-03-29 23:30:00+00', date '2026-03-30'),
+            ('U9000015', 'S03', timestamptz '2026-10-24 23:30:00+00', date '2026-10-25'),
+            ('U9000016', 'S03', timestamptz '2026-10-25 23:30:00+00', date '2026-10-25'),
+            ('U9000017', 'S01', timestamptz '2026-03-28 23:59:59+00', date '2026-03-28')
+        ) as v(order_id, store_id, ordered_at, order_date_local)
