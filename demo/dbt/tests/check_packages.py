@@ -1,11 +1,12 @@
 """Check that the dbt project fetches no package: only vendored local packages.
 
 dbt-oss 2.0.15 installs the packages listed in packages.yml by itself before
-`parse`, `build` and the other commands, not only on `dbt deps`: a package from
-dbt's package hub, git or a tarball is downloaded at run time (measured
-2026-12-12, README.md "Packages"). So the project may list only local packages
-that are vendored under vendor/ (copied into the repository with their license,
-recorded in the dependency inventory), which dbt installs without network.
+other commands, not only on `dbt deps` (measured with `parse`, `compile` and
+`build` on 2026-12-12, README.md "Packages"): a package from dbt's package
+hub is downloaded at run time, and git and tarball packages name a URL. So the
+project may list only local packages that are vendored under vendor/ (copied
+into the repository with their license, recorded in the dependency
+inventory), which dbt installs without network.
 
   check_packages.py check [--project DIR]
       Check the project (default: demo/dbt). Prints TAP-style lines; exits 1 if
