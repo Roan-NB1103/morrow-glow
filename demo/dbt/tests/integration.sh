@@ -117,6 +117,8 @@ reader() { dc run --rm --no-deps dbt-reader "$@"; }
 # succeeded FILE: dbt's summary line says every node succeeded.
 succeeded() { grep -qE '^Summary: ([0-9]+) total \| \1 success$' "$1"; }
 summary() { grep -E '^Summary:' "$1" | tail -1; }
+# same_rows A B: two dumps hold the same JSON result (dbt's log lines around it carry timings).
+same_rows() { grep -q '^\[' "$1" && [ "$(grep '^\[' "$1")" = "$(grep '^\[' "$2")" ]; }
 # check_silver NAME ARGS...: dump Silver as mg_reader and compare (tests/check_silver.py).
 check_silver() {
   name=$1
@@ -204,7 +206,7 @@ check_silver all-days --truth --types "$work/types.out"
 #    (the models are incremental only), so no table is replaced or left behind.
 writer build >"$work/build-4.out" 2>&1
 reader show --output json --limit 1000000 --inline "$(python3 "$dir/tests/check_silver.py" dump-sql)" >"$work/repeat.dump" 2>&1
-if succeeded "$work/build-4.out" && cmp -s "$work/all-days.dump" "$work/repeat.dump"; then
+if succeeded "$work/build-4.out" && same_rows "$work/all-days.dump" "$work/repeat.dump"; then
   ok "a build with no new Bronze rows leaves every Silver row as it was"
 else
   not_ok "a build with no new Bronze rows leaves every Silver row as it was"
@@ -214,7 +216,7 @@ writer build --full-refresh >"$work/build-5.out" 2>&1
 reader show --output json --limit 1000 --inline "select table_name from information_schema.tables where table_catalog = 'lake' and table_schema = 'silver' order by 1" >"$work/tables.out" 2>&1
 reader show --output json --limit 1000000 --inline "$(python3 "$dir/tests/check_silver.py" dump-sql)" >"$work/full-refresh.dump" 2>&1
 tables=$(grep '^\[' "$work/tables.out")
-if succeeded "$work/build-5.out" && cmp -s "$work/all-days.dump" "$work/full-refresh.dump" &&
+if succeeded "$work/build-5.out" && same_rows "$work/all-days.dump" "$work/full-refresh.dump" &&
   [ "$tables" = '[{"table_name":"customers"},{"table_name":"order_items"},{"table_name":"orders"},{"table_name":"payments"},{"table_name":"products"},{"table_name":"returns"},{"table_name":"stores"}]' ]; then
   ok "--full-refresh is ignored: same rows, no temporary table left in the namespace"
 else
