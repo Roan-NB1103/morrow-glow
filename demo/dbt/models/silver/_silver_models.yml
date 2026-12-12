@@ -1,0 +1,137 @@
+version: 2
+
+# Silver: typed, deduplicated, one row per key in its latest version
+# (README.md, "Silver"). Every table keeps the provenance of its row:
+# _mg_batch_date, _mg_source_file, _mg_source_line and dlt's _dlt_load_id.
+
+models:
+  - name: stores
+    description: One row per store. S01 is the online store; physical stores have an IANA time zone.
+    columns:
+      - name: store_id
+        data_tests: [unique, not_null]
+      - name: store_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [online, physical]
+      - name: timezone
+        data_tests: [not_null]
+
+  - name: products
+    description: One row per product with its current list price.
+    columns:
+      - name: product_id
+        data_tests: [unique, not_null]
+      - name: category
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [home, kitchen, outdoor, stationery]
+      - name: unit_price
+        data_tests: [not_null]
+
+  - name: customers
+    description: One row per customer in the latest version (segment and city change over time).
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
+      - name: segment
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [standard, plus, gold]
+
+  - name: orders
+    description: One row per order with its latest status. ordered_at is UTC.
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+      - name: status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [placed, shipped, delivered, cancelled]
+      - name: customer_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('customers')
+                field: customer_id
+      - name: store_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stores')
+                field: store_id
+      - name: ordered_at
+        data_tests: [not_null]
+      - name: order_total
+        data_tests: [not_null]
+
+  - name: order_items
+    description: One row per order line, with the unit price at order time.
+    columns:
+      - name: order_item_id
+        data_tests: [unique, not_null]
+      - name: order_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('orders')
+                field: order_id
+      - name: product_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('products')
+                field: product_id
+
+  - name: payments
+    description: One row per payment event (payment at checkout, refund after a cancellation or a return).
+    columns:
+      - name: payment_id
+        data_tests: [unique, not_null]
+      - name: payment_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [payment, refund]
+      - name: method
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [card, wallet, gift_card]
+      - name: order_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('orders')
+                field: order_id
+
+  - name: returns
+    description: One row per returned order line.
+    columns:
+      - name: return_id
+        data_tests: [unique, not_null]
+      - name: reason
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [damaged, wrong_size, not_as_described, changed_mind]
+      - name: order_item_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('order_items')
+                field: order_item_id

@@ -1,0 +1,216 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: >
+      Bronze tables written by the dlt ingestion (demo/ingestion/): one row per
+      landing line, source columns kept as JSON strings and integers, plus
+      provenance columns. A table appears with the first batch that has rows
+      for it (no returns in the first days, for example). Synthetic data (D005).
+    database: lake
+    schema: bronze
+    tables:
+      - name: raw_stores
+        columns:
+          - name: store_id
+            data_type: varchar
+          - name: store_name
+            data_type: varchar
+          - name: store_type
+            data_type: varchar
+          - name: timezone
+            data_type: varchar
+          - name: opened_on
+            data_type: varchar
+          - name: updated_at
+            data_type: varchar
+          - name: _mg_batch_date
+            data_type: varchar
+          - name: _mg_source_file
+            data_type: varchar
+          - name: _mg_source_line
+            data_type: bigint
+          - name: _mg_source_sha256
+            data_type: varchar
+          - name: _dlt_load_id
+            data_type: varchar
+          - name: _dlt_id
+            data_type: varchar
+      - name: raw_products
+        columns:
+          - name: product_id
+            data_type: varchar
+          - name: product_name
+            data_type: varchar
+          - name: category
+            data_type: varchar
+          - name: unit_price
+            data_type: varchar
+          - name: currency
+            data_type: varchar
+          - name: updated_at
+            data_type: varchar
+          - name: _mg_batch_date
+            data_type: varchar
+          - name: _mg_source_file
+            data_type: varchar
+          - name: _mg_source_line
+            data_type: bigint
+          - name: _mg_source_sha256
+            data_type: varchar
+          - name: _dlt_load_id
+            data_type: varchar
+          - name: _dlt_id
+            data_type: varchar
+      - name: raw_customers
+        columns:
+          - name: customer_id
+            data_type: varchar
+          - name: first_name
+            data_type: varchar
+          - name: last_name
+            data_type: varchar
+          - name: email
+            data_type: varchar
+          - name: segment
+            data_type: varchar
+          - name: city
+            data_type: varchar
+          - name: signup_date
+            data_type: varchar
+          - name: created_at
+            data_type: varchar
+          - name: updated_at
+            data_type: varchar
+          - name: _mg_batch_date
+            data_type: varchar
+          - name: _mg_source_file
+            data_type: varchar
+          - name: _mg_source_line
+            data_type: bigint
+          - name: _mg_source_sha256
+            data_type: varchar
+          - name: _dlt_load_id
+            data_type: varchar
+          - name: _dlt_id
+            data_type: varchar
+      - name: raw_orders
+        columns:
+          - name: order_id
+            data_type: varchar
+          - name: customer_id
+            data_type: varchar
+          - name: store_id
+            data_type: varchar
+          - name: ordered_at
+            data_type: varchar
+          - name: status
+            data_type: varchar
+          - name: order_total
+            data_type: varchar
+          - name: currency
+            data_type: varchar
+          - name: updated_at
+            data_type: varchar
+          - name: _mg_batch_date
+            data_type: varchar
+          - name: _mg_source_file
+            data_type: varchar
+          - name: _mg_source_line
+            data_type: bigint
+          - name: _mg_source_sha256
+            data_type: varchar
+          - name: _dlt_load_id
+            data_type: varchar
+          - name: _dlt_id
+            data_type: varchar
+      - name: raw_order_items
+        columns:
+          - name: order_item_id
+            data_type: varchar
+          - name: order_id
+            data_type: varchar
+          - name: line_number
+            data_type: bigint
+          - name: product_id
+            data_type: varchar
+          - name: quantity
+            data_type: bigint
+          - name: unit_price
+            data_type: varchar
+          - name: line_amount
+            data_type: varchar
+          - name: updated_at
+            data_type: varchar
+          - name: _mg_batch_date
+            data_type: varchar
+          - name: _mg_source_file
+            data_type: varchar
+          - name: _mg_source_line
+            data_type: bigint
+          - name: _mg_source_sha256
+            data_type: varchar
+          - name: _dlt_load_id
+            data_type: varchar
+          - name: _dlt_id
+            data_type: varchar
+      - name: raw_payments
+        columns:
+          - name: payment_id
+            data_type: varchar
+          - name: order_id
+            data_type: varchar
+          - name: payment_type
+            data_type: varchar
+          - name: method
+            data_type: varchar
+          - name: amount
+            data_type: varchar
+          - name: currency
+            data_type: varchar
+          - name: paid_at
+            data_type: varchar
+          - name: updated_at
+            data_type: varchar
+          - name: _mg_batch_date
+            data_type: varchar
+          - name: _mg_source_file
+            data_type: varchar
+          - name: _mg_source_line
+            data_type: bigint
+          - name: _mg_source_sha256
+            data_type: varchar
+          - name: _dlt_load_id
+            data_type: varchar
+          - name: _dlt_id
+            data_type: varchar
+      - name: raw_returns
+        columns:
+          - name: return_id
+            data_type: varchar
+          - name: order_item_id
+            data_type: varchar
+          - name: order_id
+            data_type: varchar
+          - name: quantity
+            data_type: bigint
+          - name: reason
+            data_type: varchar
+          - name: refund_amount
+            data_type: varchar
+          - name: returned_at
+            data_type: varchar
+          - name: updated_at
+            data_type: varchar
+          - name: _mg_batch_date
+            data_type: varchar
+          - name: _mg_source_file
+            data_type: varchar
+          - name: _mg_source_line
+            data_type: bigint
+          - name: _mg_source_sha256
+            data_type: varchar
+          - name: _dlt_load_id
+            data_type: varchar
+          - name: _dlt_id
+            data_type: varchar

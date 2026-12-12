@@ -1,0 +1,37 @@
+# Template: scripts/entry.sh writes profiles.yml from it when the container
+# starts, in a directory only the container user can read, with the @NAME@
+# placeholders replaced by the Compose secret files. Secrets never pass through
+# environment variables or the command line (ADR-0006).
+mg_retail:
+  target: playground
+  outputs:
+    playground:
+      type: duckdb
+      path: ":memory:"
+      threads: 1
+      # Installed from the checked files mounted at DuckDB's default extension
+      # directory; nothing is downloaded (ADR-0013).
+      extensions: [httpfs, avro, iceberg]
+      settings:
+        autoinstall_known_extensions: false
+        autoload_known_extensions: false
+        allow_community_extensions: false
+        # Timestamps are compared and shown in UTC; local dates use the store's
+        # IANA time zone explicitly.
+        TimeZone: UTC
+      secrets:
+        - type: s3
+          name: rustfs
+          key_id: "@MG_RUSTFS_ACCESS_KEY@"
+          secret: "@MG_RUSTFS_SECRET_KEY@"
+          endpoint: rustfs:9000
+          url_style: path
+          use_ssl: false
+          region: us-east-1
+          scope: s3://warehouse/playground/
+        - type: iceberg
+          name: polaris
+          client_id: "@MG_POLARIS_CLIENT_ID@"
+          client_secret: "@MG_POLARIS_CLIENT_SECRET@"
+          oauth2_server_uri: http://polaris:8181/api/catalog/v1/oauth/tokens
+          oauth2_scope: PRINCIPAL_ROLE:ALL
