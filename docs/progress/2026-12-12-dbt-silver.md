@@ -1,7 +1,7 @@
 # W6: dbt Silver models
 
 - Date: 2026-12-12
-- PR: PR_LINK (draft), branch `claude/m2-dbt-silver`. Built on the dbt runtime of [#39](https://github.com/Roan-NB1103/morrow-glow/pull/39) (dbt version check), which is now in `main`; independent of other open PRs
+- PR: [#40](https://github.com/Roan-NB1103/morrow-glow/pull/40) (draft), branch `claude/m2-dbt-silver`. Built on the dbt runtime of [#39](https://github.com/Roan-NB1103/morrow-glow/pull/39) (dbt version check), which is now in `main`; independent of other open PRs
 - Milestone: M2 (approved), roadmap W6, second deliverable ("dbt Silver models")
 - Decision records: [ADR-0013](../adr/0013-dbt-v2-with-duckdb-driver.md) (Proposed; points 4 and 6 extended by this PR), ADR-0012 layout (`demo/dbt/`)
 
