@@ -6,31 +6,38 @@ version: "0.1.0"
 profile: mg_retail
 model-paths: ["models"]
 macro-paths: ["macros"]
+# Singular data tests (SQL). tests/ holds the end-to-end test scripts.
+test-paths: ["data-tests"]
 flags:
   use_catalogs_v2: true
 models:
   mg_retail:
+    # Shared by Silver and Gold. Iceberg tables in the catalog "lake"
+    # (catalogs.yml).
+    +catalog_name: lake
+    # Incremental merge: mg_writer has no drop privilege, so a model that
+    # replaces its table cannot be rebuilt (ADR-0013, decision 2).
+    +materialized: incremental
+    +incremental_strategy: merge
+    # `dbt build --full-refresh` would replace the table: Polaris refuses the
+    # rename (and the drop), and the temporary table it leaves behind blocks
+    # later runs of the model until an administrator drops it. So the flag is
+    # ignored for these models (README.md, "Rebuilding a table").
+    +full_refresh: false
+    # Every column is declared with its type in the models' YAML files.
+    # dbt-oss 2.0.15 creates an Iceberg table with the declared types only when
+    # the contract is enforced (README.md, "Known limitations").
+    +contract:
+      enforced: true
+    # dbt requires `fail` or `append_new_columns` with enforced contracts.
+    # `fail` stops every incremental run: dbt-oss 2.0.15 reads the new rows'
+    # types through the same wrong mapping and reports type changes that did
+    # not happen. `append_new_columns` adds a newly declared column and
+    # leaves existing types alone (README.md, "Known limitations").
+    +on_schema_change: append_new_columns
     silver:
-      # Iceberg namespace "silver" in the catalog "lake" (catalogs.yml).
+      # Iceberg namespace "silver" (README.md, "Silver").
       +schema: silver
-      +catalog_name: lake
-      # Incremental merge: mg_writer has no drop privilege, so a model that
-      # replaces its table cannot be rebuilt (ADR-0013, decision 2).
-      +materialized: incremental
-      +incremental_strategy: merge
-      # `dbt build --full-refresh` would replace the table: Polaris refuses the
-      # rename (and the drop), and the temporary table it leaves behind blocks
-      # later runs of the model until an administrator drops it. So the flag is
-      # ignored for these models (README.md, "Rebuilding a table").
-      +full_refresh: false
-      # Every column is declared with its type in _silver_models.yml. dbt-oss
-      # 2.0.15 creates an Iceberg table with the declared types only when the
-      # contract is enforced (README.md, "Known limitations").
-      +contract:
-        enforced: true
-      # dbt requires `fail` or `append_new_columns` with enforced contracts.
-      # `fail` stops every incremental run: dbt-oss 2.0.15 reads the new rows'
-      # types through the same wrong mapping and reports type changes that did
-      # not happen. `append_new_columns` adds a newly declared column and
-      # leaves existing types alone (README.md, "Known limitations").
-      +on_schema_change: append_new_columns
+    gold:
+      # Iceberg namespace "gold" (README.md, "Gold").
+      +schema: gold

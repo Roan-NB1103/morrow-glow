@@ -1,17 +1,21 @@
 #!/bin/sh
-# End-to-end test of the Silver models (README.md, "Tests"): a throwaway
-# Playground stack, the small generator configuration's batches loaded into
-# Bronze by the dlt ingestion, and dbt building Silver as mg_writer:
+# End-to-end test of the Silver and Gold models (README.md, "Tests"): a
+# throwaway Playground stack, the small generator configuration's batches
+# loaded into Bronze by the dlt ingestion, and dbt building Silver and Gold as
+# mg_writer:
 #
-#   1. days 1 to 5 arrive and are loaded; dbt builds Silver (the returns table
-#      is created empty: no batch has returns yet);
+#   1. days 1 to 5 arrive and are loaded; dbt builds Silver and Gold (the
+#      returns table is created empty: no batch has returns yet);
 #   2. day 7 is loaded before day 6 (out of order); dbt runs;
 #   3. days 6, 8 and 9 are loaded; dbt builds again; a further build changes
 #      nothing, and --full-refresh is ignored instead of leaving a table behind.
 #
-# After each step Silver is read as mg_reader and compared with the latest
-# version per key computed from the landing files (tests/check_silver.py), and,
-# when every batch up to the latest is loaded, with the generator's ground truth.
+# After each step Silver and Gold are read as mg_reader and compared with what
+# the landing files say they must hold, computed independently of the models:
+# the latest version per key (tests/check_silver.py); every customer version,
+# the SCD2 windows, local dates in the store's time zone and the facts
+# (tests/check_gold.py); and, when every batch up to the latest is loaded, the
+# generator's ground truth and fixtures.
 #
 # Needs on the host: docker with compose, python3 3.11+, uv (or pip), curl,
 # gzip and sha256sum. With root, tcpdump and nsenter it also captures the dbt
@@ -26,7 +30,7 @@ dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 repo=$(CDPATH='' cd -- "$dir/../.." && pwd)
 compose_dir=$repo/deployments/compose
 ingestion=$repo/demo/ingestion
-project="mg-silver-$$"
+project="mg-dbt-$$"
 work=$(mktemp -d)
 probe="$project-dbt"
 failures=0
@@ -52,7 +56,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-echo "# Silver test project $project"
+echo "# dbt test project $project"
 
 # 1. The dbt runtime and the ingestion's packages, both from recorded hashes.
 if [ -n "${MG_DBT_RUNTIME:-}" ]; then
@@ -80,7 +84,7 @@ image=$(sed -n 's/^  image: //p' "$dir/compose.dbt.yaml")
 docker run --rm --network none --user 10020:10020 -e HOME=/tmp -e PYTHONPATH=/opt/morrow-glow/site \
   -e PYTHONDONTWRITEBYTECODE=1 -e DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false -e DO_NOT_TRACK=1 \
   -v "$MG_DBT_RUNTIME/site:/opt/morrow-glow/site:ro" -v "$dir:/opt/morrow-glow/dbt:ro" --entrypoint sh "$image" -c \
-  'mkdir /tmp/p && cd /opt/morrow-glow/dbt && cp -R dbt_project.yml catalogs.yml macros models /tmp/p/ &&
+  'mkdir /tmp/p && cd /opt/morrow-glow/dbt && cp -R dbt_project.yml catalogs.yml macros models data-tests /tmp/p/ &&
    sed "s/@MG_[A-Z_]*@/unused/" profiles.yml.in >/tmp/p/profiles.yml && cd /tmp/p && export DBT_PROFILES_DIR=/tmp/p &&
    exec python3 -s -c "import sys; sys.argv[0] = \"dbt\"; from dbt.cli.main import cli; cli()" parse' \
   >"$work/parse.out" 2>&1
@@ -119,19 +123,27 @@ succeeded() { grep -qE '^Summary: ([0-9]+) total \| \1 success$' "$1"; }
 summary() { grep -E '^Summary:' "$1" | tail -1; }
 # same_rows A B: two dumps hold the same JSON result (dbt's log lines around it carry timings).
 same_rows() { grep -q '^\[' "$1" && [ "$(grep '^\[' "$1")" = "$(grep '^\[' "$2")" ]; }
-# check_silver NAME ARGS...: dump Silver as mg_reader and compare (tests/check_silver.py).
-check_silver() {
-  name=$1
-  shift
-  if ! reader show --output json --limit 1000000 --inline "$(python3 "$dir/tests/check_silver.py" dump-sql)" \
-    >"$work/$name.dump" 2>&1; then
-    not_ok "mg_reader dumps the Silver tables ($name)"
-    show "$work/$name.dump"
+# dump LAYER FILE: dump the tables that tests/check_LAYER.py checks, as mg_reader.
+dump() { reader show --output json --limit 1000000 --inline "$(python3 "$dir/tests/check_$1.py" dump-sql)" >"$2" 2>&1; }
+# check LAYER NAME ARGS...: dump and compare (tests/check_silver.py, tests/check_gold.py).
+check() {
+  layer=$1
+  name=$2
+  shift 2
+  if ! dump "$layer" "$work/$name-$layer.dump"; then
+    not_ok "mg_reader dumps the $layer tables ($name)"
+    show "$work/$name-$layer.dump"
     return
   fi
-  python3 "$dir/tests/check_silver.py" check --landing "$MG_LANDING_DIR" --dump "$work/$name.dump" "$@" >"$work/$name.check"
-  cat "$work/$name.check"
-  failures=$((failures + $(grep -c '^not ok' "$work/$name.check")))
+  python3 "$dir/tests/check_$layer.py" check --landing "$MG_LANDING_DIR" --dump "$work/$name-$layer.dump" "$@" \
+    >"$work/$name-$layer.check"
+  cat "$work/$name-$layer.check"
+  failures=$((failures + $(grep -c '^not ok' "$work/$name-$layer.check")))
+}
+# check_both NAME ARGS...: Silver, then Gold.
+check_both() {
+  check silver "$@"
+  check gold "$@"
 }
 
 observe=no
@@ -146,7 +158,8 @@ if [ "$(id -u)" = 0 ] && command -v tcpdump >/dev/null && command -v nsenter >/d
   grep -q 'listening on' "$work/tcpdump.log" && observe=yes
 fi
 
-# 5. Days 1 to 5 in Bronze; the first build creates the seven Silver tables.
+# 5. Days 1 to 5 in Bronze; the first build creates the eight Silver and six
+#    Gold tables.
 if ingest sync >"$work/sync-1.out" 2>"$work/sync-1.err"; then
   ok "Bronze: days 1 to 5 loaded"
 else
@@ -155,16 +168,18 @@ else
   exit 1
 fi
 writer build >"$work/build-1.out" 2>&1
-if succeeded "$work/build-1.out" && grep -q 'silver.returns (incremental)' "$work/build-1.out"; then
-  ok "first build as mg_writer: 7 Silver models and their tests ($(summary "$work/build-1.out")); returns created empty"
+if succeeded "$work/build-1.out" && grep -q 'silver.returns (incremental)' "$work/build-1.out" &&
+  grep -q 'gold.fct_order_items (incremental)' "$work/build-1.out"; then
+  ok "first build as mg_writer: 8 Silver and 6 Gold models and their tests ($(summary "$work/build-1.out")); returns created empty"
 else
-  not_ok "first build as mg_writer: 7 Silver models and their tests"
+  not_ok "first build as mg_writer: Silver and Gold models and their tests"
   show "$work/build-1.out"
 fi
-check_silver after-day-5 --truth
+check_both after-day-5 --truth
 
 # 6. Day 7 arrives before day 6. Only `run`: until day 6 is loaded, a few rows
-#    of day 7 refer to customers that Bronze does not hold yet.
+#    of day 7 refer to customers that Bronze does not hold yet (their order
+#    lines have no customer version in Gold until then, which the tests flag).
 python3 "$repo/demo/generator/generate.py" generate --config "$small" --out "$MG_LANDING_DIR" >/dev/null
 chmod -R a+rX "$MG_LANDING_DIR"
 batches=$(python3 "$ingestion/ingest.py" batches --landing "$MG_LANDING_DIR" | cut -d' ' -f1)
@@ -183,9 +198,10 @@ else
   not_ok "incremental run after the out-of-order batch"
   show "$work/run-2.out"
 fi
-check_silver out-of-order --batches "$(echo "$early" "$day7" | tr ' \n' ',,' | sed 's/,*$//')"
+check_both out-of-order --batches "$(echo "$early" "$day7" | tr ' \n' ',,' | sed 's/,*$//')"
 
-# 7. The remaining days; every test passes again; Silver equals the ground truth.
+# 7. The remaining days; every test passes again; Silver and Gold equal the
+#    ground truth.
 if ingest sync >"$work/sync-2.out" 2>"$work/sync-2.err"; then
   ok "Bronze: day 6 ($day6) and days 8 and 9 loaded"
 else
@@ -199,33 +215,40 @@ else
   not_ok "build after all 9 days"
   show "$work/build-3.out"
 fi
-reader show --output json --limit 100000 --inline "$(python3 "$dir/tests/check_silver.py" types-sql)" >"$work/types.out" 2>&1
-check_silver all-days --truth --types "$work/types.out"
+for layer in silver gold; do
+  reader show --output json --limit 100000 --inline "$(python3 "$dir/tests/check_$layer.py" types-sql)" \
+    >"$work/types-$layer.out" 2>&1
+  check "$layer" all-days --truth --types "$work/types-$layer.out"
+done
 
 # 8. Repeats: a build with nothing new changes nothing; --full-refresh is ignored
 #    (the models are incremental only), so no table is replaced or left behind.
 writer build >"$work/build-4.out" 2>&1
-reader show --output json --limit 1000000 --inline "$(python3 "$dir/tests/check_silver.py" dump-sql)" >"$work/repeat.dump" 2>&1
-if succeeded "$work/build-4.out" && same_rows "$work/all-days.dump" "$work/repeat.dump"; then
-  ok "a build with no new Bronze rows leaves every Silver row as it was"
+dump silver "$work/repeat-silver.dump"
+dump gold "$work/repeat-gold.dump"
+if succeeded "$work/build-4.out" && same_rows "$work/all-days-silver.dump" "$work/repeat-silver.dump" &&
+  same_rows "$work/all-days-gold.dump" "$work/repeat-gold.dump"; then
+  ok "a build with no new Bronze rows leaves every Silver and Gold row as it was"
 else
-  not_ok "a build with no new Bronze rows leaves every Silver row as it was"
+  not_ok "a build with no new Bronze rows leaves every Silver and Gold row as it was"
   show "$work/build-4.out"
 fi
 writer build --full-refresh >"$work/build-5.out" 2>&1
-reader show --output json --limit 1000 --inline "select table_name from information_schema.tables where table_catalog = 'lake' and table_schema = 'silver' order by 1" >"$work/tables.out" 2>&1
-reader show --output json --limit 1000000 --inline "$(python3 "$dir/tests/check_silver.py" dump-sql)" >"$work/full-refresh.dump" 2>&1
-tables=$(grep '^\[' "$work/tables.out")
-if succeeded "$work/build-5.out" && same_rows "$work/all-days.dump" "$work/full-refresh.dump" &&
-  [ "$tables" = '[{"table_name":"customers"},{"table_name":"order_items"},{"table_name":"orders"},{"table_name":"payments"},{"table_name":"products"},{"table_name":"returns"},{"table_name":"stores"}]' ]; then
-  ok "--full-refresh is ignored: same rows, no temporary table left in the namespace"
+reader show --output json --limit 1000 --inline "select table_schema || '.' || table_name as t from information_schema.tables where table_catalog = 'lake' and table_schema in ('silver', 'gold') order by 1" >"$work/tables.out" 2>&1
+dump silver "$work/full-refresh-silver.dump"
+dump gold "$work/full-refresh-gold.dump"
+tables=$(grep '^\[' "$work/tables.out" | tr -d '[]{}"' | sed 's/t://g')
+if succeeded "$work/build-5.out" && same_rows "$work/all-days-silver.dump" "$work/full-refresh-silver.dump" &&
+  same_rows "$work/all-days-gold.dump" "$work/full-refresh-gold.dump" &&
+  [ "$tables" = "gold.dim_customer_scd2,gold.dim_date,gold.dim_product,gold.dim_store,gold.fct_order_items,gold.fct_payments,silver.customer_versions,silver.customers,silver.order_items,silver.orders,silver.payments,silver.products,silver.returns,silver.stores" ]; then
+  ok "--full-refresh is ignored: same rows, no temporary table left in either namespace"
 else
   not_ok "--full-refresh is ignored (tables: $tables)"
   show "$work/build-5.out"
 fi
 
-# 9. The reader principal cannot write Silver.
-reader run --select stores >"$work/reader-write.out" 2>&1
+# 9. The reader principal cannot write Silver or Gold.
+reader run --select stores dim_store >"$work/reader-write.out" 2>&1
 if grep -q 'Forbidden' "$work/reader-write.out" && ! succeeded "$work/reader-write.out"; then
   ok "mg_reader cannot write: Polaris refuses its commit (403)"
 else

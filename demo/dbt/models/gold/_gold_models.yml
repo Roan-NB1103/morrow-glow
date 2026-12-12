@@ -1,0 +1,307 @@
+version: 2
+
+# Gold: dimensions and facts with a documented grain (README.md, "Gold").
+# Recomputed in full from Silver on every run and merged on the key, so late
+# and out-of-order data, status changes and late customer versions all end up
+# right. As in Silver, every column is declared with its type and the contract
+# is enforced (dbt_project.yml).
+
+models:
+  - name: dim_date
+    description: >-
+      Grain: one row per calendar day, from the earliest to the latest local
+      date of any order or payment (in the store's time zone).
+    columns:
+      - name: date_day
+        data_type: date
+        description: The day (key).
+        data_tests:
+          - unique
+          - not_null
+      - name: year
+        data_type: bigint
+      - name: quarter
+        data_type: bigint
+      - name: month
+        data_type: bigint
+      - name: month_name
+        data_type: varchar
+      - name: day_of_month
+        data_type: bigint
+      - name: iso_day_of_week
+        data_type: bigint
+        description: 1 is Monday, 7 is Sunday (ISO 8601).
+      - name: day_name
+        data_type: varchar
+      - name: iso_year
+        data_type: bigint
+      - name: iso_week
+        data_type: bigint
+        description: ISO 8601 week number, within iso_year.
+      - name: is_weekend
+        data_type: boolean
+        description: Saturday or Sunday.
+
+  - name: dim_store
+    description: "Grain: one row per store. S01 is the online store (UTC); physical stores have an IANA time zone."
+    columns:
+      - name: store_id
+        data_type: varchar
+        description: Store key.
+        data_tests:
+          - unique
+          - not_null
+      - name: store_name
+        data_type: varchar
+      - name: store_type
+        data_type: varchar
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [online, physical]
+      - name: timezone
+        data_type: varchar
+        description: IANA time zone in which the store's local dates are counted.
+        data_tests:
+          - not_null
+      - name: opened_on
+        data_type: date
+      - name: updated_at
+        data_type: timestamptz
+        description: Time of the source version (UTC).
+
+  - name: dim_product
+    description: >-
+      Grain: one row per product, current attributes (SCD Type 1). The price
+      at order time is fct_order_items.unit_price.
+    columns:
+      - name: product_id
+        data_type: varchar
+        description: Product key.
+        data_tests:
+          - unique
+          - not_null
+      - name: product_name
+        data_type: varchar
+      - name: category
+        data_type: varchar
+        data_tests:
+          - not_null
+      - name: current_unit_price
+        data_type: decimal(18,2)
+        description: Current list price (reference only).
+      - name: currency
+        data_type: varchar
+      - name: updated_at
+        data_type: timestamptz
+        description: Time of the source version (UTC).
+
+  - name: dim_customer_scd2
+    description: >-
+      Grain: one row per customer version (SCD Type 2). Valid from valid_from
+      (inclusive) to valid_to (exclusive); the current version has no
+      valid_to. Names and e-mail addresses are not in Gold.
+    columns:
+      - name: customer_version_id
+        data_type: varchar
+        description: Version key (silver.customer_versions).
+        data_tests:
+          - unique
+          - not_null
+      - name: customer_id
+        data_type: varchar
+        description: Customer key; several versions per customer.
+        data_tests:
+          - not_null
+      - name: version_number
+        data_type: bigint
+        description: 1 for the customer's first version, then 2, 3, ...
+        data_tests:
+          - not_null
+      - name: segment
+        data_type: varchar
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [standard, plus, gold]
+      - name: city
+        data_type: varchar
+      - name: signup_date
+        data_type: date
+      - name: valid_from
+        data_type: timestamptz
+        description: Start of the version's validity, its updated_at at the source (UTC).
+        data_tests:
+          - not_null
+      - name: valid_to
+        data_type: timestamptz
+        description: End of the validity (exclusive), the next version's valid_from; empty for the current version.
+      - name: is_current
+        data_type: boolean
+        description: True for the customer's latest version.
+        data_tests:
+          - not_null
+
+  - name: fct_order_items
+    description: >-
+      Grain: one row per order line. With the order's latest status, the local
+      order date in the store's time zone, the customer version valid when the
+      order was placed, the price at order time and what was returned.
+    columns:
+      - name: order_item_id
+        data_type: varchar
+        description: Order line key.
+        data_tests:
+          - unique
+          - not_null
+      - name: order_id
+        data_type: varchar
+        data_tests:
+          - not_null
+      - name: line_number
+        data_type: bigint
+      - name: product_id
+        data_type: varchar
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_product')
+                field: product_id
+      - name: customer_id
+        data_type: varchar
+        data_tests:
+          - not_null
+      - name: customer_version_id
+        data_type: varchar
+        description: The customer version valid at ordered_at (key to dim_customer_scd2).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customer_scd2')
+                field: customer_version_id
+      - name: store_id
+        data_type: varchar
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_store')
+                field: store_id
+      - name: ordered_at
+        data_type: timestamptz
+        description: When the order was placed (UTC).
+        data_tests:
+          - not_null
+      - name: order_date_local
+        data_type: date
+        description: Date of ordered_at in the store's time zone (key to dim_date); can differ from the UTC date.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: order_status
+        data_type: varchar
+        description: The order's latest status.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [placed, shipped, delivered, cancelled]
+      - name: quantity
+        data_type: bigint
+        data_tests:
+          - not_null
+      - name: unit_price
+        data_type: decimal(18,2)
+        description: Price at order time.
+        data_tests:
+          - not_null
+      - name: line_amount
+        data_type: decimal(18,2)
+        data_tests:
+          - not_null
+      - name: returned_quantity
+        data_type: bigint
+        description: Units of this line returned so far (0 if none).
+        data_tests:
+          - not_null
+      - name: refund_amount
+        data_type: decimal(18,2)
+        description: Refund for the returned units (0.00 if none); cancellations are refunded per order, see fct_payments.
+        data_tests:
+          - not_null
+      - name: currency
+        data_type: varchar
+      - name: order_updated_at
+        data_type: timestamptz
+        description: Source time of the order version used (UTC).
+
+  - name: fct_payments
+    description: >-
+      Grain: one row per payment event, a payment at checkout or a refund on
+      cancellation or return. signed_amount is negative for refunds; its sum is
+      the net amount received.
+    columns:
+      - name: payment_id
+        data_type: varchar
+        description: Payment event key.
+        data_tests:
+          - unique
+          - not_null
+      - name: order_id
+        data_type: varchar
+        data_tests:
+          - not_null
+      - name: customer_id
+        data_type: varchar
+        data_tests:
+          - not_null
+      - name: store_id
+        data_type: varchar
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_store')
+                field: store_id
+      - name: payment_type
+        data_type: varchar
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [payment, refund]
+      - name: method
+        data_type: varchar
+      - name: amount
+        data_type: decimal(18,2)
+        description: Amount as at the source, always positive.
+        data_tests:
+          - not_null
+      - name: signed_amount
+        data_type: decimal(18,2)
+        description: amount for payments, minus amount for refunds.
+        data_tests:
+          - not_null
+      - name: currency
+        data_type: varchar
+      - name: paid_at
+        data_type: timestamptz
+        description: When the payment or refund happened (UTC).
+        data_tests:
+          - not_null
+      - name: paid_date_local
+        data_type: date
+        description: Date of paid_at in the order's store time zone (key to dim_date).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
