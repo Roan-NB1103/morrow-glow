@@ -1,0 +1,84 @@
+# dbt client for the demo's dbt project (README.md), added to the Playground
+# stack (deployments/compose/compose.yaml) as a second Compose file by
+# scripts/dbt.sh.
+#
+# - Runs on the stack's internal network only: it reaches Polaris and RustFS by
+#   service name and has no route to the internet.
+# - dbt-oss and its Python packages, DuckDB's shared library (dbt's driver) and
+#   the DuckDB extensions are fetched on the host and checked against recorded
+#   hashes (scripts/install-runtime.sh), then mounted read-only: nothing is
+#   downloaded at run time (ADR-0013).
+# - The ADBC driver manifest is mounted at /etc/adbc/drivers, where dbt looks
+#   for a DuckDB driver before it would fall back to the dbt Labs CDN.
+# - Telemetry off (docs/security/telemetry-inventory.md, dbt v2 row and F6).
+# - Catalog principals: dbt builds as mg_writer; dbt-reader reads as mg_reader
+#   and never gets the writer's secret. Secrets are Compose secret files.
+# - Known limitation: the S3 credentials are RustFS's own keys, as for Polaris
+#   (deployments/compose/README.md, "Known limitations").
+x-dbt: &dbt
+  # Python 3.13.18 on Debian, index digest checked 2026-12-11 (as demo/ingestion).
+  image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+  profiles: [dbt]
+  user: "10020:10020"
+  entrypoint: ["/opt/morrow-glow/dbt/scripts/entry.sh"]
+  volumes:
+    - ${MG_DBT_DIR:?}:/opt/morrow-glow/dbt:ro
+    - ${MG_DBT_DIR:?}/runtime/adbc:/etc/adbc/drivers:ro
+    - ${MG_DBT_RUNTIME:?}/site:/opt/morrow-glow/site:ro
+    - ${MG_DBT_RUNTIME:?}/duckdb:/opt/morrow-glow/duckdb:ro
+    - ${MG_DBT_RUNTIME:?}/extensions:/tmp/.duckdb/extensions:ro
+  tmpfs: ["/tmp:size=512m,uid=10020,gid=10020,mode=0700"]
+  networks: [internal]
+  restart: "no"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-environment: &environment
+  HOME: /tmp
+  PYTHONPATH: /opt/morrow-glow/site
+  PYTHONDONTWRITEBYTECODE: "1"
+  # Both of dbt v2's documented opt-outs; only the first works in 2.0.15 (F6).
+  DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS: "false"
+  DO_NOT_TRACK: "1"
+
+x-storage-secrets:
+  - &rustfs_access_key
+    source: rustfs_access_key
+    uid: "10020"
+    gid: "10020"
+    mode: 0400
+  - &rustfs_secret_key
+    source: rustfs_secret_key
+    uid: "10020"
+    gid: "10020"
+    mode: 0400
+
+services:
+  # Builds the models as the least-privilege writer principal.
+  dbt:
+    <<: *dbt
+    environment:
+      <<: *environment
+      MG_POLARIS_PRINCIPAL: mg_writer
+    secrets:
+      - source: polaris_writer_secret
+        uid: "10020"
+        gid: "10020"
+        mode: 0400
+      - *rustfs_access_key
+      - *rustfs_secret_key
+
+  # Reads the tables as the reader principal (tests/integration.sh, and
+  # `scripts/dbt.sh --reader show ...`).
+  dbt-reader:
+    <<: *dbt
+    environment:
+      <<: *environment
+      MG_POLARIS_PRINCIPAL: mg_reader
+    secrets:
+      - source: polaris_reader_secret
+        uid: "10020"
+        gid: "10020"
+        mode: 0400
+      - *rustfs_access_key
+      - *rustfs_secret_key

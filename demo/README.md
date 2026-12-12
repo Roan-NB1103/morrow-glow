@@ -6,7 +6,7 @@ This directory will hold the demo's pipeline definitions, laid out as in [ADR-00
 |---|---|---|
 | [`generator/`](generator/) | Deterministic synthetic retail data generator: daily batches as JSON Lines, with manifests and ground truth | Implemented; 37 unit tests pass locally; CI workflow staged |
 | [`ingestion/`](ingestion/) | Bronze ingestion: dlt with PyIceberg appends each checked batch to Iceberg tables through Polaris | Implemented, with incremental load (`sync` loads each batch file once; `status` reports what Bronze holds); 39 unit tests and the end-to-end test pass locally; the end-to-end test kills two real loads in the middle and checks that the next `sync` completes them without loading anything twice; declarative dlt source configuration for the GUI **planned** |
-| `dbt/` | dbt project: Silver and Gold models | **Planned (W6)** |
+| [`dbt/`](dbt/) | dbt project (dbt-oss 2.0.15 with DuckDB, Iceberg through Polaris): Silver models | Silver implemented: seven incremental models with typed contracts and tests; the end-to-end test compares Silver with the landing files and the generator's ground truth. Gold facts and dimensions, SCD2 history, metric golden query and dbt docs **planned (W6)** |
 | `dagster/` | Dagster definitions from Components (`defs.yaml`) | **Planned (W7)** |
 | `pipeline.yaml` | Platform file with the layout's schema version | **Planned** |
 

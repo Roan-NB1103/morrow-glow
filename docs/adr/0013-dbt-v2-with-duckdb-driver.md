@@ -24,11 +24,13 @@ Constraints: no runtime downloads (DuckDB extensions pre-fetched and checksummed
 2. **DuckDB's own shared library as dbt's DuckDB driver**: `libduckdb.so` from the DuckDB GitHub release of the platform's DuckDB version (2.0.1 today), checksummed, registered with an ADBC driver manifest in `/etc/adbc/drivers/duckdb.toml`. dbt then never contacts the dbt Labs CDN, the DuckDB version is the platform's own, and the extensions (`iceberg`, `httpfs`, `avro`) load from checked files mounted read-only at DuckDB's default extension directory.
 3. **Telemetry off with `DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false`**, plus `DO_NOT_TRACK=1`. The first is the one that works in dbt-oss 2.0.15 (measured); the second alone does not, contrary to the documentation. Every upgrade re-runs the measurement.
 4. **Silver and Gold models use `incremental` materializations** (`append`, or `merge` on a unique key), which work with the writer's present grants. A `table` model, or `--full-refresh`, replaces the table by dropping it, which `mg_writer` may not do. Whether and how to allow that is decision 2 below.
+   - Measured with the Silver models (2026-12-12, `demo/dbt/`): `--full-refresh` on an incremental model creates `<model>__dbt_tmp` and then renames it over the table. Polaris refuses the rename (`RENAME_TABLE`, 403), the old table stays, but the temporary table is left in the namespace, and every later run of that model fails because dbt first tries to drop it (`DROP_TABLE_WITHOUT_PURGE`, 403). The models therefore set `full_refresh: false`, so dbt ignores the flag for them.
+6. **Every model enforces a contract with every column's type.** Without one, dbt-oss 2.0.15 creates an Iceberg table from its own mapping of the query's Arrow types and gets them wrong: `decimal(18,2)` becomes `float8`, `timestamptz` becomes `timestamp without time zone`, `bigint` becomes `integer` (measured 2026-12-12 with a probe model; the `CREATE TABLE` is in dbt's debug log). With an enforced contract it uses the declared types. dbt then requires `on_schema_change` to be `fail` or `append_new_columns` for incremental models. `fail` stops every incremental run, because dbt reads the new rows' types through the same wrong mapping and reports type changes that did not happen; the demo uses `append_new_columns`, which only adds newly declared columns. Reporting the type mapping upstream is public communication and waits for the founder.
 5. **dbt Core 1.x with dbt-duckdb is not needed.** Both stay in the inventory as candidates (fallback), unpinned.
 
 Decisions for the founder:
 
-- Decision 1 (technical): accept points 1–5, in particular the use of DuckDB's own library instead of dbt's CDN driver.
+- Decision 1 (technical): accept points 1–6, in particular the use of DuckDB's own library instead of dbt's CDN driver.
 - Decision 2 (security, privilege change): how tables get rebuilt. Options:
   - (a) **Recommended for now:** keep `mg_writer` without the drop privilege. Models are incremental; a rebuild is a manual step by the catalog administrator.
   - (b) Give the writer role `TABLE_DROP`. Simple, but any writer job could then drop any table in the catalog.
@@ -59,9 +61,10 @@ Negative and harder:
 
 - dbt v2 is tested by dbt Labs with its own DuckDB build. With DuckDB's library, compatibility is ours to check, on every upgrade of either.
 - The ADBC driver manifest and the default extension directory are details that upstream may change.
-- Without the drop privilege, full rebuilds need an administrator step (decision 2).
+- Without the drop and rename privileges, full rebuilds need an administrator step (decision 2), and `--full-refresh` must stay off for every model: a refused full refresh blocks the model until an administrator removes the temporary table.
+- Every model declares the type of every column (point 6): more YAML, but the table shapes are explicit, which ADR-0012's GUI forms can use.
 - dbt's own data files: dbt creates `target/` and `logs/` world-writable under the container's default umask; the client sets `umask 077`.
-- dbt v2 has a gap list against dbt-duckdb 1.x (upstream issue dbt-labs/dbt#14393) and may reject some DuckDB-specific SQL in static analysis; the Silver and Gold models will show whether that matters.
+- dbt v2 has a gap list against dbt-duckdb 1.x (upstream issue dbt-labs/dbt#14393) and may reject some DuckDB-specific SQL in static analysis. The Silver models use `union all by name`, `select * exclude` and window functions without trouble (dbt-oss has no static analysis); the Gold models will show the rest.
 
 Known limitations of the spike: synthetic rows only; the clients use RustFS's root key for data files (TM-E6), so a refused commit can leave unreferenced data files.
 

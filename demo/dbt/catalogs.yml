@@ -1,0 +1,14 @@
+# The Playground's Polaris catalog, attached by dbt with DuckDB's iceberg
+# extension as the database "lake". No credential vending: data files are read
+# and written with the storage secret from the profile (ADR-0006, ADR-0013).
+catalogs:
+  - name: lake
+    type: iceberg_rest
+    table_format: iceberg
+    config:
+      duckdb:
+        endpoint: http://polaris:8181/api/catalog
+        warehouse: playground
+        secret: polaris
+        authorization_type: OAUTH2
+        access_delegation_mode: NONE
