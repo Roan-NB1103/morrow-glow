@@ -17,9 +17,10 @@ version: 2
 # are recomputed in full), but without the override dbt-oss 2.0.15 looks up
 # the model's existing table first and fails the first build on an empty lake.
 #
-# dbt-oss 2.0.15 leaves timestamptz columns out of the comparison (measured:
-# a wrong valid_to still passes). Those columns are covered by the SQL tests
-# in data-tests/ and by tests/check_gold.py, which compares every column.
+# dbt-oss 2.0.15 does not compare timestamptz columns (measured: a wrong
+# valid_to still passes; the other timestamptz columns are most likely alike,
+# not measured one by one). They are covered by the SQL tests in data-tests/
+# and by tests/check_gold.py, which compares every column.
 
 unit_tests:
   - name: scd2_versions_from_unordered_history
