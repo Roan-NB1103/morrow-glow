@@ -97,8 +97,7 @@ def dump_sql() -> str:
                 expr = column
             fields.append(f"{column} := {expr}")
         parts.append(
-            f"select '{table}' as t, {key} as k, to_json(struct_pack({', '.join(fields)}))::varchar as j "
-            f"from lake.silver.{table}"
+            f"select '{table}' as t, {key} as k, to_json(struct_pack({', '.join(fields)}))::varchar as j from lake.silver.{table}"
         )
     return " union all ".join(parts) + " order by t, k"
 
@@ -126,7 +125,8 @@ def read_json_rows(path: Path) -> list[dict[str, Any]]:
     """The JSON array that `dbt show --output json` prints among its log lines."""
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.startswith("["):
-            return json.loads(line)
+            rows: list[dict[str, Any]] = json.loads(line)
+            return rows
     raise SystemExit(f"error: no JSON result in {path}")
 
 
@@ -188,7 +188,7 @@ def check(args: argparse.Namespace) -> int:
     report = Report()
 
     # 1. Each table holds one row per key: the latest version, exactly.
-    for table, (key, columns, *_rest) in TABLES.items():
+    for table, (_key, columns, *_rest) in TABLES.items():
         expected = latest_per_key(table, source[table])
         got = dump[table]
         missing = sorted(set(expected) - set(got))
@@ -206,7 +206,8 @@ def check(args: argparse.Namespace) -> int:
         detail = ""
         if wrong:
             k = wrong[0]
-            detail = f"{k}: expected {json.dumps({c: expected[k][c] for c in columns + PROVENANCE})}\n{k}: got      {json.dumps(got[k])}"
+            want = {c: expected[k][c] for c in columns + PROVENANCE}
+            detail = f"{k}: expected {json.dumps(want)}\n{k}: got      {json.dumps(got[k])}"
         report.check(
             not wrong,
             f"silver.{table}: every row is the latest version by updated_at, all columns and provenance equal",
@@ -257,7 +258,8 @@ def check(args: argparse.Namespace) -> int:
             f"expected {sorted(expected_counts.items())}",
         )
         duplicates = {t: v["duplicate_rows"] for t, v in truth["tables"].items() if v["duplicate_rows"]}
-        print(f"# ground truth: duplicate rows in Bronze {sorted(duplicates.items())}, late arrivals {truth['orders']['late_arrivals']}")
+        late_truth = truth["orders"]["late_arrivals"]
+        print(f"# ground truth: duplicate rows in Bronze {sorted(duplicates.items())}, late arrivals {late_truth}")
         statuses = dict(sorted(Counter(row["status"] for row in dump["orders"].values()).items()))
         report.check(
             statuses == truth["orders"]["latest_status"],
@@ -279,19 +281,19 @@ def check(args: argparse.Namespace) -> int:
         fixtures = truth["fixtures"]
         if "price_change" in fixtures:
             fixture = fixtures["price_change"]
-            got = dump["products"].get(fixture["product_id"], {}).get("unit_price")
+            price = dump["products"].get(fixture["product_id"], {}).get("unit_price")
             report.check(
-                got == fixture["new_unit_price"],
+                price == fixture["new_unit_price"],
                 f"price change fixture: {fixture['product_id']} lists its new price {fixture['new_unit_price']}",
-                f"got {got}",
+                f"got {price}",
             )
         if "scd2" in fixtures:
             fixture = fixtures["scd2"]
-            got = dump["customers"].get(fixture["customer_id"], {}).get("segment")
+            segment = dump["customers"].get(fixture["customer_id"], {}).get("segment")
             report.check(
-                got == fixture["new_segment"],
+                segment == fixture["new_segment"],
                 f"SCD2 fixture: {fixture['customer_id']} is in its new segment {fixture['new_segment']} (latest state)",
-                f"got {got}",
+                f"got {segment}",
             )
     return 1 if report.failures else 0
 

@@ -28,6 +28,9 @@ models:
       # contract is enforced (README.md, "Known limitations").
       +contract:
         enforced: true
-      # A change of a model's columns stops the run instead of being ignored;
       # dbt requires `fail` or `append_new_columns` with enforced contracts.
-      +on_schema_change: fail
+      # `fail` stops every incremental run: dbt-oss 2.0.15 reads the new rows'
+      # types through the same wrong mapping and reports type changes that did
+      # not happen. `append_new_columns` adds a newly declared column and
+      # leaves existing types alone (README.md, "Known limitations").
+      +on_schema_change: append_new_columns
