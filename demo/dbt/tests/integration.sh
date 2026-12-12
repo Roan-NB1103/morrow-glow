@@ -220,6 +220,21 @@ for layer in silver gold; do
     >"$work/types-$layer.out" 2>&1
   check "$layer" all-days --truth --types "$work/types-$layer.out"
 done
+# The metric golden query (golden/revenue_metrics.sql) on Gold, as mg_reader: its
+# result must equal the recorded golden result of the small configuration
+# (golden/small.json), which tests/check_metrics.py also recomputes from the
+# landing files and compares with the ground truth.
+if reader show --output json --limit 100000 --inline "$(python3 "$dir/tests/check_metrics.py" dump-sql)" \
+  >"$work/golden.dump" 2>&1; then
+  python3 "$dir/tests/check_metrics.py" check --landing "$MG_LANDING_DIR" --golden "$dir/golden/small.json" \
+    --dump "$work/golden.dump" >"$work/golden.check" 2>&1 || grep -q '^not ok' "$work/golden.check" ||
+    echo "not ok - tests/check_metrics.py compares the golden query's result" >>"$work/golden.check"
+  cat "$work/golden.check"
+  failures=$((failures + $(grep -c '^not ok' "$work/golden.check")))
+else
+  not_ok "mg_reader runs the metric golden query"
+  show "$work/golden.dump"
+fi
 
 # 8. Repeats: a build with nothing new changes nothing; --full-refresh is ignored
 #    (the models are incremental only), so no table is replaced or left behind.
