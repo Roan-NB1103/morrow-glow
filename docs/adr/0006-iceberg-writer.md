@@ -118,8 +118,11 @@ Before Status becomes Accepted:
 5. M2: dlt writes through Polaris with PyIceberg, and dbt (dbt OSS v2 first, dbt-duckdb as fallback) writes Silver/Gold through the catalog. Both are tested before the demo relies on them.
    - dlt part measured 2026-12-11 in `demo/ingestion/` ([progress](../progress/2026-12-11-dlt-bronze.md)). dlt 1.33.0 with PyIceberg 0.12.0 creates and appends seven Iceberg v2 tables through Polaris as `mg_writer`, with no credential vending. As `mg_reader`, every source line is found exactly once and equal to its landing file.
    - dlt keeps its own bookkeeping (`_dlt_loads`, `_dlt_pipeline_state`, `_dlt_version`) as plain files under the bucket location, outside the catalog. A failure in the middle of a load can leave some tables appended and others not.
-   - Still missing: the dbt part (W6).
+   - dbt part measured 2026-12-12 in `spikes/w6-dbt-version/` ([progress](../progress/2026-12-12-dbt-version-check.md), [ADR-0013](0013-dbt-v2-with-duckdb-driver.md) proposed). dbt-oss 2.0.15 with DuckDB 2.0.1 (DuckDB's own library as dbt's driver) builds a `table` and two `incremental` Iceberg models with tests through Polaris as `mg_writer`; `mg_reader` reads them back and is refused writes. Rebuilding a `table` model needs the drop privilege, which `mg_writer` does not have (ADR-0013, decision 2).
+   - Still missing: the real Silver and Gold models (W6).
 6. The same run on linux/arm64, with that platform's extension checksums.
+   - dbt client measured 2026-12-12 under QEMU emulation ([progress](../progress/2026-12-12-dbt-version-check.md)): the linux_arm64 DuckDB library and extensions match their recorded checksums, and the 17 checks of `spikes/w6-dbt-version/run.sh` pass. Polaris and RustFS stayed on amd64.
+   - Still missing: arm64 hardware, the stack services on arm64, and the dlt client on arm64.
 
 ## Replacement path
 

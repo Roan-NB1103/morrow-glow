@@ -1,0 +1,17 @@
+# ADBC driver manifest (Apache Arrow ADBC driver manifest format, version 1).
+# dbt v2 looks a driver up by name in /etc/adbc/drivers before it tries the
+# dbt Labs CDN, so this points dbt at DuckDB's own shared library, taken from
+# the DuckDB GitHub release and checked against libduckdb.sha256.
+manifest_version = 1
+name = "DuckDB"
+version = "2.0.1"
+publisher = "duckdb.org"
+license = "MIT"
+url = "https://github.com/duckdb/duckdb/releases/tag/v2.0.1"
+
+[Driver]
+entrypoint = "duckdb_adbc_init"
+
+[Driver.shared]
+linux_amd64 = "/opt/spike/duckdb/libduckdb.so"
+linux_arm64 = "/opt/spike/duckdb/libduckdb.so"
