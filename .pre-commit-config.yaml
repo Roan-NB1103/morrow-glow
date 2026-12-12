@@ -52,6 +52,20 @@ repos:
         pass_filenames: false
         files: ^demo/(ingestion|generator)/
 
+      - id: dbt-packages
+        name: dbt packages (vendored local packages only)
+        language: python
+        entry: python demo/dbt/tests/check_packages.py check
+        pass_filenames: false
+        files: ^demo/dbt/
+
+      - id: dbt-packages-selftest
+        name: dbt package check (self-test)
+        language: python
+        entry: python demo/dbt/tests/check_packages.py selftest
+        pass_filenames: false
+        files: ^demo/dbt/tests/check_packages\.py$
+
       - id: domains-selftest
         name: domain configuration tool (self-test)
         language: python
