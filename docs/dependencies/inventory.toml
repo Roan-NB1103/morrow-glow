@@ -120,7 +120,7 @@ license_checked = 2026-12-10
 license_source = "PyPI license_expression"
 watch = { method = "pypi", package = "dbt-core" }
 redistribution = "not-distributed"
-notes = "Same steward as MetricFlow after the Fivetran + dbt Labs merger. dbt Fusion (non-OSI license) must not be required. Pinned in W6."
+notes = "Same steward as MetricFlow after the Fivetran + dbt Labs merger. dbt Fusion (non-OSI license) must not be required. Fallback only: the W6 dbt version check (spikes/w6-dbt-version/, ADR-0013 proposed) uses dbt-oss 2.0.15 instead, so dbt Core 1.x stays unpinned."
 
 [[component]]
 name = "dbt-duckdb"
@@ -134,7 +134,23 @@ license_checked = 2026-12-10
 license_source = "PyPI license field 'Apache-2' and classifier 'Apache Software License'"
 watch = { method = "pypi", package = "dbt-duckdb" }
 redistribution = "not-distributed"
-notes = "dbt adapter for DuckDB; needed if the demo dialect is DuckDB (D004, W9)."
+notes = "dbt adapter for DuckDB, for dbt Core 1.x. Fallback only: dbt v2 (dbt-oss) has the DuckDB adapter built in (ADR-0013 proposed)."
+
+[[component]]
+name = "dbt-oss"
+concern = "Transform"
+tier = "Core"
+kind = "python-package"
+status = "pinned"
+version = "2.0.15"
+pin = "sha256:2897d597abedb4306bde1e27e35e4fa176b5643431a3cec5e0584d3f61567274"
+pinned_in = ["spikes/w6-dbt-version/requirements.txt"]
+license = "Apache-2.0"
+license_checked = 2026-12-11
+license_source = "PyPI license_expression (dbt-oss 2.0.15, released 2026-12-03); wheel CycloneDX SBOM, 807 components, permissive or OSI licenses (ADR-0013)"
+watch = { method = "pypi", package = "dbt-oss" }
+redistribution = "not-distributed"
+notes = "dbt v2, open source distribution (the default `pip install dbt` is the proprietary one and is not used). PyPI has only an sdist that downloads the wheel from the GitHub release dbt-labs/dbt v2.0.15; requirements.txt takes the manylinux_2_28 wheels from the release directly (pin: x86_64 wheel; aarch64 sha256:f59160d6...c278 in the same file). DuckDB driver: DuckDB's own libduckdb.so 2.0.1 from its GitHub release (checksums in spikes/w6-dbt-version/libduckdb.sha256) through an ADBC driver manifest, so dbt never fetches a driver from public.cdn.getdbt.com. Telemetry on by default (p.vx.dbt.com); off with DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false, measured; DO_NOT_TRACK=1 alone is not enough in 2.0.15 (docs/security/telemetry-inventory.md). ADR-0013 (Proposed)."
 
 [[component]]
 name = "Dagster"
@@ -162,7 +178,7 @@ license_checked = 2026-12-10
 license_source = "PyPI classifier 'MIT License'"
 watch = { method = "pypi", package = "duckdb" }
 redistribution = "not-distributed"
-notes = "Not a security boundary (GRAND_DESIGN.md §4). The Rust binding (crate duckdb 1.20001.0, MIT) is an alternative for the control plane. Extensions are separate, signed artifacts: iceberg, httpfs and avro v2.0.1 linux_amd64 are checksummed in spikes/w3-iceberg-writer/duckdb-extensions.sha256 and the same values in spikes/w4-duckdb-sandbox/ (source repositories MIT; bundled third-party code not inventoried yet, W4). ADR-0006 (Proposed): query engine and transformation writer. Sandbox settings measured in the W4 spike (TM-D1)."
+notes = "Not a security boundary (GRAND_DESIGN.md §4). The Rust binding (crate duckdb 1.20001.0, MIT) is an alternative for the control plane. Extensions are separate, signed artifacts: iceberg, httpfs and avro v2.0.1 linux_amd64 are checksummed in spikes/w3-iceberg-writer/duckdb-extensions.sha256 and the same values in spikes/w4-duckdb-sandbox/ (source repositories MIT; bundled third-party code not inventoried yet, W4). ADR-0006 (Proposed): query engine and transformation writer. Sandbox settings measured in the W4 spike (TM-D1). The W6 dbt spike uses the DuckDB 2.0.1 shared library (libduckdb.so, MIT, from the GitHub release; checksums in spikes/w6-dbt-version/libduckdb.sha256) as dbt's ADBC driver, and the same extensions for linux_amd64 and linux_arm64 (ADR-0013 proposed)."
 
 [[component]]
 name = "Open Ontologies"
@@ -445,10 +461,10 @@ kind = "container-image"
 status = "pinned"
 version = "3.13.18-slim"
 pin = "sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
-pinned_in = ["spikes/w3-iceberg-writer/compose.writer.yaml", "spikes/w4-duckdb-sandbox/compose.sandbox.yaml", "demo/ingestion/compose.ingest.yaml", "demo/ingestion/tests/compose.test.yaml"]
+pinned_in = ["spikes/w3-iceberg-writer/compose.writer.yaml", "spikes/w4-duckdb-sandbox/compose.sandbox.yaml", "demo/ingestion/compose.ingest.yaml", "demo/ingestion/tests/compose.test.yaml", "spikes/w6-dbt-version/compose.dbt.yaml"]
 license = "PSF-2.0"
 license_checked = 2026-12-11
 license_source = "Docker official image python:3.13-slim (Debian 13); Python is PSF-2.0, the Debian packages in the image carry their own licenses; the image has no license label"
 watch = { method = "manual", url = "https://hub.docker.com/_/python" }
 redistribution = "not-distributed"
-notes = "Runs the W3 writer spike client (ADR-0006), the W4 DuckDB sandbox spike clients and the W5 Bronze ingestion and its check; packages and extensions are mounted read-only, nothing is built on top of the image."
+notes = "Runs the W3 writer spike client (ADR-0006), the W4 DuckDB sandbox spike clients, the W5 Bronze ingestion and its check, and the W6 dbt spike clients; packages and extensions are mounted read-only, nothing is built on top of the image."
