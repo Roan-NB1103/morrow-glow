@@ -49,8 +49,11 @@ Row = dict[str, Any]
 
 
 def dump_sql(query: str) -> str:
-    """The golden query wrapped so that each row is one JSON object (decimals as JSON numbers)."""
-    body = "\n".join(line for line in query.splitlines() if not line.lstrip().startswith("--")).strip().rstrip(";")
+    """The golden query on one line, without its comments, wrapped so that each row is one JSON object.
+
+    Decimals stay exact: to_json writes them as JSON numbers, read back with parse_float=Decimal.
+    """
+    body = " ".join(line.strip() for line in query.splitlines() if line.strip() and not line.lstrip().startswith("--"))
     return f"select to_json(golden)::varchar as j from ({body}) as golden"
 
 

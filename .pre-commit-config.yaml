@@ -52,6 +52,13 @@ repos:
         pass_filenames: false
         files: ^demo/(ingestion|generator)/
 
+      - id: dbt-golden-metrics
+        name: dbt metric golden results (offline consistency)
+        language: python
+        entry: python demo/dbt/tests/check_metrics.py verify
+        pass_filenames: false
+        files: ^demo/(generator/|dbt/golden/|dbt/tests/check_(metrics|gold|silver)\.py$)
+
       - id: domains-selftest
         name: domain configuration tool (self-test)
         language: python
