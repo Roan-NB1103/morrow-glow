@@ -1,7 +1,7 @@
 # W6: metric golden query
 
 - Date: 2026-12-12
-- PR: (link added after the PR is opened), branch `claude/m2-metric-golden-query`, from `main` (independent)
+- PR: [#44](https://github.com/Roan-NB1103/morrow-glow/pull/44) (draft), branch `claude/m2-metric-golden-query`, from `main` (independent)
 - Milestone: M2 (approved), roadmap W6, sixth deliverable ("metric golden query")
 - Design: GRAND_DESIGN.md §5 ("Metric acceptance: a fixed golden total reconciles across SQL, MetricFlow and UI"; MetricFlow metrics `total_revenue`, `order_count`, `average_order_value`); roadmap W9 ("Metric result equals independently computed SQL fixture")
 
