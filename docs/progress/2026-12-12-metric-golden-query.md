@@ -39,7 +39,38 @@ The golden query implements this proposal; all five figures are in the golden fi
 ## Evidence
 
 ```text
-(end-to-end output added after the run)
+$ sudo demo/dbt/tests/integration.sh   # MG_DBT_RUNTIME and MG_INGEST_SITE reused
+# dbt test project mg-dbt-7644
+ok - dbt parse succeeds offline, without warnings
+ok - Playground stack starts and the lakehouse bootstrap completes (18 s)
+ok - Bronze: days 1 to 5 loaded
+ok - first build as mg_writer: 8 Silver and 6 Gold models and their tests (Summary: 130 total | 130 success); returns created empty
+...  (Silver and Gold compared with the landing files after each load step: all ok)
+ok - Bronze: day 6 (2026-04-02) and days 8 and 9 loaded
+ok - build after all 9 days (Summary: 130 total | 130 success)
+...
+ok - net amount received (sum of fct_payments.signed_amount) equals the ground truth 4938.55
+ok - golden/small.json is the golden result for these landing files (demo/generator/tests/small.toml)
+ok - the golden file equals the metrics computed from the landing files (11 rows)
+ok - the golden query on Gold returns the golden result: 11 rows, total_revenue 4938.55, order_count 80, average_order_value 61.73
+ok - total_revenue equals the net amount received in the ground truth (4938.55)
+ok - order_count equals the orders not cancelled in the ground truth (80)
+ok - a build with no new Bronze rows leaves every Silver and Gold row as it was
+ok - --full-refresh is ignored: same rows, no temporary table left in either namespace
+ok - mg_reader cannot write: Polaris refuses its commit (403)
+ok - dbt looks up only polaris and rustfs: no telemetry host, no CDN
+ok - no secret value in any output, dbt's files, the docs site or the stack's logs
+# all checks passed
+#   (137 checks, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root)
+
+$ demo data through the whole pipeline, by hand (stack mg-demogold, generator.toml, all 28 batches)
+# ingest sync: 61 s
+# dbt build: 11 s; Summary: 130 total | 130 success
+ok - golden/demo.json is the golden result for these landing files (demo/generator/generator.toml)
+ok - the golden file equals the metrics computed from the landing files (31 rows)
+ok - the golden query on Gold returns the golden result: 31 rows, total_revenue 664504.38, order_count 4393, average_order_value 151.26
+ok - total_revenue equals the net amount received in the ground truth (664504.38)
+ok - order_count equals the orders not cancelled in the ground truth (4393)
 ```
 
 Before the end-to-end run, the golden query was run with the same DuckDB library (2.0.1) on a table built from the expected Gold order lines (`lake.gold.fct_order_items`), for both configurations: 11 and 31 rows, equal to the golden files. Negative checks: a dump with `total_revenue` changed by one cent fails the comparison (exit 1); the demo golden file against the test data fails.
