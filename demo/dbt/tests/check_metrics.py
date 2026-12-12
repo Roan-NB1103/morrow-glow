@@ -183,7 +183,8 @@ def check(args: argparse.Namespace) -> int:
         recorded["generator_version"],
         recorded["through_batch"],
     )
-    report.check(same_data, f"{args.golden} is the golden result for these landing files ({recorded['configuration']})")
+    name = Path(args.golden).name
+    report.check(same_data, f"golden/{name} is the golden result for these landing files ({recorded['configuration']})")
     computed = metrics_from_landing(landing)
     report.check(
         computed == want,

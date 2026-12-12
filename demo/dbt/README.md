@@ -131,7 +131,7 @@ Why `total_revenue` can be checked against the generator: each order is paid in 
 
 - `integration.sh` runs the golden query on Gold as `mg_reader` after all nine days of the test data are loaded and compares its result with `golden/small.json`. It also recomputes that file from the landing files and compares the total with the ground truth.
 - pre-commit (`dbt metric golden results`) regenerates the data of both configurations and checks that both golden files are current whenever the generator, `golden/` or the checkers change. A change of the generator's output therefore needs a new golden file in the same commit (the hook prints the two commands).
-- Not checked automatically: the golden query on the demo data loaded through the whole pipeline (`golden/demo.json` is checked against the landing files, and the query against Gold on the test data).
+- Checked by hand once, not automatically: the demo data through the whole pipeline. On 2026-12-12 its 28 batches were loaded into Bronze (61 s) and built (130 of 130 nodes, 11 s), and the golden query returned `golden/demo.json` exactly ([progress file](../../docs/progress/2026-12-12-metric-golden-query.md)).
 
 ## Docs
 
@@ -175,7 +175,7 @@ sudo demo/dbt/tests/integration.sh     # root only for the packet capture
 
 After each step it reads Silver as `mg_reader` and compares it with what the landing files say Silver must hold: for each key, the latest row among the loaded batches, all columns and provenance equal (`tests/check_silver.py`, which reads the files directly, independently of the models). It compares Gold the same way (`tests/check_gold.py`): every customer version and its window, the dimensions, and every fact with its local date (computed with Python's `zoneinfo`), customer version, status and returns. When every batch up to the latest is loaded, it also compares with the generator's ground truth: row counts per table, latest order statuses, late arrivals, payment and refund totals and the net amount in Gold, the price-change fixture (lines carry the price at order time) and the SCD2 fixture (two versions with the change time as boundary; the fixture order placed before the change resolves to the old segment, the one after it to the new one). It also checks that some order lines fall on another local date than their UTC date, so the time zone case is exercised. It also checks the column types, that `mg_reader` cannot write, that the writer looks up only `polaris` and `rustfs` and connects nowhere else (with root), and that no secret value appears anywhere.
 
-Last run: 2026-12-12, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root: 132 checks, all passed, including the docs site (output in the [progress file](../../docs/progress/2026-12-12-dbt-docs.md)). Before the docs checks: 129 checks ([Gold progress file](../../docs/progress/2026-12-12-dbt-gold.md)). Silver alone: 72 checks on 2026-12-12 ([progress file](../../docs/progress/2026-12-12-dbt-silver.md)).
+Last run: 2026-12-12, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root: 137 checks, all passed, including the metric golden query (output in the [progress file](../../docs/progress/2026-12-12-metric-golden-query.md)). Before the golden query: 132 checks with the docs site ([docs progress file](../../docs/progress/2026-12-12-dbt-docs.md)); before the docs checks: 129 checks ([Gold progress file](../../docs/progress/2026-12-12-dbt-gold.md)). Silver alone: 72 checks on 2026-12-12 ([progress file](../../docs/progress/2026-12-12-dbt-silver.md)).
 
 ## Known limitations
 

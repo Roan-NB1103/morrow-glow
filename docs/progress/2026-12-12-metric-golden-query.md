@@ -24,7 +24,7 @@
   | test (`tests/small.toml`, 9 days, 10 local dates) | 4938.55 | 5375.47 | 436.92 | 80 | 61.73 |
 
 - Item 4: `total_revenue` equals the net amount received in the ground truth (664504.38 and 4938.55), and `order_count` equals its orders not cancelled (3880 delivered + 349 shipped + 164 placed = 4393; 80). Two independent paths give the same number: the order lines (revenue net of returns) and the payments (payments minus refunds), because each order is paid in full at checkout, a cancellation refunds it in full and a return refunds the returned quantity at the order's price.
-- Item 3: (filled in from the end-to-end run below)
+- Item 3: `demo/dbt/tests/integration.sh`: 137 checks, all passed (2026-12-12, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root); the golden query on Gold returns `golden/small.json` (11 rows). By hand, once: the demo data through the whole pipeline (28 batches into Bronze in 61 s, `dbt build` 130 of 130 nodes in 11 s); the golden query returns `golden/demo.json` (31 rows).
 - Item 5: the pre-commit hook `dbt metric golden results (offline consistency)` regenerates both configurations and compares (about 2 s); changing one value of `small.json` makes it fail with the commands to regenerate.
 
 ## Decision for the founder: the revenue definition (proposal, reversible)
@@ -50,7 +50,7 @@ Also: ruff, ruff format and mypy --strict on `check_metrics.py`; shellcheck on `
 
 - MetricFlow definitions and their reconciliation with the golden result: roadmap W9.
 - `mart_revenue` (named in GRAND_DESIGN.md §5 among the Gold tables): not needed for the golden query, which reads the fact table directly; it can come with the metric layer.
-- The golden query on the demo data loaded through the whole pipeline is not part of the automated test (see the README).
+- The demo data through the whole pipeline is not part of the automated test (checked by hand once, see "Evidence").
 
 ## Waiting on the founder
 
