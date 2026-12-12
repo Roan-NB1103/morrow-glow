@@ -266,7 +266,7 @@ models:
           - not_null
 
   - name: payments
-    description: One row per payment event: a payment at checkout, or a refund after a cancellation or a return.
+    description: One row per payment event (a payment at checkout, or a refund after a cancellation or a return).
     columns:
       - name: payment_id
         data_type: varchar

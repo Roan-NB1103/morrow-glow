@@ -28,3 +28,6 @@ models:
       # contract is enforced (README.md, "Known limitations").
       +contract:
         enforced: true
+      # A change of a model's columns stops the run instead of being ignored;
+      # dbt requires `fail` or `append_new_columns` with enforced contracts.
+      +on_schema_change: fail

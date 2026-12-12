@@ -75,13 +75,29 @@ else
   exit 1
 fi
 
-# 2. Landing batches of the small configuration: days 1 to 5 first.
+# 2. The project parses with no network at all (definitions, Jinja, contracts).
+image=$(sed -n 's/^  image: //p' "$dir/compose.dbt.yaml")
+docker run --rm --network none --user 10020:10020 -e HOME=/tmp -e PYTHONPATH=/opt/morrow-glow/site \
+  -e PYTHONDONTWRITEBYTECODE=1 -e DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false -e DO_NOT_TRACK=1 \
+  -v "$MG_DBT_RUNTIME/site:/opt/morrow-glow/site:ro" -v "$dir:/opt/morrow-glow/dbt:ro" --entrypoint sh "$image" -c \
+  'mkdir /tmp/p && cd /opt/morrow-glow/dbt && cp -R dbt_project.yml catalogs.yml macros models /tmp/p/ &&
+   sed "s/@MG_[A-Z_]*@/unused/" profiles.yml.in >/tmp/p/profiles.yml && cd /tmp/p && export DBT_PROFILES_DIR=/tmp/p &&
+   exec python3 -s -c "import sys; sys.argv[0] = \"dbt\"; from dbt.cli.main import cli; cli()" parse' \
+  >"$work/parse.out" 2>&1
+if grep -q "Finished 'parse' successfully" "$work/parse.out" && ! grep -q 'warning' "$work/parse.out"; then
+  ok "dbt parse succeeds offline, without warnings"
+else
+  not_ok "dbt parse succeeds offline, without warnings"
+  show "$work/parse.out"
+fi
+
+# 3. Landing batches of the small configuration: days 1 to 5 first.
 small="$repo/demo/generator/tests/small.toml"
 python3 "$repo/demo/generator/generate.py" generate --config "$small" --out "$MG_LANDING_DIR" --through-day 5 >/dev/null
 chmod -R a+rX "$work"
 early=$(python3 "$ingestion/ingest.py" batches --landing "$MG_LANDING_DIR" | cut -d' ' -f1)
 
-# 3. The Playground stack with generated secrets, and the catalog bootstrap.
+# 4. The Playground stack with generated secrets, and the catalog bootstrap.
 "$compose_dir/scripts/init-secrets.sh" >/dev/null
 start=$(date +%s)
 if dc up -d --wait --wait-timeout 240 >"$work/up.log" 2>&1 && dc wait lakehouse-bootstrap >>"$work/up.log" 2>&1; then
@@ -128,7 +144,7 @@ if [ "$(id -u)" = 0 ] && command -v tcpdump >/dev/null && command -v nsenter >/d
   grep -q 'listening on' "$work/tcpdump.log" && observe=yes
 fi
 
-# 4. Days 1 to 5 in Bronze; the first build creates the seven Silver tables.
+# 5. Days 1 to 5 in Bronze; the first build creates the seven Silver tables.
 if ingest sync >"$work/sync-1.out" 2>"$work/sync-1.err"; then
   ok "Bronze: days 1 to 5 loaded"
 else
@@ -145,7 +161,7 @@ else
 fi
 check_silver after-day-5 --truth
 
-# 5. Day 7 arrives before day 6. Only `run`: until day 6 is loaded, a few rows
+# 6. Day 7 arrives before day 6. Only `run`: until day 6 is loaded, a few rows
 #    of day 7 refer to customers that Bronze does not hold yet.
 python3 "$repo/demo/generator/generate.py" generate --config "$small" --out "$MG_LANDING_DIR" >/dev/null
 chmod -R a+rX "$MG_LANDING_DIR"
@@ -167,7 +183,7 @@ else
 fi
 check_silver out-of-order --batches "$(echo "$early" "$day7" | tr ' \n' ',,' | sed 's/,*$//')"
 
-# 6. The remaining days; every test passes again; Silver equals the ground truth.
+# 7. The remaining days; every test passes again; Silver equals the ground truth.
 if ingest sync >"$work/sync-2.out" 2>"$work/sync-2.err"; then
   ok "Bronze: day 6 ($day6) and days 8 and 9 loaded"
 else
@@ -184,7 +200,7 @@ fi
 reader show --output json --limit 100000 --inline "$(python3 "$dir/tests/check_silver.py" types-sql)" >"$work/types.out" 2>&1
 check_silver all-days --truth --types "$work/types.out"
 
-# 7. Repeats: a build with nothing new changes nothing; --full-refresh is ignored
+# 8. Repeats: a build with nothing new changes nothing; --full-refresh is ignored
 #    (the models are incremental only), so no table is replaced or left behind.
 writer build >"$work/build-4.out" 2>&1
 reader show --output json --limit 1000000 --inline "$(python3 "$dir/tests/check_silver.py" dump-sql)" >"$work/repeat.dump" 2>&1
@@ -206,7 +222,7 @@ else
   show "$work/build-5.out"
 fi
 
-# 8. The reader principal cannot write Silver.
+# 9. The reader principal cannot write Silver.
 reader run --select stores >"$work/reader-write.out" 2>&1
 if grep -q 'Forbidden' "$work/reader-write.out" && ! succeeded "$work/reader-write.out"; then
   ok "mg_reader cannot write: Polaris refuses its commit (403)"
@@ -215,7 +231,7 @@ else
   show "$work/reader-write.out"
 fi
 
-# 9. Outbound traffic of the writer's runs.
+# 10. Outbound traffic of the writer's runs.
 if [ "$observe" = yes ]; then
   sleep 2
   kill -INT "$tcpdump_pid" 2>/dev/null
@@ -238,7 +254,7 @@ else
   echo "# outbound observation skipped (needs root, tcpdump and nsenter)"
 fi
 
-# 10. No secret value in any output, dbt's files or the stack's logs.
+# 11. No secret value in any output, dbt's files or the stack's logs.
 docker cp -q "$probe:/tmp/project" "$work/dbt-files" 2>/dev/null || true
 dc logs --no-color >"$work/stack.log" 2>&1
 leaks=0

@@ -22,7 +22,8 @@
 
 {% macro bronze_rows(table) -%}
     {%- set relation = source('bronze', table) -%}
-    {%- if load_relation(relation) is none %}
+    {#- Only when running: parsing has no connection to look the table up. -#}
+    {%- if execute and load_relation(relation) is none %}
     {%- set node = graph.sources['source.' ~ project_name ~ '.bronze.' ~ table] %}
     {%- if not node.columns %}
         {{ exceptions.raise_compiler_error('no columns declared for bronze.' ~ table ~ ' in _bronze_sources.yml') }}
