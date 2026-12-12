@@ -1,6 +1,6 @@
-# dbt project: Silver
+# dbt project: Silver and Gold
 
-The demo's dbt project (ADR-0012 layout: `demo/dbt/`). It builds **Silver** from the Bronze tables of the dlt ingestion ([`../ingestion/`](../ingestion/)): typed, deduplicated, one row per key in its latest version. Gold facts and dimensions, the SCD2 history, the metric golden query and dbt docs are later week-6 deliverables: **planned, not built**.
+The demo's dbt project (ADR-0012 layout: `demo/dbt/`). It builds **Silver** from the Bronze tables of the dlt ingestion ([`../ingestion/`](../ingestion/)): typed, deduplicated, one row per key in its latest version, plus the history of customer versions. From Silver it builds **Gold**: dimensions (date, store, product, customer as SCD Type 2) and facts (order lines, payment events) with a documented grain and local dates in each store's time zone. The dedicated SCD2 edge-case fixtures, the metric golden query, dbt docs and vendored dbt packages are later week-6 deliverables: **planned, not built**.
 
 - dbt-oss 2.0.15 (dbt v2, Apache-2.0) with DuckDB 2.0.1 writes Iceberg tables through the Playground's Polaris catalog ([ADR-0013](../../docs/adr/0013-dbt-v2-with-duckdb-driver.md), proposed; measured in [`spikes/w6-dbt-version/`](../../spikes/w6-dbt-version/)).
 - Every row is synthetic (D005).
@@ -14,8 +14,8 @@ From the repository root, with the Playground running and Bronze loaded:
 demo/dbt/scripts/install-runtime.sh          # once: dbt-oss, DuckDB library and extensions, checked against recorded hashes
 deployments/compose/scripts/compose.sh up -d --wait && deployments/compose/scripts/compose.sh wait lakehouse-bootstrap
 demo/ingestion/scripts/ingest.sh sync        # Bronze (see ../ingestion/README.md)
-demo/dbt/scripts/dbt.sh build                # Silver, as mg_writer
-demo/dbt/scripts/dbt.sh --reader show --inline "select status, count(*) from lake.silver.orders group by status"
+demo/dbt/scripts/dbt.sh build                # Silver and Gold, as mg_writer
+demo/dbt/scripts/dbt.sh --reader show --inline "select order_date_local, sum(line_amount) from lake.gold.fct_order_items where order_status <> 'cancelled' group by 1 order by 1"
 ```
 
 `scripts/dbt.sh` runs dbt in a container on the stack's internal network (`compose.dbt.yaml`), as `mg_writer` by default or as `mg_reader` with `--reader`. Its other arguments go to dbt.
@@ -24,22 +24,26 @@ demo/dbt/scripts/dbt.sh --reader show --inline "select status, count(*) from lak
 
 | Path | Purpose |
 |---|---|
-| `dbt_project.yml` | Project `mg_retail`; Silver models are incremental (merge), ignore `--full-refresh`, and enforce their contracts |
+| `dbt_project.yml` | Project `mg_retail`; every model is incremental (merge), ignores `--full-refresh`, and enforces its contract; Silver in the namespace `silver`, Gold in `gold` |
 | `catalogs.yml` | The Polaris catalog, attached by dbt as the database `lake` |
 | `profiles.yml.in` | Profile template; `scripts/entry.sh` fills in the secrets when the container starts |
 | `macros/silver.sql` | The shared parts of the Silver models: which Bronze rows a run reads, and the latest row per key |
-| `macros/generate_schema_name.sql` | The configured schema is the Iceberg namespace as is (`silver`) |
+| `macros/gold.sql` | `local_date`: the date of a UTC timestamp in an IANA time zone |
+| `macros/generate_schema_name.sql` | The configured schema is the Iceberg namespace as is (`silver`, `gold`) |
 | `models/silver/_bronze_sources.yml` | The seven Bronze tables and their columns |
 | `models/silver/_silver_models.yml` | Every Silver column with its type, descriptions and tests |
 | `models/silver/*.sql` | One model per table |
+| `models/gold/_gold_models.yml` | Every Gold column with its type, the grain of each table, descriptions and tests |
+| `models/gold/*.sql` | Dimensions and facts |
+| `data-tests/` | SQL tests of the SCD2 dimension (one current version, contiguous windows) |
 | `runtime/` | `requirements.txt` (dbt-oss with hashes), DuckDB library and extension checksums, ADBC driver manifest |
 | `compose.dbt.yaml` | The dbt client services `dbt` (mg_writer) and `dbt-reader` (mg_reader) |
 | `scripts/` | `install-runtime.sh`, `dbt.sh`, and the container entry point `entry.sh` |
-| `tests/` | `integration.sh` (end to end) and `check_silver.py` (its comparison with the landing files) |
+| `tests/` | `integration.sh` (end to end), `check_silver.py` and `check_gold.py` (its comparisons with the landing files) |
 
 ## Silver
 
-Seven tables in the namespace `silver`, one per Bronze table: `stores`, `products`, `customers`, `orders`, `order_items`, `payments`, `returns`.
+Seven tables in the namespace `silver`, one per Bronze table: `stores`, `products`, `customers`, `orders`, `order_items`, `payments`, `returns`. An eighth, `customer_versions`, keeps every version of every customer (one row per customer and `updated_at`, without names and e-mail addresses) for the SCD2 dimension in Gold.
 
 | Rule | How |
 |---|---|
@@ -51,7 +55,7 @@ Seven tables in the namespace `silver`, one per Bronze table: `stores`, `product
 | Provenance | Each row keeps `_mg_batch_date`, `_mg_source_file`, `_mg_source_line` and `_dlt_load_id` of the Bronze row it comes from |
 | Tests | `unique` and `not_null` on every key; `accepted_values` on statuses and categories; `relationships` from orders, lines, payments and returns to the tables they refer to |
 
-Time zones: Silver keeps UTC. Local dates, which need the store's IANA time zone (an order's local date can differ from its UTC date), are planned for Gold.
+Time zones: Silver keeps UTC. Local dates are computed in Gold.
 
 ### Incremental runs
 
@@ -70,6 +74,29 @@ Every Silver model is an `incremental` model with the `merge` strategy on its ke
 
 A full rebuild of a Silver table is therefore an administrator's step: drop the table as `root` (Polaris management API, not scripted yet); the next run creates it again from all of Bronze. Whether the writer should get the drop privilege instead is the founder's decision 2 in ADR-0013.
 
+## Gold
+
+Six tables in the namespace `gold`, built from Silver. Each table's grain is in its description in `_gold_models.yml`.
+
+| Table | Grain | Notes |
+|---|---|---|
+| `dim_date` | one row per calendar day | From the earliest to the latest local date of any order or payment; ISO week and weekday |
+| `dim_store` | one row per store | With the IANA time zone in which its local dates are counted |
+| `dim_product` | one row per product | Current attributes (SCD Type 1); the price at order time is on the order lines |
+| `dim_customer_scd2` | one row per customer version | SCD Type 2: valid from `valid_from` (inclusive) to `valid_to` (exclusive, empty for the current version), `is_current`, `version_number`. Segment and city; no names or e-mail addresses |
+| `fct_order_items` | one row per order line | The order's latest status; `order_date_local`, the order's date in its store's time zone (key to `dim_date`); `customer_version_id`, the customer version valid when the order was placed (key to `dim_customer_scd2`); price at order time; returned quantity and refund |
+| `fct_payments` | one row per payment event | Payments at checkout and refunds; `signed_amount` is negative for refunds, so its sum is the net amount received; `paid_date_local` in the order's store time zone |
+
+| Rule | How |
+|---|---|
+| Recomputed, then merged | Every Gold model computes its whole result from Silver on every run and merges it into the table on its key. A status change, a late-arriving order or a customer version that arrives after the orders it applies to updates every row it touches. Rows are never removed: no key of the demo data disappears, and `dim_date` only grows |
+| Local dates | `local_date(ts, tz)` turns a UTC timestamp into the date in the store's time zone with DuckDB's `timezone()` (time zone data from ICU, built into the DuckDB library). The online store counts in UTC |
+| SCD2 join | A fact gets the customer version whose window contains the order's `ordered_at` |
+| Tests | `unique` and `not_null` on every key; `relationships` from the facts to every dimension; `accepted_values`; two SQL tests in `data-tests/`: each customer has exactly one current version, and a customer's windows follow each other without gap or overlap |
+| Data minimization | Names and e-mail addresses stay in Silver; Gold and `customer_versions` do not carry them |
+
+Recomputing costs a full read of the Silver tables per run, which is fine at the demo's size (see "Known limitations").
+
 ## Security
 
 - **Nothing downloaded at run time:** dbt-oss and its packages, DuckDB's library (dbt's driver, through the ADBC manifest in `runtime/adbc/`) and the extensions are installed on the host by `scripts/install-runtime.sh` and checked against the hashes in `runtime/`; the container mounts them read-only.
@@ -85,21 +112,23 @@ A full rebuild of a Silver table is therefore an administrator's step: drop the 
 sudo demo/dbt/tests/integration.sh     # root only for the packet capture
 ```
 
-`integration.sh` starts a throwaway Playground project, loads the small generator configuration's batches into Bronze with the ingestion, and builds Silver in three steps:
+`integration.sh` starts a throwaway Playground project, loads the small generator configuration's batches into Bronze with the ingestion, and builds Silver and Gold in three steps:
 
-1. Days 1 to 5 are loaded. The first build creates the seven tables (`returns` empty).
-2. Day 7 is loaded before day 6, and dbt runs. (Only `run`: until day 6 is loaded, some rows of day 7 refer to customers that Bronze does not hold yet, which the `relationships` tests would report.)
+1. Days 1 to 5 are loaded. The first build creates the eight Silver and six Gold tables (`returns` empty).
+2. Day 7 is loaded before day 6, and dbt runs. (Only `run`: until day 6 is loaded, some rows of day 7 refer to customers that Bronze does not hold yet, which the `relationships` tests would report; their order lines have no customer version in Gold until then.)
 3. Days 6, 8 and 9 are loaded and dbt builds again. Another build with nothing new must leave every row as it was, and `--full-refresh` must be ignored without leaving a table behind.
 
-After each step it reads Silver as `mg_reader` and compares it with what the landing files say Silver must hold: for each key, the latest row among the loaded batches, all columns and provenance equal (`tests/check_silver.py`, which reads the files directly, independently of the models). When every batch up to the latest is loaded, it also compares with the generator's ground truth: row counts per table, latest order statuses, late arrivals, payment and refund totals, and the price-change and SCD2 fixtures (latest state). It also checks the column types, that `mg_reader` cannot write, that the writer looks up only `polaris` and `rustfs` and connects nowhere else (with root), and that no secret value appears anywhere.
+After each step it reads Silver as `mg_reader` and compares it with what the landing files say Silver must hold: for each key, the latest row among the loaded batches, all columns and provenance equal (`tests/check_silver.py`, which reads the files directly, independently of the models). It compares Gold the same way (`tests/check_gold.py`): every customer version and its window, the dimensions, and every fact with its local date (computed with Python's `zoneinfo`), customer version, status and returns. When every batch up to the latest is loaded, it also compares with the generator's ground truth: row counts per table, latest order statuses, late arrivals, payment and refund totals and the net amount in Gold, the price-change fixture (lines carry the price at order time) and the SCD2 fixture (two versions with the change time as boundary; the fixture order placed before the change resolves to the old segment, the one after it to the new one). It also checks that some order lines fall on another local date than their UTC date, so the time zone case is exercised. It also checks the column types, that `mg_reader` cannot write, that the writer looks up only `polaris` and `rustfs` and connects nowhere else (with root), and that no secret value appears anywhere.
 
-Last run: 2026-12-12, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root: 72 checks, all passed (output in the [progress file](../../docs/progress/2026-12-12-dbt-silver.md)).
+Last run: 2026-12-12, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root: 129 checks, all passed (output in the [progress file](../../docs/progress/2026-12-12-dbt-gold.md)). Silver alone: 72 checks on 2026-12-12 ([progress file](../../docs/progress/2026-12-12-dbt-silver.md)).
 
 ## Known limitations
 
 - **dbt-oss 2.0.15 column types.** Without an enforced contract, dbt creates an Iceberg table from its own reading of the query's column types and gets them wrong: `decimal(18,2)` becomes `float8` (money as a floating-point number), `timestamptz` becomes `timestamp without time zone`, and `bigint` becomes `integer`. Measured on 2026-12-12 with a probe model (the generated `CREATE TABLE` in dbt's debug log). With an enforced contract, dbt uses the declared types. Every Silver model therefore declares every column. Reporting this upstream is public communication and waits for the founder.
 - **Schema changes.** With enforced contracts dbt requires `on_schema_change` to be `fail` or `append_new_columns`. `fail` stops every incremental run of dbt-oss 2.0.15: it reads the new rows' types through the same wrong mapping and reports type changes that did not happen (measured 2026-12-12). The models use `append_new_columns`: a newly declared column is added to the table; a changed type is not applied (that needs an administrator's rebuild).
 - **Full refresh** is ignored (see "Rebuilding a table").
+- **Gold is recomputed in full on every run** and merged: each run reads all of Silver and rewrites every Gold row (a new Iceberg snapshot per table, same values when nothing changed). Fine for the demo's size; an incremental Gold (only the keys touched since the last run, including the facts of customers with a late version) is possible later.
+- **Gold never removes rows.** Merging cannot delete a key that is no longer in the result. No key of the demo data disappears; a source that deletes would need it.
 - **One dbt run at a time.** Two concurrent runs of a model can merge the same rows twice.
 - **Watermark clock.** The incremental watermark is dlt's load ID, the time of the load. A clock that goes backwards between loads could hide a load from Silver until it is rebuilt.
 - **Root S3 keys.** The container uses RustFS's own keys, as Polaris and the ingestion do (Playground known limitation).
