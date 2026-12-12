@@ -1,7 +1,7 @@
 # W6: SCD2 deterministic fixture (dbt unit tests)
 
 - Date: 2026-12-12
-- PR: (link added after the PR is opened), branch `claude/m2-scd2-fixture`, from `main` (independent)
+- PR: [#43](https://github.com/Roan-NB1103/morrow-glow/pull/43) (draft), branch `claude/m2-scd2-fixture`, from `main` (independent)
 - Milestone: M2 (approved), roadmap W6, fifth deliverable ("SCD2 deterministic fixture"; exit criterion "SCD2 assertions pass")
 - Decision records: [ADR-0013](../adr/0013-dbt-v2-with-duckdb-driver.md) (Proposed; nothing new to decide, three new dbt-oss findings below), GRAND_DESIGN.md §5 (SCD2 acceptance fixture)
 
