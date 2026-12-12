@@ -93,7 +93,7 @@ sudo demo/dbt/tests/integration.sh     # root only for the packet capture
 
 After each step it reads Silver as `mg_reader` and compares it with what the landing files say Silver must hold: for each key, the latest row among the loaded batches, all columns and provenance equal (`tests/check_silver.py`, which reads the files directly, independently of the models). When every batch up to the latest is loaded, it also compares with the generator's ground truth: row counts per table, latest order statuses, late arrivals, payment and refund totals, and the price-change and SCD2 fixtures (latest state). It also checks the column types, that `mg_reader` cannot write, that the writer looks up only `polaris` and `rustfs` and connects nowhere else (with root), and that no secret value appears anywhere.
 
-Last run: RESULT_PLACEHOLDER
+Last run: 2026-12-12, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root: 72 checks, all passed (output in the [progress file](../../docs/progress/2026-12-12-dbt-silver.md)).
 
 ## Known limitations
 
