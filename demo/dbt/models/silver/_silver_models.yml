@@ -1,61 +1,163 @@
 version: 2
 
 # Silver: typed, deduplicated, one row per key in its latest version
-# (README.md, "Silver"). Every table keeps the provenance of its row:
-# _mg_batch_date, _mg_source_file, _mg_source_line and dlt's _dlt_load_id.
+# (README.md, "Silver"). Every column is declared with its type and the
+# contract is enforced (dbt_project.yml): without it, dbt-oss 2.0.15 creates
+# Iceberg tables with wrong types (DECIMAL as DOUBLE, TIMESTAMPTZ without time
+# zone, BIGINT as INTEGER; README.md, "Known limitations").
 
 models:
   - name: stores
     description: One row per store. S01 is the online store; physical stores have an IANA time zone.
     columns:
       - name: store_id
-        data_tests: [unique, not_null]
+        data_type: varchar
+        description: Store key.
+        data_tests:
+          - unique
+          - not_null
+      - name: store_name
+        data_type: varchar
       - name: store_type
+        data_type: varchar
         data_tests:
           - not_null
           - accepted_values:
               arguments:
                 values: [online, physical]
       - name: timezone
-        data_tests: [not_null]
+        data_type: varchar
+        description: IANA time zone of the store; UTC for the online store.
+        data_tests:
+          - not_null
+      - name: opened_on
+        data_type: date
+      - name: updated_at
+        data_type: timestamptz
+        description: Time of this version at the source (UTC).
+        data_tests:
+          - not_null
+      - name: _mg_batch_date
+        data_type: date
+        description: Landing batch of this row (provenance).
+      - name: _mg_source_file
+        data_type: varchar
+        description: Landing file of this row, relative to the landing directory (provenance).
+      - name: _mg_source_line
+        data_type: bigint
+        description: 1-based line in that file (provenance).
+      - name: _dlt_load_id
+        data_type: varchar
+        description: dlt load that wrote the row to Bronze (provenance; also the incremental watermark).
+        data_tests:
+          - not_null
 
   - name: products
     description: One row per product with its current list price.
     columns:
       - name: product_id
-        data_tests: [unique, not_null]
+        data_type: varchar
+        description: Product key.
+        data_tests:
+          - unique
+          - not_null
+      - name: product_name
+        data_type: varchar
       - name: category
+        data_type: varchar
         data_tests:
           - accepted_values:
               arguments:
                 values: [home, kitchen, outdoor, stationery]
       - name: unit_price
-        data_tests: [not_null]
+        data_type: decimal(18,2)
+        description: Current list price in USD. Order lines carry the price at order time.
+        data_tests:
+          - not_null
+      - name: currency
+        data_type: varchar
+      - name: updated_at
+        data_type: timestamptz
+        description: Time of this version at the source (UTC).
+        data_tests:
+          - not_null
+      - name: _mg_batch_date
+        data_type: date
+        description: Landing batch of this row (provenance).
+      - name: _mg_source_file
+        data_type: varchar
+        description: Landing file of this row, relative to the landing directory (provenance).
+      - name: _mg_source_line
+        data_type: bigint
+        description: 1-based line in that file (provenance).
+      - name: _dlt_load_id
+        data_type: varchar
+        description: dlt load that wrote the row to Bronze (provenance; also the incremental watermark).
+        data_tests:
+          - not_null
 
   - name: customers
     description: One row per customer in the latest version (segment and city change over time).
     columns:
       - name: customer_id
-        data_tests: [unique, not_null]
+        data_type: varchar
+        description: Customer key.
+        data_tests:
+          - unique
+          - not_null
+      - name: first_name
+        data_type: varchar
+        description: Synthetic name made of syllables.
+      - name: last_name
+        data_type: varchar
+        description: Synthetic name made of syllables.
+      - name: email
+        data_type: varchar
+        description: Synthetic address at example.com (RFC 2606).
       - name: segment
+        data_type: varchar
         data_tests:
           - not_null
           - accepted_values:
               arguments:
                 values: [standard, plus, gold]
-
-  - name: orders
-    description: One row per order with its latest status. ordered_at is UTC.
-    columns:
-      - name: order_id
-        data_tests: [unique, not_null]
-      - name: status
+      - name: city
+        data_type: varchar
+      - name: signup_date
+        data_type: date
+      - name: created_at
+        data_type: timestamptz
+      - name: updated_at
+        data_type: timestamptz
+        description: Time of this version at the source (UTC).
         data_tests:
           - not_null
-          - accepted_values:
-              arguments:
-                values: [placed, shipped, delivered, cancelled]
+      - name: _mg_batch_date
+        data_type: date
+        description: Landing batch of this row (provenance).
+      - name: _mg_source_file
+        data_type: varchar
+        description: Landing file of this row, relative to the landing directory (provenance).
+      - name: _mg_source_line
+        data_type: bigint
+        description: 1-based line in that file (provenance).
+      - name: _dlt_load_id
+        data_type: varchar
+        description: dlt load that wrote the row to Bronze (provenance; also the incremental watermark).
+        data_tests:
+          - not_null
+
+  - name: orders
+    description: One row per order with its latest status.
+    columns:
+      - name: order_id
+        data_type: varchar
+        description: Order key.
+        data_tests:
+          - unique
+          - not_null
       - name: customer_id
+        data_type: varchar
         data_tests:
           - not_null
           - relationships:
@@ -63,6 +165,7 @@ models:
                 to: ref('customers')
                 field: customer_id
       - name: store_id
+        data_type: varchar
         data_tests:
           - not_null
           - relationships:
@@ -70,68 +173,202 @@ models:
                 to: ref('stores')
                 field: store_id
       - name: ordered_at
-        data_tests: [not_null]
+        data_type: timestamptz
+        description: Time of the order (UTC). Local dates use the store's time zone (Gold).
+        data_tests:
+          - not_null
+      - name: status
+        data_type: varchar
+        description: Latest status.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [placed, shipped, delivered, cancelled]
       - name: order_total
-        data_tests: [not_null]
+        data_type: decimal(18,2)
+        description: Order total in USD.
+        data_tests:
+          - not_null
+      - name: currency
+        data_type: varchar
+      - name: updated_at
+        data_type: timestamptz
+        description: Time of this version at the source (UTC).
+        data_tests:
+          - not_null
+      - name: _mg_batch_date
+        data_type: date
+        description: Landing batch of this row (provenance).
+      - name: _mg_source_file
+        data_type: varchar
+        description: Landing file of this row, relative to the landing directory (provenance).
+      - name: _mg_source_line
+        data_type: bigint
+        description: 1-based line in that file (provenance).
+      - name: _dlt_load_id
+        data_type: varchar
+        description: dlt load that wrote the row to Bronze (provenance; also the incremental watermark).
+        data_tests:
+          - not_null
 
   - name: order_items
     description: One row per order line, with the unit price at order time.
     columns:
       - name: order_item_id
-        data_tests: [unique, not_null]
+        data_type: varchar
+        description: Order line key.
+        data_tests:
+          - unique
+          - not_null
       - name: order_id
+        data_type: varchar
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('orders')
                 field: order_id
+      - name: line_number
+        data_type: bigint
       - name: product_id
+        data_type: varchar
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('products')
                 field: product_id
-
-  - name: payments
-    description: One row per payment event (payment at checkout, refund after a cancellation or a return).
-    columns:
-      - name: payment_id
-        data_tests: [unique, not_null]
-      - name: payment_type
+      - name: quantity
+        data_type: bigint
+      - name: unit_price
+        data_type: decimal(18,2)
+        description: Unit price at order time in USD.
+      - name: line_amount
+        data_type: decimal(18,2)
+      - name: updated_at
+        data_type: timestamptz
         data_tests:
           - not_null
-          - accepted_values:
-              arguments:
-                values: [payment, refund]
-      - name: method
+      - name: _mg_batch_date
+        data_type: date
+        description: Landing batch of this row (provenance).
+      - name: _mg_source_file
+        data_type: varchar
+        description: Landing file of this row, relative to the landing directory (provenance).
+      - name: _mg_source_line
+        data_type: bigint
+        description: 1-based line in that file (provenance).
+      - name: _dlt_load_id
+        data_type: varchar
+        description: dlt load that wrote the row to Bronze (provenance; also the incremental watermark).
         data_tests:
-          - accepted_values:
-              arguments:
-                values: [card, wallet, gift_card]
+          - not_null
+
+  - name: payments
+    description: One row per payment event: a payment at checkout, or a refund after a cancellation or a return.
+    columns:
+      - name: payment_id
+        data_type: varchar
+        description: Payment event key.
+        data_tests:
+          - unique
+          - not_null
       - name: order_id
+        data_type: varchar
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('orders')
                 field: order_id
+      - name: payment_type
+        data_type: varchar
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [payment, refund]
+      - name: method
+        data_type: varchar
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [card, wallet, gift_card]
+      - name: amount
+        data_type: decimal(18,2)
+        description: Amount in USD, positive for payments and refunds alike.
+        data_tests:
+          - not_null
+      - name: currency
+        data_type: varchar
+      - name: paid_at
+        data_type: timestamptz
+      - name: updated_at
+        data_type: timestamptz
+        data_tests:
+          - not_null
+      - name: _mg_batch_date
+        data_type: date
+        description: Landing batch of this row (provenance).
+      - name: _mg_source_file
+        data_type: varchar
+        description: Landing file of this row, relative to the landing directory (provenance).
+      - name: _mg_source_line
+        data_type: bigint
+        description: 1-based line in that file (provenance).
+      - name: _dlt_load_id
+        data_type: varchar
+        description: dlt load that wrote the row to Bronze (provenance; also the incremental watermark).
+        data_tests:
+          - not_null
 
   - name: returns
     description: One row per returned order line.
     columns:
       - name: return_id
-        data_tests: [unique, not_null]
-      - name: reason
+        data_type: varchar
+        description: Return key.
         data_tests:
-          - accepted_values:
-              arguments:
-                values: [damaged, wrong_size, not_as_described, changed_mind]
+          - unique
+          - not_null
       - name: order_item_id
+        data_type: varchar
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('order_items')
                 field: order_item_id
+      - name: order_id
+        data_type: varchar
+      - name: quantity
+        data_type: bigint
+      - name: reason
+        data_type: varchar
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [damaged, wrong_size, not_as_described, changed_mind]
+      - name: refund_amount
+        data_type: decimal(18,2)
+      - name: returned_at
+        data_type: timestamptz
+      - name: updated_at
+        data_type: timestamptz
+        data_tests:
+          - not_null
+      - name: _mg_batch_date
+        data_type: date
+        description: Landing batch of this row (provenance).
+      - name: _mg_source_file
+        data_type: varchar
+        description: Landing file of this row, relative to the landing directory (provenance).
+      - name: _mg_source_line
+        data_type: bigint
+        description: 1-based line in that file (provenance).
+      - name: _dlt_load_id
+        data_type: varchar
+        description: dlt load that wrote the row to Bronze (provenance; also the incremental watermark).
+        data_tests:
+          - not_null

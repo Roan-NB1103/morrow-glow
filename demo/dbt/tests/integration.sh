@@ -1,0 +1,259 @@
+#!/bin/sh
+# End-to-end test of the Silver models (README.md, "Tests"): a throwaway
+# Playground stack, the small generator configuration's batches loaded into
+# Bronze by the dlt ingestion, and dbt building Silver as mg_writer:
+#
+#   1. days 1 to 5 arrive and are loaded; dbt builds Silver (the returns table
+#      is created empty: no batch has returns yet);
+#   2. day 7 is loaded before day 6 (out of order); dbt runs;
+#   3. days 6, 8 and 9 are loaded; dbt builds again; a further build changes
+#      nothing, and --full-refresh is ignored instead of leaving a table behind.
+#
+# After each step Silver is read as mg_reader and compared with the latest
+# version per key computed from the landing files (tests/check_silver.py), and,
+# when every batch up to the latest is loaded, with the generator's ground truth.
+#
+# Needs on the host: docker with compose, python3 3.11+, uv (or pip), curl,
+# gzip and sha256sum. With root, tcpdump and nsenter it also captures the dbt
+# container's outbound traffic; without them that part is skipped.
+# MG_DBT_RUNTIME and MG_INGEST_SITE reuse installed directories
+# (scripts/install-runtime.sh, demo/ingestion/scripts/install-packages.sh).
+#
+# Prints TAP-style lines; exits 1 if any check fails. Removes the project, its
+# volumes and all generated files at the end.
+set -u
+dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+repo=$(CDPATH='' cd -- "$dir/../.." && pwd)
+compose_dir=$repo/deployments/compose
+ingestion=$repo/demo/ingestion
+project="mg-silver-$$"
+work=$(mktemp -d)
+probe="$project-dbt"
+failures=0
+tcpdump_pid=
+
+export COMPOSE_PROJECT_NAME="$project" MG_COMPOSE_SECRETS_DIR="$work/secrets"
+export MG_DBT_DIR="$dir" MG_INGESTION_DIR="$ingestion" MG_LANDING_DIR="$work/landing"
+# The stack publishes RustFS's S3 port on loopback; use one that does not clash.
+export MG_RUSTFS_S3_PORT="${MG_TEST_S3_PORT:-19730}"
+
+dc() { "$compose_dir/scripts/compose.sh" --progress quiet -f "$ingestion/compose.ingest.yaml" -f "$dir/compose.dbt.yaml" "$@"; }
+ok() { echo "ok - $1"; }
+not_ok() { echo "not ok - $1"; failures=$((failures + 1)); }
+show() { sed 's/^/#   /' "$@"; }
+
+cleanup() {
+  [ -n "$tcpdump_pid" ] && kill "$tcpdump_pid" 2>/dev/null
+  docker rm -f -v "$probe" >/dev/null 2>&1 || true
+  dc --profile dbt --profile ingest down -v --remove-orphans >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+echo "# Silver test project $project"
+
+# 1. The dbt runtime and the ingestion's packages, both from recorded hashes.
+if [ -n "${MG_DBT_RUNTIME:-}" ]; then
+  export MG_DBT_RUNTIME
+elif "$dir/scripts/install-runtime.sh" "$work/dbt-runtime" >"$work/install-dbt.log" 2>&1; then
+  export MG_DBT_RUNTIME="$work/dbt-runtime"
+  ok "dbt runtime installed: dbt-oss, DuckDB library and extensions match their recorded hashes"
+else
+  not_ok "dbt runtime installed from recorded hashes"
+  show "$work/install-dbt.log"
+  exit 1
+fi
+if [ -n "${MG_INGEST_SITE:-}" ]; then
+  export MG_INGEST_SITE
+elif "$ingestion/scripts/install-packages.sh" "$work/ingest-site" >"$work/install-ingest.log" 2>&1; then
+  export MG_INGEST_SITE="$work/ingest-site"
+else
+  not_ok "ingestion packages installed from requirements.txt with hashes"
+  show "$work/install-ingest.log"
+  exit 1
+fi
+
+# 2. Landing batches of the small configuration: days 1 to 5 first.
+small="$repo/demo/generator/tests/small.toml"
+python3 "$repo/demo/generator/generate.py" generate --config "$small" --out "$MG_LANDING_DIR" --through-day 5 >/dev/null
+chmod -R a+rX "$work"
+early=$(python3 "$ingestion/ingest.py" batches --landing "$MG_LANDING_DIR" | cut -d' ' -f1)
+
+# 3. The Playground stack with generated secrets, and the catalog bootstrap.
+"$compose_dir/scripts/init-secrets.sh" >/dev/null
+start=$(date +%s)
+if dc up -d --wait --wait-timeout 240 >"$work/up.log" 2>&1 && dc wait lakehouse-bootstrap >>"$work/up.log" 2>&1; then
+  ok "Playground stack starts and the lakehouse bootstrap completes ($(($(date +%s) - start)) s)"
+else
+  not_ok "Playground stack starts and the lakehouse bootstrap completes"
+  show "$work/up.log"
+  exit 1
+fi
+
+ingest() { dc run --rm --no-deps ingest "$@"; }
+# A long-lived dbt container: the writer's commands run in it with docker exec,
+# so that its network namespace can be observed throughout.
+dc run -d --no-deps --name "$probe" --entrypoint sleep dbt infinity >/dev/null
+writer() { docker exec "$probe" /opt/morrow-glow/dbt/scripts/entry.sh "$@"; }
+reader() { dc run --rm --no-deps dbt-reader "$@"; }
+# succeeded FILE: dbt's summary line says every node succeeded.
+succeeded() { grep -qE '^Summary: ([0-9]+) total \| \1 success$' "$1"; }
+summary() { grep -E '^Summary:' "$1" | tail -1; }
+# check_silver NAME ARGS...: dump Silver as mg_reader and compare (tests/check_silver.py).
+check_silver() {
+  name=$1
+  shift
+  if ! reader show --output json --limit 1000000 --inline "$(python3 "$dir/tests/check_silver.py" dump-sql)" \
+    >"$work/$name.dump" 2>&1; then
+    not_ok "mg_reader dumps the Silver tables ($name)"
+    show "$work/$name.dump"
+    return
+  fi
+  python3 "$dir/tests/check_silver.py" check --landing "$MG_LANDING_DIR" --dump "$work/$name.dump" "$@" >"$work/$name.check"
+  cat "$work/$name.check"
+  failures=$((failures + $(grep -c '^not ok' "$work/$name.check")))
+}
+
+observe=no
+if [ "$(id -u)" = 0 ] && command -v tcpdump >/dev/null && command -v nsenter >/dev/null; then
+  pid=$(docker inspect -f '{{.State.Pid}}' "$probe")
+  subnet=$(docker network inspect "${project}_internal" -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}')
+  nsenter -t "$pid" -n tcpdump -i any -n -U --immediate-mode -w "$work/dbt.pcap" \
+    "not (src net $subnet and dst net $subnet)" >"$work/tcpdump.log" 2>&1 &
+  tcpdump_pid=$!
+  i=0
+  while ! grep -q 'listening on' "$work/tcpdump.log" && [ $i -lt 50 ]; do i=$((i + 1)); sleep 0.1; done
+  grep -q 'listening on' "$work/tcpdump.log" && observe=yes
+fi
+
+# 4. Days 1 to 5 in Bronze; the first build creates the seven Silver tables.
+if ingest sync >"$work/sync-1.out" 2>"$work/sync-1.err"; then
+  ok "Bronze: days 1 to 5 loaded"
+else
+  not_ok "Bronze: days 1 to 5 loaded"
+  show "$work/sync-1.err"
+  exit 1
+fi
+writer build >"$work/build-1.out" 2>&1
+if succeeded "$work/build-1.out" && grep -q 'silver.returns (incremental)' "$work/build-1.out"; then
+  ok "first build as mg_writer: 7 Silver models and their tests ($(summary "$work/build-1.out")); returns created empty"
+else
+  not_ok "first build as mg_writer: 7 Silver models and their tests"
+  show "$work/build-1.out"
+fi
+check_silver after-day-5 --truth
+
+# 5. Day 7 arrives before day 6. Only `run`: until day 6 is loaded, a few rows
+#    of day 7 refer to customers that Bronze does not hold yet.
+python3 "$repo/demo/generator/generate.py" generate --config "$small" --out "$MG_LANDING_DIR" >/dev/null
+chmod -R a+rX "$MG_LANDING_DIR"
+batches=$(python3 "$ingestion/ingest.py" batches --landing "$MG_LANDING_DIR" | cut -d' ' -f1)
+day6=$(echo "$batches" | sed -n 6p)
+day7=$(echo "$batches" | sed -n 7p)
+if ingest load --batch "$day7" >"$work/load-7.out" 2>"$work/load-7.err"; then
+  ok "Bronze: day 7 ($day7) loaded before day 6"
+else
+  not_ok "Bronze: day 7 loaded before day 6"
+  show "$work/load-7.err"
+fi
+writer run >"$work/run-2.out" 2>&1
+if succeeded "$work/run-2.out"; then
+  ok "incremental run after the out-of-order batch ($(summary "$work/run-2.out"))"
+else
+  not_ok "incremental run after the out-of-order batch"
+  show "$work/run-2.out"
+fi
+check_silver out-of-order --batches "$(echo "$early" "$day7" | tr ' \n' ',,' | sed 's/,*$//')"
+
+# 6. The remaining days; every test passes again; Silver equals the ground truth.
+if ingest sync >"$work/sync-2.out" 2>"$work/sync-2.err"; then
+  ok "Bronze: day 6 ($day6) and days 8 and 9 loaded"
+else
+  not_ok "Bronze: the remaining days loaded"
+  show "$work/sync-2.err"
+fi
+writer build >"$work/build-3.out" 2>&1
+if succeeded "$work/build-3.out"; then
+  ok "build after all 9 days ($(summary "$work/build-3.out"))"
+else
+  not_ok "build after all 9 days"
+  show "$work/build-3.out"
+fi
+reader show --output json --limit 100000 --inline "$(python3 "$dir/tests/check_silver.py" types-sql)" >"$work/types.out" 2>&1
+check_silver all-days --truth --types "$work/types.out"
+
+# 7. Repeats: a build with nothing new changes nothing; --full-refresh is ignored
+#    (the models are incremental only), so no table is replaced or left behind.
+writer build >"$work/build-4.out" 2>&1
+reader show --output json --limit 1000000 --inline "$(python3 "$dir/tests/check_silver.py" dump-sql)" >"$work/repeat.dump" 2>&1
+if succeeded "$work/build-4.out" && cmp -s "$work/all-days.dump" "$work/repeat.dump"; then
+  ok "a build with no new Bronze rows leaves every Silver row as it was"
+else
+  not_ok "a build with no new Bronze rows leaves every Silver row as it was"
+  show "$work/build-4.out"
+fi
+writer build --full-refresh >"$work/build-5.out" 2>&1
+reader show --output json --limit 1000 --inline "select table_name from information_schema.tables where table_catalog = 'lake' and table_schema = 'silver' order by 1" >"$work/tables.out" 2>&1
+reader show --output json --limit 1000000 --inline "$(python3 "$dir/tests/check_silver.py" dump-sql)" >"$work/full-refresh.dump" 2>&1
+tables=$(grep '^\[' "$work/tables.out")
+if succeeded "$work/build-5.out" && cmp -s "$work/all-days.dump" "$work/full-refresh.dump" &&
+  [ "$tables" = '[{"table_name":"customers"},{"table_name":"order_items"},{"table_name":"orders"},{"table_name":"payments"},{"table_name":"products"},{"table_name":"returns"},{"table_name":"stores"}]' ]; then
+  ok "--full-refresh is ignored: same rows, no temporary table left in the namespace"
+else
+  not_ok "--full-refresh is ignored (tables: $tables)"
+  show "$work/build-5.out"
+fi
+
+# 8. The reader principal cannot write Silver.
+reader run --select stores >"$work/reader-write.out" 2>&1
+if grep -q 'Forbidden' "$work/reader-write.out" && ! succeeded "$work/reader-write.out"; then
+  ok "mg_reader cannot write: Polaris refuses its commit (403)"
+else
+  not_ok "mg_reader cannot write"
+  show "$work/reader-write.out"
+fi
+
+# 9. Outbound traffic of the writer's runs.
+if [ "$observe" = yes ]; then
+  sleep 2
+  kill -INT "$tcpdump_pid" 2>/dev/null
+  wait "$tcpdump_pid" 2>/dev/null
+  tcpdump_pid=
+  tcpdump -n -r "$work/dbt.pcap" -T domain 'udp and dst host 127.0.0.11' 2>/dev/null |
+    grep -o -E '(A|AAAA)\? [^ ]+' | sed 's/^.*? //; s/\.$//' | sort -u >"$work/names"
+  echo "# DNS names looked up by the writer's runs: $(tr '\n' ' ' <"$work/names")"
+  if [ "$(grep -cvxE 'polaris|rustfs' "$work/names")" = 0 ] && grep -qx polaris "$work/names"; then
+    ok "dbt looks up only polaris and rustfs: no telemetry host, no CDN"
+  else
+    not_ok "dbt looks up only polaris and rustfs"
+  fi
+  if tcpdump -n -r "$work/dbt.pcap" 'tcp[tcpflags] & tcp-syn != 0 and tcp[tcpflags] & tcp-ack == 0' 2>/dev/null | grep -q .; then
+    not_ok "no connection attempt leaves the stack network"
+  else
+    ok "no connection attempt leaves the stack network"
+  fi
+else
+  echo "# outbound observation skipped (needs root, tcpdump and nsenter)"
+fi
+
+# 10. No secret value in any output, dbt's files or the stack's logs.
+docker cp -q "$probe:/tmp/project" "$work/dbt-files" 2>/dev/null || true
+dc logs --no-color >"$work/stack.log" 2>&1
+leaks=0
+for name in MG_POSTGRES_PASSWORD MG_RUSTFS_ACCESS_KEY MG_RUSTFS_SECRET_KEY MG_POLARIS_DB_PASSWORD \
+  MG_POLARIS_ROOT_SECRET MG_POLARIS_WRITER_SECRET MG_POLARIS_READER_SECRET; do
+  value=$(sed -n "s/^$name=//p" "$MG_COMPOSE_SECRETS_DIR/compose.env")
+  [ -n "$value" ] || { not_ok "secret $name was generated"; continue; }
+  if grep -raqF "$value" "$work"/*.out "$work"/*.err "$work"/*.dump "$work/stack.log" "$work/dbt-files" 2>/dev/null; then
+    leaks=$((leaks + 1))
+  fi
+done
+if [ "$leaks" -eq 0 ]; then
+  ok "no secret value in any output, dbt's files or the stack's logs"
+else
+  not_ok "$leaks secret value(s) in output, files or logs"
+fi
+
+if [ "$failures" -eq 0 ]; then echo "# all checks passed"; else echo "# $failures check(s) failed"; exit 1; fi
