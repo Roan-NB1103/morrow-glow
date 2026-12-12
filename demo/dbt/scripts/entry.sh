@@ -51,7 +51,7 @@ with os.fdopen(fd, "w", encoding="utf-8") as handle:
     handle.write(text)
 PY
 # Only the dbt project itself: not the runtime, scripts or tests.
-cp -R "$project/dbt_project.yml" "$project/catalogs.yml" "$project/macros" "$project/models" /tmp/project/
+cp -R "$project/dbt_project.yml" "$project/catalogs.yml" "$project/macros" "$project/models" "$project/data-tests" /tmp/project/
 cd /tmp/project
 export DBT_PROFILES_DIR=/tmp/profile
 exec python3 -s -c 'import sys; sys.argv[0] = "dbt"; from dbt.cli.main import cli; cli()' "$@"

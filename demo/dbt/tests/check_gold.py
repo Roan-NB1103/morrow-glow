@@ -1,0 +1,495 @@
+"""Check the Gold tables (and silver.customer_versions) against the landing files.
+
+Used by tests/integration.sh (README.md, "Tests"). Standard library only; reads
+the landing files with the helpers of check_silver.py.
+
+  check_gold.py dump-sql
+      Print the SQL that dumps every table checked here, one JSON object per
+      row, for `dbt show --output json`.
+  check_gold.py types-sql
+      Print the SQL that lists those tables' column types.
+  check_gold.py check --landing DIR --dump FILE [--types FILE] [--batches D1,D2,...] [--truth]
+      Compare a dump with what the landing files say the tables must hold,
+      given the batches loaded (default: all). With --truth, also compare with
+      the ground truth and the fixtures in the manifest of the latest batch.
+      Prints TAP-style lines; exits 1 if any check fails.
+
+The expected rows are computed here from a plain reading of the landing files
+(latest version per key, every customer version, local dates with zoneinfo),
+not from a second copy of the dbt SQL.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import defaultdict
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from check_silver import TIMESTAMP_FORMAT, Report, landing_rows, latest_per_key, read_json_rows
+
+# table: (namespace, key, [(column, DuckDB type)]) in model column order.
+TABLES: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
+    "customer_versions": (
+        "silver",
+        "customer_version_id",
+        [
+            ("customer_version_id", "VARCHAR"),
+            ("customer_id", "VARCHAR"),
+            ("segment", "VARCHAR"),
+            ("city", "VARCHAR"),
+            ("signup_date", "DATE"),
+            ("created_at", "TIMESTAMP WITH TIME ZONE"),
+            ("updated_at", "TIMESTAMP WITH TIME ZONE"),
+            ("_mg_batch_date", "DATE"),
+            ("_mg_source_file", "VARCHAR"),
+            ("_mg_source_line", "BIGINT"),
+        ],
+    ),
+    "dim_date": (
+        "gold",
+        "date_day",
+        [
+            ("date_day", "DATE"),
+            ("year", "BIGINT"),
+            ("quarter", "BIGINT"),
+            ("month", "BIGINT"),
+            ("month_name", "VARCHAR"),
+            ("day_of_month", "BIGINT"),
+            ("iso_day_of_week", "BIGINT"),
+            ("day_name", "VARCHAR"),
+            ("iso_year", "BIGINT"),
+            ("iso_week", "BIGINT"),
+            ("is_weekend", "BOOLEAN"),
+        ],
+    ),
+    "dim_store": (
+        "gold",
+        "store_id",
+        [
+            ("store_id", "VARCHAR"),
+            ("store_name", "VARCHAR"),
+            ("store_type", "VARCHAR"),
+            ("timezone", "VARCHAR"),
+            ("opened_on", "DATE"),
+            ("updated_at", "TIMESTAMP WITH TIME ZONE"),
+        ],
+    ),
+    "dim_product": (
+        "gold",
+        "product_id",
+        [
+            ("product_id", "VARCHAR"),
+            ("product_name", "VARCHAR"),
+            ("category", "VARCHAR"),
+            ("current_unit_price", "DECIMAL(18,2)"),
+            ("currency", "VARCHAR"),
+            ("updated_at", "TIMESTAMP WITH TIME ZONE"),
+        ],
+    ),
+    "dim_customer_scd2": (
+        "gold",
+        "customer_version_id",
+        [
+            ("customer_version_id", "VARCHAR"),
+            ("customer_id", "VARCHAR"),
+            ("version_number", "BIGINT"),
+            ("segment", "VARCHAR"),
+            ("city", "VARCHAR"),
+            ("signup_date", "DATE"),
+            ("valid_from", "TIMESTAMP WITH TIME ZONE"),
+            ("valid_to", "TIMESTAMP WITH TIME ZONE"),
+            ("is_current", "BOOLEAN"),
+        ],
+    ),
+    "fct_order_items": (
+        "gold",
+        "order_item_id",
+        [
+            ("order_item_id", "VARCHAR"),
+            ("order_id", "VARCHAR"),
+            ("line_number", "BIGINT"),
+            ("product_id", "VARCHAR"),
+            ("customer_id", "VARCHAR"),
+            ("customer_version_id", "VARCHAR"),
+            ("store_id", "VARCHAR"),
+            ("ordered_at", "TIMESTAMP WITH TIME ZONE"),
+            ("order_date_local", "DATE"),
+            ("order_status", "VARCHAR"),
+            ("quantity", "BIGINT"),
+            ("unit_price", "DECIMAL(18,2)"),
+            ("line_amount", "DECIMAL(18,2)"),
+            ("returned_quantity", "BIGINT"),
+            ("refund_amount", "DECIMAL(18,2)"),
+            ("currency", "VARCHAR"),
+            ("order_updated_at", "TIMESTAMP WITH TIME ZONE"),
+        ],
+    ),
+    "fct_payments": (
+        "gold",
+        "payment_id",
+        [
+            ("payment_id", "VARCHAR"),
+            ("order_id", "VARCHAR"),
+            ("customer_id", "VARCHAR"),
+            ("store_id", "VARCHAR"),
+            ("payment_type", "VARCHAR"),
+            ("method", "VARCHAR"),
+            ("amount", "DECIMAL(18,2)"),
+            ("signed_amount", "DECIMAL(18,2)"),
+            ("currency", "VARCHAR"),
+            ("paid_at", "TIMESTAMP WITH TIME ZONE"),
+            ("paid_date_local", "DATE"),
+        ],
+    ),
+}
+MONTHS = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+]
+DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+Row = dict[str, Any]
+
+
+def dump_sql() -> str:
+    parts = []
+    for table, (namespace, key, columns) in TABLES.items():
+        fields = []
+        for column, column_type in columns:
+            if column_type == "TIMESTAMP WITH TIME ZONE":
+                expr = f"strftime({column}, '{TIMESTAMP_FORMAT}')"
+            elif column_type in {"DATE", "DECIMAL(18,2)"}:
+                expr = f"cast({column} as varchar)"
+            else:
+                expr = column
+            fields.append(f"{column} := {expr}")
+        parts.append(
+            f"select '{table}' as t, cast({key} as varchar) as k, "
+            f"to_json(struct_pack({', '.join(fields)}))::varchar as j from lake.{namespace}.{table}"
+        )
+    return " union all ".join(parts) + " order by t, k"
+
+
+def types_sql() -> str:
+    return " union all ".join(
+        f"select '{table}' as t, column_name as c, column_type as ty from (describe lake.{namespace}.{table})"
+        for table, (namespace, _, _) in TABLES.items()
+    )
+
+
+def utc(text: str) -> datetime:
+    return datetime.strptime(text, TIMESTAMP_FORMAT).replace(tzinfo=UTC)
+
+
+def local_date(timestamp: str, zone: str) -> str:
+    return utc(timestamp).astimezone(ZoneInfo(zone)).date().isoformat()
+
+
+def money(value: Decimal) -> str:
+    return str(value.quantize(Decimal("0.01")))
+
+
+def expected_tables(source: dict[str, list[Row]]) -> dict[str, dict[str, Row]]:
+    """What every table checked here must hold, from the landing rows of the loaded batches."""
+    stores = latest_per_key("stores", source["stores"])
+    products = latest_per_key("products", source["products"])
+    orders = latest_per_key("orders", source["orders"])
+    items = latest_per_key("order_items", source["order_items"])
+    payments = latest_per_key("payments", source["payments"])
+    returns = latest_per_key("returns", source["returns"])
+    out: dict[str, dict[str, Row]] = {}
+
+    # silver.customer_versions: the latest row per customer and updated_at.
+    versions: dict[str, Row] = {}
+    for row in source["customers"]:
+        key = f"{row['customer_id']}@{row['updated_at']}"
+        current = versions.get(key)
+        if current is None or (row["_mg_source_file"], row["_mg_source_line"]) > (
+            current["_mg_source_file"],
+            current["_mg_source_line"],
+        ):
+            versions[key] = row
+    out["customer_versions"] = {
+        key: {"customer_version_id": key} | {c: row[c] for c, _ in TABLES["customer_versions"][2][1:]}
+        for key, row in versions.items()
+    }
+
+    # dim_customer_scd2: windows from one version's updated_at to the next one's.
+    history: dict[str, list[tuple[str, Row]]] = defaultdict(list)
+    for key, row in versions.items():
+        history[row["customer_id"]].append((key, row))
+    scd2: dict[str, Row] = {}
+    for customer_versions in history.values():
+        customer_versions.sort(key=lambda item: item[1]["updated_at"])
+        for number, (key, row) in enumerate(customer_versions, start=1):
+            following = customer_versions[number][1]["updated_at"] if number < len(customer_versions) else None
+            scd2[key] = {
+                "customer_version_id": key,
+                "customer_id": row["customer_id"],
+                "version_number": number,
+                "segment": row["segment"],
+                "city": row["city"],
+                "signup_date": row["signup_date"],
+                "valid_from": row["updated_at"],
+                "valid_to": following,
+                "is_current": following is None,
+            }
+    out["dim_customer_scd2"] = scd2
+
+    def version_at(customer_id: str | None, moment: str) -> str | None:
+        for key, _row in history.get(customer_id or "", []):
+            if scd2[key]["valid_from"] <= moment and (scd2[key]["valid_to"] is None or moment < scd2[key]["valid_to"]):
+                return key
+        return None
+
+    out["dim_store"] = {k: {c: r[c] for c, _ in TABLES["dim_store"][2]} for k, r in stores.items()}
+    out["dim_product"] = {
+        k: {
+            "product_id": r["product_id"],
+            "product_name": r["product_name"],
+            "category": r["category"],
+            "current_unit_price": r["unit_price"],
+            "currency": r["currency"],
+            "updated_at": r["updated_at"],
+        }
+        for k, r in products.items()
+    }
+
+    returned: dict[str, tuple[int, Decimal]] = {}
+    for r in returns.values():
+        quantity, amount = returned.get(r["order_item_id"], (0, Decimal(0)))
+        returned[r["order_item_id"]] = (quantity + r["quantity"], amount + Decimal(r["refund_amount"]))
+
+    facts: dict[str, Row] = {}
+    for key, item in items.items():
+        order = orders.get(item["order_id"], {})
+        store = stores.get(order.get("store_id", ""), {})
+        quantity, refund = returned.get(key, (0, Decimal(0)))
+        ordered_at = order.get("ordered_at")
+        facts[key] = {
+            "order_item_id": key,
+            "order_id": item["order_id"],
+            "line_number": item["line_number"],
+            "product_id": item["product_id"],
+            "customer_id": order.get("customer_id"),
+            "customer_version_id": version_at(order.get("customer_id"), ordered_at) if ordered_at else None,
+            "store_id": order.get("store_id"),
+            "ordered_at": ordered_at,
+            "order_date_local": local_date(ordered_at, store["timezone"]) if ordered_at and store else None,
+            "order_status": order.get("status"),
+            "quantity": item["quantity"],
+            "unit_price": item["unit_price"],
+            "line_amount": item["line_amount"],
+            "returned_quantity": quantity,
+            "refund_amount": money(refund),
+            "currency": order.get("currency"),
+            "order_updated_at": order.get("updated_at"),
+        }
+    out["fct_order_items"] = facts
+
+    payment_facts: dict[str, Row] = {}
+    for key, p in payments.items():
+        order = orders.get(p["order_id"], {})
+        store = stores.get(order.get("store_id", ""), {})
+        amount = Decimal(p["amount"])
+        payment_facts[key] = {
+            "payment_id": key,
+            "order_id": p["order_id"],
+            "customer_id": order.get("customer_id"),
+            "store_id": order.get("store_id"),
+            "payment_type": p["payment_type"],
+            "method": p["method"],
+            "amount": p["amount"],
+            "signed_amount": money(-amount if p["payment_type"] == "refund" else amount),
+            "currency": p["currency"],
+            "paid_at": p["paid_at"],
+            "paid_date_local": local_date(p["paid_at"], store["timezone"]) if store else None,
+        }
+    out["fct_payments"] = payment_facts
+
+    # dim_date: every day between the earliest and the latest local date of an
+    # order (with its store) or a payment (with its order and store).
+    days = [local_date(o["ordered_at"], stores[o["store_id"]]["timezone"]) for o in orders.values() if o["store_id"] in stores]
+    days += [f["paid_date_local"] for f in payment_facts.values() if f["paid_date_local"]]
+    calendar: dict[str, Row] = {}
+    if days:
+        day = date.fromisoformat(min(days))
+        while day <= date.fromisoformat(max(days)):
+            iso = day.isocalendar()
+            calendar[day.isoformat()] = {
+                "date_day": day.isoformat(),
+                "year": day.year,
+                "quarter": (day.month - 1) // 3 + 1,
+                "month": day.month,
+                "month_name": MONTHS[day.month - 1],
+                "day_of_month": day.day,
+                "iso_day_of_week": iso.weekday,
+                "day_name": DAYS[iso.weekday - 1],
+                "iso_year": iso.year,
+                "iso_week": iso.week,
+                "is_weekend": iso.weekday >= 6,
+            }
+            day += timedelta(days=1)
+    out["dim_date"] = calendar
+    return out
+
+
+def check(args: argparse.Namespace) -> int:
+    landing = Path(args.landing)
+    all_batches = sorted(p.stem for p in (landing / "_manifests").glob("*.json"))
+    batches = args.batches.split(",") if args.batches else all_batches
+    unknown = sorted(set(batches) - set(all_batches))
+    if unknown:
+        raise SystemExit(f"error: no manifest for batch(es) {', '.join(unknown)}")
+    dump: dict[str, dict[str, Row]] = {table: {} for table in TABLES}
+    for record in read_json_rows(Path(args.dump)):
+        value = record["j"]
+        dump[record["t"]][record["k"]] = json.loads(value) if isinstance(value, str) else value
+    expected = expected_tables(landing_rows(landing, batches))
+    report = Report()
+
+    # 1. Each table holds exactly the expected keys, with every column equal.
+    for table, (namespace, _key, columns) in TABLES.items():
+        want, got = expected[table], dump[table]
+        missing = sorted(set(want) - set(got))
+        extra = sorted(set(got) - set(want))
+        report.check(
+            not missing and not extra,
+            f"{namespace}.{table}: {len(got)} rows, the keys computed from the landing files",
+            f"missing: {missing[:5]} extra: {extra[:5]}",
+        )
+        names = [c for c, _ in columns]
+        wrong = [k for k in sorted(set(want) & set(got)) if {c: want[k][c] for c in names} != {c: got[k].get(c) for c in names}]
+        detail = ""
+        if wrong:
+            k = wrong[0]
+            detail = f"{k}: expected {json.dumps({c: want[k][c] for c in names})}\n{k}: got      {json.dumps(got[k])}"
+        report.check(not wrong, f"{namespace}.{table}: every column equal ({len(wrong)} rows differ)", detail)
+
+    # 2. Column types.
+    if args.types:
+        types: dict[str, dict[str, str]] = {table: {} for table in TABLES}
+        for record in read_json_rows(Path(args.types)):
+            types[record["t"]][record["c"]] = record["ty"]
+        wrong_types = [
+            f"{table}.{column}: {types[table].get(column)} (expected {column_type})"
+            for table, (_, _, columns) in TABLES.items()
+            for column, column_type in columns
+            if types[table].get(column) != column_type
+        ]
+        report.check(
+            not wrong_types,
+            "Gold column types as declared: timestamps with time zone, money DECIMAL(18,2), dates DATE, BIGINT, BOOLEAN",
+            "\n".join(wrong_types),
+        )
+
+    facts, payments, scd2 = dump["fct_order_items"], dump["fct_payments"], dump["dim_customer_scd2"]
+
+    # 3. The store's time zone decides the local date: some lines fall on another day than in UTC.
+    shifted = [f for f in facts.values() if f["order_date_local"] and f["order_date_local"] != f["ordered_at"][:10]]
+    print(f"# order lines whose local date differs from their UTC date: {len(shifted)}")
+
+    # 4. The generator's ground truth and fixtures, from the manifest of the latest batch.
+    if args.truth:
+        if batches != all_batches[: len(batches)]:
+            raise SystemExit("error: --truth needs every batch up to the latest one")
+        manifest = json.loads((landing / "_manifests" / f"{batches[-1]}.json").read_text(encoding="utf-8"))
+        truth = manifest["truth_through_batch"]
+        counts = {
+            "fct_order_items": len(facts),
+            "fct_payments": len(payments),
+            "current customer versions": sum(1 for v in scd2.values() if v["is_current"]),
+        }
+        expected_counts = {
+            "fct_order_items": truth["tables"]["order_items"]["distinct_keys"],
+            "fct_payments": truth["tables"]["payments"]["distinct_keys"],
+            "current customer versions": truth["tables"]["customers"]["distinct_keys"],
+        }
+        report.check(
+            counts == expected_counts,
+            f"Gold row counts equal the ground truth {counts}",
+            f"expected {expected_counts}",
+        )
+        net = sum((Decimal(p["signed_amount"]) for p in payments.values()), Decimal(0))
+        report.check(
+            money(net) == truth["payments"]["net_total"],
+            f"net amount received (sum of fct_payments.signed_amount) equals the ground truth {money(net)}",
+            f"expected {truth['payments']['net_total']}",
+        )
+        report.check(bool(shifted), "the time zone case is exercised: some order lines have a local date other than the UTC date")
+        fixtures = truth["fixtures"]
+        if "scd2" in fixtures:
+            fixture = fixtures["scd2"]
+            versions = sorted(
+                (v for v in scd2.values() if v["customer_id"] == fixture["customer_id"]), key=lambda v: v["version_number"]
+            )
+            shape = [(v["segment"], v["valid_to"], v["is_current"]) for v in versions]
+            report.check(
+                shape == [(fixture["old_segment"], fixture["changed_at"], False), (fixture["new_segment"], None, True)],
+                f"SCD2 fixture: {fixture['customer_id']} has two versions, {fixture['old_segment']} until "
+                f"{fixture['changed_at']} and {fixture['new_segment']} (current) from then on",
+                f"got {shape}",
+            )
+            for label, segment in (("scd2_before", fixture["old_segment"]), ("scd2_after", fixture["new_segment"])):
+                order_id = fixture["orders"][label]
+                lines = [f for f in facts.values() if f["order_id"] == order_id]
+                segments = sorted({scd2[f["customer_version_id"]]["segment"] for f in lines if f["customer_version_id"] in scd2})
+                report.check(
+                    bool(lines) and segments == [segment],
+                    f"SCD2 fixture: the lines of order {order_id} ({label}) resolve to the {segment} version",
+                    f"got {segments} for {len(lines)} lines",
+                )
+        if "price_change" in fixtures:
+            fixture = fixtures["price_change"]
+            lines = [f for f in facts.values() if f["product_id"] == fixture["product_id"]]
+            before = [f for f in lines if f["ordered_at"] < fixture["changed_at"]]
+            after = [f for f in lines if f["ordered_at"] >= fixture["changed_at"]]
+            report.check(
+                bool(after)
+                and all(f["unit_price"] == fixture["old_unit_price"] for f in before)
+                and all(f["unit_price"] == fixture["new_unit_price"] for f in after),
+                f"price change fixture: {fixture['product_id']} lines carry the price at order time "
+                f"({len(before)} at {fixture['old_unit_price']}, {len(after)} at {fixture['new_unit_price']})",
+            )
+    return 1 if report.failures else 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("dump-sql")
+    sub.add_parser("types-sql")
+    p = sub.add_parser("check")
+    p.add_argument("--landing", required=True)
+    p.add_argument("--dump", required=True)
+    p.add_argument("--types")
+    p.add_argument("--batches")
+    p.add_argument("--truth", action="store_true")
+    args = parser.parse_args()
+    if args.command == "dump-sql":
+        print(dump_sql())
+        return 0
+    if args.command == "types-sql":
+        print(types_sql())
+        return 0
+    return check(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

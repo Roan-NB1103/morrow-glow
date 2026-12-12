@@ -372,3 +372,52 @@ models:
         description: dlt load that wrote the row to Bronze (provenance; also the incremental watermark).
         data_tests:
           - not_null
+
+  - name: customer_versions
+    description: >-
+      Every version of every customer, one row per customer and updated_at
+      (the source emits a customer again in full on each change). Feeds the
+      Gold dimension dim_customer_scd2. Names and e-mail addresses are left out.
+    columns:
+      - name: customer_version_id
+        data_type: varchar
+        description: Version key, the customer key and the source's updated_at text joined by "@".
+        data_tests:
+          - unique
+          - not_null
+      - name: customer_id
+        data_type: varchar
+        data_tests:
+          - not_null
+      - name: segment
+        data_type: varchar
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [standard, plus, gold]
+      - name: city
+        data_type: varchar
+      - name: signup_date
+        data_type: date
+      - name: created_at
+        data_type: timestamptz
+      - name: updated_at
+        data_type: timestamptz
+        description: Time of this version at the source (UTC).
+        data_tests:
+          - not_null
+      - name: _mg_batch_date
+        data_type: date
+        description: Landing batch of this row (provenance).
+      - name: _mg_source_file
+        data_type: varchar
+        description: Landing file of this row, relative to the landing directory (provenance).
+      - name: _mg_source_line
+        data_type: bigint
+        description: 1-based line in that file (provenance).
+      - name: _dlt_load_id
+        data_type: varchar
+        description: dlt load that wrote the row to Bronze (provenance; also the incremental watermark).
+        data_tests:
+          - not_null
