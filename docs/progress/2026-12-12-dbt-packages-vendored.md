@@ -1,7 +1,7 @@
 # W6: dbt packages vendored (no runtime fetch)
 
 - Date: 2026-12-12
-- PR: (link added after the PR is opened), branch `claude/m2-dbt-packages-vendored`, from `main` (independent)
+- PR: [#45](https://github.com/Roan-NB1103/morrow-glow/pull/45) (draft), branch `claude/m2-dbt-packages-vendored`, from `main` (independent)
 - Milestone: M2 (approved), roadmap W6, seventh deliverable ("dbt packages vendored (no runtime fetch)"); AGENTS.md technical guardrails ("dbt packages vendored, no runtime fetch")
 - Decision records: [ADR-0013](../adr/0013-dbt-v2-with-duckdb-driver.md) (Proposed; its row on other hosts now notes the measured package behavior)
 
