@@ -247,7 +247,40 @@ else
   show "$work/build-5.out"
 fi
 
-# 9. The reader principal cannot write Silver or Gold.
+# 9. The docs site (scripts/docs.sh): generated as mg_reader, so compiling
+#    cannot write; it describes every model, source and test; its embedded
+#    configuration has telemetry off. The page loads DuckDB-WASM from the URL
+#    in that configuration when viewed (README.md, "Docs").
+if "$dir/scripts/docs.sh" "$work/docs" >"$work/docs.out" 2>&1 && [ -s "$work/docs/index.html" ]; then
+  ok "dbt docs generate as mg_reader writes a static site ($(find "$work/docs" -type f | wc -l) files)"
+else
+  not_ok "dbt docs generate as mg_reader writes a static site"
+  show "$work/docs.out"
+fi
+chmod -R a+rX "$work/docs" 2>/dev/null
+meta=/docs/info_schema/v1
+dc run --rm --no-deps -v "$work/docs:/docs:ro" dbt-reader show --output json --limit 10 --inline "select
+  (select count(*) from '$meta/dbt.models.parquet') as models,
+  (select count(*) from '$meta/dbt.sources.parquet') as sources,
+  (select count(*) from '$meta/dbt.data_tests.parquet') as tests,
+  (select count(*) from '$meta/dbt.models.parquet' where coalesce(description, '') = '') as models_without_description,
+  (select count(*) from '$meta/dbt.models.parquet' where schema_name = 'gold' and description not like 'Grain:%') as gold_without_grain,
+  (select count(*) from '$meta/dbt.node_columns.parquet' where node_unique_id like 'model.%' and data_type_declared is null) as columns_without_type" \
+  >"$work/docs-meta.out" 2>&1
+if [ "$(grep '^\[' "$work/docs-meta.out")" = '[{"models":14,"sources":7,"tests":116,"models_without_description":0,"gold_without_grain":0,"columns_without_type":0}]' ]; then
+  ok "the docs describe all 14 models, 7 sources and 116 tests; every model has a description, every Gold model its grain, every column its type"
+else
+  not_ok "the docs describe every model, source and test"
+  show "$work/docs-meta.out"
+fi
+if grep -q '"telemetry":{"enabled":false' "$work/docs/index.html"; then
+  ok "the docs page's own telemetry client is off in its embedded configuration"
+else
+  not_ok "the docs page's own telemetry client is off in its embedded configuration"
+fi
+echo "# the docs page loads DuckDB-WASM from $(grep -o '"duckdb_cdn_base":"[^"]*"' "$work/docs/index.html" | cut -d'"' -f4) when viewed"
+
+# 10. The reader principal cannot write Silver or Gold.
 reader run --select stores dim_store >"$work/reader-write.out" 2>&1
 if grep -q 'Forbidden' "$work/reader-write.out" && ! succeeded "$work/reader-write.out"; then
   ok "mg_reader cannot write: Polaris refuses its commit (403)"
@@ -256,7 +289,7 @@ else
   show "$work/reader-write.out"
 fi
 
-# 10. Outbound traffic of the writer's runs.
+# 11. Outbound traffic of the writer's runs.
 if [ "$observe" = yes ]; then
   sleep 2
   kill -INT "$tcpdump_pid" 2>/dev/null
@@ -279,7 +312,7 @@ else
   echo "# outbound observation skipped (needs root, tcpdump and nsenter)"
 fi
 
-# 11. No secret value in any output, dbt's files or the stack's logs.
+# 12. No secret value in any output, dbt's files, the docs site or the stack's logs.
 docker cp -q "$probe:/tmp/project" "$work/dbt-files" 2>/dev/null || true
 dc logs --no-color >"$work/stack.log" 2>&1
 leaks=0
@@ -287,12 +320,12 @@ for name in MG_POSTGRES_PASSWORD MG_RUSTFS_ACCESS_KEY MG_RUSTFS_SECRET_KEY MG_PO
   MG_POLARIS_ROOT_SECRET MG_POLARIS_WRITER_SECRET MG_POLARIS_READER_SECRET; do
   value=$(sed -n "s/^$name=//p" "$MG_COMPOSE_SECRETS_DIR/compose.env")
   [ -n "$value" ] || { not_ok "secret $name was generated"; continue; }
-  if grep -raqF "$value" "$work"/*.out "$work"/*.err "$work"/*.dump "$work/stack.log" "$work/dbt-files" 2>/dev/null; then
+  if grep -raqF "$value" "$work"/*.out "$work"/*.err "$work"/*.dump "$work/stack.log" "$work/dbt-files" "$work/docs" 2>/dev/null; then
     leaks=$((leaks + 1))
   fi
 done
 if [ "$leaks" -eq 0 ]; then
-  ok "no secret value in any output, dbt's files or the stack's logs"
+  ok "no secret value in any output, dbt's files, the docs site or the stack's logs"
 else
   not_ok "$leaks secret value(s) in output, files or logs"
 fi

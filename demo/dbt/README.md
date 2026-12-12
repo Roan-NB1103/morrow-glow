@@ -1,6 +1,6 @@
 # dbt project: Silver and Gold
 
-The demo's dbt project (ADR-0012 layout: `demo/dbt/`). It builds **Silver** from the Bronze tables of the dlt ingestion ([`../ingestion/`](../ingestion/)): typed, deduplicated, one row per key in its latest version, plus the history of customer versions. From Silver it builds **Gold**: dimensions (date, store, product, customer as SCD Type 2) and facts (order lines, payment events) with a documented grain and local dates in each store's time zone. The dedicated SCD2 edge-case fixtures, the metric golden query, dbt docs and vendored dbt packages are later week-6 deliverables: **planned, not built**.
+The demo's dbt project (ADR-0012 layout: `demo/dbt/`). It builds **Silver** from the Bronze tables of the dlt ingestion ([`../ingestion/`](../ingestion/)): typed, deduplicated, one row per key in its latest version, plus the history of customer versions. From Silver it builds **Gold**: dimensions (date, store, product, customer as SCD Type 2) and facts (order lines, payment events) with a documented grain and local dates in each store's time zone. `scripts/docs.sh` generates dbt's static docs site. The dedicated SCD2 edge-case fixtures, the metric golden query, vendored dbt packages and publishing the docs in the branch preview are later week-6 deliverables: **planned, not built**.
 
 - dbt-oss 2.0.15 (dbt v2, Apache-2.0) with DuckDB 2.0.1 writes Iceberg tables through the Playground's Polaris catalog ([ADR-0013](../../docs/adr/0013-dbt-v2-with-duckdb-driver.md), proposed; measured in [`spikes/w6-dbt-version/`](../../spikes/w6-dbt-version/)).
 - Every row is synthetic (D005).
@@ -15,6 +15,7 @@ demo/dbt/scripts/install-runtime.sh          # once: dbt-oss, DuckDB library and
 deployments/compose/scripts/compose.sh up -d --wait && deployments/compose/scripts/compose.sh wait lakehouse-bootstrap
 demo/ingestion/scripts/ingest.sh sync        # Bronze (see ../ingestion/README.md)
 demo/dbt/scripts/dbt.sh build                # Silver and Gold, as mg_writer
+demo/dbt/scripts/docs.sh data/local/dbt-docs  # the docs site, generated as mg_reader (see "Docs")
 demo/dbt/scripts/dbt.sh --reader show --inline "select order_date_local, sum(line_amount) from lake.gold.fct_order_items where order_status <> 'cancelled' group by 1 order by 1"
 ```
 
@@ -38,7 +39,7 @@ demo/dbt/scripts/dbt.sh --reader show --inline "select order_date_local, sum(lin
 | `data-tests/` | SQL tests of the SCD2 dimension (one current version, contiguous windows) |
 | `runtime/` | `requirements.txt` (dbt-oss with hashes), DuckDB library and extension checksums, ADBC driver manifest |
 | `compose.dbt.yaml` | The dbt client services `dbt` (mg_writer) and `dbt-reader` (mg_reader) |
-| `scripts/` | `install-runtime.sh`, `dbt.sh`, and the container entry point `entry.sh` |
+| `scripts/` | `install-runtime.sh`, `dbt.sh`, `docs.sh`, and the container entry point `entry.sh` |
 | `tests/` | `integration.sh` (end to end), `check_silver.py` and `check_gold.py` (its comparisons with the landing files) |
 
 ## Silver
@@ -97,6 +98,25 @@ Six tables in the namespace `gold`, built from Silver. Each table's grain is in 
 
 Recomputing costs a full read of the Silver tables per run, which is fine at the demo's size (see "Known limitations").
 
+## Docs
+
+`scripts/docs.sh OUT_DIR` runs `dbt docs generate` as `mg_reader` and copies the site to `OUT_DIR` (a new directory). dbt-oss 2.0.15 compiles the project (which needs the catalog: the Bronze macros look tables up) and writes a self-contained static site, about 13 MB:
+
+- `index.html` and `assets/` (the docs application);
+- `info_schema/v1/*.parquet`: the project's metadata (models, sources, tests, columns with their declared types and descriptions, lineage edges, the compiled SQL), which the page queries in the browser.
+
+Generating as `mg_reader` means compiling cannot write anything. The test checks that the site describes all 14 models, 7 sources and 116 tests, that every model has a description, every Gold model its grain and every column its type, and that no secret value is in it.
+
+View it on loopback only, for example `python3 -m http.server --bind 127.0.0.1 --directory data/local/dbt-docs 8080`.
+
+**What the page loads (measured 2026-12-12, by reading the generated site):**
+
+- **DuckDB-WASM 1.32.0 from `cdn.jsdelivr.net`.** The page queries its Parquet metadata with DuckDB-WASM, which it imports at view time from jsDelivr's generated ES module (`https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.32.0/+esm`, then the `.wasm` file and a worker). The site never bundles it. So viewing the docs runs third-party code from that CDN in the page, and the browser contacts jsDelivr. `dbt docs generate --duckdb-cdn-base URL` points it elsewhere, but serving it ourselves needs a bundled ES module of `@duckdb/duckdb-wasm` and its dependencies and an absolute URL (the worker is started from a `blob:` URL), so it is more than copying files. Which way the preview goes is the founder's decision (see the progress file).
+- **dbt Labs telemetry:** the page has a client for `p.vx.dbt.com`, used only when its embedded configuration says `telemetry.enabled: true`. With `DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false` (set in `compose.dbt.yaml`) it says `false`; the test checks it. Not yet observed in a browser.
+- Links (not requests) to `getdbt.com`, `docs.getdbt.com` and `state.dbt.com` in the page's buttons.
+
+Not verified here: that the page renders. This environment cannot reach jsDelivr, so the page cannot load DuckDB-WASM; rendering is checked when the docs are published in the preview (planned).
+
 ## Security
 
 - **Nothing downloaded at run time:** dbt-oss and its packages, DuckDB's library (dbt's driver, through the ADBC manifest in `runtime/adbc/`) and the extensions are installed on the host by `scripts/install-runtime.sh` and checked against the hashes in `runtime/`; the container mounts them read-only.
@@ -116,11 +136,11 @@ sudo demo/dbt/tests/integration.sh     # root only for the packet capture
 
 1. Days 1 to 5 are loaded. The first build creates the eight Silver and six Gold tables (`returns` empty).
 2. Day 7 is loaded before day 6, and dbt runs. (Only `run`: until day 6 is loaded, some rows of day 7 refer to customers that Bronze does not hold yet, which the `relationships` tests would report; their order lines have no customer version in Gold until then.)
-3. Days 6, 8 and 9 are loaded and dbt builds again. Another build with nothing new must leave every row as it was, and `--full-refresh` must be ignored without leaving a table behind.
+3. Days 6, 8 and 9 are loaded and dbt builds again. Another build with nothing new must leave every row as it was, and `--full-refresh` must be ignored without leaving a table behind. Then `scripts/docs.sh` generates the docs site as `mg_reader` (see "Docs" for its checks).
 
 After each step it reads Silver as `mg_reader` and compares it with what the landing files say Silver must hold: for each key, the latest row among the loaded batches, all columns and provenance equal (`tests/check_silver.py`, which reads the files directly, independently of the models). It compares Gold the same way (`tests/check_gold.py`): every customer version and its window, the dimensions, and every fact with its local date (computed with Python's `zoneinfo`), customer version, status and returns. When every batch up to the latest is loaded, it also compares with the generator's ground truth: row counts per table, latest order statuses, late arrivals, payment and refund totals and the net amount in Gold, the price-change fixture (lines carry the price at order time) and the SCD2 fixture (two versions with the change time as boundary; the fixture order placed before the change resolves to the old segment, the one after it to the new one). It also checks that some order lines fall on another local date than their UTC date, so the time zone case is exercised. It also checks the column types, that `mg_reader` cannot write, that the writer looks up only `polaris` and `rustfs` and connects nowhere else (with root), and that no secret value appears anywhere.
 
-Last run: 2026-12-12, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root: 129 checks, all passed (output in the [progress file](../../docs/progress/2026-12-12-dbt-gold.md)). Silver alone: 72 checks on 2026-12-12 ([progress file](../../docs/progress/2026-12-12-dbt-silver.md)).
+Last run: 2026-12-12, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root: 132 checks, all passed, including the docs site (output in the [progress file](../../docs/progress/2026-12-12-dbt-docs.md)). Before the docs checks: 129 checks ([Gold progress file](../../docs/progress/2026-12-12-dbt-gold.md)). Silver alone: 72 checks on 2026-12-12 ([progress file](../../docs/progress/2026-12-12-dbt-silver.md)).
 
 ## Known limitations
 
@@ -132,6 +152,7 @@ Last run: 2026-12-12, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root
 - **One dbt run at a time.** Two concurrent runs of a model can merge the same rows twice.
 - **Watermark clock.** The incremental watermark is dlt's load ID, the time of the load. A clock that goes backwards between loads could hide a load from Silver until it is rebuilt.
 - **Root S3 keys.** The container uses RustFS's own keys, as Polaris and the ingestion do (Playground known limitation).
+- **Docs page and its CDN.** The docs page loads DuckDB-WASM from jsDelivr when viewed (see "Docs"); its rendering is not verified yet.
 - **Platforms.** Tested on linux/amd64. The same client passed the spike on linux/arm64 under QEMU emulation; this project was not run on arm64.
 
 ## Dependencies and licenses
