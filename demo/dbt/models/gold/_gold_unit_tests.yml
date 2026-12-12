@@ -12,6 +12,14 @@ version: 2
 # supported for unit_testing"; README.md, "Known limitations"). With SQL
 # fixtures dbt compares every column of the model, so each expected row is
 # complete.
+#
+# Each test sets is_incremental to false. The Gold models do not use it (they
+# are recomputed in full), but without the override dbt-oss 2.0.15 looks up
+# the model's existing table first and fails the first build on an empty lake.
+#
+# dbt-oss 2.0.15 leaves timestamptz columns out of the comparison (measured:
+# a wrong valid_to still passes). Those columns are covered by the SQL tests
+# in data-tests/ and by tests/check_gold.py, which compares every column.
 
 unit_tests:
   - name: scd2_versions_from_unordered_history
@@ -21,6 +29,9 @@ unit_tests:
       starts, and only the latest version is current. A customer with a
       single version has one current version with no end.
     model: dim_customer_scd2
+    overrides:
+      macros:
+        is_incremental: false
     given:
       - input: ref('customer_versions')
         format: sql
@@ -51,6 +62,9 @@ unit_tests:
       customer's first version gets none (the not_null test reports that in
       real data).
     model: fct_order_items
+    overrides:
+      macros:
+        is_incremental: false
     given:
       - input: ref('dim_customer_scd2')
         format: sql
@@ -110,6 +124,9 @@ unit_tests:
       01:00 UTC on 25 October), so 23:30 UTC is the next day in summer and the
       same day in winter. The online store counts in UTC.
     model: fct_order_items
+    overrides:
+      macros:
+        is_incremental: false
     given:
       - input: ref('dim_customer_scd2')
         format: sql
