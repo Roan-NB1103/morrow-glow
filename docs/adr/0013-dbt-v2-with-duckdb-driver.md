@@ -68,7 +68,7 @@ Known limitations of the spike: synthetic rows only; the clients use RustFS's ro
 ## Validation plan
 
 1. `spikes/w6-dbt-version/run.sh` passes on linux/amd64 (17 checks). Done 2026-12-12.
-2. The same client on linux/arm64. Under QEMU emulation in the cloud session: see the progress file `docs/progress/2026-12-12-dbt-version-check.md`. On arm64 hardware: open (needs a machine; preview stage 2 or the founder's computer).
+2. The same client on linux/arm64. Under QEMU emulation: done 2026-12-12, 17 of 17 checks (progress file `docs/progress/2026-12-12-dbt-version-check.md`; client image Ubuntu 24.04 arm64 with CPython 3.12.3, because Docker Hub rate-limited the arm64 pull of the pinned image). On arm64 hardware with the pinned image: open (needs a machine; preview stage 2 or the founder's computer).
 3. The week-6 Silver and Gold models, tests and SCD2 fixture run with this setup (next items of week 6).
 4. On every upgrade of dbt-oss or DuckDB: re-run the spike, including the telemetry measurement and the licence check of the new SBOM.
 

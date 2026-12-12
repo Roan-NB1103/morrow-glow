@@ -12,7 +12,7 @@ The spike passes when, on the Playground stack (Polaris on RustFS) and without t
 4. The same works on linux/arm64.
 5. No secret value appears in dbt's output, logs or `target/` files, or in the stack's logs.
 
-Result on 2026-12-12: items 1, 2, 3 and 5 pass on linux/amd64 (`run.sh`, 17 checks). Item 4: see "arm64" below. The fallback (dbt Core 1.x with dbt-duckdb) was not needed and was not tested.
+Result on 2026-12-12: all five items pass on linux/amd64 (`run.sh`, 17 checks), and the same 17 checks pass with the dbt client on linux/arm64 under QEMU emulation (see "arm64" below; arm64 hardware not tested). The fallback (dbt Core 1.x with dbt-duckdb) was not needed and was not tested.
 
 ## What was found
 
@@ -30,7 +30,13 @@ Result on 2026-12-12: items 1, 2, 3 and 5 pass on linux/amd64 (`run.sh`, 17 chec
 
 ## arm64
 
-The release has a manylinux_2_28 aarch64 wheel (hash in `requirements.txt`), DuckDB publishes `duckdb-shared-libs-linux-arm64.tar.gz` (checksum in `libduckdb.sha256`) and linux_arm64 extensions (checksums in `duckdb-extensions.sha256`). `run.sh` runs the dbt client on arm64 when given `SPIKE_PLATFORM=linux/arm64` and an arm64 image (see the header of `run.sh`). Result: recorded in the [progress file](../../docs/progress/2026-12-12-dbt-version-check.md).
+The release has a manylinux_2_28 aarch64 wheel (hash in `requirements.txt`), DuckDB publishes `duckdb-shared-libs-linux-arm64.tar.gz` (checksum in `libduckdb.sha256`) and linux_arm64 extensions (checksums in `duckdb-extensions.sha256`). `run.sh` runs the dbt client on arm64 when given `SPIKE_PLATFORM=linux/arm64` and an arm64 image (see the header of `run.sh`).
+
+Result on 2026-12-12: 17 of 17 checks passed, the same as on amd64 (finding F6 included). Details and output in the [progress file](../../docs/progress/2026-12-12-dbt-version-check.md). Limits of that run:
+
+- The dbt client ran under QEMU user-mode emulation on an amd64 host; Polaris and RustFS stayed on amd64.
+- Docker Hub refused the arm64 pull of `python:3.13-slim` (rate limit), so the client image was an Ubuntu 24.04 arm64 root file system built with `debootstrap` (CPython 3.12.3), not the pinned image.
+- Not tested on arm64 hardware.
 
 ## Run
 
@@ -38,7 +44,7 @@ The release has a manylinux_2_28 aarch64 wheel (hash in `requirements.txt`), Duc
 spikes/w6-dbt-version/run.sh
 ```
 
-Needs Docker with Compose, `uv`, `curl` and `sha256sum`; with root, `tcpdump` and `nsenter` it also records the dbt container's traffic and measures the telemetry switches (otherwise those checks are skipped and said so). It downloads about 120 MB (the dbt-oss wheel and the DuckDB library from GitHub, the extensions from `extensions.duckdb.org`), starts its own Compose project and removes it afterwards. Last run: 2026-12-12, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1: 17 checks, all passed.
+Needs Docker with Compose, `uv`, `curl` and `sha256sum`; with root, `tcpdump` and `nsenter` it also records the dbt container's traffic and measures the telemetry switches (otherwise those checks are skipped and said so). It downloads about 120 MB (the dbt-oss wheel and the DuckDB library from GitHub, the extensions from `extensions.duckdb.org`), starts its own Compose project and removes it afterwards. Last runs: 2026-12-12, Docker Engine 29.9.3, Compose v5.7.1: linux/amd64, 17 checks, all passed; dbt client on linux/arm64 under QEMU, 17 checks, all passed.
 
 ## Files
 
