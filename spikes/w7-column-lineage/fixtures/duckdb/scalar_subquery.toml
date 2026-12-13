@@ -1,0 +1,5 @@
+# Correlated scalar subquery in the select list (the inline form of the
+# macro_scalar_subquery fixture).
+[columns]
+order_id = ["src.orders.order_id"]
+timezone = { value = ["src.stores.timezone"], control = ["src.stores.store_id", "src.orders.store_id"] }

@@ -1,0 +1,10 @@
+# Hand-labelled lineage of dim_store.sql (README.md, "Labels").
+default = "silver.stores"
+
+[columns]
+store_id = ["store_id"]
+store_name = ["store_name"]
+store_type = ["store_type"]
+timezone = ["timezone"]
+opened_on = ["opened_on"]
+updated_at = ["updated_at"]

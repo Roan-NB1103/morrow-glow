@@ -1,0 +1,36 @@
+# Hand-labelled lineage of fct_order_items.sql (README.md, "Labels").
+# Control: the join conditions (including the SCD2 validity range) and the
+# grouping of returns by line.
+default = "silver.order_items"
+control = [
+    "order_id",
+    "order_item_id",
+    "silver.orders.order_id",
+    "silver.orders.store_id",
+    "silver.orders.customer_id",
+    "silver.orders.ordered_at",
+    "silver.stores.store_id",
+    "gold.dim_customer_scd2.customer_id",
+    "gold.dim_customer_scd2.valid_from",
+    "gold.dim_customer_scd2.valid_to",
+    "silver.returns.order_item_id",
+]
+
+[columns]
+order_item_id = ["order_item_id"]
+order_id = ["order_id"]
+line_number = ["line_number"]
+product_id = ["product_id"]
+customer_id = ["silver.orders.customer_id"]
+customer_version_id = ["gold.dim_customer_scd2.customer_version_id"]
+store_id = ["silver.orders.store_id"]
+ordered_at = ["silver.orders.ordered_at"]
+order_date_local = ["silver.orders.ordered_at", "silver.stores.timezone"]
+order_status = ["silver.orders.status"]
+quantity = ["quantity"]
+unit_price = ["unit_price"]
+line_amount = ["line_amount"]
+returned_quantity = ["silver.returns.quantity"]
+refund_amount = ["silver.returns.refund_amount"]
+currency = ["silver.orders.currency"]
+order_updated_at = ["silver.orders.updated_at"]

@@ -1,0 +1,10 @@
+# SELECT * EXCLUDE (...) REPLACE (...): star expansion with DuckDB modifiers.
+default = "src.items"
+
+[columns]
+id = ["id"]
+name = ["name"]
+city = ["city"]
+price = ["price", "qty"]
+qty = ["qty"]
+threshold = ["threshold"]

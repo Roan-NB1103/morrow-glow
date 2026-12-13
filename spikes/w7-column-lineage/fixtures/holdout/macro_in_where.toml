@@ -1,0 +1,7 @@
+# A user-defined macro that reads a table, used only to select rows.
+default = "src.orders"
+setup = ["create macro is_big(x) as x > (select avg(amount) from src.orders)"]
+control = ["amount"]
+
+[columns]
+order_id = ["order_id"]

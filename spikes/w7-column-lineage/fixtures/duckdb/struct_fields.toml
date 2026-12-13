@@ -1,0 +1,11 @@
+# Struct literal, struct field access and struct star expansion. info.* yields
+# columns named name and city that come from the struct, not from the columns
+# of the same names. Lineage is labelled at column granularity (addr, not addr.zip).
+default = "src.items"
+
+[columns]
+id = ["id"]
+card = ["name", "city"]
+zip = ["addr"]
+name = ["info"]
+city = ["info"]

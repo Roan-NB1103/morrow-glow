@@ -1,0 +1,4 @@
+# UNION (distinct) of two tables.
+[columns]
+store_id = ["src.orders.store_id", "src.stores.store_id"]
+kind = []

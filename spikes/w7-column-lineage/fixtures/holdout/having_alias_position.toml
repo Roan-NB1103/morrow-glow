@@ -1,0 +1,8 @@
+# GROUP BY position and HAVING on a select alias.
+default = "src.orders"
+control = ["customer_id", "store_id"]
+
+[columns]
+customer = ["customer_id"]
+stores = ["store_id"]
+last_order = ["ordered_at"]

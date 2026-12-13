@@ -1,0 +1,10 @@
+# Hand-labelled lineage of dim_product.sql (README.md, "Labels").
+default = "silver.products"
+
+[columns]
+product_id = ["product_id"]
+product_name = ["product_name"]
+category = ["category"]
+current_unit_price = ["unit_price"]
+currency = ["currency"]
+updated_at = ["updated_at"]

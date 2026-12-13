@@ -1,0 +1,3 @@
+# PIVOT without an IN list: the output columns depend on the data, so the
+# correct answer is "unresolved". DuckDB itself reads the data to bind it.
+unresolved = true

@@ -1,0 +1,9 @@
+# Recursive CTE. depth counts recursion steps: no source value flows into it,
+# only the join that drives the recursion (control dependence).
+default = "src.nodes"
+control = ["parent_id", "id"]
+
+[columns]
+id = ["id"]
+name = ["name"]
+depth = []

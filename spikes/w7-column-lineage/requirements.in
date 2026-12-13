@@ -1,0 +1,7 @@
+# Analyzers compared by the W7 column-level lineage spike (README.md).
+# DuckDB: its parser (json_serialize_sql) and its bound plan (json_serialize_plan).
+duckdb==2.0.1
+# sqlglot: its lineage module, DuckDB dialect.
+sqlglot==30.40.0
+# Reads the demo dbt project's YAML (fixtures/render_demo.py); same version as demo/ingestion.
+pyyaml==6.0.4

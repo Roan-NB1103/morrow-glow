@@ -1,0 +1,7 @@
+# ORDER BY with LIMIT selects rows (control dependence).
+default = "src.orders"
+control = ["amount"]
+
+[columns]
+order_id = ["order_id"]
+amount = ["amount"]

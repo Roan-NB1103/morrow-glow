@@ -1,0 +1,8 @@
+# DISTINCT ON with ORDER BY: the ordering decides which row is kept.
+default = "src.orders"
+control = ["customer_id", "ordered_at"]
+
+[columns]
+customer_id = ["customer_id"]
+order_id = ["order_id"]
+amount = ["amount"]

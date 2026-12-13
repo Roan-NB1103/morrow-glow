@@ -1,0 +1,30 @@
+# Hand-labelled lineage of orders_incremental.sql (README.md, "Labels").
+# UNION ALL BY NAME of the new Bronze rows and the Silver rows of the same keys:
+# every column comes from both. Control: the load-ID filter on Bronze (against
+# the Silver maximum), the key filter on Silver, and the ranking of both sides.
+control = [
+    "bronze.raw_orders.order_id",
+    "bronze.raw_orders.updated_at",
+    "bronze.raw_orders._dlt_load_id",
+    "bronze.raw_orders._mg_source_file",
+    "bronze.raw_orders._mg_source_line",
+    "silver.orders.order_id",
+    "silver.orders.updated_at",
+    "silver.orders._dlt_load_id",
+    "silver.orders._mg_source_file",
+    "silver.orders._mg_source_line",
+]
+
+[columns]
+order_id = ["bronze.raw_orders.order_id", "silver.orders.order_id"]
+customer_id = ["bronze.raw_orders.customer_id", "silver.orders.customer_id"]
+store_id = ["bronze.raw_orders.store_id", "silver.orders.store_id"]
+ordered_at = ["bronze.raw_orders.ordered_at", "silver.orders.ordered_at"]
+status = ["bronze.raw_orders.status", "silver.orders.status"]
+order_total = ["bronze.raw_orders.order_total", "silver.orders.order_total"]
+currency = ["bronze.raw_orders.currency", "silver.orders.currency"]
+updated_at = ["bronze.raw_orders.updated_at", "silver.orders.updated_at"]
+_mg_batch_date = ["bronze.raw_orders._mg_batch_date", "silver.orders._mg_batch_date"]
+_mg_source_file = ["bronze.raw_orders._mg_source_file", "silver.orders._mg_source_file"]
+_mg_source_line = ["bronze.raw_orders._mg_source_line", "silver.orders._mg_source_line"]
+_dlt_load_id = ["bronze.raw_orders._dlt_load_id", "silver.orders._dlt_load_id"]

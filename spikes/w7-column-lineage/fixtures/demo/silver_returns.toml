@@ -1,0 +1,19 @@
+# Hand-labelled lineage of returns.sql (README.md, "Labels").
+# Every column comes from the Bronze column of the same name; the ranking
+# window and its filter (_mg_rank = 1) only select rows.
+default = "bronze.raw_returns"
+control = ["return_id", "updated_at", "_dlt_load_id", "_mg_source_file", "_mg_source_line"]
+
+[columns]
+return_id = ["return_id"]
+order_item_id = ["order_item_id"]
+order_id = ["order_id"]
+quantity = ["quantity"]
+reason = ["reason"]
+refund_amount = ["refund_amount"]
+returned_at = ["returned_at"]
+updated_at = ["updated_at"]
+_mg_batch_date = ["_mg_batch_date"]
+_mg_source_file = ["_mg_source_file"]
+_mg_source_line = ["_mg_source_line"]
+_dlt_load_id = ["_dlt_load_id"]

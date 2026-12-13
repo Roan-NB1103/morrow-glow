@@ -1,0 +1,5 @@
+# UNION ALL BY NAME: columns are matched by name, a missing one is NULL.
+[columns]
+order_id = ["src.orders.order_id", "src.stores.store_id"]
+amount = ["src.orders.amount"]
+source = []

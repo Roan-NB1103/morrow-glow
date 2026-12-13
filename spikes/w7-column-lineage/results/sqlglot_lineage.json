@@ -1,0 +1,2413 @@
+{
+ "analyzer": "sqlglot_lineage",
+ "version": "sqlglot 30.40.0",
+ "cases": {
+  "demo/gold_dim_customer_scd2": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "customer_version_id",
+     "kind": "exact",
+     "value": [
+      "silver.customer_versions.customer_version_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "customer_id",
+     "kind": "exact",
+     "value": [
+      "silver.customer_versions.customer_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "version_number",
+     "kind": "exact",
+     "value": [],
+     "control": null
+    },
+    {
+     "name": "segment",
+     "kind": "exact",
+     "value": [
+      "silver.customer_versions.segment"
+     ],
+     "control": null
+    },
+    {
+     "name": "city",
+     "kind": "exact",
+     "value": [
+      "silver.customer_versions.city"
+     ],
+     "control": null
+    },
+    {
+     "name": "signup_date",
+     "kind": "exact",
+     "value": [
+      "silver.customer_versions.signup_date"
+     ],
+     "control": null
+    },
+    {
+     "name": "valid_from",
+     "kind": "exact",
+     "value": [
+      "silver.customer_versions.updated_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "valid_to",
+     "kind": "exact",
+     "value": [
+      "silver.customer_versions.updated_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "is_current",
+     "kind": "exact",
+     "value": [
+      "silver.customer_versions.updated_at"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "demo/gold_dim_date": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "date_day",
+     "kind": "exact",
+     "value": [
+      "silver.orders.ordered_at",
+      "silver.payments.paid_at",
+      "silver.stores.timezone"
+     ],
+     "control": null
+    },
+    {
+     "name": "year",
+     "kind": "exact",
+     "value": [
+      "silver.orders.ordered_at",
+      "silver.payments.paid_at",
+      "silver.stores.timezone"
+     ],
+     "control": null
+    },
+    {
+     "name": "quarter",
+     "kind": "exact",
+     "value": [
+      "silver.orders.ordered_at",
+      "silver.payments.paid_at",
+      "silver.stores.timezone"
+     ],
+     "control": null
+    },
+    {
+     "name": "month",
+     "kind": "exact",
+     "value": [
+      "silver.orders.ordered_at",
+      "silver.payments.paid_at",
+      "silver.stores.timezone"
+     ],
+     "control": null
+    },
+    {
+     "name": "month_name",
+     "kind": "exact",
+     "value": [
+      "silver.orders.ordered_at",
+      "silver.payments.paid_at",
+      "silver.stores.timezone"
+     ],
+     "control": null
+    },
+    {
+     "name": "day_of_month",
+     "kind": "exact",
+     "value": [
+      "silver.orders.ordered_at",
+      "silver.payments.paid_at",
+      "silver.stores.timezone"
+     ],
+     "control": null
+    },
+    {
+     "name": "iso_day_of_week",
+     "kind": "exact",
+     "value": [
+      "silver.orders.ordered_at",
+      "silver.payments.paid_at",
+      "silver.stores.timezone"
+     ],
+     "control": null
+    },
+    {
+     "name": "day_name",
+     "kind": "exact",
+     "value": [
+      "silver.orders.ordered_at",
+      "silver.payments.paid_at",
+      "silver.stores.timezone"
+     ],
+     "control": null
+    },
+    {
+     "name": "iso_year",
+     "kind": "exact",
+     "value": [
+      "silver.orders.ordered_at",
+      "silver.payments.paid_at",
+      "silver.stores.timezone"
+     ],
+     "control": null
+    },
+    {
+     "name": "iso_week",
+     "kind": "exact",
+     "value": [
+      "silver.orders.ordered_at",
+      "silver.payments.paid_at",
+      "silver.stores.timezone"
+     ],
+     "control": null
+    },
+    {
+     "name": "is_weekend",
+     "kind": "exact",
+     "value": [
+      "silver.orders.ordered_at",
+      "silver.payments.paid_at",
+      "silver.stores.timezone"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "demo/gold_dim_product": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "product_id",
+     "kind": "exact",
+     "value": [
+      "silver.products.product_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "product_name",
+     "kind": "exact",
+     "value": [
+      "silver.products.product_name"
+     ],
+     "control": null
+    },
+    {
+     "name": "category",
+     "kind": "exact",
+     "value": [
+      "silver.products.category"
+     ],
+     "control": null
+    },
+    {
+     "name": "current_unit_price",
+     "kind": "exact",
+     "value": [
+      "silver.products.unit_price"
+     ],
+     "control": null
+    },
+    {
+     "name": "currency",
+     "kind": "exact",
+     "value": [
+      "silver.products.currency"
+     ],
+     "control": null
+    },
+    {
+     "name": "updated_at",
+     "kind": "exact",
+     "value": [
+      "silver.products.updated_at"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "demo/gold_dim_store": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "store_id",
+     "kind": "exact",
+     "value": [
+      "silver.stores.store_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "store_name",
+     "kind": "exact",
+     "value": [
+      "silver.stores.store_name"
+     ],
+     "control": null
+    },
+    {
+     "name": "store_type",
+     "kind": "exact",
+     "value": [
+      "silver.stores.store_type"
+     ],
+     "control": null
+    },
+    {
+     "name": "timezone",
+     "kind": "exact",
+     "value": [
+      "silver.stores.timezone"
+     ],
+     "control": null
+    },
+    {
+     "name": "opened_on",
+     "kind": "exact",
+     "value": [
+      "silver.stores.opened_on"
+     ],
+     "control": null
+    },
+    {
+     "name": "updated_at",
+     "kind": "exact",
+     "value": [
+      "silver.stores.updated_at"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "demo/gold_fct_order_items": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_item_id",
+     "kind": "exact",
+     "value": [
+      "silver.order_items.order_item_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "silver.order_items.order_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "line_number",
+     "kind": "exact",
+     "value": [
+      "silver.order_items.line_number"
+     ],
+     "control": null
+    },
+    {
+     "name": "product_id",
+     "kind": "exact",
+     "value": [
+      "silver.order_items.product_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "customer_id",
+     "kind": "exact",
+     "value": [
+      "silver.orders.customer_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "customer_version_id",
+     "kind": "exact",
+     "value": [
+      "gold.dim_customer_scd2.customer_version_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "store_id",
+     "kind": "exact",
+     "value": [
+      "silver.orders.store_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "ordered_at",
+     "kind": "exact",
+     "value": [
+      "silver.orders.ordered_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "order_date_local",
+     "kind": "exact",
+     "value": [
+      "silver.orders.ordered_at",
+      "silver.stores.timezone"
+     ],
+     "control": null
+    },
+    {
+     "name": "order_status",
+     "kind": "exact",
+     "value": [
+      "silver.orders.status"
+     ],
+     "control": null
+    },
+    {
+     "name": "quantity",
+     "kind": "exact",
+     "value": [
+      "silver.order_items.quantity"
+     ],
+     "control": null
+    },
+    {
+     "name": "unit_price",
+     "kind": "exact",
+     "value": [
+      "silver.order_items.unit_price"
+     ],
+     "control": null
+    },
+    {
+     "name": "line_amount",
+     "kind": "exact",
+     "value": [
+      "silver.order_items.line_amount"
+     ],
+     "control": null
+    },
+    {
+     "name": "returned_quantity",
+     "kind": "exact",
+     "value": [
+      "silver.returns.quantity"
+     ],
+     "control": null
+    },
+    {
+     "name": "refund_amount",
+     "kind": "exact",
+     "value": [
+      "silver.returns.refund_amount"
+     ],
+     "control": null
+    },
+    {
+     "name": "currency",
+     "kind": "exact",
+     "value": [
+      "silver.orders.currency"
+     ],
+     "control": null
+    },
+    {
+     "name": "order_updated_at",
+     "kind": "exact",
+     "value": [
+      "silver.orders.updated_at"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "demo/gold_fct_payments": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "payment_id",
+     "kind": "exact",
+     "value": [
+      "silver.payments.payment_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "silver.payments.order_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "customer_id",
+     "kind": "exact",
+     "value": [
+      "silver.orders.customer_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "store_id",
+     "kind": "exact",
+     "value": [
+      "silver.orders.store_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "payment_type",
+     "kind": "exact",
+     "value": [
+      "silver.payments.payment_type"
+     ],
+     "control": null
+    },
+    {
+     "name": "method",
+     "kind": "exact",
+     "value": [
+      "silver.payments.method"
+     ],
+     "control": null
+    },
+    {
+     "name": "amount",
+     "kind": "exact",
+     "value": [
+      "silver.payments.amount"
+     ],
+     "control": null
+    },
+    {
+     "name": "signed_amount",
+     "kind": "exact",
+     "value": [
+      "silver.payments.amount",
+      "silver.payments.payment_type"
+     ],
+     "control": null
+    },
+    {
+     "name": "currency",
+     "kind": "exact",
+     "value": [
+      "silver.payments.currency"
+     ],
+     "control": null
+    },
+    {
+     "name": "paid_at",
+     "kind": "exact",
+     "value": [
+      "silver.payments.paid_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "paid_date_local",
+     "kind": "exact",
+     "value": [
+      "silver.payments.paid_at",
+      "silver.stores.timezone"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "demo/silver_customer_versions": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "customer_version_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers.customer_id",
+      "bronze.raw_customers.updated_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "customer_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers.customer_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "segment",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers.segment"
+     ],
+     "control": null
+    },
+    {
+     "name": "city",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers.city"
+     ],
+     "control": null
+    },
+    {
+     "name": "signup_date",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers.signup_date"
+     ],
+     "control": null
+    },
+    {
+     "name": "created_at",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers.created_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "updated_at",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers.updated_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_batch_date",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers._mg_batch_date"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_source_file",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers._mg_source_file"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_source_line",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers._mg_source_line"
+     ],
+     "control": null
+    },
+    {
+     "name": "_dlt_load_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers._dlt_load_id"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "demo/silver_customers": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "customer_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers.customer_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "first_name",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers.first_name"
+     ],
+     "control": null
+    },
+    {
+     "name": "last_name",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers.last_name"
+     ],
+     "control": null
+    },
+    {
+     "name": "email",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers.email"
+     ],
+     "control": null
+    },
+    {
+     "name": "segment",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers.segment"
+     ],
+     "control": null
+    },
+    {
+     "name": "city",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers.city"
+     ],
+     "control": null
+    },
+    {
+     "name": "signup_date",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers.signup_date"
+     ],
+     "control": null
+    },
+    {
+     "name": "created_at",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers.created_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "updated_at",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers.updated_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_batch_date",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers._mg_batch_date"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_source_file",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers._mg_source_file"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_source_line",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers._mg_source_line"
+     ],
+     "control": null
+    },
+    {
+     "name": "_dlt_load_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_customers._dlt_load_id"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "demo/silver_order_items": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_item_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_order_items.order_item_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_order_items.order_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "line_number",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_order_items.line_number"
+     ],
+     "control": null
+    },
+    {
+     "name": "product_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_order_items.product_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "quantity",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_order_items.quantity"
+     ],
+     "control": null
+    },
+    {
+     "name": "unit_price",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_order_items.unit_price"
+     ],
+     "control": null
+    },
+    {
+     "name": "line_amount",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_order_items.line_amount"
+     ],
+     "control": null
+    },
+    {
+     "name": "updated_at",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_order_items.updated_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_batch_date",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_order_items._mg_batch_date"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_source_file",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_order_items._mg_source_file"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_source_line",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_order_items._mg_source_line"
+     ],
+     "control": null
+    },
+    {
+     "name": "_dlt_load_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_order_items._dlt_load_id"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "demo/silver_orders": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders.order_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "customer_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders.customer_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "store_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders.store_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "ordered_at",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders.ordered_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "status",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders.status"
+     ],
+     "control": null
+    },
+    {
+     "name": "order_total",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders.order_total"
+     ],
+     "control": null
+    },
+    {
+     "name": "currency",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders.currency"
+     ],
+     "control": null
+    },
+    {
+     "name": "updated_at",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders.updated_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_batch_date",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders._mg_batch_date"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_source_file",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders._mg_source_file"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_source_line",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders._mg_source_line"
+     ],
+     "control": null
+    },
+    {
+     "name": "_dlt_load_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders._dlt_load_id"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "demo/silver_orders_incremental": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders.order_id",
+      "silver.orders.order_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "customer_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders.customer_id",
+      "silver.orders.customer_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "store_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders.store_id",
+      "silver.orders.store_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "ordered_at",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders.ordered_at",
+      "silver.orders.ordered_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "status",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders.status",
+      "silver.orders.status"
+     ],
+     "control": null
+    },
+    {
+     "name": "order_total",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders.order_total",
+      "silver.orders.order_total"
+     ],
+     "control": null
+    },
+    {
+     "name": "currency",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders.currency",
+      "silver.orders.currency"
+     ],
+     "control": null
+    },
+    {
+     "name": "updated_at",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders.updated_at",
+      "silver.orders.updated_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_batch_date",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders._mg_batch_date",
+      "silver.orders._mg_batch_date"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_source_file",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders._mg_source_file",
+      "silver.orders._mg_source_file"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_source_line",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders._mg_source_line",
+      "silver.orders._mg_source_line"
+     ],
+     "control": null
+    },
+    {
+     "name": "_dlt_load_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_orders._dlt_load_id",
+      "silver.orders._dlt_load_id"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "demo/silver_payments": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "payment_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_payments.payment_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_payments.order_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "payment_type",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_payments.payment_type"
+     ],
+     "control": null
+    },
+    {
+     "name": "method",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_payments.method"
+     ],
+     "control": null
+    },
+    {
+     "name": "amount",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_payments.amount"
+     ],
+     "control": null
+    },
+    {
+     "name": "currency",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_payments.currency"
+     ],
+     "control": null
+    },
+    {
+     "name": "paid_at",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_payments.paid_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "updated_at",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_payments.updated_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_batch_date",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_payments._mg_batch_date"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_source_file",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_payments._mg_source_file"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_source_line",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_payments._mg_source_line"
+     ],
+     "control": null
+    },
+    {
+     "name": "_dlt_load_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_payments._dlt_load_id"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "demo/silver_products": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "product_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_products.product_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "product_name",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_products.product_name"
+     ],
+     "control": null
+    },
+    {
+     "name": "category",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_products.category"
+     ],
+     "control": null
+    },
+    {
+     "name": "unit_price",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_products.unit_price"
+     ],
+     "control": null
+    },
+    {
+     "name": "currency",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_products.currency"
+     ],
+     "control": null
+    },
+    {
+     "name": "updated_at",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_products.updated_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_batch_date",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_products._mg_batch_date"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_source_file",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_products._mg_source_file"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_source_line",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_products._mg_source_line"
+     ],
+     "control": null
+    },
+    {
+     "name": "_dlt_load_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_products._dlt_load_id"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "demo/silver_returns": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "return_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_returns.return_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "order_item_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_returns.order_item_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_returns.order_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "quantity",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_returns.quantity"
+     ],
+     "control": null
+    },
+    {
+     "name": "reason",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_returns.reason"
+     ],
+     "control": null
+    },
+    {
+     "name": "refund_amount",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_returns.refund_amount"
+     ],
+     "control": null
+    },
+    {
+     "name": "returned_at",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_returns.returned_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "updated_at",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_returns.updated_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_batch_date",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_returns._mg_batch_date"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_source_file",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_returns._mg_source_file"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_source_line",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_returns._mg_source_line"
+     ],
+     "control": null
+    },
+    {
+     "name": "_dlt_load_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_returns._dlt_load_id"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "demo/silver_stores": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "store_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_stores.store_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "store_name",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_stores.store_name"
+     ],
+     "control": null
+    },
+    {
+     "name": "store_type",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_stores.store_type"
+     ],
+     "control": null
+    },
+    {
+     "name": "timezone",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_stores.timezone"
+     ],
+     "control": null
+    },
+    {
+     "name": "opened_on",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_stores.opened_on"
+     ],
+     "control": null
+    },
+    {
+     "name": "updated_at",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_stores.updated_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_batch_date",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_stores._mg_batch_date"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_source_file",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_stores._mg_source_file"
+     ],
+     "control": null
+    },
+    {
+     "name": "_mg_source_line",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_stores._mg_source_line"
+     ],
+     "control": null
+    },
+    {
+     "name": "_dlt_load_id",
+     "kind": "exact",
+     "value": [
+      "bronze.raw_stores._dlt_load_id"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/asof_join": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "exact",
+     "value": [
+      "src.trades.id"
+     ],
+     "control": null
+    },
+    {
+     "name": "ts",
+     "kind": "exact",
+     "value": [
+      "src.trades.ts"
+     ],
+     "control": null
+    },
+    {
+     "name": "price",
+     "kind": "exact",
+     "value": [
+      "src.prices.price"
+     ],
+     "control": null
+    },
+    {
+     "name": "notional",
+     "kind": "exact",
+     "value": [
+      "src.prices.price",
+      "src.trades.qty"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/columns_regex": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "exact",
+     "value": [
+      "src.items.id"
+     ],
+     "control": null
+    },
+    {
+     "name": "_col_1",
+     "kind": "exact",
+     "value": [],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/distinct_on": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "customer_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.customer_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "amount",
+     "kind": "exact",
+     "value": [
+      "src.orders.amount"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/exists_subquery": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/filtered_aggregate": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "store_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.store_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "cancelled",
+     "kind": "exact",
+     "value": [
+      "src.orders.status"
+     ],
+     "control": null
+    },
+    {
+     "name": "revenue",
+     "kind": "exact",
+     "value": [
+      "src.orders.amount",
+      "src.orders.status"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/full_join_using": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "exact",
+     "value": [
+      "src.left_side.id",
+      "src.right_side.id"
+     ],
+     "control": null
+    },
+    {
+     "name": "x",
+     "kind": "exact",
+     "value": [
+      "src.left_side.x"
+     ],
+     "control": null
+    },
+    {
+     "name": "y",
+     "kind": "exact",
+     "value": [
+      "src.right_side.y"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/group_by_all": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "store_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.store_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "status",
+     "kind": "exact",
+     "value": [
+      "src.orders.status"
+     ],
+     "control": null
+    },
+    {
+     "name": "total",
+     "kind": "exact",
+     "value": [
+      "src.orders.amount"
+     ],
+     "control": null
+    },
+    {
+     "name": "orders",
+     "kind": "exact",
+     "value": [],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/json_arrow": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "exact",
+     "value": [
+      "src.items.id"
+     ],
+     "control": null
+    },
+    {
+     "name": "customer_id",
+     "kind": "exact",
+     "value": [
+      "src.items.payload"
+     ],
+     "control": null
+    },
+    {
+     "name": "lines",
+     "kind": "exact",
+     "value": [
+      "src.items.payload"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/lambda_list": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "exact",
+     "value": [
+      "src.items.id"
+     ],
+     "control": null
+    },
+    {
+     "name": "upper_tags",
+     "kind": "exact",
+     "value": [
+      "src.items.tags"
+     ],
+     "control": null
+    },
+    {
+     "name": "high_scores",
+     "kind": "exact",
+     "value": [
+      "src.items.scores",
+      "src.items.threshold"
+     ],
+     "control": null
+    },
+    {
+     "name": "doubled",
+     "kind": "exact",
+     "value": [
+      "src.items.scores"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/lateral_alias": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "total",
+     "kind": "exact",
+     "value": [
+      "src.items.price",
+      "src.items.qty"
+     ],
+     "control": null
+    },
+    {
+     "name": "tax",
+     "kind": "exact",
+     "value": [
+      "src.items.price",
+      "src.items.qty"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/macro_scalar_subquery": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "timezone",
+     "kind": "exact",
+     "value": [
+      "src.orders.store_id"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/macro_table": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "..order_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "amount",
+     "kind": "exact",
+     "value": [
+      "..amount"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/ordered_aggregate": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "customer_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.customer_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "order_ids",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id",
+      "src.orders.ordered_at"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/pivot_dynamic": {
+   "status": "failed",
+   "message": "SqlglotError: Cannot build lineage, sql must be SELECT",
+   "columns": []
+  },
+  "duckdb/pivot_static": {
+   "status": "failed",
+   "message": "SqlglotError: Cannot build lineage, sql must be SELECT",
+   "columns": []
+  },
+  "duckdb/qualify": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "customer_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.customer_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "amount",
+     "kind": "exact",
+     "value": [
+      "src.orders.amount"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/recursive_cte": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "exact",
+     "value": [
+      "src.nodes.id"
+     ],
+     "control": null
+    },
+    {
+     "name": "name",
+     "kind": "exact",
+     "value": [
+      "src.nodes.name"
+     ],
+     "control": null
+    },
+    {
+     "name": "depth",
+     "kind": "exact",
+     "value": [],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/scalar_subquery": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "timezone",
+     "kind": "exact",
+     "value": [
+      "src.stores.timezone"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/star_exclude_replace": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "exact",
+     "value": [
+      "src.items.id"
+     ],
+     "control": null
+    },
+    {
+     "name": "name",
+     "kind": "exact",
+     "value": [
+      "src.items.name"
+     ],
+     "control": null
+    },
+    {
+     "name": "city",
+     "kind": "exact",
+     "value": [
+      "src.items.city"
+     ],
+     "control": null
+    },
+    {
+     "name": "price",
+     "kind": "exact",
+     "value": [
+      "src.items.price",
+      "src.items.qty"
+     ],
+     "control": null
+    },
+    {
+     "name": "qty",
+     "kind": "exact",
+     "value": [
+      "src.items.qty"
+     ],
+     "control": null
+    },
+    {
+     "name": "threshold",
+     "kind": "exact",
+     "value": [
+      "src.items.threshold"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/struct_fields": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "exact",
+     "value": [
+      "src.items.id"
+     ],
+     "control": null
+    },
+    {
+     "name": "card",
+     "kind": "exact",
+     "value": [
+      "src.items.city",
+      "src.items.name"
+     ],
+     "control": null
+    },
+    {
+     "name": "zip",
+     "kind": "exact",
+     "value": [
+      "src.items.addr"
+     ],
+     "control": null
+    },
+    {
+     "name": "*",
+     "kind": "exact",
+     "value": [
+      "src.items.info"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/table_function_file": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "*",
+     "kind": "exact",
+     "value": [
+      "..*"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/union_by_name": {
+   "status": "failed",
+   "message": "SqlglotError: Cannot find column's source with index 2 in query: SELECT 'none' AS source, stores.store_id AS order_id FROM src.stores AS stores",
+   "columns": []
+  },
+  "duckdb/unnest_lateral": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "exact",
+     "value": [
+      "src.items.id"
+     ],
+     "control": null
+    },
+    {
+     "name": "score",
+     "kind": "exact",
+     "value": [
+      "src.items.scores"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "duckdb/unnest_select": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "exact",
+     "value": [
+      "src.items.id"
+     ],
+     "control": null
+    },
+    {
+     "name": "tag",
+     "kind": "exact",
+     "value": [
+      "src.items.tags"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "holdout/alias_in_where": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "total",
+     "kind": "exact",
+     "value": [
+      "src.items.price",
+      "src.items.qty"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "holdout/case_coalesce_subquery": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "exact",
+     "value": [
+      "src.items.id"
+     ],
+     "control": null
+    },
+    {
+     "name": "display_name",
+     "kind": "exact",
+     "value": [
+      "src.items.info",
+      "src.items.name"
+     ],
+     "control": null
+    },
+    {
+     "name": "qty_band",
+     "kind": "exact",
+     "value": [
+      "src.items.qty"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "holdout/cte_chain_star": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "store_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.store_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "timezone",
+     "kind": "exact",
+     "value": [
+      "src.stores.timezone"
+     ],
+     "control": null
+    },
+    {
+     "name": "amount_rank",
+     "kind": "exact",
+     "value": [
+      "src.orders.amount",
+      "src.orders.store_id"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "holdout/having_alias_position": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "customer",
+     "kind": "exact",
+     "value": [
+      "src.orders.customer_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "stores",
+     "kind": "exact",
+     "value": [
+      "src.orders.store_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "last_order",
+     "kind": "exact",
+     "value": [
+      "src.orders.ordered_at"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "holdout/in_list_not_exists": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "store_id",
+     "kind": "exact",
+     "value": [
+      "src.stores.store_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "timezone",
+     "kind": "exact",
+     "value": [
+      "src.stores.timezone"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "holdout/list_aggregate": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "customer_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.customer_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "order_ids",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id",
+      "src.orders.ordered_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "orders",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "holdout/macro_in_where": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "holdout/order_limit": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "amount",
+     "kind": "exact",
+     "value": [
+      "src.orders.amount"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "holdout/qualified_star_exclude": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "customer_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.customer_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "store_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.store_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "status",
+     "kind": "exact",
+     "value": [
+      "src.orders.status"
+     ],
+     "control": null
+    },
+    {
+     "name": "ordered_at",
+     "kind": "exact",
+     "value": [
+      "src.orders.ordered_at"
+     ],
+     "control": null
+    },
+    {
+     "name": "timezone",
+     "kind": "exact",
+     "value": [
+      "src.stores.timezone"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "holdout/struct_in_cte": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "exact",
+     "value": [
+      "src.items.id"
+     ],
+     "control": null
+    },
+    {
+     "name": "unit_price",
+     "kind": "exact",
+     "value": [
+      "src.items.price",
+      "src.items.qty"
+     ],
+     "control": null
+    },
+    {
+     "name": "total",
+     "kind": "exact",
+     "value": [
+      "src.items.price",
+      "src.items.qty"
+     ],
+     "control": null
+    }
+   ]
+  },
+  "holdout/union_distinct": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "store_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "kind",
+     "kind": "exact",
+     "value": [],
+     "control": null
+    }
+   ]
+  },
+  "holdout/values_join": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "label",
+     "kind": "exact",
+     "value": [],
+     "control": null
+    }
+   ]
+  },
+  "holdout/window_frame_lag": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": null
+    },
+    {
+     "name": "delta",
+     "kind": "exact",
+     "value": [
+      "src.orders.amount"
+     ],
+     "control": null
+    },
+    {
+     "name": "running_total",
+     "kind": "exact",
+     "value": [
+      "src.orders.amount"
+     ],
+     "control": null
+    }
+   ]
+  }
+ }
+}

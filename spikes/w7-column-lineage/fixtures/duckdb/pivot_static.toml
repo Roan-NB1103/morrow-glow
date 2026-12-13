@@ -1,0 +1,9 @@
+# PIVOT with an explicit IN list: the output columns are known statically. Each
+# pivoted cell sums amount over the rows of its quarter (control dependence).
+default = "src.sales"
+control = ["region"]
+
+[columns]
+region = ["region"]
+Q1 = { value = ["amount"], control = ["quarter"] }
+Q2 = { value = ["amount"], control = ["quarter"] }
