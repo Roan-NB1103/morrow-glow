@@ -1,0 +1,16 @@
+# The demo's dbt project (demo/dbt/) as Dagster assets: one asset per model,
+# one external asset per source table (Bronze), one asset check per test. The
+# assets and their dependencies come from dbt's manifest, which dagster-dbt
+# generates with `dbt parse` when the code location starts (scripts/entry.sh).
+type: dagster_dbt.DbtProjectComponent
+
+attributes:
+  project:
+    # A writable copy of demo/dbt in the container; profiles.yml is written
+    # outside it, so the copy that dagster-dbt keeps as its state holds no
+    # secret (README.md, "Security").
+    project_dir: "{{ env.MG_DBT_PROJECT_DIR }}"
+    profiles_dir: "{{ env.DBT_PROFILES_DIR }}"
+  # dbt-oss is installed without console scripts (scripts/dbt).
+  dbt_executable: "{{ env.MG_DBT_EXECUTABLE }}"
+  cli_args: [build]

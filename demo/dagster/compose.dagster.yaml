@@ -1,0 +1,155 @@
+# Dagster for the demo (README.md), added to the Playground stack
+# (deployments/compose/compose.yaml) as a further Compose file, after
+# demo/dbt/compose.dbt.yaml (whose secrets and runtime it reuses).
+#
+# - dagster-code: the code location. Loads the definitions (src/mg_dagster)
+#   and serves them over gRPC on the internal network; runs launched from the
+#   webserver execute in new processes of this container, where dbt builds as
+#   the least-privilege writer principal mg_writer. It holds the writer's
+#   secrets and has no route to the internet.
+# - dagster-webserver: the UI and its GraphQL API, published on 127.0.0.1
+#   only. It has no secret and no dbt project; it reads the definitions from
+#   dagster-code. It has no authentication: anyone who can reach the port on
+#   this machine can launch runs (README.md, "Security").
+# - dagster-data: the instance's SQLite files and run logs, shared by both.
+#   dagster-data-init makes it the containers' user's before they start.
+# - Packages (scripts/install-packages.sh), DuckDB's library and extensions
+#   (demo/dbt/scripts/install-runtime.sh) are checked against recorded hashes
+#   on the host and mounted read-only: nothing is downloaded at run time.
+# - Telemetry off: instance/dagster.yaml (Dagster), the dg CLI's update check,
+#   dbt's opt-outs (docs/security/telemetry-inventory.md).
+x-dagster: &dagster
+  # Python 3.13.18 on Debian, index digest checked 2026-12-11 (as demo/dbt).
+  image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+  profiles: [dagster]
+  user: "10021:10021"
+  tmpfs: ["/tmp:size=512m,uid=10021,gid=10021,mode=0700"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-environment: &environment
+  HOME: /tmp
+  PYTHONPATH: /opt/morrow-glow/site
+  PYTHONDONTWRITEBYTECODE: "1"
+  DAGSTER_HOME: /opt/morrow-glow/dagster/instance
+  # The dg CLI otherwise asks PyPI for newer versions of dagster-dg-cli.
+  DAGSTER_DG_UPDATE_CHECK_ENABLED: "false"
+
+services:
+  dagster-data-init:
+    # One-shot job: gives the dagster-data volume to the containers' user. The
+    # only root process of this file, with the one capability it needs and no
+    # network. Once the volume is the user's, it changes nothing (root has no
+    # CAP_FOWNER here, so it could not).
+    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    profiles: [dagster]
+    user: "0:0"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        [ "$$(stat -c %u:%g:%a /var/lib/dagster)" = 10021:10021:700 ] ||
+        { chmod 0700 /var/lib/dagster && chown 10021:10021 /var/lib/dagster; }
+    volumes:
+      - dagster-data:/var/lib/dagster
+    network_mode: none
+    restart: "no"
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt: ["no-new-privileges:true"]
+    labels:
+      morrow-glow.role: job
+
+  dagster-code:
+    <<: *dagster
+    entrypoint: ["/opt/morrow-glow/dagster/scripts/entry.sh"]
+    environment:
+      <<: *environment
+      MG_POLARIS_PRINCIPAL: mg_writer
+      # Both of dbt v2's documented opt-outs; only the first works in 2.0.15 (F6).
+      DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS: "false"
+      DO_NOT_TRACK: "1"
+    secrets:
+      - source: polaris_writer_secret
+        uid: "10021"
+        gid: "10021"
+        mode: 0400
+      - source: rustfs_access_key
+        uid: "10021"
+        gid: "10021"
+        mode: 0400
+      - source: rustfs_secret_key
+        uid: "10021"
+        gid: "10021"
+        mode: 0400
+    volumes:
+      - ${MG_DAGSTER_DIR:?}:/opt/morrow-glow/dagster:ro
+      - ${MG_DAGSTER_SITE:?}:/opt/morrow-glow/site:ro
+      - ${MG_DBT_DIR:?}:/opt/morrow-glow/dbt:ro
+      - ${MG_DBT_DIR:?}/runtime/adbc:/etc/adbc/drivers:ro
+      - ${MG_DBT_RUNTIME:?}/duckdb:/opt/morrow-glow/duckdb:ro
+      - ${MG_DBT_RUNTIME:?}/extensions:/tmp/.duckdb/extensions:ro
+      - dagster-data:/var/lib/dagster
+    networks: [internal]
+    depends_on:
+      dagster-data-init:
+        condition: service_completed_successfully
+      lakehouse-bootstrap:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python3", "-s", "-m", "dagster", "api", "grpc-health-check", "--port", "4000"]
+      interval: 5s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+      start_interval: 2s
+
+  dagster-webserver:
+    <<: *dagster
+    entrypoint:
+      - python3
+      - -s
+      - -m
+      - dagster_webserver
+      - --host
+      - 0.0.0.0
+      - --port
+      - "3000"
+      - --workspace
+      - /opt/morrow-glow/dagster/workspace.yaml
+      # No mutations: the demo needs none through the UI, and a service
+      # without authentication should accept as little as possible
+      # (README.md, "Security"). Runs are launched with scripts/dagster.sh.
+      - --read-only
+    environment:
+      <<: *environment
+    volumes:
+      - ${MG_DAGSTER_DIR:?}/workspace.yaml:/opt/morrow-glow/dagster/workspace.yaml:ro
+      - ${MG_DAGSTER_DIR:?}/instance:/opt/morrow-glow/dagster/instance:ro
+      - ${MG_DAGSTER_SITE:?}:/opt/morrow-glow/site:ro
+      - dagster-data:/var/lib/dagster
+    # "published" only to publish the port on loopback; a container on it can
+    # also reach the outside (deployments/compose/README.md, "Known
+    # limitations"). The webserver holds no secret, and the integration test
+    # checks that it opens no outbound connection.
+    networks: [internal, published]
+    ports:
+      - "127.0.0.1:${MG_DAGSTER_PORT:-3000}:3000"
+    depends_on:
+      dagster-code:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -I
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/server_info', timeout=3)"
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+
+volumes:
+  dagster-data: {}

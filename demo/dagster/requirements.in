@@ -1,0 +1,12 @@
+# Dagster for the demo (README.md): the core, the webserver, the dbt
+# integration and the dg CLI (`dg check defs`, ADR-0012), all released
+# 2026-12-10. dbt-oss 2.0.15 is the same pair of wheels as
+# demo/dbt/runtime/requirements.in, so that one environment resolves both:
+# dagster-dbt runs dbt as a subprocess in the code location's container.
+# Compile with scripts/lock.sh; install only from requirements.txt (hashes).
+dagster==1.13.33
+dagster-webserver==1.13.33
+dagster-dbt==0.29.33
+dagster-dg-cli==1.13.33
+dbt-oss @ https://github.com/dbt-labs/dbt/releases/download/v2.0.15/dbt_oss-2.0.15-cp310-abi3-manylinux_2_28_x86_64.whl ; platform_machine == "x86_64"
+dbt-oss @ https://github.com/dbt-labs/dbt/releases/download/v2.0.15/dbt_oss-2.0.15-cp310-abi3-manylinux_2_28_aarch64.whl ; platform_machine == "aarch64"

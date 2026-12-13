@@ -144,27 +144,61 @@ kind = "python-package"
 status = "pinned"
 version = "2.0.15"
 pin = "sha256:2897d597abedb4306bde1e27e35e4fa176b5643431a3cec5e0584d3f61567274"
-pinned_in = ["spikes/w6-dbt-version/requirements.txt", "demo/dbt/runtime/requirements.txt"]
+pinned_in = ["spikes/w6-dbt-version/requirements.txt", "demo/dbt/runtime/requirements.txt", "demo/dagster/requirements.txt"]
 license = "Apache-2.0"
 license_checked = 2026-12-11
 license_source = "PyPI license_expression (dbt-oss 2.0.15, released 2026-12-03); wheel CycloneDX SBOM, 807 components, permissive or OSI licenses (ADR-0013)"
 watch = { method = "pypi", package = "dbt-oss" }
 redistribution = "not-distributed"
-notes = "dbt v2, open source distribution (the default `pip install dbt` is the proprietary one and is not used). PyPI has only an sdist that downloads the wheel from the GitHub release dbt-labs/dbt v2.0.15; requirements.txt takes the manylinux_2_28 wheels from the release directly (pin: x86_64 wheel; aarch64 sha256:f59160d6...c278 in the same file). The demo's dbt project (demo/dbt/) uses the same files under demo/dbt/runtime/. DuckDB driver: DuckDB's own libduckdb.so 2.0.1 from its GitHub release (checksums in spikes/w6-dbt-version/libduckdb.sha256 and demo/dbt/runtime/libduckdb.sha256) through an ADBC driver manifest, so dbt never fetches a driver from public.cdn.getdbt.com. Telemetry on by default (p.vx.dbt.com); off with DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false, measured; DO_NOT_TRACK=1 alone is not enough in 2.0.15 (docs/security/telemetry-inventory.md). Without an enforced model contract, 2.0.15 creates Iceberg tables with wrong column types (DECIMAL as DOUBLE, TIMESTAMPTZ without time zone, BIGINT as INTEGER); the demo's Silver models enforce contracts (demo/dbt/README.md). ADR-0013 (Proposed)."
+notes = "dbt v2, open source distribution (the default `pip install dbt` is the proprietary one and is not used). PyPI has only an sdist that downloads the wheel from the GitHub release dbt-labs/dbt v2.0.15; requirements.txt takes the manylinux_2_28 wheels from the release directly (pin: x86_64 wheel; aarch64 sha256:f59160d6...c278 in the same file). The demo's dbt project (demo/dbt/) uses the same files under demo/dbt/runtime/, and the demo's Dagster project (demo/dagster/requirements.txt) the same wheels. DuckDB driver: DuckDB's own libduckdb.so 2.0.1 from its GitHub release (checksums in spikes/w6-dbt-version/libduckdb.sha256 and demo/dbt/runtime/libduckdb.sha256) through an ADBC driver manifest, so dbt never fetches a driver from public.cdn.getdbt.com. Telemetry on by default (p.vx.dbt.com); off with DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false, measured; DO_NOT_TRACK=1 alone is not enough in 2.0.15 (docs/security/telemetry-inventory.md). Without an enforced model contract, 2.0.15 creates Iceberg tables with wrong column types (DECIMAL as DOUBLE, TIMESTAMPTZ without time zone, BIGINT as INTEGER); the demo's Silver models enforce contracts (demo/dbt/README.md). ADR-0013 (Proposed)."
 
 [[component]]
 name = "Dagster"
 concern = "Orchestrate"
 tier = "Core"
 kind = "python-package"
-status = "candidate"
+status = "pinned"
 version = "1.13.33"
+pin = "dagster==1.13.33"
+pinned_in = ["demo/dagster/requirements.txt"]
 license = "Apache-2.0"
-license_checked = 2026-12-10
-license_source = "PyPI license_expression (dagster and dagster-webserver)"
+license_checked = 2026-12-13
+license_source = "PyPI license_expression (dagster and dagster-webserver 1.13.33, released 2026-12-10)"
 watch = { method = "pypi", package = "dagster" }
 redistribution = "not-distributed"
-notes = "Company-led open-core project. Webserver has no built-in authentication: loopback only. Pinned in W7."
+notes = "Company-led open-core project. Pinned in W7 for the demo's Dagster project (demo/dagster/): dagster and dagster-webserver 1.13.33 with dagster-dbt 0.29.33 and the dg CLI (entries below), 112 distributions with hashes (108 on Linux), installed on the host and mounted read-only. Licenses of the 108 (package metadata, 2026-12-13): Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, PSF-2.0, MIT-0, dual Apache-2.0/BSD, and MPL-2.0 (certifi, orjson, tqdm); nothing is redistributed. Webserver has no built-in authentication: loopback only, and the demo runs it with --read-only (demo/dagster/README.md, Security). Telemetry on by default (the UI loads dagster.io/oss-telemetry.js in the user's browser, measured); off with telemetry.enabled false in dagster.yaml (docs/security/telemetry-inventory.md F5). Transitive orjson 3.13.0 (required by dagster-dbt) has four unfixed advisories, PYSEC-2026-4403 to -4406; exposure in demo/dagster/README.md, acceptance waits for the founder."
+
+[[component]]
+name = "dagster-dbt"
+concern = "Orchestrate"
+tier = "Core"
+kind = "python-package"
+status = "pinned"
+version = "0.29.33"
+pin = "dagster-dbt==0.29.33"
+pinned_in = ["demo/dagster/requirements.txt"]
+license = "Apache-2.0"
+license_checked = 2026-12-13
+license_source = "PyPI license_expression (dagster-dbt 0.29.33, released 2026-12-10)"
+watch = { method = "pypi", package = "dagster-dbt" }
+redistribution = "not-distributed"
+notes = "Dagster's dbt integration: DbtProjectComponent turns the dbt manifest into assets and asset checks (demo/dagster/src/mg_dagster/defs/dbt/defs.yaml). Treats dbt 2.x as Fusion (dbt_cli_invocation.is_fusion: major version >= 2); works with dbt-oss 2.0.15 in the demo's end-to-end test. Imports orjson (only orjson.loads) and sqlglot; its column-level lineage (include_metadata column_metadata) uses sqlglot and is not enabled (PR #47)."
+
+[[component]]
+name = "dagster-dg-cli"
+concern = "Tooling"
+tier = "Tooling"
+kind = "python-package"
+status = "pinned"
+version = "1.13.33"
+pin = "dagster-dg-cli==1.13.33"
+pinned_in = ["demo/dagster/requirements.txt"]
+license = "Apache-2.0"
+license_checked = 2026-12-13
+license_source = "PyPI license_expression (dagster-dg-cli 1.13.33, released 2026-12-10)"
+watch = { method = "pypi", package = "dagster-dg-cli" }
+redistribution = "not-distributed"
+notes = "The dg CLI: `dg check defs` validates the Component YAML and loads the definitions (ADR-0012); `dg utils refresh-defs-state` generates dbt's manifest when the code location starts. Brings 29 packages of its own, among them the Dagster+ CLI (dagster-cloud-cli), GitPython and github3.py. Asks PyPI for newer versions unless DAGSTER_DG_UPDATE_CHECK_ENABLED=false (dagster_dg_core/context.py), which the demo sets."
 
 [[component]]
 name = "DuckDB"

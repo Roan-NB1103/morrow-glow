@@ -1,0 +1,28 @@
+# Dagster instance configuration ($DAGSTER_HOME/dagster.yaml), shared by the
+# webserver and the code location (compose.dagster.yaml).
+#
+# Telemetry off (docs/security/telemetry-inventory.md, Dagster row).
+telemetry:
+  enabled: false
+# Runs, events, schedules and their logs in SQLite files on the dagster-data
+# volume. Both containers use the same files; see README.md, "Known
+# limitations", for why this is enough for the loopback demo only.
+storage:
+  sqlite:
+    base_dir: /var/lib/dagster/storage
+local_artifact_storage:
+  module: dagster._core.storage.root
+  class: LocalArtifactStorage
+  config:
+    base_dir: /var/lib/dagster
+compute_logs:
+  module: dagster._core.storage.local_compute_log_manager
+  class: LocalComputeLogManager
+  config:
+    base_dir: /var/lib/dagster/compute-logs
+# Runs start at once, in a new process of the code location's container (the
+# default launcher). Queued runs, schedules and retries need the daemon, which
+# comes with the "run/failure/retry" deliverable.
+run_coordinator:
+  module: dagster.core.run_coordinator
+  class: DefaultRunCoordinator
