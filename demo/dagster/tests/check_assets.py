@@ -10,7 +10,13 @@ Used by tests/integration.sh; standard library only. Prints TAP-style lines
     check_assets.py run URL RUN_ID             the run materialized every model and passed every test
     check_assets.py queue URL RUN_A RUN_B      two runs launched at once ran one after the other
     check_assets.py failed URL RUN_ID          the run failed as the injected fault makes it: Silver only
-    check_assets.py retry URL RUN_ID SECONDS   the daemon retried the failed run once, and only what it missed
+    check_assets.py retry URL RUN_ID SECONDS [exact|covers]
+                                               the daemon retried the failed run once: exactly the models it
+                                               did not materialize, or (covers) at least those
+    check_assets.py progress URL RUN_ID SECONDS COUNT
+                                               wait until the run has materialized COUNT models (or ended)
+    check_assets.py killed URL RUN_ID SECONDS LIMIT
+                                               the run was marked failed by run monitoring after LIMIT seconds
     check_assets.py exhausted URL RUN_ID RETRIES SECONDS QUIET
                                                a run whose fault stays is retried RETRIES times, then no more
     check_assets.py mutations URL              the read-only webserver refuses mutations in each request form
@@ -54,6 +60,10 @@ TAGGED_QUERY = (
 )
 
 TERMINAL = ("SUCCESS", "FAILURE", "CANCELED")
+
+LOGS_QUERY = """query($id: ID!) {
+  logsForRun(runId: $id) { __typename ... on EventConnection { events { __typename ... on MessageEvent { message } } } }
+}"""
 
 LATEST_QUERY = """{
   assetNodes {
@@ -286,8 +296,12 @@ def failed(url, run_id):
     )
 
 
-def retry(url, parent_id, seconds):
-    """The daemon retried the failed run once, with only the assets the failed run did not materialize."""
+def retry(url, parent_id, seconds, mode="exact"):
+    """The daemon retried the failed run once, with the assets that the failed run did not materialize.
+
+    mode "exact": only those. mode "covers": at least those; Dagster also retries a model that the
+    failed run materialized if one of its blocking checks (dbt tests of severity error) did not run.
+    """
     deadline = time.monotonic() + seconds
     started = time.monotonic()
     while True:
@@ -311,13 +325,21 @@ def retry(url, parent_id, seconds):
         and tags.get("dagster/retry_number") == "1",
         "the retry names the failed run as parent and root, retry number 1",
     )
+    extra = sorted(set(child["selection"]) - set(missed))
+    if mode == "exact":
+        report(
+            child["selection"] == missed,
+            f"the retry selects exactly the {len(missed)} models that the failed run did not materialize",
+        )
+    else:
+        report(
+            set(missed) <= set(child["selection"]) <= set(models(url)),
+            f"the retry selects the {len(missed)} models that the failed run did not materialize, "
+            f"and {len(extra)} that it did but whose checks had not all run",
+        )
     report(
-        child["selection"] == missed,
-        f"the retry selects exactly the {len(missed)} models that the failed run did not materialize",
-    )
-    report(
-        child["status"] == "SUCCESS" and child["materialized"] == missed,
-        f"retry {child['id']} succeeded and materialized those {len(missed)} models and no other",
+        child["status"] == "SUCCESS" and child["materialized"] == child["selection"],
+        f"retry {child['id']} succeeded and materialized the {len(child['selection'])} models it selected and no other",
     )
     # Each model's latest materialization and each check's latest execution:
     # from the failed run for what it materialized, from the retry for the rest.
@@ -327,7 +349,7 @@ def retry(url, parent_id, seconds):
         if not node["isMaterializable"]:
             continue
         name = key(node["assetKey"]["path"])
-        expected = parent_id if name in parent["materialized"] else child["id"]
+        expected = child["id"] if name in child["materialized"] else parent_id
         if [m["runId"] for m in node["assetMaterializations"]] != [expected]:
             wrong.append(name)
         for check in node["assetChecksOrError"].get("checks", []):
@@ -336,11 +358,49 @@ def retry(url, parent_id, seconds):
                 wrong.append(f"{name}:{check['name']}")
     report(
         not wrong,
-        "every model's latest materialization and every check's latest result are from the failed run (Silver) "
-        "or the retry (Gold), and every check passed",
+        "every model's latest materialization and every check's latest result are from the retry for what it "
+        "materialized and from the failed run for the rest, and every check passed",
     )
     for item in wrong[:10]:
         print(f"#   not as expected: {item}")
+
+
+def progress(url, run_id, seconds, count):
+    """Wait until the run has materialized COUNT models or has ended; print its status and count."""
+    deadline = time.monotonic() + seconds
+    while True:
+        run = detail(url, run_id)
+        if len(run["materialized"]) >= count or run["status"] in TERMINAL or time.monotonic() > deadline:
+            print(json.dumps({"status": run["status"], "materialized": len(run["materialized"])}))
+            return
+        time.sleep(0.5)
+
+
+def killed(url, run_id, seconds, limit):
+    """The run whose process died was marked failed by run monitoring once it exceeded LIMIT seconds."""
+    deadline = time.monotonic() + seconds
+    while True:
+        run = detail(url, run_id)
+        if run["status"] in TERMINAL or time.monotonic() > deadline:
+            break
+        time.sleep(2)
+    events = post(url, LOGS_QUERY, {"id": run_id})["logsForRun"].get("events", [])
+    messages = [event.get("message") or "" for event in events]
+    timed_out = any("maximum runtime" in message for message in messages)
+    report(
+        run["status"] == "FAILURE" and timed_out and run["end"] - run["start"] >= limit,
+        f"run monitoring marked the run failed {run['end'] - run['start']:.0f} s after it started "
+        f"(limit {limit:.0f} s; its log says it exceeded the maximum runtime)",
+    )
+    total = len(models(url))
+    report(
+        len(run["materialized"]) < total,
+        f"the run had materialized {len(run['materialized'])} of the {total} models when its process died",
+    )
+    report(
+        run["tags"].get("dagster/will_retry") == "true",
+        "it is marked for a retry (dagster/will_retry true)",
+    )
 
 
 def exhausted(url, root_id, retries, seconds, quiet):
@@ -407,7 +467,11 @@ def main(argv):
     elif command == "failed":
         failed(*args)
     elif command == "retry":
-        retry(args[0], args[1], float(args[2]))
+        retry(args[0], args[1], float(args[2]), *args[3:])
+    elif command == "progress":
+        progress(args[0], args[1], float(args[2]), int(args[3]))
+    elif command == "killed":
+        killed(args[0], args[1], float(args[2]), float(args[3]))
     elif command == "exhausted":
         exhausted(args[0], args[1], int(args[2]), float(args[3]), float(args[4]))
     elif command == "mutations":
