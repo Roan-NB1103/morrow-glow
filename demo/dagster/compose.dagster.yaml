@@ -3,8 +3,8 @@
 # demo/dbt/compose.dbt.yaml (whose secrets and runtime it reuses).
 #
 # - dagster-code: the code location. Loads the definitions (src/mg_dagster)
-#   and serves them over gRPC on the internal network; runs launched from the
-#   webserver execute in new processes of this container, where dbt builds as
+#   and serves them over gRPC on the internal network; runs started by the
+#   daemon execute in new processes of this container, where dbt builds as
 #   the least-privilege writer principal mg_writer. It holds the writer's
 #   secrets and has no route to the internet.
 # - dagster-webserver: the UI and its GraphQL API, published on 127.0.0.1
@@ -12,10 +12,11 @@
 #   definitions from dagster-code. It has no authentication: anyone who can
 #   reach the port on this machine can read what it shows (README.md,
 #   "Security").
-# - dagster-daemon: takes queued runs off the queue one at a time and retries
-#   failed runs (README.md, "Runs, failures and retries"). It reaches the code
-#   location over gRPC, has no secret, no dbt project and no published port.
-# - dagster-data: the instance's SQLite files and run logs, shared by both.
+# - dagster-daemon: takes queued runs off the queue one at a time, fails runs
+#   that exceed their runtime limit and retries failed runs (README.md, "Runs,
+#   failures and retries"). It reaches the code location over gRPC, has no
+#   secret, no dbt project and no published port.
+# - dagster-data: the instance's SQLite files and run logs, shared by the three.
 #   dagster-data-init makes it the containers' user's before they start.
 # - Packages (scripts/install-packages.sh), DuckDB's library and extensions
 #   (demo/dbt/scripts/install-runtime.sh) are checked against recorded hashes
