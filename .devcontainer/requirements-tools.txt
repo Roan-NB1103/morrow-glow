@@ -1,0 +1,8 @@
+# Tools that preview.sh installs into data/local/preview/tools, checked
+# against these hashes (pip --require-hashes, wheels only). uv installs the
+# demo's package sets as in the tested environment; pip's fallback in the
+# install scripts does not accept every wheel tag that uv accepts.
+# uv 0.11.32 (MIT OR Apache-2.0), linux x86_64 and aarch64 wheels from PyPI.
+uv==0.11.32 \
+    --hash=sha256:3da76cd4e2697de30928b8a8524bd39183ac1e08cb7e72833807c022b7cba6c4 \
+    --hash=sha256:be0799f1ad70c755d10de5aaf46af94199d4f16a992f90278f2662350cd3f4fe

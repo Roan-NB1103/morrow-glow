@@ -4,7 +4,8 @@
 #        .devcontainer/preview.sh start          # at every start (postStartCommand)
 #        .devcontainer/preview.sh switch BRANCH  # review another branch of this repository
 #        .devcontainer/preview.sh status         # branch, services, UI address, disk, uptime
-# setup:  credentials (deployments/compose/scripts/init-secrets.sh), the
+# setup:  uv (.devcontainer/requirements-tools.txt), credentials
+#         (deployments/compose/scripts/init-secrets.sh), the
 #         packages of the dbt runtime, Dagster and the ingestion, each checked
 #         against its hashes and installed again only when its inputs change,
 #         and the synthetic landing data (demo/generator/generator.toml).
@@ -23,6 +24,9 @@ state=$repo/data/local/preview
 port=${MG_DAGSTER_PORT:-3000}
 mkdir -p "$state"
 cd "$repo"
+# uv from .devcontainer/requirements-tools.txt (setup installs it).
+PATH=$state/tools/bin:$PATH
+export PATH
 
 log=/dev/null
 begin() {
@@ -89,6 +93,8 @@ ui_address() {
 }
 
 setup() {
+  step "uv (package installer)" install_set tools .devcontainer/install-tools.sh "$state/tools" \
+    .devcontainer/requirements-tools.txt
   step "credentials" deployments/compose/scripts/init-secrets.sh
   step "dbt runtime" install_set dbt-runtime demo/dbt/scripts/install-runtime.sh data/local/dbt-runtime \
     demo/dbt/runtime/requirements.txt demo/dbt/runtime/libduckdb.sha256 demo/dbt/runtime/duckdb-extensions.sha256
