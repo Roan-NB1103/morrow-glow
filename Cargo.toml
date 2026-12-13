@@ -2,7 +2,7 @@
 # name is decided (AGENTS.md D001); nothing here is published.
 [workspace]
 resolver = "3"
-members = ["apps/cli", "crates/metadata-core"]
+members = ["apps/cli", "crates/connector-sdk", "crates/metadata-core", "connectors/dbt"]
 
 [workspace.package]
 version = "0.0.0"
@@ -11,6 +11,17 @@ rust-version = "1.97"
 license = "Apache-2.0"
 repository = "https://github.com/Roan-NB1103/morrow-glow"
 publish = false
+
+# Third-party crates: each one, with its transitive dependencies, is listed in
+# deny.toml (bans.allow) and docs/dependencies/inventory.toml. Approved by the
+# founder on 2026-12-13 (serde, serde_json; ADR-0014). Exact versions; Cargo.lock
+# pins the rest.
+[workspace.dependencies]
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+morrow-glow-metadata-core = { path = "crates/metadata-core" }
+morrow-glow-connector-sdk = { path = "crates/connector-sdk" }
+morrow-glow-connector-dbt = { path = "connectors/dbt" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
