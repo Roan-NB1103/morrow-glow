@@ -28,11 +28,11 @@ python3 -I tools/claude-hooks/install.py
 
 The installer copies `japanese-guard.py` to `~/.claude/hooks/` (or `$CLAUDE_CONFIG_DIR/hooks/`) and adds the `language` setting and both hooks to `~/.claude/settings.json`. Other settings stay as they are; an existing `language` value is kept. A second run changes nothing. If `settings.json` cannot be read as a JSON object, the installer exits 1 and changes nothing.
 
-Claude Code reloads `settings.json` while a session runs, so the hooks apply from the next tool call. A cloud container loses this configuration when it is replaced. To give each new container the guard, add these lines to the cloud environment's setup script (environment settings, not this repository); the script starts in the directory that holds the repository checkout:
+Claude Code reloads `settings.json` while a session runs, so the hooks apply from the next tool call. A cloud container loses this configuration when it is replaced. To give each new container the guard, add these lines to the cloud environment's setup script (environment settings, not this repository); the script starts in the directory that holds the repository checkout. A failing setup script stops the session from starting, so an installer failure only prints a warning:
 
 ```sh
 if [ -f morrow-glow/tools/claude-hooks/install.py ]; then
-  python3 -I morrow-glow/tools/claude-hooks/install.py
+  python3 -I morrow-glow/tools/claude-hooks/install.py || echo "japanese-guard: install failed" >&2
 fi
 ```
 
