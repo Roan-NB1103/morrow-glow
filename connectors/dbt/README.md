@@ -45,4 +45,3 @@ On 2026-12-13, against artifacts of two real runs of the demo (dbt-oss 2.0.15 un
 - Writing the records to the registry (PostgreSQL).
 - Columns, exposures, metrics and semantic models from the manifest.
 - The `dbt-runs` volume that keeps the target directory of each run (ADR-0014 validation item 7); today the demo's runs live in a temporary directory inside the Dagster container.
-- The dlt extractor (`connectors/dlt`).

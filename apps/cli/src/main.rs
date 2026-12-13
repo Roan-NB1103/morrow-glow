@@ -123,7 +123,7 @@ fn help() -> String {
          \x20          directory (manifest.json, run_results.json) and the project's\n\
          \x20          catalogs.yml give its models, sources, run and relations. dlt: one\n\
          \x20          load's run directory (load.json and dlt's schema, written by the\n\
-         \x20          demo's ingestion) gives the pipeline, the tables it wrote and the\n\
+         \x20          demo's ingestion) gives the pipeline, its Bronze tables and the\n\
          \x20          run. Reads files only: no network, no credentials. --read-at sets the\n\
          \x20          read time in the provenance (default: now). On a refused artifact:\n\
          \x20          one JSON error line on stderr, exit status 1, nothing on stdout.\n\

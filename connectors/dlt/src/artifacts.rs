@@ -84,6 +84,31 @@ pub struct DltTable {
     pub table_format: Option<String>,
     #[serde(default)]
     pub resource: Option<String>,
+    #[serde(rename = "x-normalizer", default)]
+    pub normalizer: Option<Normalizer>,
+}
+
+/// dlt's normalizer hints on a table; `seen-data` is set once a table has
+/// received rows (dlt's `has_table_seen_data`).
+#[derive(Debug, Deserialize)]
+pub struct Normalizer {
+    #[serde(rename = "seen-data", default)]
+    pub seen_data: Option<bool>,
+}
+
+impl DltTable {
+    /// dlt's notion of a table that holds loaded data
+    /// (`Schema.data_tables(seen_data_only=True)` in dlt 1.33.0): not one of
+    /// dlt's own tables (prefix `_dlt` in the snake_case naming), at least one
+    /// column with a data type, and rows seen by the normalizer.
+    pub fn is_data_table(&self, name: &str) -> bool {
+        !name.starts_with("_dlt")
+            && self.columns.0.values().any(|c| c.data_type.is_some())
+            && self
+                .normalizer
+                .as_ref()
+                .is_some_and(|n| n.seen_data == Some(true))
+    }
 }
 
 #[derive(Debug, Deserialize)]

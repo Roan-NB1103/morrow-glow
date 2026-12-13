@@ -9,7 +9,7 @@ Synthetic data only: the demo's generator (`demo/generator`, small configuration
 | `runs/synthetic_retail_bronze/1797192890.6910584/` | 2026-03-28, the first day | `raw_stores`, `raw_products`, `raw_customers`, `raw_orders`, `raw_order_items`, `raw_payments` | version 2, 9 tables |
 | `runs/synthetic_retail_bronze/1797192900.3622572/` | 2026-04-02, the first day with returns | `raw_customers`, `raw_orders`, `raw_order_items`, `raw_payments`, `raw_returns` | version 4, 10 tables |
 
-Together the two loads write the 7 Bronze tables (ADR-0014 validation item 3).
+After the second load, dlt's schema holds all 7 Bronze tables (ADR-0014 validation item 3).
 
 ## How they were taken
 

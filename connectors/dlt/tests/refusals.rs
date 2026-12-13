@@ -249,6 +249,29 @@ fn a_schema_that_does_not_belong_to_the_report() {
         )
     });
     assert_eq!(r, (ErrorCode::Inconsistent, Some(SCHEMA.into())));
+    // In the schema, but one of dlt's own tables.
+    let r = refused("dlt-table", |d| {
+        edit(
+            d,
+            "load.json",
+            "\"name\": \"raw_stores\"",
+            "\"name\": \"_dlt_loads\"",
+        )
+    });
+    assert_eq!(r, (ErrorCode::Inconsistent, Some(SCHEMA.into())));
+    // In the schema, but without rows seen by dlt's normalizer.
+    let r = refused("not-seen", |d| {
+        let text = fs::read_to_string(d.join(SCHEMA)).unwrap();
+        let at = text.find("\"raw_stores\":{").unwrap();
+        let seen = at + text[at..].find("\"seen-data\":true").unwrap();
+        let text = format!(
+            "{}\"seen-data\":false{}",
+            &text[..seen],
+            &text[seen + "\"seen-data\":true".len()..]
+        );
+        fs::write(d.join(SCHEMA), text).unwrap();
+    });
+    assert_eq!(r, (ErrorCode::Inconsistent, Some(SCHEMA.into())));
     let r = refused("column-name", |d| {
         edit(
             d,

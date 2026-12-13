@@ -4,10 +4,12 @@
 //! run report `load.json` and dlt's schema as JSON, and returns:
 //!
 //! - a `dlt-pipeline` resource for the pipeline;
-//! - a `writes` relation from it to each table the load wrote, by locator,
-//!   `unresolved`, with the table's columns from dlt's schema;
+//! - a `writes` relation from it to each data table of dlt's schema after the
+//!   load (not dlt's own `_dlt*` tables; only tables that have received rows),
+//!   by locator, `unresolved`, with the table's columns;
 //! - a `job-run` resource for the load and a `runs` relation from it to the
-//!   pipeline, with status, times and, per table, rows and source file.
+//!   pipeline, with status, times and, per table this load wrote, rows and
+//!   source file.
 //!
 //! dlt's pickled run trace and its working directory are never read.
 
@@ -272,20 +274,42 @@ impl ArtifactSource for DltRun {
             provenance: vec![report_prov.clone()],
         });
 
+        // What this load wrote, for the `runs` relation: each table must be a
+        // data table of the schema after the load.
         let mut loaded = Vec::new();
         for table in &report.tables {
-            let Some(dlt_table) = schema.tables.0.get(&table.name) else {
+            let known = schema.tables.0.get(&table.name);
+            if !known.is_some_and(|t| t.is_data_table(&table.name)) {
                 return Err(inconsistent(
                     schema_name,
-                    format!("table {:?} of {REPORT} is not in the schema", table.name),
+                    format!(
+                        "table {:?} of {REPORT} is not a data table of the schema",
+                        table.name
+                    ),
                 ));
-            };
+            }
+            loaded.push(json!({
+                "name": table.name,
+                "rows": table.rows,
+                "source_file": table.source_file,
+                "source_sha256": table.source_sha256,
+            }));
+        }
+
+        // The pipeline writes every data table of its schema, whichever of
+        // them this load touched (as a dbt model materializes its table
+        // whatever ran).
+        for (table, dlt_table) in &schema.tables.0 {
+            if !dlt_table.is_data_table(table) {
+                continue;
+            }
+            component(table, Some(schema_name), "table name")?;
             let mut columns = Vec::new();
             for (name, column) in &dlt_table.columns.0 {
                 if column.name.as_deref().is_some_and(|n| n != name) {
                     return Err(inconsistent(
                         schema_name,
-                        format!("column {name:?} of {:?} has another name", table.name),
+                        format!("column {name:?} of {table:?} has another name"),
                     ));
                 }
                 let mut c = serde_json::Map::new();
@@ -315,17 +339,11 @@ impl ArtifactSource for DltRun {
                 to: Target::Table(TableLocator {
                     catalog: Some(catalog.as_str().to_owned()),
                     namespace: vec![dataset.as_str().to_owned()],
-                    name: table.name.clone(),
+                    name: table.clone(),
                 }),
                 attributes: a,
                 provenance: vec![report_prov.clone(), schema_prov.clone()],
             });
-            loaded.push(json!({
-                "name": table.name,
-                "rows": table.rows,
-                "source_file": table.source_file,
-                "source_sha256": table.source_sha256,
-            }));
         }
 
         let mut a = Attributes::new();

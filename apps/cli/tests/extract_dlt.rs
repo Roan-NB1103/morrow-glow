@@ -76,9 +76,10 @@ fn prints_the_recorded_records() {
     }
 }
 
-/// The `to` of every `writes` relation of the two loads equals the `to` of a
-/// `refers_to` relation of the dbt project, and the other way round: 7 Bronze
-/// tables, the same locator JSON on both sides, both unresolved.
+/// The `to` of every `writes` relation of one load (the first day with
+/// returns) equals the `to` of a `refers_to` relation of the dbt project, and
+/// the other way round: 7 Bronze tables, the same locator JSON on both sides,
+/// both unresolved.
 #[test]
 fn the_tables_dlt_writes_are_the_sources_dbt_reads() {
     let relation_targets = |records: &[Value], kind: &str| -> BTreeSet<String> {
@@ -88,11 +89,8 @@ fn the_tables_dlt_writes_are_the_sources_dbt_reads() {
             .map(|r| r["to"].to_string())
             .collect()
     };
-    let mut written = BTreeSet::new();
-    for load_id in LOADS {
-        let out = run(&args(&run_dir(load_id), &["--read-at", READ_AT]));
-        written.extend(relation_targets(&records(&out), "writes"));
-    }
+    let out = run(&args(&run_dir(LOADS[1]), &["--read-at", READ_AT]));
+    let written = relation_targets(&records(&out), "writes");
     let dbt = Command::new(BIN)
         .args([
             "extract",

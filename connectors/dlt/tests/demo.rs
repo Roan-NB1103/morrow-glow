@@ -56,19 +56,43 @@ fn of_type<'a>(records: &'a [Value], record: &str, kind: &str) -> Vec<&'a Value>
         .collect()
 }
 
-/// Each load: the pipeline, a `writes` relation per table of the report with
-/// the table's columns from dlt's schema, the job run and its `runs` relation.
+/// The tables of dlt's schema that hold loaded data: not dlt's own (`_dlt*`),
+/// with a typed column, and seen by the normalizer.
+fn data_tables(schema: &Value) -> BTreeSet<String> {
+    schema["tables"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(name, t)| {
+            !name.starts_with("_dlt")
+                && t["x-normalizer"]["seen-data"] == true
+                && t["columns"]
+                    .as_object()
+                    .unwrap()
+                    .values()
+                    .any(|c| c.get("data_type").is_some())
+        })
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
+/// Each load: the pipeline, a `writes` relation per data table of dlt's
+/// schema with its columns, the job run and its `runs` relation with what
+/// this load wrote.
 #[test]
 fn each_load_gives_its_pipeline_tables_and_run() {
     for load_id in LOADS {
         let records = extract(load_id);
         let report = read_json(&run_dir(load_id).join("load.json"));
         let schema = read_json(&run_dir(load_id).join("synthetic_retail.schema.json"));
-        let tables = report["tables"].as_array().unwrap();
+        let tables = data_tables(&schema);
+        for t in report["tables"].as_array().unwrap() {
+            assert!(tables.contains(t["name"].as_str().unwrap()), "{t}");
+        }
         assert_eq!(
             records.len(),
             tables.len() + 3,
-            "{load_id}: 2 resources, a writes relation per table and runs"
+            "{load_id}: 2 resources, a writes relation per data table and runs"
         );
 
         let pipelines = of_type(&records, "resource", "dlt-pipeline");
@@ -86,8 +110,8 @@ fn each_load_gives_its_pipeline_tables_and_run() {
 
         let writes = of_type(&records, "relation", "writes");
         assert_eq!(writes.len(), tables.len());
-        for table in tables {
-            let name = table["name"].as_str().unwrap();
+        for name in &tables {
+            let name = name.as_str();
             let w: Vec<_> = writes
                 .iter()
                 .filter(|w| w["to"]["table"]["name"] == name)
@@ -148,14 +172,16 @@ fn each_load_gives_its_pipeline_tables_and_run() {
     }
 }
 
-/// Validation item 3: the two loads write the 7 Bronze tables, by locator,
-/// and each load ID gives one job run.
+/// Validation item 3: a real load gives the pipeline, its 7 Bronze tables by
+/// locator (the first day's load the 6 that had data by then: no returns
+/// yet) and one job run per load ID.
 #[test]
 fn seven_bronze_tables_and_one_run_per_load() {
-    let mut tables = BTreeSet::new();
+    let mut per_load = Vec::new();
     let mut runs = BTreeSet::new();
     for load_id in LOADS {
         let records = extract(load_id);
+        let mut tables = BTreeSet::new();
         for w in of_type(&records, "relation", "writes") {
             let t = &w["to"]["table"];
             tables.insert(format!(
@@ -165,11 +191,12 @@ fn seven_bronze_tables_and_one_run_per_load() {
                 t["name"].as_str().unwrap()
             ));
         }
+        per_load.push(tables);
         for r in of_type(&records, "resource", "job-run") {
             runs.insert(r["key"].as_str().unwrap().to_owned());
         }
     }
-    let expected: BTreeSet<String> = [
+    let mut expected: BTreeSet<String> = [
         "customers",
         "order_items",
         "orders",
@@ -181,7 +208,9 @@ fn seven_bronze_tables_and_one_run_per_load() {
     .iter()
     .map(|t| format!("playground/bronze.raw_{t}"))
     .collect();
-    assert_eq!(tables, expected);
+    assert_eq!(per_load[1], expected);
+    expected.remove("playground/bronze.raw_returns");
+    assert_eq!(per_load[0], expected);
     let expected: BTreeSet<String> = LOADS.iter().map(|l| run_key(l)).collect();
     assert_eq!(runs, expected);
 }
