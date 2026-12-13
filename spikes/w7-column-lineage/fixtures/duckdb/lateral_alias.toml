@@ -1,0 +1,6 @@
+# A select item that refers to an alias defined earlier in the same select list.
+default = "src.items"
+
+[columns]
+total = ["price", "qty"]
+tax = ["price", "qty"]

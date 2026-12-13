@@ -1,0 +1,57 @@
+# Tables of the DuckDB-specific fixtures (synthetic; schema `src`).
+
+["src.orders"]
+order_id = "varchar"
+customer_id = "varchar"
+store_id = "varchar"
+status = "varchar"
+ordered_at = "timestamptz"
+amount = "decimal(18,2)"
+
+["src.stores"]
+store_id = "varchar"
+timezone = "varchar"
+
+["src.items"]
+id = "bigint"
+name = "varchar"
+city = "varchar"
+price = "decimal(18,2)"
+qty = "integer"
+tags = "varchar[]"
+scores = "integer[]"
+threshold = "integer"
+info = "struct(name varchar, city varchar)"
+addr = "struct(zip varchar, street varchar)"
+payload = "json"
+c_red = "integer"
+c_blue = "integer"
+
+["src.trades"]
+id = "bigint"
+symbol = "varchar"
+ts = "timestamp"
+qty = "integer"
+
+["src.prices"]
+symbol = "varchar"
+ts = "timestamp"
+price = "double"
+
+["src.sales"]
+region = "varchar"
+quarter = "varchar"
+amount = "decimal(18,2)"
+
+["src.nodes"]
+id = "bigint"
+parent_id = "bigint"
+name = "varchar"
+
+["src.left_side"]
+id = "bigint"
+x = "varchar"
+
+["src.right_side"]
+id = "bigint"
+y = "varchar"

@@ -1,0 +1,7 @@
+# FULL OUTER JOIN ... USING: the single id column is the coalesce of both sides.
+control = ["src.left_side.id", "src.right_side.id"]
+
+[columns]
+id = ["src.left_side.id", "src.right_side.id"]
+x = ["src.left_side.x"]
+y = ["src.right_side.y"]

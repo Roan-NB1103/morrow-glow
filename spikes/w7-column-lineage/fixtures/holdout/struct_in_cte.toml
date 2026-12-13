@@ -1,0 +1,8 @@
+# A struct built in a CTE and read field by field. unit_price comes from price
+# only; an analyzer that tracks whole columns reports qty too (superset).
+default = "src.items"
+
+[columns]
+id = ["id"]
+unit_price = ["price"]
+total = ["price", "qty"]

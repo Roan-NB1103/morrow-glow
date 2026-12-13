@@ -1,0 +1,8 @@
+# UNNEST in the select list: one row per list element, so the list also decides
+# which rows exist (control dependence; corrected after the first run).
+default = "src.items"
+control = ["tags"]
+
+[columns]
+id = ["id"]
+tag = ["tags"]

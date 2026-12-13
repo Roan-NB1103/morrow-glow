@@ -1,0 +1,7 @@
+# COLUMNS('regex'): star expansion by a regular expression on column names.
+default = "src.items"
+
+[columns]
+id = ["id"]
+c_red = ["c_red"]
+c_blue = ["c_blue"]

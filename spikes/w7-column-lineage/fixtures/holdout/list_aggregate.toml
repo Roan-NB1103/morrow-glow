@@ -1,0 +1,8 @@
+# list() with ORDER BY, and a scalar function over an aggregate.
+default = "src.orders"
+control = ["customer_id"]
+
+[columns]
+customer_id = ["customer_id"]
+order_ids = ["order_id", "ordered_at"]
+orders = ["order_id"]

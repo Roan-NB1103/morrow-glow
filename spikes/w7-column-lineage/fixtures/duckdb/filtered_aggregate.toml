@@ -1,0 +1,8 @@
+# Aggregates with FILTER: the filter selects rows for that column only.
+default = "src.orders"
+control = ["store_id"]
+
+[columns]
+store_id = ["store_id"]
+cancelled = { value = [], control = ["status"] }
+revenue = { value = ["amount"], control = ["status"] }

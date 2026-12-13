@@ -1,0 +1,9 @@
+# GROUP BY ALL: the group keys are the non-aggregate select items.
+default = "src.orders"
+control = ["store_id", "status"]
+
+[columns]
+store_id = ["store_id"]
+status = ["status"]
+total = ["amount"]
+orders = []

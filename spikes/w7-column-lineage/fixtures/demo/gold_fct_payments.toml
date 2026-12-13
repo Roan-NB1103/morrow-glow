@@ -1,0 +1,16 @@
+# Hand-labelled lineage of fct_payments.sql (README.md, "Labels").
+default = "silver.payments"
+control = ["order_id", "silver.orders.order_id", "silver.orders.store_id", "silver.stores.store_id"]
+
+[columns]
+payment_id = ["payment_id"]
+order_id = ["order_id"]
+customer_id = ["silver.orders.customer_id"]
+store_id = ["silver.orders.store_id"]
+payment_type = ["payment_type"]
+method = ["method"]
+amount = ["amount"]
+signed_amount = ["payment_type", "amount"]
+currency = ["currency"]
+paid_at = ["paid_at"]
+paid_date_local = ["paid_at", "silver.stores.timezone"]

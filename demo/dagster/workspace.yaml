@@ -1,0 +1,7 @@
+# The webserver loads the definitions from the code location's gRPC server
+# (compose.dagster.yaml, service dagster-code); it never imports them itself.
+load_from:
+  - grpc_server:
+      host: dagster-code
+      port: 4000
+      location_name: demo

@@ -1,0 +1,8 @@
+# QUALIFY: a window function that only selects rows (control dependence).
+default = "src.orders"
+control = ["customer_id", "ordered_at"]
+
+[columns]
+order_id = ["order_id"]
+customer_id = ["customer_id"]
+amount = ["amount"]

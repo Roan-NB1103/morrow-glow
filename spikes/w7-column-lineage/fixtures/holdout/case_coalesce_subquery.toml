@@ -1,0 +1,8 @@
+# COALESCE over a struct field (alias.column.field) and an uncorrelated scalar
+# subquery inside CASE.
+default = "src.items"
+
+[columns]
+id = ["id"]
+display_name = ["name", "info"]
+qty_band = ["qty"]

@@ -1,0 +1,5 @@
+#!/bin/sh
+# dbt for dagster-dbt (src/mg_dagster/defs/dbt/defs.yaml, dbt_executable):
+# the packages are installed with --target, which leaves no usable console
+# script. Same invocation as demo/dbt/scripts/entry.sh.
+exec python3 -s -c 'import sys; sys.argv[0] = "dbt"; from dbt.cli.main import cli; cli()' "$@"

@@ -1,0 +1,6 @@
+# A select alias used in WHERE (DuckDB resolves it).
+default = "src.items"
+control = ["price", "qty"]
+
+[columns]
+total = ["price", "qty"]

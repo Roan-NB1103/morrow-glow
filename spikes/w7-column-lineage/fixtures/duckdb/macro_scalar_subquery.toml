@@ -1,0 +1,7 @@
+# A user-defined scalar macro that reads another table. Treating it as an
+# unknown function ("depends on its arguments") would miss src.stores.timezone.
+setup = ["create macro store_timezone(id) as (select timezone from src.stores where store_id = id)"]
+
+[columns]
+order_id = ["src.orders.order_id"]
+timezone = { value = ["src.stores.timezone"], control = ["src.stores.store_id", "src.orders.store_id"] }
