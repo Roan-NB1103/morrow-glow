@@ -51,7 +51,7 @@ LATEST_QUERY = """{
 
 # A mutation that would launch a run of every asset if it were accepted.
 LAUNCH = (
-    "mutation { launchRun(executionParams: {selector: {jobName: \"__ASSET_JOB\", "
+    'mutation { launchRun(executionParams: {selector: {jobName: "__ASSET_JOB", '
     'repositoryName: "__repository__", repositoryLocationName: "demo"}}) { __typename } }'
 )
 
@@ -89,8 +89,7 @@ def graph(url, out):
             "materializable": node["isMaterializable"],
             "deps": sorted(key(dep["path"]) for dep in node["dependencyKeys"]),
             "checks": sorted(
-                [check["name"], sorted(key(extra["path"]) for extra in check["additionalAssetKeys"])]
-                for check in checks
+                [check["name"], sorted(key(extra["path"]) for extra in check["additionalAssetKeys"])] for check in checks
             ),
         }
     with open(out, "w", encoding="utf-8") as handle:
@@ -200,9 +199,7 @@ def run(url, run_id):
         f"the latest materialization of each of the {len(models)} models is from this run",
     )
     executions = [
-        check["executionForLatestMaterialization"]
-        for node in nodes
-        for check in node["assetChecksOrError"].get("checks", [])
+        check["executionForLatestMaterialization"] for node in nodes for check in node["assetChecksOrError"].get("checks", [])
     ]
     passed = [e for e in executions if e and e["runId"] == run_id and e["status"] == "SUCCEEDED"]
     report(

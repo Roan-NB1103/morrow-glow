@@ -1,0 +1,317 @@
+#!/bin/sh
+# End-to-end test of the Dagster assets (README.md, "Tests"): a throwaway
+# Playground stack, the small generator configuration's batches loaded into
+# Bronze by the dlt ingestion, and the demo's dbt project materialized through
+# Dagster:
+#
+#   1. the definitions load with no network at all (`dg check defs`);
+#   2. the code location and the read-only webserver start; the webserver is
+#      published on loopback only and holds no secret and no dbt project;
+#   3. the asset graph that the webserver serves equals what dbt's manifest
+#      declares: assets, dependency edges and one asset check per dbt test;
+#   4. a run launched with scripts/dagster.sh materializes every model, every
+#      check passes, and Silver and Gold equal the landing files and the
+#      generator's ground truth (demo/dbt/tests/check_silver.py and
+#      check_gold.py, read as mg_reader); a second run changes no row;
+#   5. the webserver refuses mutations, however they are sent; its UI loads
+#      nothing from another origin;
+#   6. the containers look up no name and open no connection outside the
+#      stack, and no secret value appears in any output, log or file.
+#
+# Needs on the host: docker with compose, python3 3.11+, uv (or pip), curl,
+# gzip and sha256sum. With root, tcpdump and nsenter it also captures the
+# containers' outbound traffic; with node and Playwright it also opens the UI.
+# Without them those parts are skipped. MG_DAGSTER_SITE, MG_DBT_RUNTIME and
+# MG_INGEST_SITE reuse installed directories (scripts/install-packages.sh,
+# demo/dbt/scripts/install-runtime.sh, demo/ingestion/scripts/install-packages.sh).
+#
+# Prints TAP-style lines; exits 1 if any check fails. Removes the project, its
+# volumes and all generated files at the end.
+set -u
+dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+repo=$(CDPATH='' cd -- "$dir/../.." && pwd)
+compose_dir=$repo/deployments/compose
+ingestion=$repo/demo/ingestion
+dbt=$repo/demo/dbt
+project="mg-dagster-$$"
+work=$(mktemp -d)
+failures=0
+capture_pids=
+
+export COMPOSE_PROJECT_NAME="$project" MG_COMPOSE_SECRETS_DIR="$work/secrets"
+export MG_DAGSTER_DIR="$dir" MG_DBT_DIR="$dbt" MG_INGESTION_DIR="$ingestion" MG_LANDING_DIR="$work/landing"
+# Published on loopback; use ports that do not clash with a running stack.
+export MG_RUSTFS_S3_PORT="${MG_TEST_S3_PORT:-19750}" MG_DAGSTER_PORT="${MG_TEST_DAGSTER_PORT:-13050}"
+base="http://127.0.0.1:$MG_DAGSTER_PORT"
+url="$base/graphql"
+
+dc() {
+  "$compose_dir/scripts/compose.sh" --progress quiet -f "$ingestion/compose.ingest.yaml" -f "$dbt/compose.dbt.yaml" \
+    -f "$dir/compose.dagster.yaml" "$@"
+}
+ok() { echo "ok - $1"; }
+not_ok() { echo "not ok - $1"; failures=$((failures + 1)); }
+show() { sed 's/^/#   /' "$@"; }
+# tap FILE: print a helper's TAP lines and count its failures.
+tap() {
+  cat "$1"
+  failures=$((failures + $(grep -c '^not ok' "$1")))
+}
+assets() { python3 "$dir/tests/check_assets.py" "$@"; }
+
+cleanup() {
+  for pid in $capture_pids; do kill "$pid" 2>/dev/null; done
+  dc --profile dbt --profile ingest --profile dagster down -v --remove-orphans >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+echo "# Dagster test project $project"
+
+# 1. Packages, the dbt runtime and the ingestion's packages, from recorded hashes.
+if [ -n "${MG_DAGSTER_SITE:-}" ]; then
+  export MG_DAGSTER_SITE
+elif "$dir/scripts/install-packages.sh" "$work/dagster-site" >"$work/install-dagster.log" 2>&1; then
+  export MG_DAGSTER_SITE="$work/dagster-site"
+  ok "Dagster packages installed: every file matches requirements.txt's hashes"
+else
+  not_ok "Dagster packages installed from requirements.txt with hashes"
+  show "$work/install-dagster.log"
+  exit 1
+fi
+if [ -n "${MG_DBT_RUNTIME:-}" ]; then
+  export MG_DBT_RUNTIME
+elif "$dbt/scripts/install-runtime.sh" "$work/dbt-runtime" >"$work/install-dbt.log" 2>&1; then
+  export MG_DBT_RUNTIME="$work/dbt-runtime"
+else
+  not_ok "dbt runtime installed from recorded hashes"
+  show "$work/install-dbt.log"
+  exit 1
+fi
+if [ -n "${MG_INGEST_SITE:-}" ]; then
+  export MG_INGEST_SITE
+elif "$ingestion/scripts/install-packages.sh" "$work/ingest-site" >"$work/install-ingest.log" 2>&1; then
+  export MG_INGEST_SITE="$work/ingest-site"
+else
+  not_ok "ingestion packages installed from requirements.txt with hashes"
+  show "$work/install-ingest.log"
+  exit 1
+fi
+
+# 2. The definitions load with no network at all: dg validates the Component
+#    YAML, dagster-dbt runs `dbt parse`, every definition loads. The copy of
+#    the dbt project that dagster-dbt keeps as its state has no profiles.yml.
+image=$(sed -n 's/^  image: //p' "$dir/compose.dagster.yaml" | head -1)
+docker run --rm --network none --user 10021:10021 --tmpfs /tmp:uid=10021,gid=10021,mode=0700 \
+  -e HOME=/tmp -e PYTHONPATH=/opt/morrow-glow/site -e PYTHONDONTWRITEBYTECODE=1 -e DAGSTER_HOME=/tmp/home \
+  -e DAGSTER_DG_UPDATE_CHECK_ENABLED=false -e DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false -e DO_NOT_TRACK=1 \
+  -v "$MG_DAGSTER_SITE:/opt/morrow-glow/site:ro" -v "$dbt:/opt/morrow-glow/dbt:ro" -v "$dir:/opt/morrow-glow/dagster:ro" \
+  --entrypoint sh "$image" -c '
+    set -e
+    mkdir -p /tmp/home /tmp/d/dbt /tmp/p
+    printf "telemetry:\n  enabled: false\n" >/tmp/home/dagster.yaml
+    cp -R /opt/morrow-glow/dagster/pyproject.toml /opt/morrow-glow/dagster/src /tmp/d/
+    cd /opt/morrow-glow/dbt
+    cp -R dbt_project.yml catalogs.yml macros models data-tests /tmp/d/dbt/
+    sed "s/@MG_[A-Z_]*@/unused/" profiles.yml.in >/tmp/p/profiles.yml
+    export DBT_PROFILES_DIR=/tmp/p MG_DBT_PROJECT_DIR=/tmp/d/dbt MG_DBT_EXECUTABLE=/opt/morrow-glow/dagster/scripts/dbt
+    export PYTHONPATH=/tmp/d/src:$PYTHONPATH
+    cd /tmp/d
+    python3 -s -c "import sys; sys.argv[0] = \"dg\"; from dagster_dg_cli.cli import main; main()" check defs
+    echo "profiles.yml files in the state: $(find /tmp/d/src -name profiles.yml | wc -l)"' >"$work/check-defs.out" 2>&1
+if grep -q "All definitions loaded successfully" "$work/check-defs.out" &&
+  grep -q "Finished 'parse' successfully" "$work/check-defs.out" &&
+  grep -q "profiles.yml files in the state: 0" "$work/check-defs.out"; then
+  ok "dg check defs passes with no network; dagster-dbt's copy of the dbt project has no profiles.yml"
+else
+  not_ok "dg check defs passes with no network"
+  show "$work/check-defs.out"
+fi
+
+# 3. Landing batches of the small configuration (every day), the stack with
+#    generated secrets, Dagster's two services, and Bronze.
+python3 "$repo/demo/generator/generate.py" generate --config "$repo/demo/generator/tests/small.toml" \
+  --out "$MG_LANDING_DIR" >/dev/null
+chmod -R a+rX "$work"
+"$compose_dir/scripts/init-secrets.sh" >/dev/null
+start=$(date +%s)
+if dc --profile dagster up -d --wait --wait-timeout 300 >"$work/up.log" 2>&1; then
+  ok "Playground stack, code location and read-only webserver start ($(($(date +%s) - start)) s)"
+else
+  not_ok "Playground stack, code location and read-only webserver start"
+  show "$work/up.log"
+  dc logs dagster-code dagster-webserver 2>&1 | tail -40 | show
+  exit 1
+fi
+if dc run --rm --no-deps ingest sync >"$work/sync.out" 2>"$work/sync.err"; then
+  ok "Bronze: all 9 days loaded"
+else
+  not_ok "Bronze: all 9 days loaded"
+  show "$work/sync.err"
+  exit 1
+fi
+
+# 4. Where the webserver listens and what it holds.
+published=$(dc port dagster-webserver 3000 2>&1 | sort -u | tr '\n' ' ')
+if [ "$published" = "127.0.0.1:$MG_DAGSTER_PORT " ]; then
+  ok "the webserver is published on 127.0.0.1:$MG_DAGSTER_PORT only"
+else
+  not_ok "the webserver is published on loopback only (published: $published)"
+fi
+if dc exec -T dagster-webserver sh -c '! ls -A /run/secrets 2>/dev/null | grep -q . && [ ! -e /opt/morrow-glow/dbt ] &&
+  [ ! -e /opt/morrow-glow/dagster/src ]' && dc exec -T dagster-code test -r /run/secrets/polaris_writer_secret; then
+  ok "the webserver has no secret, no dbt project and no definitions; only the code location has the writer's secret"
+else
+  not_ok "the webserver has no secret, no dbt project and no definitions"
+fi
+
+# Outbound traffic of both containers from here on (their start-up is not
+# observed; step 2 shows the code location's start-up step needs no network).
+observe=no
+if [ "$(id -u)" = 0 ] && command -v tcpdump >/dev/null && command -v nsenter >/dev/null; then
+  subnet=$(docker network inspect "${project}_internal" -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}')
+  observe=yes
+  for service in dagster-code dagster-webserver; do
+    pid=$(docker inspect -f '{{.State.Pid}}' "$(dc ps -q "$service")")
+    # Everything but traffic within the stack network and the published port.
+    nsenter -t "$pid" -n tcpdump -i any -n -U --immediate-mode -w "$work/$service.pcap" \
+      "not (src net $subnet and dst net $subnet) and not tcp port 3000" >"$work/$service.tcpdump.log" 2>&1 &
+    capture_pids="$capture_pids $!"
+    i=0
+    while ! grep -q 'listening on' "$work/$service.tcpdump.log" && [ $i -lt 50 ]; do i=$((i + 1)); sleep 0.1; done
+    grep -q 'listening on' "$work/$service.tcpdump.log" || observe=no
+  done
+fi
+
+# 5. The asset graph that the webserver serves, against dbt's manifest.
+state=/tmp/dagster/src/mg_dagster/defs/.local_defs_state/DbtProjectComponent__dbt__/project
+dc exec -T dagster-code cat "$state/target/manifest.json" >"$work/manifest.json"
+assets graph "$url" "$work/graph.json" >"$work/graph.err" 2>&1 || show "$work/graph.err"
+assets compare "$work/manifest.json" "$work/graph.json" >"$work/compare.out" 2>&1
+tap "$work/compare.out"
+
+# 6. A run of every asset, launched from the code location's container.
+if run_id=$("$dir/scripts/dagster.sh" launch 2>"$work/launch-1.err"); then
+  assets wait "$url" "$run_id" 600 >"$work/run-1.status"
+  assets run "$url" "$run_id" >"$work/run-1.out" 2>&1
+  tap "$work/run-1.out"
+else
+  not_ok "scripts/dagster.sh launch submits a run"
+  show "$work/launch-1.err"
+fi
+
+# Silver and Gold, read as mg_reader, against the landing files and the ground truth.
+reader() { dc run --rm --no-deps dbt-reader "$@"; }
+dump() { reader show --output json --limit 1000000 --inline "$(python3 "$dbt/tests/check_$1.py" dump-sql)" >"$2" 2>&1; }
+for layer in silver gold; do
+  if dump "$layer" "$work/$layer.dump"; then
+    python3 "$dbt/tests/check_$layer.py" check --landing "$MG_LANDING_DIR" --dump "$work/$layer.dump" --truth \
+      >"$work/$layer.check" 2>&1
+    tap "$work/$layer.check"
+  else
+    not_ok "mg_reader dumps the $layer tables"
+    show "$work/$layer.dump"
+  fi
+done
+
+# A second run with nothing new in Bronze changes no row.
+# same_rows A B: two dumps hold the same JSON result (dbt's log lines around it carry timings).
+same_rows() { grep -q '^\[' "$1" && [ "$(grep '^\[' "$1")" = "$(grep '^\[' "$2")" ]; }
+if run_id=$("$dir/scripts/dagster.sh" launch 2>"$work/launch-2.err") &&
+  assets wait "$url" "$run_id" 600 | grep -q '"status": "SUCCESS"'; then
+  dump silver "$work/repeat-silver.dump"
+  dump gold "$work/repeat-gold.dump"
+  if same_rows "$work/silver.dump" "$work/repeat-silver.dump" && same_rows "$work/gold.dump" "$work/repeat-gold.dump"; then
+    ok "a second run with no new Bronze rows succeeds and leaves every Silver and Gold row as it was"
+  else
+    not_ok "a second run with no new Bronze rows leaves every Silver and Gold row as it was"
+  fi
+else
+  not_ok "a second run with no new Bronze rows succeeds"
+  show "$work/launch-2.err"
+fi
+
+# 7. The webserver accepts no mutation; what it does not check is measured.
+assets mutations "$url" >"$work/mutations.out" 2>&1
+tap "$work/mutations.out"
+host_status=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: attacker.invalid' "$url?query=%7Bversion%7D")
+echo "# measured: a request with Host: attacker.invalid gets HTTP $host_status (no Host check: a DNS-rebinding page can read the API)"
+if command -v node >/dev/null && node -e "require('playwright')" >/dev/null 2>&1; then
+  if (cd "$work" && node "$dir/tests/ui_hosts.mjs" "$base" "$work/ui.png") >"$work/ui.out" 2>&1 &&
+    [ "$(cat "$work/ui.out")" = "{\"origins\":[\"$base\"],\"rendered\":true}" ]; then
+    ok "the UI draws the asset graph in a browser and requests nothing from another origin"
+  else
+    not_ok "the UI draws the asset graph and requests nothing from another origin"
+    show "$work/ui.out"
+  fi
+else
+  echo "# UI check skipped (needs node and Playwright)"
+fi
+
+# 8. Outbound traffic of both containers.
+if [ "$observe" = yes ]; then
+  sleep 2
+  for pid in $capture_pids; do kill -INT "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; done
+  capture_pids=
+  for service in dagster-code dagster-webserver; do
+    tcpdump -n -r "$work/$service.pcap" -T domain 'udp and dst host 127.0.0.11' 2>/dev/null |
+      grep -o -E '(A|AAAA)\? [^ ]+' | sed 's/^.*? //; s/\.$//' | sort -u >"$work/$service.names"
+    echo "# DNS names looked up by $service: $(tr '\n' ' ' <"$work/$service.names")"
+    tcpdump -n -r "$work/$service.pcap" \
+      'tcp[tcpflags] & tcp-syn != 0 and tcp[tcpflags] & tcp-ack == 0 and not dst net 127.0.0.0/8' \
+      >"$work/$service.syn" 2>/dev/null
+  done
+  if [ "$(grep -cvxE 'polaris|rustfs|dagster-code' "$work/dagster-code.names")" = 0 ] &&
+    grep -qx polaris "$work/dagster-code.names" &&
+    [ "$(grep -cvxE 'dagster-code' "$work/dagster-webserver.names")" = 0 ]; then
+    ok "the code location looks up only polaris, rustfs and itself; the webserver only the code location"
+  else
+    not_ok "the containers look up only names within the stack"
+  fi
+  if [ ! -s "$work/dagster-code.syn" ] && [ ! -s "$work/dagster-webserver.syn" ]; then
+    ok "neither container opens a connection outside the stack network: no telemetry, no update check"
+  else
+    not_ok "neither container opens a connection outside the stack network"
+    show "$work/dagster-code.syn" "$work/dagster-webserver.syn"
+  fi
+else
+  echo "# outbound observation skipped (needs root, tcpdump and nsenter)"
+fi
+
+# 9. No secret value in any output, the stack's logs, the code location's
+#    files (dbt's target/ and logs, dagster-dbt's state) or the instance's
+#    files (run storage, event logs, compute logs).
+dc logs --no-color >"$work/stack.log" 2>&1
+# /tmp is a tmpfs, which docker cp cannot read: tar it from inside.
+mkdir "$work/code-files"
+dc exec -T dagster-code tar -C /tmp -cf - dagster profile 2>/dev/null | tar -C "$work/code-files" -xf -
+code_files=$(find "$work/code-files/dagster" -type f | wc -l)
+docker run --rm --network none --user 10021:10021 -v "${project}_dagster-data:/data:ro" --entrypoint tar "$image" \
+  -C /data -cf - . 2>/dev/null | (mkdir "$work/instance" && tar -C "$work/instance" -xf -)
+instance_files=$(find "$work/instance" -type f | wc -l)
+# The profile written from the secret files must hold them: proof the search works.
+if grep -qF "$(sed -n 's/^MG_POLARIS_WRITER_SECRET=//p' "$MG_COMPOSE_SECRETS_DIR/compose.env")" \
+  "$work/code-files/profile/profiles.yml"; then
+  rm -rf "$work/code-files/profile"
+else
+  not_ok "the code location's profiles.yml holds the writer's secret (the leak search cannot be trusted)"
+fi
+leaks=0
+for name in MG_POSTGRES_PASSWORD MG_RUSTFS_ACCESS_KEY MG_RUSTFS_SECRET_KEY MG_POLARIS_DB_PASSWORD \
+  MG_POLARIS_ROOT_SECRET MG_POLARIS_WRITER_SECRET MG_POLARIS_READER_SECRET; do
+  value=$(sed -n "s/^$name=//p" "$MG_COMPOSE_SECRETS_DIR/compose.env")
+  [ -n "$value" ] || { not_ok "secret $name was generated"; continue; }
+  if grep -raqF "$value" "$work"/*.out "$work"/*.err "$work"/*.json "$work"/*.dump "$work/stack.log" \
+    "$work/code-files" "$work/instance" 2>/dev/null; then
+    leaks=$((leaks + 1))
+  fi
+done
+if [ "$leaks" -eq 0 ] && [ "$instance_files" -gt 0 ] && [ "$code_files" -gt 0 ]; then
+  ok "no secret value in any output, log, the code location's $code_files files outside its profile or the instance's $instance_files files"
+else
+  not_ok "$leaks secret value(s) in output, logs or files (files read: code location $code_files, instance $instance_files)"
+fi
+
+if [ "$failures" -eq 0 ]; then echo "# all checks passed"; else echo "# $failures check(s) failed"; exit 1; fi
