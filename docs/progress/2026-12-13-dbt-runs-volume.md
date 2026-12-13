@@ -1,7 +1,7 @@
 # W7: dbt's run directories on a volume (ADR-0014, decision 6)
 
 - Date: 2026-12-13
-- PR: draft, branch `claude/m2-dbt-runs-volume`, from `main` (independent of #57 and #58)
+- PR: [#59](https://github.com/Roan-NB1103/morrow-glow/pull/59) (draft), branch `claude/m2-dbt-runs-volume`, from `main` (independent of #57 and #58)
 - Milestone: M2 (approved), roadmap W7, "dbt/dlt metadata extractors": the part of [ADR-0014](../adr/0014-dbt-and-dlt-metadata-extractors.md) that changes the Dagster code location (decision 6, validation item 7). The extractors themselves are #57 (dbt) and #58 (dlt).
 
 ## Acceptance test
