@@ -1,0 +1,337 @@
+//! dlt metadata extractor (ADR-0014): reads one run directory that the demo's
+//! ingestion writes after a successful dlt load
+//! (`<runs dir>/<pipeline>/<load id>/`, `demo/ingestion/ingest.py`), with the
+//! run report `load.json` and dlt's schema as JSON, and returns:
+//!
+//! - a `dlt-pipeline` resource for the pipeline;
+//! - a `writes` relation from it to each table the load wrote, by locator,
+//!   `unresolved`, with the table's columns from dlt's schema;
+//! - a `job-run` resource for the load and a `runs` relation from it to the
+//!   pipeline, with status, times and, per table, rows and source file.
+//!
+//! dlt's pickled run trace and its working directory are never read.
+
+mod artifacts;
+
+use artifacts::{
+    DltSchema, REPORT, REPORT_FORMAT, REPORT_VERSION, Report, SCHEMA_ENGINE_VERSION,
+};
+use morrow_glow_connector_sdk::{
+    ArtifactDir, ArtifactSource, Attributes, ErrorCode, ExtractError, MAX_ARTIFACT_BYTES,
+    Provenance, Records, Relation, RelationKind, Resource, TableLocator, Target, Timestamp,
+};
+use morrow_glow_metadata_core::{CanonicalKey, Component, DltPipelineKey, JobRunKey, RunId};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::path::Path;
+
+pub use artifacts::REPORT as REPORT_FILE;
+
+/// The one status a run report may carry: reports are written only after a
+/// load succeeded.
+const LOADED: &str = "loaded";
+
+/// One dlt load's run directory, ready to be read.
+pub struct DltRun {
+    dir: ArtifactDir,
+    environment: Component,
+}
+
+impl DltRun {
+    /// `run_dir`: `<runs dir>/<pipeline>/<load id>`. `environment`: the
+    /// deployment's environment name in canonical keys (`playground`).
+    pub fn new(run_dir: &Path, environment: &str) -> Result<Self, ExtractError> {
+        Ok(Self {
+            environment: component(environment, None, "environment")?,
+            dir: ArtifactDir::open(run_dir)?,
+        })
+    }
+}
+
+fn component(value: &str, artifact: Option<&str>, what: &str) -> Result<Component, ExtractError> {
+    Component::new(value).map_err(|e| {
+        ExtractError::new(
+            ErrorCode::InvalidValue,
+            artifact,
+            format!("{what} {value:?}: {e}"),
+        )
+    })
+}
+
+fn invalid(artifact: &str, message: String) -> ExtractError {
+    ExtractError::new(ErrorCode::InvalidValue, Some(artifact), message)
+}
+
+fn inconsistent(artifact: &str, message: String) -> ExtractError {
+    ExtractError::new(ErrorCode::Inconsistent, Some(artifact), message)
+}
+
+/// A dlt load ID: seconds and a fraction, as dlt writes it (`1765656000.123456`).
+fn check_load_id(value: &str) -> Result<(), ExtractError> {
+    let ok = value.split_once('.').is_some_and(|(s, f)| {
+        (1..=12).contains(&s.len())
+            && (1..=9).contains(&f.len())
+            && s.bytes().chain(f.bytes()).all(|b| b.is_ascii_digit())
+    });
+    if ok {
+        Ok(())
+    } else {
+        Err(invalid(REPORT, format!("load_id {value:?} is not a dlt load ID")))
+    }
+}
+
+/// A time as `ingest.py` writes it: UTC with microseconds,
+/// `YYYY-MM-DDTHH:MM:SS.ffffffZ`.
+fn check_time(field: &str, value: &str) -> Result<(), ExtractError> {
+    let bytes = value.as_bytes();
+    let ok = bytes.len() == 27
+        && bytes[19] == b'.'
+        && bytes[20..26].iter().all(u8::is_ascii_digit)
+        && bytes[26] == b'Z'
+        && Timestamp::parse(&format!("{}Z", &value[..19])).is_some();
+    if ok {
+        Ok(())
+    } else {
+        Err(invalid(
+            REPORT,
+            format!("{field} {value:?} is not YYYY-MM-DDTHH:MM:SS.ffffffZ"),
+        ))
+    }
+}
+
+fn check_sha256(field: &str, value: &str) -> Result<(), ExtractError> {
+    if value.len() == 64 && value.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        Ok(())
+    } else {
+        Err(invalid(
+            REPORT,
+            format!("{field} is not a lower-case SHA-256"),
+        ))
+    }
+}
+
+impl DltRun {
+    fn check_report(report: &Report) -> Result<(), ExtractError> {
+        if report.format != REPORT_FORMAT || report.format_version != REPORT_VERSION {
+            return Err(ExtractError::new(
+                ErrorCode::SchemaVersion,
+                Some(REPORT),
+                format!(
+                    "format {:?} version {}; this extractor reads {REPORT_FORMAT:?} version {REPORT_VERSION}",
+                    report.format, report.format_version
+                ),
+            ));
+        }
+        if report.status != LOADED {
+            return Err(invalid(
+                REPORT,
+                format!(
+                    "status {:?}: a run report is written only for a load that succeeded",
+                    report.status
+                ),
+            ));
+        }
+        check_load_id(&report.load_id)?;
+        check_time("started_at", &report.started_at)?;
+        check_time("finished_at", &report.finished_at)?;
+        if report.finished_at < report.started_at {
+            return Err(inconsistent(
+                REPORT,
+                "finished_at is before started_at".into(),
+            ));
+        }
+        if report.schema.file != format!("{}.schema.json", report.schema.name) {
+            return Err(invalid(
+                REPORT,
+                format!(
+                    "schema file {:?} is not <schema name>.schema.json",
+                    report.schema.file
+                ),
+            ));
+        }
+        check_sha256("batch.manifest_sha256", &report.batch.manifest_sha256)?;
+        if report.tables.is_empty() {
+            return Err(invalid(REPORT, "a load without tables".into()));
+        }
+        let mut names = BTreeSet::new();
+        for table in &report.tables {
+            component(&table.name, Some(REPORT), "table name")?;
+            check_sha256("tables[].source_sha256", &table.source_sha256)?;
+            if !names.insert(table.name.as_str()) {
+                return Err(inconsistent(
+                    REPORT,
+                    format!("table {:?} is listed twice", table.name),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl ArtifactSource for DltRun {
+    fn extract(&self, read_at: Timestamp) -> Result<Records, ExtractError> {
+        let report_file = self.dir.read(REPORT, MAX_ARTIFACT_BYTES)?;
+        let report: Report = report_file.parse_json()?;
+        Self::check_report(&report)?;
+        let pipeline = component(&report.pipeline, Some(REPORT), "pipeline")?;
+        let load_id = component(&report.load_id, Some(REPORT), "load_id")?;
+        let catalog = component(&report.destination.catalog, Some(REPORT), "catalog")?;
+        let dataset = component(&report.destination.dataset, Some(REPORT), "dataset")?;
+
+        let schema_file = self.dir.read(&report.schema.file, MAX_ARTIFACT_BYTES)?;
+        let schema: DltSchema = schema_file.parse_json()?;
+        let schema_name = schema_file.name.as_str();
+        if schema.engine_version != SCHEMA_ENGINE_VERSION {
+            return Err(ExtractError::new(
+                ErrorCode::SchemaVersion,
+                Some(schema_name),
+                format!(
+                    "engine_version {}; this extractor reads {SCHEMA_ENGINE_VERSION}",
+                    schema.engine_version
+                ),
+            ));
+        }
+        if schema.name != report.schema.name || schema.version_hash != report.schema.version_hash
+        {
+            return Err(inconsistent(
+                schema_name,
+                format!(
+                    "schema {:?} version {:?}, but {REPORT} names {:?} version {:?}",
+                    schema.name, schema.version_hash, report.schema.name, report.schema.version_hash
+                ),
+            ));
+        }
+
+        let report_prov = Provenance {
+            artifact: REPORT.into(),
+            sha256: report_file.sha256.clone(),
+            schema_version: Some(format!("{REPORT_FORMAT}/v{REPORT_VERSION}")),
+            tool: Some("dlt".into()),
+            tool_version: Some(report.dlt_version.clone()),
+            read_at,
+        };
+        let schema_prov = Provenance {
+            artifact: schema_file.name.clone(),
+            sha256: schema_file.sha256.clone(),
+            schema_version: Some(format!("dlt-schema-engine/v{}", schema.engine_version)),
+            tool: Some("dlt".into()),
+            tool_version: Some(report.dlt_version.clone()),
+            read_at,
+        };
+
+        let pipeline_key = CanonicalKey::DltPipeline(DltPipelineKey {
+            environment: self.environment.clone(),
+            pipeline: pipeline.clone(),
+        });
+        let run_key = CanonicalKey::JobRun(JobRunKey {
+            environment: self.environment.clone(),
+            run: RunId::Dlt { pipeline, load_id },
+        });
+        let destination = json!({
+            "type": report.destination.kind,
+            "table_format": report.destination.table_format,
+            "catalog": report.destination.catalog,
+            "dataset": report.destination.dataset,
+        });
+
+        let mut records = Records::default();
+        let mut a = Attributes::new();
+        a.insert("pipeline".into(), json!(report.pipeline));
+        a.insert("destination".into(), destination.clone());
+        a.insert("schema_name".into(), json!(report.schema.name));
+        records.resources.push(Resource {
+            key: pipeline_key.clone(),
+            attributes: a,
+            provenance: vec![report_prov.clone()],
+        });
+
+        let mut loaded = Vec::new();
+        for table in &report.tables {
+            let Some(dlt_table) = schema.tables.0.get(&table.name) else {
+                return Err(inconsistent(
+                    schema_name,
+                    format!("table {:?} of {REPORT} is not in the schema", table.name),
+                ));
+            };
+            let mut columns = Vec::new();
+            for (name, column) in &dlt_table.columns.0 {
+                if column.name.as_deref().is_some_and(|n| n != name) {
+                    return Err(inconsistent(
+                        schema_name,
+                        format!("column {name:?} of {:?} has another name", table.name),
+                    ));
+                }
+                let mut c = serde_json::Map::new();
+                c.insert("name".into(), json!(name));
+                if let Some(t) = &column.data_type {
+                    c.insert("data_type".into(), json!(t));
+                }
+                if let Some(n) = column.nullable {
+                    c.insert("nullable".into(), json!(n));
+                }
+                columns.push(Value::Object(c));
+            }
+            let mut a = Attributes::new();
+            a.insert("columns".into(), Value::Array(columns));
+            for (name, value) in [
+                ("write_disposition", &dlt_table.write_disposition),
+                ("table_format", &dlt_table.table_format),
+                ("resource", &dlt_table.resource),
+            ] {
+                if let Some(v) = value {
+                    a.insert(name.into(), json!(v));
+                }
+            }
+            records.relations.push(Relation {
+                kind: RelationKind::Writes,
+                from: pipeline_key.clone(),
+                to: Target::Table(TableLocator {
+                    catalog: Some(catalog.as_str().to_owned()),
+                    namespace: vec![dataset.as_str().to_owned()],
+                    name: table.name.clone(),
+                }),
+                attributes: a,
+                provenance: vec![report_prov.clone(), schema_prov.clone()],
+            });
+            loaded.push(json!({
+                "name": table.name,
+                "rows": table.rows,
+                "source_file": table.source_file,
+                "source_sha256": table.source_sha256,
+            }));
+        }
+
+        let mut a = Attributes::new();
+        a.insert("system".into(), json!("dlt"));
+        a.insert("pipeline".into(), json!(report.pipeline));
+        a.insert("load_id".into(), json!(report.load_id));
+        a.insert("outcome".into(), json!("success"));
+        a.insert("started_at".into(), json!(report.started_at));
+        a.insert("finished_at".into(), json!(report.finished_at));
+        a.insert("dlt_version".into(), json!(report.dlt_version));
+        a.insert("schema_version_hash".into(), json!(report.schema.version_hash));
+        a.insert(
+            "batch".into(),
+            json!({"date": report.batch.date, "manifest_sha256": report.batch.manifest_sha256}),
+        );
+        records.resources.push(Resource {
+            key: run_key.clone(),
+            attributes: a,
+            provenance: vec![report_prov.clone()],
+        });
+
+        let mut a = Attributes::new();
+        a.insert("status".into(), json!(report.status));
+        a.insert("started_at".into(), json!(report.started_at));
+        a.insert("finished_at".into(), json!(report.finished_at));
+        a.insert("tables".into(), Value::Array(loaded));
+        records.relations.push(Relation {
+            kind: RelationKind::Runs,
+            from: run_key,
+            to: Target::Resource(pipeline_key),
+            attributes: a,
+            provenance: vec![report_prov],
+        });
+        Ok(records)
+    }
+}

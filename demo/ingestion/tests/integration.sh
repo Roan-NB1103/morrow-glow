@@ -40,6 +40,8 @@ cleanup() {
   docker rm -f -v "$ingest" "$gate" >/dev/null 2>&1 || true
   docker network rm "$project-egress" >/dev/null 2>&1 || true
   dc down -v --remove-orphans >/dev/null 2>&1 || true
+  # `down -v` keeps volumes that only services of a profile use (dlt-runs).
+  docker volume ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT INT TERM

@@ -2,7 +2,7 @@
 # name is decided (AGENTS.md D001); nothing here is published.
 [workspace]
 resolver = "3"
-members = ["apps/cli", "crates/connector-sdk", "crates/metadata-core", "connectors/dbt"]
+members = ["apps/cli", "crates/connector-sdk", "crates/metadata-core", "connectors/dbt", "connectors/dlt"]
 
 [workspace.package]
 version = "0.0.0"
@@ -22,6 +22,7 @@ serde_json = "=1.0.157"
 morrow-glow-metadata-core = { path = "crates/metadata-core" }
 morrow-glow-connector-sdk = { path = "crates/connector-sdk" }
 morrow-glow-connector-dbt = { path = "connectors/dbt" }
+morrow-glow-connector-dlt = { path = "connectors/dlt" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

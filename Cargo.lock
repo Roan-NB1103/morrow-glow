@@ -34,6 +34,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "morrow-glow-connector-dlt"
+version = "0.0.0"
+dependencies = [
+ "morrow-glow-connector-sdk",
+ "morrow-glow-metadata-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "morrow-glow-connector-sdk"
 version = "0.0.0"
 dependencies = [
