@@ -19,6 +19,19 @@ The "Current architecture" section is unchanged (state of `main` at 12aae6e); re
 - Remote branches (`git ls-remote --heads origin 'claude/*'`): `claude/m1-status-after-merges` and the four branches of the open PRs.
 - Waiting items taken from the "Waiting on the founder" sections of `docs/progress/` files on `main` and of the open PRs.
 
+## Revision 2026-12-13: the founder's decisions
+
+The founder took the open M2 decisions on the same day, and `main` moved on (#50–#52 and #56 merged). This revision merges `main` into the branch and records them:
+
+- `docs/status.md`: M2's state (the gate was reached, then work resumed on the backup and restore commands); the open PRs are now #49, #54 and #55; done items for ADR-0013, the backup tool, #51's run settings, ADR-0014, the Codespaces direction and the Japanese-output guard (#56).
+- ADR status lines: ADR-0013 (decision 1 accepted, decision 2 option (a); validation item 3 marked done by #40–#43), ADR-0014 (direction approved), ADR-0010 (tool B chosen).
+- New waiting item, added to the ADR-0008 line: the ADR-0014 extractors read JSON in Rust, and the workspace has no third-party crate yet, so basic execution lineage waits on the same crates decision as the collector.
+
+Sources of the decisions: ADR-0013 and the Codespaces direction in the agent session (2026-12-13); #50, #51 and #52 by the founder's comments on those PRs (author `Roan-NB1103`, checked), each followed by the merge; #56, the setup-script change and the scheduled-run prompts in the agent session.
+
+Evidence: `git log origin/main` shows the merges of #50, #51, #52 and #56; `Cargo.lock` on `main` lists only the workspace's own two packages; `demo/dbt/README.md` and `demo/dbt/runtime/adbc/duckdb.toml` show the Silver and Gold models running on dbt-oss 2.0.15 with DuckDB's own library.
+
 ## Waiting on the founder
 
 - Review this PR; tick or reject the listed decisions.
+- The crates question (ADR-0008 line in `docs/status.md`): it now blocks both the collector (M1) and basic execution lineage (M2, W7).

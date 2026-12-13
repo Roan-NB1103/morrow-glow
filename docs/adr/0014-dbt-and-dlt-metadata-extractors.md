@@ -1,6 +1,6 @@
 # ADR-0014: dbt and dlt metadata extractors
 
-- Status: Proposed (2026-12-13); a founder decision is needed
+- Status: Proposed; direction approved. The founder approved both decisions as proposed on 2026-12-13 (comment on #52, then #52 merged). The record becomes Accepted when its validation plan passes. The implementation waits on one more decision: the extractors read JSON in Rust, and the workspace has no third-party crate yet (the same question as ADR-0008's crates; `docs/status.md`).
 - Date: 2026-12-13
 - Deciders: founder
 - Related: roadmap W7 "dbt/dlt metadata extractors" and the next item "basic execution lineage/provenance"; exit criterion of W7 ("Asset graph reflects actual runs, not hand-authored mock edges"); ADR-0001 (adapters in `connectors/*`, an ADR with upstream verification before each adapter); ADR-0007 (canonical keys; the `dbt-model`, `dlt-pipeline` and `job-run` formats are left to the first connector that records them); ADR-0008 (Polaris collector, Proposed: trait style, JSON output before the registry exists); ADR-0012 (pipeline definitions as files; Dagster through components, no custom Python); ADR-0013 (dbt-oss 2.0.15); `GRAND_DESIGN.md` §2 (components table: dbt artifacts, dlt "metadata, load result and lineage emitted via adapter"; OpenLineage optional)
