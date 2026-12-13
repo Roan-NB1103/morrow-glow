@@ -1,7 +1,7 @@
 # W7: basic execution lineage and provenance (ADR-0015)
 
 - Date: 2026-12-13
-- PR: draft, branch `claude/m2-run-provenance`, independent of other open PRs (the number is added once the PR exists)
+- PR: [#60](https://github.com/Roan-NB1103/morrow-glow/pull/60) (draft), branch `claude/m2-run-provenance`, independent of other open PRs
 - Milestone: M2 (approved), roadmap W7, deliverable "basic execution lineage/provenance" (first part: the spike and the proposal)
 - Decision record: [ADR-0015](../adr/0015-run-provenance.md) (Proposed; a founder decision is needed)
 - Spike: [`spikes/w7-run-provenance/`](../../spikes/w7-run-provenance/README.md)
