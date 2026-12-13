@@ -17,7 +17,7 @@ ADR-0001 requires an ADR with upstream verification before an adapter is written
 
 ## What the run showed (2026-12-13, demo with synthetic data)
 
-- dbt-oss 2.0.15 writes `manifest.json` in schema v12 and `run_results.json` in v6, the versions of dbt Core 1.x, so the extractor can follow the published schemas.
+- dbt-oss 2.0.15 writes `manifest.json` in schema v12 and `run_results.json` in v6, both published schema versions, so the extractor can follow them.
 - The models' `database` is DuckDB's attach name `lake`, not the Polaris catalog `playground`; the mapping comes from `catalogs.yml`.
 - `rows_affected` is 0 even for models that wrote rows; row counts come from elsewhere (Iceberg snapshot summaries, through ADR-0008's collector).
 - dbt-oss also writes an undocumented `private/index` of 35 Parquet files; its column lineage table is empty.
