@@ -38,6 +38,20 @@ All with `docker run --network none`, the project's dbt-oss 2.0.15 runtime and a
 
 ## Evidence
 
+**2026-12-13, after #44 was merged:** `main` (the metric golden query) was brought into this branch with a second merge commit (no rebase). The conflicts were in `.pre-commit-config.yaml` (both PRs added hooks: all three are kept), `demo/README.md` and `demo/dbt/README.md` (both contents kept). `check_packages.py check` and `check_metrics.py verify` pass on the result. `integration.sh` was run again, reusing an installed runtime: 140 checks, all passed (this PR's checks plus the unit-test and golden-query checks from `main`).
+
+```text
+$ MG_DBT_RUNTIME=... demo/dbt/tests/integration.sh   # 2026-12-13, after #44
+ok - dbt packages: only vendored local packages, nothing fetched (vendored: none)
+ok - a vendored local package installs and compiles with no network, through entry.sh (tests/fixtures/mg_vendor_probe)
+ok - golden/small.json is the golden result for these landing files (demo/generator/tests/small.toml)
+ok - the golden file equals the metrics computed from the landing files (11 rows)
+ok - the golden query on Gold returns the golden result: 11 rows, total_revenue 4938.55, order_count 80, average_order_value 61.73
+...
+# all checks passed
+#   (140 checks, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root)
+```
+
 **2026-12-13, after #43 was merged:** `main` (the SCD2 unit tests) was brought into this branch with a merge commit (no rebase). The conflicts were only in `demo/README.md` and `demo/dbt/README.md`, where both PRs had edited the same lines; both contents are kept. `integration.sh` was run again on the result, this time installing the dbt runtime itself: 136 checks, all passed (134 of this PR, the unit-test check of #43 and the runtime-install check that a reused runtime skips).
 
 ```text
