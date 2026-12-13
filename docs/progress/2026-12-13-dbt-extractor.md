@@ -1,7 +1,7 @@
 # dbt metadata extractor (ADR-0014, first part)
 
 - Date: 2026-12-13
-- PR: draft, branch `claude/m2-dbt-extractor`, from `main` (independent)
+- PR: #57 (draft), branch `claude/m2-dbt-extractor`, from `main` (independent)
 - Scope: roadmap W7 "dbt/dlt metadata extractors", the dbt half. ADR-0014 direction approved (comment on #52, #52 merged); the first third-party crates (`serde`, `serde_json`) and a `cargo-deny` gate approved by the founder in chat on 2026-12-13.
 - Follow-ups, each its own PR: the dlt extractor (`ingest.py` writes its load report and dlt's schema; stacked on this one because it uses `crates/connector-sdk`), and the `dbt-runs` volume with retention for the code location (ADR-0014 point 6, validation item 7; from `main`).
 
