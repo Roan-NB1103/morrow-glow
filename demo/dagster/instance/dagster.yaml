@@ -20,9 +20,19 @@ compute_logs:
   class: LocalComputeLogManager
   config:
     base_dir: /var/lib/dagster/compute-logs
-# Runs start at once, in a new process of the code location's container (the
-# default launcher). Queued runs, schedules and retries need the daemon, which
-# comes with the "run/failure/retry" deliverable.
+# Runs wait in a queue, and the daemon (dagster-daemon) starts them one at a
+# time: two dbt builds at once could merge the same rows twice (README.md,
+# "Runs, failures and retries"). A run executes in a new process of the code
+# location's container (the default launcher).
 run_coordinator:
   module: dagster.core.run_coordinator
-  class: DefaultRunCoordinator
+  class: QueuedRunCoordinator
+  config:
+    max_concurrent_runs: 1
+# The daemon retries a failed run up to twice, at once (Dagster has no delay
+# between run retries). scripts/dagster.sh launch tags each run with
+# dagster/retry_strategy FROM_ASSET_FAILURE: a retry materializes only the
+# assets that the failed run did not.
+run_retries:
+  enabled: true
+  max_retries: 2
