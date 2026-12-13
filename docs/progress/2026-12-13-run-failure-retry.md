@@ -1,7 +1,7 @@
 # W7: run/failure/retry
 
 - Date: 2026-12-13
-- PR: (draft, link added after opening), branch `claude/m2-run-failure-retry`, from `main` (independent)
+- PR: [#51](https://github.com/Roan-NB1103/morrow-glow/pull/51) (draft), branch `claude/m2-run-failure-retry`, from `main` (independent)
 - Milestone: M2 (approved), roadmap W7, third deliverable ("run/failure/retry")
 - Decision records: [ADR-0012](../adr/0012-gui-editable-pipeline-definitions.md) (Dagster as the orchestrator of the demo). No new ADR: the run queue, retries and run monitoring are Dagster instance settings in `demo/dagster/instance/dagster.yaml`; their values are proposals for the founder (below).
 
