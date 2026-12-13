@@ -64,6 +64,24 @@ fn inconsistent(artifact: &str, message: String) -> ExtractError {
     ExtractError::new(ErrorCode::Inconsistent, Some(artifact), message)
 }
 
+/// A pipeline or schema name as `ingest.py` accepts it when it writes the
+/// report: `^[a-z][a-z0-9_]{0,62}$`. The schema name is also a file name.
+fn check_name(field: &str, value: &str) -> Result<(), ExtractError> {
+    let ok = (1..=63).contains(&value.len())
+        && value.as_bytes()[0].is_ascii_lowercase()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    if ok {
+        Ok(())
+    } else {
+        Err(invalid(
+            REPORT,
+            format!("{field} {value:?} is not a name of lower-case letters, digits and _"),
+        ))
+    }
+}
+
 /// A dlt load ID: seconds and a fraction, as dlt writes it (`1765656000.123456`).
 fn check_load_id(value: &str) -> Result<(), ExtractError> {
     let ok = value.split_once('.').is_some_and(|(s, f)| {
@@ -136,6 +154,8 @@ impl DltRun {
                 ),
             ));
         }
+        check_name("pipeline", &report.pipeline)?;
+        check_name("schema.name", &report.schema.name)?;
         check_load_id(&report.load_id)?;
         check_time("started_at", &report.started_at)?;
         check_time("finished_at", &report.finished_at)?;
