@@ -5,6 +5,7 @@ Plan for the live review environment of [ADR-0004](../adr/0004-preview-environme
 - Status: proposal, 2026-12-13 (roadmap W7). Prices retrieved 2026-12-13; re-check them before creation.
 - What it would run: the stack as of [PR #48](https://github.com/Roan-NB1103/morrow-glow/pull/48): the Playground (RustFS, PostgreSQL, Polaris), the dlt ingestion, dbt and Dagster with its read-only webserver.
 - Revised 2026-12-13 at the founder's request: free and minimal options first (next section). The VM below stays the plan for when they no longer suffice.
+- **Decided 2026-12-13:** the founder chose option 3, GitHub Codespaces within the free quota ([ADR-0004](../adr/0004-preview-environment.md), "Amendment 2026-12-13"; guide: [`codespaces.md`](codespaces.md)). Measured since: one codespace takes about 8 GB of storage, not 4–5 GB, because the dev container's own image (2.4 GB) and the package cache count too. The VM sections below are kept unchanged for when the quota no longer suffices; creating the VM still needs spending approval.
 
 ## Free and minimal options first
 

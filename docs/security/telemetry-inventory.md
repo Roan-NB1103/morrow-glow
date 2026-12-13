@@ -40,6 +40,7 @@ These run on developer machines and in CI, not in a profile, so they are outside
 | actionlint | 1.7.12, `rhysd/actionlint@sha256:b1934ee5…9667` | Measured: nothing during a lint of the repository (exit 0) | — |
 | zizmor | 1.33.1 | Not measured | Runs with `--offline` in CI and pre-commit; online audits would call the GitHub API |
 | pre-commit, `tools/license_watch.py` ([PR #8](https://github.com/Roan-NB1103/morrow-glow/pull/8)) | — | Not measured | `license_watch.py --online` deliberately queries PyPI, crates.io, npm and Docker Hub; the default offline mode makes no network calls |
+| Codespaces review environment (`.devcontainer/`, ADR-0004 amendment 2026-12-13): VS Code in the codespace, Docker Engine from the docker-in-docker Feature, uv 0.11.32 | Image `mcr.microsoft.com/devcontainers/python@sha256:b4fbd7b4…556d`, Feature 4.1.4 | Not measured | VS Code telemetry is set to off in `devcontainer.json` (`telemetry.telemetryLevel`); GitHub itself records codespace usage for billing. uv and Docker download packages and images by design (hash- and digest-pinned). The stack inside the codespace keeps the switches of the runtime rows above |
 
 ## Findings
 

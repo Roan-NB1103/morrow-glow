@@ -550,3 +550,51 @@ license_source = "Docker official image python:3.13-slim (Debian 13); Python is 
 watch = { method = "manual", url = "https://hub.docker.com/_/python" }
 redistribution = "not-distributed"
 notes = "Runs the W3 writer spike client (ADR-0006), the W4 DuckDB sandbox spike clients, the W5 Bronze ingestion and its check, the W6 dbt spike clients and the demo's dbt client (demo/dbt/); packages and extensions are mounted read-only, nothing is built on top of the image."
+
+[[component]]
+name = "Dev container image (Codespaces review environment)"
+concern = "Tooling"
+tier = "Tooling"
+kind = "container-image"
+status = "pinned"
+version = "3.13-bookworm (release v0.4.39)"
+pin = "sha256:b4fbd7b45558b3b62ef2d19dd218261a14a11b4d1c5c2cd67236ecf3c8b3556d"
+pinned_in = [".devcontainer/devcontainer.json"]
+license = "MIT"
+license_checked = 2026-12-13
+license_source = "LICENSE of github.com/devcontainers/images (MIT, read 2026-12-13), the source named by the image label dev.containers.source; Python is PSF-2.0 and the Debian packages in the image carry their own licenses"
+watch = { method = "manual", url = "https://github.com/devcontainers/images/blob/main/LICENSE" }
+redistribution = "not-distributed"
+notes = "mcr.microsoft.com/devcontainers/python:3.13-bookworm (Python 3.13.18, labels dev.containers.release v0.4.39, built 2026-11-20). The founder's codespace only (ADR-0004 amendment 2026-12-13, docs/preview/codespaces.md); nothing is built on top of it. Debian 12 because the docker-in-docker Feature's Moby packages are not published for Debian 13."
+
+[[component]]
+name = "docker-in-docker dev container Feature"
+concern = "Tooling"
+tier = "Tooling"
+kind = "source"
+status = "pinned"
+version = "4.1.4"
+pin = "sha256:c3202a8024b7ccf5248b65c5574b5217149c77a1bec458e463ddb832a55362eb"
+pinned_in = [".devcontainer/devcontainer.json"]
+license = "MIT"
+license_checked = 2026-12-13
+license_source = "LICENSE of github.com/devcontainers/features (MIT, read 2026-12-13); devcontainer-feature.json of the pinned artifact says version 4.1.4"
+watch = { method = "manual", url = "https://github.com/devcontainers/features/blob/main/LICENSE" }
+redistribution = "not-distributed"
+notes = "ghcr.io/devcontainers/features/docker-in-docker, an OCI artifact with an install script. It installs Moby engine and CLI 29.10.1 (Apache-2.0) from packages.microsoft.com (signed apt repository, version pinned through the Feature's version option, not by hash) with Compose v2 and Buildx. Not built by the agent: its package hosts are not reachable from the agent's environment."
+
+[[component]]
+name = "uv"
+concern = "Tooling"
+tier = "Tooling"
+kind = "python-package"
+status = "pinned"
+version = "0.11.32"
+pin = "uv==0.11.32"
+pinned_in = [".devcontainer/requirements-tools.txt"]
+license = "MIT OR Apache-2.0"
+license_checked = 2026-12-13
+license_source = "PyPI license_expression (uv 0.11.32)"
+watch = { method = "pypi", package = "uv" }
+redistribution = "not-distributed"
+notes = "Installs the hash-pinned package sets of the demo in the codespace (.devcontainer/install-tools.sh, wheels for linux x86_64 and aarch64 with hashes). The install scripts prefer uv; their pip fallback cannot install the Dagster set (cffi 2.1.1 has manylinux_2_17 wheels only, which the fallback's --platform manylinux_2_28 rejects)."
