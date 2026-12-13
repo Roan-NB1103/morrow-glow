@@ -34,4 +34,5 @@ Evidence: `git log origin/main` shows the merges of #50, #51, #52 and #56; `Carg
 ## Waiting on the founder
 
 - Review this PR; tick or reject the listed decisions.
-- The crates question (ADR-0008 line in `docs/status.md`): it now blocks both the collector (M1) and basic execution lineage (M2, W7).
+
+Later the same day the founder approved `serde`, `serde_json` and the `cargo-deny` gate for the ADR-0014 extractors (agent session); `docs/status.md` and the ADR-0014 status line record it. `ureq` and the rest of ADR-0008 stay open.
