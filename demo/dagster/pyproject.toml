@@ -1,0 +1,15 @@
+# Dagster project of the demo (README.md). The dg CLI reads [tool.dg]; the
+# definitions are loaded from src/mg_dagster/defs/, where each folder's
+# defs.yaml declares a Component (ADR-0012: assets from Components, not
+# hand-written Python). Not a package to publish: the containers load it from
+# a copy of this directory (scripts/entry.sh).
+[project]
+name = "mg-dagster"
+version = "0.0.0"
+requires-python = ">=3.13"
+
+[tool.dg]
+directory_type = "project"
+
+[tool.dg.project]
+root_module = "mg_dagster"
