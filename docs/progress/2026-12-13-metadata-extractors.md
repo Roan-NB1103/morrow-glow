@@ -26,7 +26,7 @@ ADR-0001 requires an ADR with upstream verification before an adapter is written
 
 ## Evidence
 
-- Artifacts copied read-only from the code location of the run/failure/retry integration test's stack (project `mg-dagster-27119`): the parse manifest, one run's `manifest.json`, `run_results.json` and `private/index`. Summarized with `python3 -I` (JSON) and pyarrow (Parquet). The files themselves are not committed; the implementation PR records trimmed fixtures.
+- Artifacts copied read-only from the code location of #51's integration test stack (project `mg-dagster-27119`): the parse manifest, one run's `manifest.json`, `run_results.json` and `private/index`. Summarized with `python3 -I` (JSON) and pyarrow (Parquet). The files themselves are not committed; the implementation PR records trimmed fixtures.
 - dagster-dbt 0.29.33 source: `core/resource.py` (`_get_unique_target_path`), `core/dbt_cli_invocation.py` (`_get_dbt_target_path`).
 - PyPI JSON API (versions, release dates, licenses, `vulnerabilities`) for `openlineage-dbt`, `openlineage-python`, `openlineage-integration-common`, `openlineage-dagster`, `dagster-openlineage`, `dlt`; `README.md` and `LICENSE` of OpenLineage at tag `1.56.0` from raw.githubusercontent.com; Context7 for the OpenLineage and dlt documentation.
 
