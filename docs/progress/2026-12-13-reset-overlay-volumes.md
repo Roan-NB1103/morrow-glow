@@ -1,7 +1,7 @@
 # Fix: `reset.sh` also removes volumes of overlay files (Dagster)
 
 - Date: 2026-12-13
-- PR: draft, branch `claude/m2-reset-all-volumes`, from `main` (independent)
+- PR: [#54](https://github.com/Roan-NB1103/morrow-glow/pull/54) (draft), branch `claude/m2-reset-all-volumes`, from `main` (independent)
 - Milestone: M2 (approved). A bug in the W2 reset script that the W7 Dagster profile (#48) exposed; found while verifying the Codespaces review environment (#49).
 
 ## Problem
