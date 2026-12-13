@@ -114,9 +114,9 @@ Each analyzer was run once more with the previous major version of its library, 
 | sqlglot_lineage | sqlglot 29.0.1 | Yes: `lineage(None, …)` (all columns at once) is new in 30; every fixture failed. With one call per output column (a 3-line change): runs | demo unchanged; duckdb 46 exact, 12 failed, 5 unsafe (7 on 30.40.0); held-out 30 exact, 2 unsafe |
 | duckdb_plan | DuckDB 1.5.6 | No (same SQL functions) | The plan JSON differs: 5 more fixtures crash (9 columns, safe); **`fct_order_items` loses the control dependence of its SCD2 range join on 17 columns without an error** |
 | ir_duckdb_ast | DuckDB 1.5.6 (parser) | No | The AST JSON differs: 2 fixtures crash (6 columns) and `lambda_list` turns unresolved (4 columns), both safe; **`pivot_static` reports two wrong column names and `unnest_lateral` misses `scores`, without an error** |
-| datafusion_plan | DataFusion 55.3.0 | DATAFUSION_55_RESULT | DATAFUSION_55_DIFF |
+| datafusion_plan | DataFusion 55.3.0 (sqlparser 0.62.0) | No: the Rust program compiles unchanged | demo and DuckDB fixtures unchanged; held out: **`running_total` (`sum(amount) OVER (w ROWS …)`, extending a named window) misses the window's `PARTITION BY` and `ORDER BY` columns, without an error** (exact on 56.0.0) |
 
-Both DuckDB-based analyzers read JSON that DuckDB does not promise to keep stable (`json_serialize_plan`, `json_serialize_sql`). A version change can make them wrong without an error. The fixtures caught every such case here, so they are the upgrade gate: a DuckDB upgrade is accepted only when the labelled fixtures still pass.
+Both DuckDB-based analyzers read JSON that DuckDB does not promise to keep stable (`json_serialize_plan`, `json_serialize_sql`). DataFusion's Rust API stayed compatible, but its plan for one query changed. In every case a version change made an analyzer wrong without an error, and the fixtures caught it. So whichever approach is chosen, the labelled fixtures are its upgrade gate: an upgrade of the parser or engine is accepted only when they still pass.
 
 ## Proposal (founder decision pending)
 
