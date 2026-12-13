@@ -1,7 +1,7 @@
 # W7: preview stage 2 plan and cost estimate
 
 - Date: 2026-12-13
-- PR: (draft, link added after it is opened), branch `claude/m2-preview-stage2-plan`, from `main` (independent; it refers to the Dagster stack of #48 but changes no code)
+- PR: [#49](https://github.com/Roan-NB1103/morrow-glow/pull/49) (draft), branch `claude/m2-preview-stage2-plan`, from `main` (independent; it refers to the Dagster stack of #48 but changes no code)
 - Milestone: M2 (approved), roadmap W7, deliverable "preview stage 2 plan and cost estimate (ADR-0004; [H] spending approval and VM creation)"
 - Decision record: [ADR-0004](../adr/0004-preview-environment.md) (accepted; stage 2 "sized from the resource measurements", "cost estimate approved before creation"). No new ADR: the plan follows ADR-0004; the spending decision is the founder's.
 
