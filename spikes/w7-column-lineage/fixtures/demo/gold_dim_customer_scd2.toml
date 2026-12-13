@@ -1,0 +1,14 @@
+# Hand-labelled lineage of dim_customer_scd2.sql (README.md, "Labels").
+# Window results depend on the partition and order keys as well as the argument.
+default = "silver.customer_versions"
+
+[columns]
+customer_version_id = ["customer_version_id"]
+customer_id = ["customer_id"]
+version_number = ["customer_id", "updated_at"]
+segment = ["segment"]
+city = ["city"]
+signup_date = ["signup_date"]
+valid_from = ["updated_at"]
+valid_to = ["customer_id", "updated_at"]
+is_current = ["customer_id", "updated_at"]

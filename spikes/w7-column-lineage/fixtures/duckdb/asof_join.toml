@@ -1,0 +1,8 @@
+# ASOF JOIN: the latest price at or before each trade.
+control = ["src.trades.symbol", "src.prices.symbol", "src.trades.ts", "src.prices.ts"]
+
+[columns]
+id = ["src.trades.id"]
+ts = ["src.trades.ts"]
+price = ["src.prices.price"]
+notional = ["src.trades.qty", "src.prices.price"]

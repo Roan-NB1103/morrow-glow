@@ -1,0 +1,8 @@
+# A user-defined table macro.
+default = "src.orders"
+setup = ["create macro recent_orders(since) as table select order_id, amount from src.orders where ordered_at >= since"]
+control = ["ordered_at"]
+
+[columns]
+order_id = ["order_id"]
+amount = ["amount"]

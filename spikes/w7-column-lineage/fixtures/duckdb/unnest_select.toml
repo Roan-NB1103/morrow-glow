@@ -1,0 +1,6 @@
+# UNNEST in the select list: one row per list element.
+default = "src.items"
+
+[columns]
+id = ["id"]
+tag = ["tags"]

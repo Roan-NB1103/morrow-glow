@@ -1,0 +1,19 @@
+# Hand-labelled lineage of orders.sql (README.md, "Labels").
+# Every column comes from the Bronze column of the same name; the ranking
+# window and its filter (_mg_rank = 1) only select rows.
+default = "bronze.raw_orders"
+control = ["order_id", "updated_at", "_dlt_load_id", "_mg_source_file", "_mg_source_line"]
+
+[columns]
+order_id = ["order_id"]
+customer_id = ["customer_id"]
+store_id = ["store_id"]
+ordered_at = ["ordered_at"]
+status = ["status"]
+order_total = ["order_total"]
+currency = ["currency"]
+updated_at = ["updated_at"]
+_mg_batch_date = ["_mg_batch_date"]
+_mg_source_file = ["_mg_source_file"]
+_mg_source_line = ["_mg_source_line"]
+_dlt_load_id = ["_dlt_load_id"]

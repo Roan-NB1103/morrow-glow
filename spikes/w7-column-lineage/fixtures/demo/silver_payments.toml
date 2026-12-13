@@ -1,0 +1,19 @@
+# Hand-labelled lineage of payments.sql (README.md, "Labels").
+# Every column comes from the Bronze column of the same name; the ranking
+# window and its filter (_mg_rank = 1) only select rows.
+default = "bronze.raw_payments"
+control = ["payment_id", "updated_at", "_dlt_load_id", "_mg_source_file", "_mg_source_line"]
+
+[columns]
+payment_id = ["payment_id"]
+order_id = ["order_id"]
+payment_type = ["payment_type"]
+method = ["method"]
+amount = ["amount"]
+currency = ["currency"]
+paid_at = ["paid_at"]
+updated_at = ["updated_at"]
+_mg_batch_date = ["_mg_batch_date"]
+_mg_source_file = ["_mg_source_file"]
+_mg_source_line = ["_mg_source_line"]
+_dlt_load_id = ["_dlt_load_id"]

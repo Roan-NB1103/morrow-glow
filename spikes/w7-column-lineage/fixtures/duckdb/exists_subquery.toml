@@ -1,0 +1,5 @@
+# EXISTS: a correlated subquery that only selects rows.
+control = ["src.stores.store_id", "src.orders.store_id", "src.stores.timezone"]
+
+[columns]
+order_id = ["src.orders.order_id"]

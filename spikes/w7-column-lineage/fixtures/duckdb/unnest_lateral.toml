@@ -1,0 +1,6 @@
+# UNNEST as a lateral table function with a column alias.
+default = "src.items"
+
+[columns]
+id = ["id"]
+score = ["scores"]

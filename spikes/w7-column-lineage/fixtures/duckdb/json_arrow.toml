@@ -1,0 +1,7 @@
+# JSON extraction operators.
+default = "src.items"
+
+[columns]
+id = ["id"]
+customer_id = ["payload"]
+lines = ["payload"]

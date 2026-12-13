@@ -1,0 +1,9 @@
+# Lambdas (DuckDB 2.0 syntax `lambda x: ...`; the arrow form is refused), a
+# lambda that captures a column of the row (threshold), and a list comprehension.
+default = "src.items"
+
+[columns]
+id = ["id"]
+upper_tags = ["tags"]
+high_scores = ["scores", "threshold"]
+doubled = ["scores"]

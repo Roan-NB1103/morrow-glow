@@ -1,0 +1,17 @@
+# Hand-labelled lineage of dim_date.sql (README.md, "Labels").
+# Every day comes from the local dates of orders and payments: the timestamps and
+# the store's time zone. The joins only select rows.
+control = ["silver.orders.store_id", "silver.stores.store_id", "silver.payments.order_id", "silver.orders.order_id"]
+
+[columns]
+date_day = ["silver.orders.ordered_at", "silver.stores.timezone", "silver.payments.paid_at"]
+year = ["silver.orders.ordered_at", "silver.stores.timezone", "silver.payments.paid_at"]
+quarter = ["silver.orders.ordered_at", "silver.stores.timezone", "silver.payments.paid_at"]
+month = ["silver.orders.ordered_at", "silver.stores.timezone", "silver.payments.paid_at"]
+month_name = ["silver.orders.ordered_at", "silver.stores.timezone", "silver.payments.paid_at"]
+day_of_month = ["silver.orders.ordered_at", "silver.stores.timezone", "silver.payments.paid_at"]
+iso_day_of_week = ["silver.orders.ordered_at", "silver.stores.timezone", "silver.payments.paid_at"]
+day_name = ["silver.orders.ordered_at", "silver.stores.timezone", "silver.payments.paid_at"]
+iso_year = ["silver.orders.ordered_at", "silver.stores.timezone", "silver.payments.paid_at"]
+iso_week = ["silver.orders.ordered_at", "silver.stores.timezone", "silver.payments.paid_at"]
+is_weekend = ["silver.orders.ordered_at", "silver.stores.timezone", "silver.payments.paid_at"]
