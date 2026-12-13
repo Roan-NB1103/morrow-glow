@@ -1,8 +1,8 @@
 #!/bin/sh
 # Dagster on the Playground stack (compose.dagster.yaml).
-# Usage: demo/dagster/scripts/dagster.sh up       # start the code location and the read-only webserver
-#        demo/dagster/scripts/dagster.sh launch   # materialize every asset (dbt build); prints the run ID
-#        demo/dagster/scripts/dagster.sh stop     # stop both; run history stays in the dagster-data volume
+# Usage: demo/dagster/scripts/dagster.sh up       # start the code location, the daemon and the read-only webserver
+#        demo/dagster/scripts/dagster.sh launch   # queue a run of every asset (dbt build); prints the run ID
+#        demo/dagster/scripts/dagster.sh stop     # stop all three; run history stays in the dagster-data volume
 # The webserver is at http://127.0.0.1:${MG_DAGSTER_PORT:-3000}, on this machine only.
 # Environment: MG_DAGSTER_SITE (default data/local/dagster-site, from
 # scripts/install-packages.sh) and MG_DBT_RUNTIME (default
@@ -19,20 +19,23 @@ export MG_DAGSTER_SITE MG_DBT_RUNTIME MG_DAGSTER_DIR MG_DBT_DIR
 dc() { "$repo/deployments/compose/scripts/compose.sh" --progress quiet -f "$dir/compose.dagster.yaml" --profile dagster "$@"; }
 case "${1:-}" in
   up)
-    dc up -d --wait --wait-timeout 300 dagster-webserver
+    dc up -d --wait --wait-timeout 300 dagster-webserver dagster-daemon
     echo "ok: Dagster webserver (read-only) at http://127.0.0.1:${MG_DAGSTER_PORT:-3000}"
     ;;
   launch)
     # The webserver accepts no mutations (README.md, "Security"), so the run is
-    # submitted from the code location's container, through the same gRPC
-    # server and run launcher that a webserver would use.
+    # submitted from the code location's container. It joins the run queue;
+    # the daemon starts it through the same gRPC server and run launcher that
+    # a webserver would use. A retry materializes only the assets this run
+    # did not (README.md, "Runs, failures and retries").
     run_id=$(python3 -I -c 'import uuid; print(uuid.uuid4())')
     dc exec -T dagster-code python3 -s -m dagster job launch --job __ASSET_JOB \
-      --workspace /opt/morrow-glow/dagster/workspace.yaml --run-id "$run_id" >&2
+      --workspace /opt/morrow-glow/dagster/workspace.yaml --run-id "$run_id" \
+      --tags '{"dagster/retry_strategy": "FROM_ASSET_FAILURE"}' >&2
     echo "$run_id"
     ;;
   stop)
-    dc stop dagster-webserver dagster-code
+    dc stop dagster-webserver dagster-daemon dagster-code
     ;;
   *)
     echo "usage: $0 up | launch | stop" >&2
