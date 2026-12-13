@@ -311,6 +311,19 @@ else
 fi
 rm -f "$work/keys/age-identity.txt"
 
+# No generated secret, password or private key in any log (keys from the
+# staged secrets file, the restic passwords, the age identities).
+umask 077
+{
+  sed -n 's/^MG_[A-Z_]*=//p' "$work/stage/compose.env"
+  printf '%s\n' "$(cat "$work/keys/restic-password")" "$(cat "$work/keys/restic-wrong")"
+  grep -h '^AGE-SECRET-KEY' "$work/off-device/age-identity.txt" "$work/off-device/age-wrong.txt"
+} | grep -v '^$' >"$work/secret-values"
+umask 022
+expect "no secret value, password or private key in any log ($(wc -l <"$work/secret-values" | tr -d ' ') values, $(find "$work" -maxdepth 1 -name '*.log' | wc -l | tr -d ' ') logs)" \
+  "$(find "$work" -maxdepth 1 -name '*.log' -exec grep -laF -f "$work/secret-values" {} + | wc -l | tr -d ' ')" 0
+rm -f "$work/secret-values"
+
 # 8. Results.
 echo "# | | backup 1 | backup 2 |"
 echo "# |---|---:|---:|"
