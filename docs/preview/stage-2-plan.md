@@ -4,6 +4,25 @@ Plan for the live review environment of [ADR-0004](../adr/0004-preview-environme
 
 - Status: proposal, 2026-12-13 (roadmap W7). Prices retrieved 2026-12-13; re-check them before creation.
 - What it would run: the stack as of [PR #48](https://github.com/Roan-NB1103/morrow-glow/pull/48): the Playground (RustFS, PostgreSQL, Polaris), the dlt ingestion, dbt and Dagster with its read-only webserver.
+- Revised 2026-12-13 at the founder's request: free and minimal options first (next section). The VM below stays the plan for when they no longer suffice.
+
+## Free and minimal options first
+
+The founder asked to keep the review environment free, or as cheap as possible, while the project's end point and duration are not settled. The options below go from no cost to the VM of this plan. Quotas and prices were read on 2026-12-13 from the pages named; JPY at 159.2 JPY per USD (the ratio of Google's JPY and USD prices in "Monthly cost estimate"); before tax.
+
+| # | Option | Cost | What can be reviewed | Sign-in | Limits | Checked |
+|---|---|---|---|---|---|---|
+| 1 | Stage 1 static previews: Cloudflare Pages behind Access (ADR-0004) | 0 | Static artifacts per branch: dbt docs, test reports, screenshots. No live stack | Google, through Access | The workflow waits on the founder (pinned artifact actions, staged workflow) | ADR-0004 only |
+| 2 | The founder's own PC, local only | 0 (electricity) | The whole stack and the Dagster UI on `127.0.0.1` | None needed (loopback) | That PC only, no phone. About 1.3 GB of memory and 4.3 GB of disk measured (below). Docker Desktop is free for personal use and for businesses under 250 employees and 10 million USD revenue (docs.docker.com, "Docker Desktop license agreement") | The stack's tests pass on Linux amd64; not run on the founder's PC |
+| 3 | GitHub Codespaces within a personal account's free quota | 0: 120 core-hours and 15 GB-months a month, that is 60 hours on the smallest machine (2 cores, 8 GB memory, 32 GB disk). Beyond it 0.18 USD an hour (2 cores) and 0.07 USD per GB-month | The whole stack and the Dagster UI through a forwarded port | GitHub: a forwarded port is private by default, visible only to the codespace's owner | With no payment method on the account, use is blocked when the quota is spent, so nothing can be billed. A codespace stops after 30 minutes idle (default). Pulled images and data count as storage while the codespace exists (about 4–5 GB here); the default dev container image does not. The codespace receives a GitHub token for the repository, so use reviewed branches | Quota, prices, machine sizes, port visibility and idle timeout: docs.github.com ("GitHub Codespaces billing", "What are GitHub Codespaces?", "Forwarding ports in your codespace", "Getting the most out of your included usage"). **Not run:** it needs a dev container configuration with Docker inside the codespace, which only the founder can try (the agent cannot create codespaces); use from a phone browser not checked |
+| 4 | The founder's PC with Cloudflare Tunnel and Access | Tunnel and Access: 0 on the free plan (up to 50 Access users, ADR-0004). Plus a domain on Cloudflare: `.com` 11.17 USD a year to register and to renew at Cloudflare Registrar (pricing.registrar.cloudflare.com), about 1,780 JPY | The live stack from a PC and a phone, while the founder's PC is on | Google, through Access | A published application needs a hostname in a domain of the Cloudflare account (Cloudflare One docs, "Create a tunnel (dashboard)", step 2a). If D001's project domain is bought anyway, a subdomain of it costs nothing more. Without a domain, private routing to a CIDR needs the Cloudflare One Client on each device (not examined further) | Docs only |
+| 5 | GCP new-customer trial, this plan | 0 within 300 USD for 90 days; no bill unless the account is upgraded | The live stack from a PC and a phone | Google, through Access | A payment card is needed to sign up. The resources stop when the trial ends. Needs the domain of row 4 too | Trial terms below; nothing created |
+| 6 | GCP after the trial, only during review sessions | The VM only while it runs: `e2-standard-2` 13.69 JPY an hour (a 2-hour session about 27 JPY); its 30 GiB disk 621 JPY a month while it exists; NAT at most 234 JPY and egress about 111 JPY a month (assumptions below). Ten 2-hour sessions a month: about 1,240 JPY at most | As 5 | As 5 | Started and stopped by the founder (or the instance schedule) for each session | Computed from the SKU prices below |
+| 7 | GCP on a daily schedule, as proposed below | `e2-standard-2`: 2,608 JPY a month at 4 hours a day, up to 10,958 JPY always on | As 5 | As 5 | | As below |
+
+**Proposal:** while the end point and duration are open, use options 1 and 3. Both cost nothing, and option 3 gives the live UI without an account that can be billed. Keep the VM (rows 5 to 7) for when the free quota no longer suffices; the trial (row 5) then covers the first 90 days. Choosing Codespaces instead of a VM changes ADR-0004's stage 2 design, so it is the founder's decision. If chosen, the next step is a dev container configuration (pinned images and features, no secrets) that the founder tries once in a codespace.
+
+**A cost this plan had left out:** the Cloudflare Tunnel hostname of rows 4 to 7 needs a domain on Cloudflare (row 4).
 
 ## Resource needs (measured)
 
@@ -61,7 +80,7 @@ Each total is VM hours plus disk (621 JPY), NAT (234 JPY) and egress (111 JPY).
 
 **Free trial** (docs.cloud.google.com/free/docs/free-cloud-features, last updated 2026-12-10): a new Google Cloud customer gets a 300 USD credit for 90 days and is not billed. That covers stage 2 always on for the whole 90 days (about 207 USD). Eligible only if the account has never paid for Google Cloud, Maps or Firebase and never had the trial. During the trial quota increases and GPUs are not available (not needed). When the 90 days pass or the credit is spent, the resources stop; they are deleted unless the account is upgraded to a paid account within 30 days. **Upgrading is the spending decision**: from then on the table above applies.
 
-Not included: snapshots (0.064 USD per GiB-month, SKU 8C30-3296-3468) if the founder wants disk backups; Cloudflare (Tunnel and Access on the free plan, up to 50 Access users, ADR-0004).
+Not included: snapshots (0.064 USD per GiB-month, SKU 8C30-3296-3468) if the founder wants disk backups; Cloudflare (Tunnel and Access on the free plan, up to 50 Access users, ADR-0004); the domain that the tunnel's hostname needs (about 1,780 JPY a year for a `.com`, see "Free and minimal options first", row 4).
 
 ## Network and access design
 
@@ -147,3 +166,4 @@ Delete the instance (its disk goes with it), the instance schedule, the NAT and 
 - **An external IP with a deny-all firewall:** costs 0.005 USD an hour while in use (SKU C054-7F72-A02E) and gives the VM a public address that a later firewall change could open. Cloud NAT costs less (0.0014 USD an hour plus data) and keeps the VM unaddressable from the internet.
 - **Spot VMs:** about 40% cheaper per hour (Spot E2 core 0.01682 USD against 0.02802642 USD) but can be stopped at any time; the review sessions are short, so this stays an option if the founder prefers price over availability.
 - **GCP Always Free `e2-micro` and Oracle Always Free:** ruled out in ADR-0004.
+- **AWS's free plan** for new customers (up to 200 USD of credits over 6 months; the account closes unless upgraded; aws.amazon.com/free, read 2026-12-13) is comparable to the GCP trial; this plan stays with GCP as ADR-0004 chose.
