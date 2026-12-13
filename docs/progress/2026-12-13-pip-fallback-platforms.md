@@ -1,7 +1,7 @@
 # Fix: the install scripts' pip fallback finds every compatible wheel
 
 - Date: 2026-12-13
-- PR: draft, branch `claude/m2-pip-fallback-platforms`, from `main` (independent)
+- PR: [#55](https://github.com/Roan-NB1103/morrow-glow/pull/55) (draft), branch `claude/m2-pip-fallback-platforms`, from `main` (independent)
 - Milestone: M2 (approved). A bug in the pip fallback of the W5–W7 install scripts; found while verifying the Codespaces review environment (#49), whose image has pip and no uv.
 
 ## Problem
