@@ -4,13 +4,13 @@ Roadmap W7 deliverable "backup/restore" ([ADR-0010](../../docs/adr/0010-backup-a
 
 This is a throwaway experiment, not the product's `backup` and `restore` commands. Those come after the choice, with the CI restore test that ADR-0010 rule 5 asks for.
 
-Results are from 2026-12-13: Docker Engine 29.9.3, Compose v5.7.1, linux/amd64, as root. 24 checks, all passed.
+Results are from 2026-12-13: Docker Engine 29.9.3, Compose v5.7.1, linux/amd64, as root. 25 checks, all passed.
 
 ```sh
 MG_INGEST_SITE=<packages from demo/ingestion/scripts/install-packages.sh> spikes/w7-backup-tools/run.sh
 ```
 
-Needs docker with compose, python3 and Go 1.21 or later on the host (Go fetches the pinned toolchain to build age). `MG_BK_LOGS=DIR` keeps the tools' logs; no key or secret is written to them.
+Needs docker with compose, python3 and Go 1.21 or later on the host (Go fetches the pinned toolchain to build age). `MG_BK_LOGS=DIR` keeps the tools' logs (step 8 checks them for secrets).
 
 ## What it does
 
@@ -36,6 +36,8 @@ Needs docker with compose, python3 and Go 1.21 or later on the host (Go fetches 
    - the same result from the ingestion's own status check: every batch loaded, the same row counts and snapshot IDs per table;
    - working sign-in for `mg_writer` and `mg_reader` with the restored secrets.
 
+8. **Checks the logs**: none of the 11 generated values (the seven in the secrets file, both restic passwords, both age private keys) appears in any of the 14 logs.
+
 It removes its projects, volumes, networks and files at the end.
 
 All restic and age commands run with `--network none`, as the invoking user, with all capabilities dropped. rclone runs on the stack's internal network or the backup network, both with no route out. Every step worked without network access.
@@ -48,7 +50,7 @@ All restic and age commands run with `--network none`, as the invoking user, wit
 | Wrong key refused | ok: wrong password | ok: public key and a wrong identity |
 | Flipped byte detected | ok: `restic check --read-data`, "ciphertext verification failed" | ok: "failed to decrypt and authenticate payload chunk" |
 | Deletion refused by an append-only target | ok: through `rclone serve restic --append-only` (HTTP 403 on the snapshot) | not tested: needs a write-once store (see below) |
-| Restore into a new project, then start | ok, 14.6 s | ok, 14.0 s |
+| Restore into a new project, then start | ok, 15.8 s | ok, 14.1 s |
 | Same metadata file for all 8 tables | ok | ok |
 | Ingestion status: every batch, same rows and snapshots | ok | ok |
 | `mg_writer` and `mg_reader` sign in | ok | ok |
@@ -57,13 +59,13 @@ All restic and age commands run with `--network none`, as the invoking user, wit
 |---|---:|---:|
 | Objects copied from RustFS | 107 | 193 |
 | Export (`pg_dump` + `rclone copy`), s | 0.7 | 0.7 |
-| Staging directory, bytes | 452,113 | 880,411 |
+| Staging directory, bytes | 452,123 | 880,434 |
 | A: `restic backup`, s | 0.9 | 0.9 |
-| A: repository size after the backup, bytes | 197,904 | 390,357 |
+| A: repository size after the backup, bytes | 197,412 | 389,444 |
 | B: `tar` + `age`, s | 0.2 | 0.2 |
 | B: this backup's archive, bytes | 657,163 | 1,240,987 |
 
-A's repository holds both backups in 390 KB: restic compresses and stores only what changed. B writes a full archive every time: 1.9 MB for the two. `tar` pads each of the 193 files to 512-byte blocks, which is why an archive is larger than the staging directory.
+A's repository holds both backups in 389 KB: restic compresses and stores only what changed. B writes a full archive every time: 1.9 MB for the two. `tar` pads each of the 193 files to 512-byte blocks, which is why an archive is larger than the staging directory.
 
 ## Upstream verification
 

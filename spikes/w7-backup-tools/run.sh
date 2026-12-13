@@ -56,7 +56,7 @@ cleanup() {
   done
   docker rm -f "$project-rcl" >/dev/null 2>&1
   docker network rm "$project-backup" >/dev/null 2>&1
-  # MG_BK_LOGS=DIR keeps the logs (no key or secret is written to them).
+  # MG_BK_LOGS=DIR keeps the logs (checked for secrets before the results).
   [ -n "${MG_BK_LOGS:-}" ] && mkdir -p "$MG_BK_LOGS" && cp "$work"/*.log "$MG_BK_LOGS"/ 2>/dev/null
   rm -rf "$work"
 }
