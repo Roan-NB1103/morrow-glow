@@ -4,7 +4,8 @@ Reads run.sh's work directory:
   snapshots.json        every snapshot of every Bronze, Silver and Gold table
   sync{1,2}.json        what `ingest.py sync` loaded, with dlt's load IDs
   sync{1,2}.start/.end  when each sync ran (host clock, seconds)
-  run{1,2}.json         each Dagster run's ID, status, start and end
+  run{1,2}.json         each Dagster run's status, start and end
+  run{1,2}.id           each Dagster run's ID
   dbt/**/run_results.json, manifest.json   dbt's artifacts of each run
 
 Prints TAP-style lines (ok / not ok) for the properties an execution-lineage
@@ -45,6 +46,17 @@ def iso_ms(text: str) -> int:
     return int(datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp() * 1000)
 
 
+def load_run(work: Path, n: int) -> dict[str, Any]:
+    """Dagster's run status (check_assets.py wait), with the run ID from run{n}.id."""
+    run: dict[str, Any] = json.loads((work / f"run{n}.json").read_text())
+    id_file = work / f"run{n}.id"
+    if id_file.exists():
+        run["runId"] = id_file.read_text().strip()
+    if not run.get("runId"):
+        raise SystemExit(f"{work}/run{n}.id: the Dagster run ID is missing")
+    return run
+
+
 def load(work: Path) -> dict[str, Any]:
     phases = []
     for n in (1, 2):
@@ -53,7 +65,7 @@ def load(work: Path) -> dict[str, Any]:
                 "sync": json.loads((work / f"sync{n}.json").read_text()),
                 "sync_start_ms": int(float((work / f"sync{n}.start").read_text()) * 1000),
                 "sync_end_ms": int(float((work / f"sync{n}.end").read_text()) * 1000),
-                "run": json.loads((work / f"run{n}.json").read_text()),
+                "run": load_run(work, n),
             }
         )
     dbt_runs = {}
