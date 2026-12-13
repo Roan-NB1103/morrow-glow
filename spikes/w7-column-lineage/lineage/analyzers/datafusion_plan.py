@@ -1,8 +1,9 @@
 """Analyzer 1: DataFusion's SQL planner, through the Rust binary in
 datafusion/ (README.md, "Analyzers"). This module only passes the fixture to
-it: the SQL, the tables, and the names of the user-defined macros that DuckDB
+it: the SQL, the tables, the names of the user-defined macros that DuckDB
 lists after the fixture's setup (so that they count as unresolved, as in the
-own IR).
+own IR) and the names of DuckDB's scalar functions (so that a call of any
+other name counts as unknown syntax).
 """
 
 from __future__ import annotations
@@ -30,21 +31,32 @@ def version() -> str:
     return _version
 
 
-def macros(case: Case) -> list[str]:
+def catalog(case: Case) -> tuple[list[str], list[str]]:
+    """The user-defined macros and DuckDB's scalar functions, by name."""
     con = session(case)
     try:
-        rows = con.execute(
-            "select lower(function_name) from duckdb_functions()"
+        macros = con.execute(
+            "select distinct lower(function_name) from duckdb_functions()"
             " where not internal and function_type in ('macro', 'table_macro')"
+        ).fetchall()
+        functions = con.execute(
+            "select distinct lower(function_name) from duckdb_functions()"
+            " where function_type = 'scalar'"
         ).fetchall()
     finally:
         con.close()
-    return sorted(r[0] for r in rows)
+    return sorted(r[0] for r in macros), sorted(r[0] for r in functions)
 
 
 def analyze(case: Case) -> Result:
     global _version
-    request = {"sql": case.sql, "tables": case.schema, "macros": macros(case)}
+    macros, functions = catalog(case)
+    request = {
+        "sql": case.sql,
+        "tables": case.schema,
+        "macros": macros,
+        "functions": functions,
+    }
     done = subprocess.run(
         [str(BINARY)],
         input=json.dumps(request),
