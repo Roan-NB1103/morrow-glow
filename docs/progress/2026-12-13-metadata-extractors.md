@@ -1,7 +1,7 @@
 # W7: dbt/dlt metadata extractors — ADR-0014 (proposal)
 
 - Date: 2026-12-13
-- PR: (draft, link added after opening), branch `claude/m2-metadata-extractors`, from `main` (independent)
+- PR: [#52](https://github.com/Roan-NB1103/morrow-glow/pull/52) (draft), branch `claude/m2-metadata-extractors`, from `main` (independent)
 - Milestone: M2 (approved), roadmap W7, "dbt/dlt metadata extractors"
 - Decision record: [ADR-0014](../adr/0014-dbt-and-dlt-metadata-extractors.md), **Proposed**
 
