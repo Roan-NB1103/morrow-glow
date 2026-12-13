@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
-GROUPS = ("demo", "duckdb")
+GROUPS = ("demo", "duckdb", "holdout")
 
 Schema = dict[str, list[tuple[str, str]]]  # "schema.table" -> [(column, type)]
 

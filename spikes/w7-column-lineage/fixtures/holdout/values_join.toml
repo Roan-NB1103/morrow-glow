@@ -1,0 +1,6 @@
+# A join to an inline VALUES list: label has no source column.
+control = ["src.orders.status"]
+
+[columns]
+order_id = ["src.orders.order_id"]
+label = []

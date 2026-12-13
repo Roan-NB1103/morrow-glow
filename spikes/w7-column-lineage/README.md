@@ -29,3 +29,4 @@ Each fixture `<name>.sql` has its hand-written labels in `<name>.toml`. A source
 - **Control dependence:** the source columns that only decide which rows exist or how they are grouped: `WHERE`, join conditions, `GROUP BY`, `HAVING`, `QUALIFY`, `DISTINCT ON` with its `ORDER BY`. A file's `control` applies to every column. A column can add its own, for example an aggregate's `FILTER` or the `WHERE` of a scalar subquery.
 - **Unresolved:** `unresolved = true` marks a query whose output columns cannot be known without reading data, such as a `PIVOT` without an `IN` list or a file read.
 - Lineage is labelled per column: a struct field read (`addr.zip`) depends on the column `addr`.
+- `fixtures/holdout/`: 13 more queries, written and committed after the other fixtures were used to develop the analyzers and before any analyzer ran on them. Their results show how the analyzers do on SQL they were not fixed for; no analyzer is changed after that run.

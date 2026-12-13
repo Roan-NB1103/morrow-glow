@@ -1,0 +1,10 @@
+# Qualified stars with EXCLUDE on both sides of a join.
+control = ["src.orders.store_id", "src.stores.store_id"]
+
+[columns]
+order_id = ["src.orders.order_id"]
+customer_id = ["src.orders.customer_id"]
+store_id = ["src.orders.store_id"]
+status = ["src.orders.status"]
+ordered_at = ["src.orders.ordered_at"]
+timezone = ["src.stores.timezone"]

@@ -1,0 +1,8 @@
+# CTE chain with a qualified star, USING, EXCLUDE and a filter on a window result.
+control = ["src.orders.store_id", "src.stores.store_id", "src.orders.status", "src.orders.amount"]
+
+[columns]
+order_id = ["src.orders.order_id"]
+store_id = ["src.orders.store_id"]
+timezone = ["src.stores.timezone"]
+amount_rank = ["src.orders.store_id", "src.orders.amount"]

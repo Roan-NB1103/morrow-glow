@@ -1,0 +1,7 @@
+# IN list and a correlated NOT EXISTS.
+default = "src.stores"
+control = ["timezone", "store_id", "src.orders.store_id", "src.orders.status"]
+
+[columns]
+store_id = ["store_id"]
+timezone = ["timezone"]

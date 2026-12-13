@@ -1,0 +1,7 @@
+# A named window used directly and with a frame added.
+default = "src.orders"
+
+[columns]
+order_id = ["order_id"]
+delta = ["amount", "customer_id", "ordered_at"]
+running_total = ["amount", "customer_id", "ordered_at"]
