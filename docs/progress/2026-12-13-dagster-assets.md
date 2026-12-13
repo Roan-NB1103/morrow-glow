@@ -24,7 +24,7 @@ All six hold. `demo/dagster/tests/integration.sh`: **64 checks, all passed** (20
 
 ## Findings (measured 2026-12-13)
 
-1. **The webserver has no authentication and needs no mutation in the demo.** **Applied:** it runs with `--read-only`; every mutation is refused in each request form the webserver parses (checked); runs are launched with `scripts/dagster.sh launch` in the code location. Reading stays open to whoever reaches the loopback port (README, "Security").
+1. **The webserver has no authentication and needs no mutation in the demo.** **Applied:** it runs with `--read-only`; every mutation is refused in each of the four request forms its GraphQL endpoint parses (checked); runs are launched with `scripts/dagster.sh launch` in the code location. Reading stays open to whoever reaches the loopback port (README, "Security").
 2. **Telemetry in the user's browser (telemetry inventory F5).** At defaults the UI loads `https://dagster.io/oss-telemetry.js`; with `telemetry: enabled: false` it requests nothing but the webserver (headless Chromium, both settings). F5 is fixed; the end-to-end test checks it.
 3. **The dg CLI checks PyPI for updates** unless `DAGSTER_DG_UPDATE_CHECK_ENABLED=false` (source `dagster_dg_core/context.py`); set in Compose.
 4. **dagster-dbt requires orjson 3.13.0**, which has four published advisories without a fix (PYSEC-2026-4403 to -4406). dagster-dbt calls only `orjson.loads` on dbt's own output in the code location: the two `dumps` advisories and the released-`memoryview` one are not on that path; the key-hash collision needs control over dbt's output keys, i.e. over the dbt project, whose editors can already run code there. Installed as required; acceptance is the founder's decision.

@@ -215,6 +215,9 @@ def mutations(url):
         "POST with JSON": urllib.request.Request(
             url, data=json.dumps({"query": LAUNCH}).encode(), headers={"Content-Type": "application/json"}
         ),
+        "POST with application/graphql": urllib.request.Request(
+            url, data=LAUNCH.encode(), headers={"Content-Type": "application/graphql"}
+        ),
         "GET": urllib.request.Request(f"{url}?query={encoded}"),
         "form POST": urllib.request.Request(
             f"{url}?query={encoded}",
