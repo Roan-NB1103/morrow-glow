@@ -21,8 +21,8 @@ mod kind;
 mod uuid;
 
 pub use key::{
-    CanonicalKey, CatalogKey, ColumnKey, Component, KeyError, NamespaceKey, TableKey,
-    TableVersionKey,
+    CanonicalKey, CatalogKey, ColumnKey, Component, DbtModelKey, DltPipelineKey, JobRunKey,
+    KeyError, NamespaceKey, RunId, TableKey, TableVersionKey,
 };
 pub use kind::ResourceKind;
 pub use uuid::{ResourceId, Uuid, UuidError};

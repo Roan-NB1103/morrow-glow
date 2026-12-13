@@ -10,6 +10,9 @@
 //! | `physical-table` | namespace path, then `/<Iceberg table-uuid>` |
 //! | `column` | table path, then `/<Iceberg field-id>` |
 //! | `table-version` | table path, then `/<Iceberg snapshot-id>` |
+//! | `dbt-model` | `<environment>/<dbt project name>/<unique_id>` |
+//! | `dlt-pipeline` | `<environment>/<pipeline name>` |
+//! | `job-run` | `<environment>/<system>/<run id>`, with `<system>` one of `dagster`, `dbt` and `dlt`; for `dlt` the run ID is `<pipeline name>/<load id>` |
 //!
 //! Names are percent-encoded: every byte of their UTF-8 form other than
 //! `A–Z a–z 0–9 _ -` is written as `%` and two upper-case hex digits. So `/`,
@@ -19,7 +22,8 @@
 //! treats `Demo` and `demo` as two namespaces.
 //!
 //! The other kinds of [`ResourceKind`] get their key formats with the
-//! connectors that observe them (ADR-0007).
+//! connectors that observe them (ADR-0007). `dbt-model`, `dlt-pipeline` and
+//! `job-run` came with the dbt and dlt extractors (ADR-0014).
 
 use crate::{ResourceKind, Uuid, UuidError};
 use std::fmt;
@@ -60,6 +64,8 @@ pub enum KeyError {
     SnapshotId,
     /// The table UUID is not a UUID in canonical form.
     TableUuid(UuidError),
+    /// A job run's system is not `dagster`, `dbt` or `dlt`.
+    RunSystem(String),
 }
 
 impl fmt::Display for KeyError {
@@ -84,6 +90,7 @@ impl fmt::Display for KeyError {
                 f.write_str("snapshot ID must be a non-negative integer without leading zeros")
             }
             Self::TableUuid(e) => write!(f, "table UUID: {e}"),
+            Self::RunSystem(s) => write!(f, "unknown job run system {s:?}"),
         }
     }
 }
@@ -264,6 +271,55 @@ impl TableVersionKey {
     }
 }
 
+/// A node of a dbt project's graph: a model, seed, snapshot or source
+/// (ADR-0014). Its `unique_id` (for example `model.mg_retail.orders`) is
+/// unique within the project.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct DbtModelKey {
+    pub environment: Component,
+    pub project: Component,
+    pub unique_id: Component,
+}
+
+/// A dlt pipeline, by its name.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct DltPipelineKey {
+    pub environment: Component,
+    pub pipeline: Component,
+}
+
+/// One run of a job, in the system that ran it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct JobRunKey {
+    pub environment: Component,
+    pub run: RunId,
+}
+
+/// A run's identifier in its system.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum RunId {
+    /// A Dagster run ID.
+    Dagster(Component),
+    /// A dbt invocation's `invocation_id`.
+    Dbt(Component),
+    /// A dlt load ID, which is unique only within its pipeline.
+    Dlt {
+        pipeline: Component,
+        load_id: Component,
+    },
+}
+
+impl RunId {
+    /// The system's name in the key.
+    pub fn system(&self) -> &'static str {
+        match self {
+            Self::Dagster(_) => "dagster",
+            Self::Dbt(_) => "dbt",
+            Self::Dlt { .. } => "dlt",
+        }
+    }
+}
+
 /// The canonical key of a resource, for the kinds that have a key format.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum CanonicalKey {
@@ -272,6 +328,9 @@ pub enum CanonicalKey {
     PhysicalTable(TableKey),
     Column(ColumnKey),
     TableVersion(TableVersionKey),
+    DbtModel(DbtModelKey),
+    DltPipeline(DltPipelineKey),
+    JobRun(JobRunKey),
 }
 
 impl CanonicalKey {
@@ -282,6 +341,9 @@ impl CanonicalKey {
             Self::PhysicalTable(_) => ResourceKind::PhysicalTable,
             Self::Column(_) => ResourceKind::Column,
             Self::TableVersion(_) => ResourceKind::TableVersion,
+            Self::DbtModel(_) => ResourceKind::DbtModel,
+            Self::DltPipeline(_) => ResourceKind::DltPipeline,
+            Self::JobRun(_) => ResourceKind::JobRun,
         }
     }
 
@@ -322,6 +384,39 @@ impl CanonicalKey {
                 out.push('/');
                 out.push_str(&k.snapshot_id.to_string());
             }
+            Self::DbtModel(k) => {
+                for (i, c) in [&k.environment, &k.project, &k.unique_id]
+                    .into_iter()
+                    .enumerate()
+                {
+                    if i > 0 {
+                        out.push('/');
+                    }
+                    c.encode(out);
+                }
+            }
+            Self::DltPipeline(k) => {
+                k.environment.encode(out);
+                out.push('/');
+                k.pipeline.encode(out);
+            }
+            Self::JobRun(k) => {
+                k.environment.encode(out);
+                out.push('/');
+                out.push_str(k.run.system());
+                match &k.run {
+                    RunId::Dagster(id) | RunId::Dbt(id) => {
+                        out.push('/');
+                        id.encode(out);
+                    }
+                    RunId::Dlt { pipeline, load_id } => {
+                        out.push('/');
+                        pipeline.encode(out);
+                        out.push('/');
+                        load_id.encode(out);
+                    }
+                }
+            }
         }
     }
 }
@@ -346,6 +441,46 @@ impl FromStr for CanonicalKey {
             return Err(KeyError::FormatVersion(version.to_string()));
         }
         let parts: Vec<&str> = path.split('/').collect();
+        match kind {
+            ResourceKind::DbtModel => {
+                let [environment, project, unique_id] = parts[..] else {
+                    return Err(KeyError::Format);
+                };
+                return Ok(Self::DbtModel(DbtModelKey {
+                    environment: Component::decode(environment)?,
+                    project: Component::decode(project)?,
+                    unique_id: Component::decode(unique_id)?,
+                }));
+            }
+            ResourceKind::DltPipeline => {
+                let [environment, pipeline] = parts[..] else {
+                    return Err(KeyError::Format);
+                };
+                return Ok(Self::DltPipeline(DltPipelineKey {
+                    environment: Component::decode(environment)?,
+                    pipeline: Component::decode(pipeline)?,
+                }));
+            }
+            ResourceKind::JobRun => {
+                let run = match parts[..] {
+                    [_, "dagster", id] => RunId::Dagster(Component::decode(id)?),
+                    [_, "dbt", id] => RunId::Dbt(Component::decode(id)?),
+                    [_, "dlt", pipeline, load_id] => RunId::Dlt {
+                        pipeline: Component::decode(pipeline)?,
+                        load_id: Component::decode(load_id)?,
+                    },
+                    [_, "dagster" | "dbt" | "dlt", ..] | [_] | [] => {
+                        return Err(KeyError::Format);
+                    }
+                    [_, system, ..] => return Err(KeyError::RunSystem(system.to_string())),
+                };
+                return Ok(Self::JobRun(JobRunKey {
+                    environment: Component::decode(parts[0])?,
+                    run,
+                }));
+            }
+            _ => {}
+        }
         let wanted = match kind {
             ResourceKind::Catalog => 3,
             ResourceKind::Namespace => 4,
@@ -454,6 +589,77 @@ mod tests {
             ),
             "table-version:v1:playground/polaris/playground/demo/2a986138-bc08-4996-a459-7c231a212055/5480197046317393811",
         );
+    }
+
+    #[test]
+    fn keys_of_dbt_nodes_dlt_pipelines_and_job_runs() {
+        round_trip(
+            &CanonicalKey::DbtModel(DbtModelKey {
+                environment: c("playground"),
+                project: c("mg_retail"),
+                unique_id: c("model.mg_retail.orders"),
+            }),
+            "dbt-model:v1:playground/mg_retail/model%2Emg_retail%2Eorders",
+        );
+        round_trip(
+            &CanonicalKey::DltPipeline(DltPipelineKey {
+                environment: c("playground"),
+                pipeline: c("synthetic_retail_bronze"),
+            }),
+            "dlt-pipeline:v1:playground/synthetic_retail_bronze",
+        );
+        let run = |run| {
+            CanonicalKey::JobRun(JobRunKey {
+                environment: c("playground"),
+                run,
+            })
+        };
+        round_trip(
+            &run(RunId::Dagster(c("08b728aa-6011-44d1-ad1a-0aefb68279f7"))),
+            "job-run:v1:playground/dagster/08b728aa-6011-44d1-ad1a-0aefb68279f7",
+        );
+        round_trip(
+            &run(RunId::Dbt(c("01a26f6d-e3e2-729b-80f9-08a1f664d0de"))),
+            "job-run:v1:playground/dbt/01a26f6d-e3e2-729b-80f9-08a1f664d0de",
+        );
+        round_trip(
+            &run(RunId::Dlt {
+                pipeline: c("synthetic_retail_bronze"),
+                load_id: c("1765628601.4527864"),
+            }),
+            "job-run:v1:playground/dlt/synthetic_retail_bronze/1765628601%2E4527864",
+        );
+    }
+
+    #[test]
+    fn job_run_keys_need_a_known_system_and_its_parts() {
+        let cases: &[(&str, KeyError)] = &[
+            (
+                "job-run:v1:playground/airflow/x",
+                KeyError::RunSystem("airflow".into()),
+            ),
+            ("job-run:v1:playground/dbt", KeyError::Format),
+            ("job-run:v1:playground/dbt/a/b", KeyError::Format),
+            ("job-run:v1:playground/dagster/a/b", KeyError::Format),
+            ("job-run:v1:playground/dlt/p", KeyError::Format),
+            ("job-run:v1:playground/dlt/p/1/2", KeyError::Format),
+            ("job-run:v1:playground", KeyError::Format),
+            ("job-run:v1:playground/dbt/", KeyError::EmptyComponent),
+            ("job-run:v1:/dbt/x", KeyError::EmptyComponent),
+            ("dbt-model:v1:playground/mg_retail", KeyError::Format),
+            (
+                "dbt-model:v1:playground/mg_retail/model.x",
+                KeyError::Encoding,
+            ),
+            ("dlt-pipeline:v1:playground/a/b", KeyError::Format),
+            (
+                "dlt-pipeline:v2:playground/a",
+                KeyError::FormatVersion("v2".into()),
+            ),
+        ];
+        for (text, error) in cases {
+            assert_eq!(text.parse::<CanonicalKey>().as_ref(), Err(error), "{text}");
+        }
     }
 
     #[test]
@@ -602,7 +808,10 @@ mod tests {
                 "Namespace:v1:playground/polaris/playground/demo",
                 KeyError::Kind("Namespace".into()),
             ),
-            ("dbt-model:v1:a/b/c", KeyError::Kind("dbt-model".into())),
+            (
+                "dagster-asset:v1:a/b/c",
+                KeyError::Kind("dagster-asset".into()),
+            ),
             ("namespace", KeyError::Format),
             ("namespace:v1", KeyError::Format),
             (
