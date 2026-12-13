@@ -1,6 +1,6 @@
 # morrow-glow
 
-### A semantic-first, self-hostable modern data platform — design and reference implementation
+### Weaving a unified data fabric for your evolution—built on trusted lineage and robust security.
 
 > **Status: early preview / personal portfolio project.**
 > The data platform itself is not implemented yet. What runs today is a minimal local stack (PostgreSQL, RustFS and the Apache Polaris catalog service, with one empty synthetic demo table and no data yet) and a `doctor` check for it; the design is published and the implementation is in progress.
