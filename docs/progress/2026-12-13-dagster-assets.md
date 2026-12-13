@@ -1,7 +1,7 @@
 # W7: Dagster assets (webserver loopback only)
 
 - Date: 2026-12-13
-- PR: (draft, link added after it is opened), branch `claude/m2-dagster-assets`, from `main` (independent)
+- PR: [#48](https://github.com/Roan-NB1103/morrow-glow/pull/48) (draft), branch `claude/m2-dagster-assets`, from `main` (independent)
 - Milestone: M2 (approved), roadmap W7, second deliverable ("Dagster assets (webserver loopback only)"; exit criterion "Asset graph reflects actual runs, not hand-authored mock edges")
 - Decision records: [ADR-0012](../adr/0012-gui-editable-pipeline-definitions.md) (assets from Components; `demo/dagster/` layout; version, license and telemetry verified at pinning, done here). No new ADR: the security choices below are proposals for the founder.
 
