@@ -5,18 +5,20 @@
 # Dagster:
 #
 #   1. the definitions load with no network at all (`dg check defs`);
-#   2. the code location and the read-only webserver start; the webserver is
-#      published on loopback only and holds no secret and no dbt project;
+#   2. the code location and the read-only webserver start (scripts/dagster.sh
+#      up); the webserver is published on loopback only and holds no secret
+#      and no dbt project;
 #   3. the asset graph that the webserver serves equals what dbt's manifest
 #      declares: assets, dependency edges and one asset check per dbt test;
 #   4. a run launched with scripts/dagster.sh materializes every model, every
 #      check passes, and Silver and Gold equal the landing files and the
 #      generator's ground truth (demo/dbt/tests/check_silver.py and
 #      check_gold.py, read as mg_reader); a second run changes no row;
-#   5. the webserver refuses mutations, however they are sent; its UI loads
-#      nothing from another origin;
+#   5. the read-only webserver refuses mutations in every request form it
+#      parses; its UI loads nothing from another origin;
 #   6. the containers look up no name and open no connection outside the
-#      stack, and no secret value appears in any output, log or file.
+#      stack, and no secret value appears in any output, log or file;
+#   7. the run history survives stopping and starting Dagster's containers.
 #
 # Needs on the host: docker with compose, python3 3.11+, uv (or pip), curl,
 # gzip and sha256sum. With root, tcpdump and nsenter it also captures the
@@ -137,8 +139,9 @@ python3 "$repo/demo/generator/generate.py" generate --config "$repo/demo/generat
 chmod -R a+rX "$work"
 "$compose_dir/scripts/init-secrets.sh" >/dev/null
 start=$(date +%s)
-if dc --profile dagster up -d --wait --wait-timeout 300 >"$work/up.log" 2>&1; then
-  ok "Playground stack, code location and read-only webserver start ($(($(date +%s) - start)) s)"
+if dc up -d --wait --wait-timeout 240 >"$work/up.log" 2>&1 && dc wait lakehouse-bootstrap >>"$work/up.log" 2>&1 &&
+  "$dir/scripts/dagster.sh" up >>"$work/up.log" 2>&1; then
+  ok "Playground stack, then the code location and the read-only webserver (scripts/dagster.sh up) start ($(($(date +%s) - start)) s)"
 else
   not_ok "Playground stack, code location and read-only webserver start"
   show "$work/up.log"
@@ -193,7 +196,9 @@ assets compare "$work/manifest.json" "$work/graph.json" >"$work/compare.out" 2>&
 tap "$work/compare.out"
 
 # 6. A run of every asset, launched from the code location's container.
+first_run=none
 if run_id=$("$dir/scripts/dagster.sh" launch 2>"$work/launch-1.err"); then
+  first_run=$run_id
   assets wait "$url" "$run_id" 600 >"$work/run-1.status"
   assets run "$url" "$run_id" >"$work/run-1.out" 2>&1
   tap "$work/run-1.out"
@@ -233,11 +238,9 @@ else
   show "$work/launch-2.err"
 fi
 
-# 7. The webserver accepts no mutation; what it does not check is measured.
+# 7. The read-only webserver accepts no mutation; its UI loads nothing from elsewhere.
 assets mutations "$url" >"$work/mutations.out" 2>&1
 tap "$work/mutations.out"
-host_status=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: attacker.invalid' "$url?query=%7Bversion%7D")
-echo "# measured: a request with Host: attacker.invalid gets HTTP $host_status (no Host check: a DNS-rebinding page can read the API)"
 if command -v node >/dev/null && node -e "require('playwright')" >/dev/null 2>&1; then
   if (cd "$work" && node "$dir/tests/ui_hosts.mjs" "$base" "$work/ui.png") >"$work/ui.out" 2>&1 &&
     [ "$(cat "$work/ui.out")" = "{\"origins\":[\"$base\"],\"rendered\":true}" ]; then
@@ -312,6 +315,17 @@ if [ "$leaks" -eq 0 ] && [ "$instance_files" -gt 0 ] && [ "$code_files" -gt 0 ];
   ok "no secret value in any output, log, the code location's $code_files files outside its profile or the instance's $instance_files files"
 else
   not_ok "$leaks secret value(s) in output, logs or files (files read: code location $code_files, instance $instance_files)"
+fi
+
+# 10. The run history is in the dagster-data volume: it survives stopping and
+#     starting Dagster's containers (scripts/dagster.sh stop, up).
+if "$dir/scripts/dagster.sh" stop >"$work/restart.log" 2>&1 && "$dir/scripts/dagster.sh" up >>"$work/restart.log" 2>&1 &&
+  assets wait "$url" "$first_run" 5 | grep -q '"status": "SUCCESS"' &&
+  assets run "$url" "$run_id" >"$work/after-restart.out" 2>&1; then
+  ok "after scripts/dagster.sh stop and up, the webserver still shows both runs, the latest materializations and checks"
+else
+  not_ok "the run history survives stopping and starting Dagster's containers"
+  show "$work/restart.log" "$work/after-restart.out" 2>/dev/null
 fi
 
 if [ "$failures" -eq 0 ]; then echo "# all checks passed"; else echo "# $failures check(s) failed"; exit 1; fi

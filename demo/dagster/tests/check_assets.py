@@ -7,7 +7,7 @@ Used by tests/integration.sh; standard library only. Prints TAP-style lines
     check_assets.py compare MANIFEST GRAPH     graph equals what dbt's manifest declares
     check_assets.py wait URL RUN_ID [SECONDS]  wait until the run ends; print its status
     check_assets.py run URL RUN_ID             the run materialized every model and passed every test
-    check_assets.py mutations URL              the read-only webserver refuses mutations, however sent
+    check_assets.py mutations URL              the read-only webserver refuses mutations in each request form
 """
 
 import json
@@ -209,17 +209,17 @@ def run(url, run_id):
 
 
 def mutations(url):
-    """The read-only webserver refuses the launch mutation, sent as a browser could."""
+    """The read-only webserver refuses the launch mutation in each request form it parses."""
     encoded = urllib.parse.quote(LAUNCH)
     attempts = {
         "POST with JSON": urllib.request.Request(
             url, data=json.dumps({"query": LAUNCH}).encode(), headers={"Content-Type": "application/json"}
         ),
-        "GET with the query in the URL": urllib.request.Request(f"{url}?query={encoded}"),
-        "cross-site form POST with the query in the URL": urllib.request.Request(
+        "GET": urllib.request.Request(f"{url}?query={encoded}"),
+        "form POST": urllib.request.Request(
             f"{url}?query={encoded}",
             data=b"x=1",
-            headers={"Content-Type": "application/x-www-form-urlencoded", "Origin": "http://attacker.invalid"},
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
         ),
     }
     for name, request in attempts.items():

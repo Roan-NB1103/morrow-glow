@@ -117,10 +117,9 @@ services:
       - "3000"
       - --workspace
       - /opt/morrow-glow/dagster/workspace.yaml
-      # No mutations: the webserver neither validates the Host header nor
-      # refuses cross-site requests, and it runs mutations sent with GET or
-      # as a form (README.md, "Security"). Runs are launched with
-      # scripts/dagster.sh instead.
+      # No mutations: the demo needs none through the UI, and a service
+      # without authentication should accept as little as possible
+      # (README.md, "Security"). Runs are launched with scripts/dagster.sh.
       - --read-only
     environment:
       <<: *environment
