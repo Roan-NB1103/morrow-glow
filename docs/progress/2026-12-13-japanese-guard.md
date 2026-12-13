@@ -45,7 +45,17 @@
 ## Waiting on the founder
 
 1. Review and merge this PR.
-2. Approve the change to the cloud environment's setup script (the agent proposes it; a prompt shows the exact script). The added lines are skipped when the checkout has no `tools/claude-hooks/install.py`, so the change is harmless before this PR is merged.
+
+Done: the founder approved the cloud environment's setup-script change on 2026-12-13. It adds, after the existing steps:
+
+```sh
+# Japanese-output guard for the agent's chat (tools/claude-hooks/README.md)
+if [ -f morrow-glow/tools/claude-hooks/install.py ]; then
+  python3 -I morrow-glow/tools/claude-hooks/install.py || echo "japanese-guard: install failed" >&2
+fi
+```
+
+The whole script was run from the directory above the checkout before it was saved: every step passed, and with a broken `settings.json` the installer printed the warning and the script went on (exit 0). The lines are skipped when the checkout has no `tools/claude-hooks/install.py`, so they do nothing until this PR is merged. The setup script runs only when a container is built fresh; that run has not happened yet.
 
 ## Known limitations
 
