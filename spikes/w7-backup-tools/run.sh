@@ -56,6 +56,8 @@ cleanup() {
   done
   docker rm -f "$project-rcl" >/dev/null 2>&1
   docker network rm "$project-backup" >/dev/null 2>&1
+  # MG_BK_LOGS=DIR keeps the logs (no key or secret is written to them).
+  [ -n "${MG_BK_LOGS:-}" ] && mkdir -p "$MG_BK_LOGS" && cp "$work"/*.log "$MG_BK_LOGS"/ 2>/dev/null
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -76,13 +78,19 @@ rclone() {
     -v "$work/rclone-$COMPOSE_PROJECT_NAME.conf:/config/rclone/rclone.conf:ro" -v "$work:$work" "$RCLONE_IMAGE" "$@"
 }
 # restic ARGS...: restic with no network, the repository and the password file mounted.
+# Both run as the invoking user, who owns the work directory and the keys.
 restic_run() {
-  docker run --rm -i --network none --cap-drop ALL --security-opt no-new-privileges -e RESTIC_CACHE_DIR=/tmp/cache \
-    -e RESTIC_REPOSITORY=/repo -e RESTIC_PASSWORD_FILE=/key -v "$work/target-a:/repo" -v "$1:/key:ro" -v "$work:$work" \
-    "$RESTIC_IMAGE" "$@"
+  key=$1
+  shift
+  docker run --rm -i --network none --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+    -e RESTIC_CACHE_DIR=/tmp/cache -e RESTIC_REPOSITORY=/repo -e RESTIC_PASSWORD_FILE=/key \
+    -v "${restic_repo:-$work/target-a}:/repo" -v "$key:/key:ro" -v "$work:$work" "$RESTIC_IMAGE" "$@"
 }
-# age ARGS...: age with no network, as nobody, reading stdin and writing stdout.
-age_run() { docker run --rm -i --network none --cap-drop ALL --security-opt no-new-privileges -v "$work/keys:/keys:ro" "$AGE_IMAGE" "$@"; }
+# age ARGS...: age with no network, reading stdin and writing stdout.
+age_run() {
+  docker run --rm -i --network none --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+    -v "$work/keys:/keys:ro" "$AGE_IMAGE" "$@"
+}
 
 # catalog_state OUT: "namespace.table metadata-location" for every table, as mg_reader.
 catalog_state() {
@@ -213,14 +221,19 @@ if age_run age -d -i /keys/age-wrong.txt <"$work/target-b/backup-2.tar.age" >/de
   not_ok "age: a wrong identity decrypts nothing"
 else ok "age: a wrong identity decrypts nothing"; fi
 rm -f "$work/keys/age-wrong.txt"
-# Flip one byte in the middle of a copy and expect each tool to refuse it.
+# Flip one byte in the middle of a copy and expect each tool to refuse it
+# (control: the untouched repository passes the same check).
+if restic_run "$work/keys/restic-password" check --read-data >"$work/check-a.log" 2>&1; then
+  ok "restic check --read-data passes on the untouched repository"
+else not_ok "restic check --read-data passes on the untouched repository"; fi
 cp -a "$work/target-a" "$work/tamper-a"
 pack=$(find "$work/tamper-a/data" -type f -size +2k | head -n 1)
 python3 -c 'import sys; p=sys.argv[1]; b=bytearray(open(p,"rb").read()); b[len(b)//2]^=1; open(p,"wb").write(b)' "$pack"
-if docker run --rm --network none -e RESTIC_CACHE_DIR=/tmp/cache -e RESTIC_REPOSITORY=/repo -e RESTIC_PASSWORD_FILE=/key \
-  -v "$work/tamper-a:/repo" -v "$work/keys/restic-password:/key:ro" "$RESTIC_IMAGE" check --read-data >"$work/tamper-a.log" 2>&1; then
+restic_repo="$work/tamper-a"
+if restic_run "$work/keys/restic-password" check --read-data >"$work/tamper-a.log" 2>&1; then
   not_ok "restic check --read-data finds a flipped byte"
-else ok "restic check --read-data finds a flipped byte"; fi
+else ok "restic check --read-data finds a flipped byte: $(grep -c -i 'error\|fail\|does not match' "$work/tamper-a.log") error lines"; fi
+restic_repo=''
 cp "$work/target-b/backup-2.tar.age" "$work/tamper-b.age"
 python3 -c 'import sys; p=sys.argv[1]; b=bytearray(open(p,"rb").read()); b[len(b)//2]^=1; open(p,"wb").write(b)' "$work/tamper-b.age"
 cp "$work/off-device/age-identity.txt" "$work/keys/age-identity.txt"
@@ -231,13 +244,13 @@ rm -f "$work/keys/age-identity.txt"
 
 # 5. Append-only target for A: restic through `rclone serve restic --append-only`.
 docker network create --internal "$project-backup" >/dev/null
-docker run -d --name "$project-rcl" --network "$project-backup" --cap-drop ALL --security-opt no-new-privileges \
+docker run -d --name "$project-rcl" --network "$project-backup" --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
   -v "$work/target-a:/repo" "$RCLONE_IMAGE" serve restic --append-only --addr :8000 /repo >/dev/null
 rest() {
-  docker run --rm --network "$project-backup" -e RESTIC_CACHE_DIR=/tmp/cache -e RESTIC_REPOSITORY="rest:http://$project-rcl:8000/" \
+  docker run --rm --network "$project-backup" --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges -e RESTIC_CACHE_DIR=/tmp/cache -e RESTIC_REPOSITORY="rest:http://$project-rcl:8000/" \
     -e RESTIC_PASSWORD_FILE=/key -v "$work/keys/restic-password:/key:ro" "$RESTIC_IMAGE" "$@"
 }
-until rest cat config >/dev/null 2>&1; do i=$((${i:-0} + 1)); [ "$i" -gt 30 ] && break; done
+until rest cat config >/dev/null 2>&1; do i=$((${i:-0} + 1)); [ "$i" -gt 30 ] && break; sleep 1; done
 snapshots_before=$(rest snapshots --json 2>/dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
 rest forget --keep-last 1 --prune >"$work/append-only.log" 2>&1
 rc=$?
