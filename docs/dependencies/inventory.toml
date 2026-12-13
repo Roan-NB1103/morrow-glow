@@ -178,7 +178,7 @@ license_checked = 2026-12-10
 license_source = "PyPI classifier 'MIT License'"
 watch = { method = "pypi", package = "duckdb" }
 redistribution = "not-distributed"
-notes = "Not a security boundary (GRAND_DESIGN.md §4). The Rust binding (crate duckdb 1.20001.0, MIT) is an alternative for the control plane. Extensions are separate, signed artifacts: iceberg, httpfs and avro v2.0.1 linux_amd64 are checksummed in spikes/w3-iceberg-writer/duckdb-extensions.sha256 and the same values in spikes/w4-duckdb-sandbox/ (source repositories MIT; bundled third-party code not inventoried yet, W4). ADR-0006 (Proposed): query engine and transformation writer. Sandbox settings measured in the W4 spike (TM-D1). The W6 dbt spike uses the DuckDB 2.0.1 shared library (libduckdb.so, MIT, from the GitHub release; checksums in spikes/w6-dbt-version/libduckdb.sha256) as dbt's ADBC driver, and the same extensions for linux_amd64 and linux_arm64 (ADR-0013 proposed); the demo's dbt project (demo/dbt/runtime/) uses the same checksums."
+notes = "Not a security boundary (GRAND_DESIGN.md §4). The Rust binding (crate duckdb 1.20001.0, MIT) is an alternative for the control plane. Extensions are separate, signed artifacts: iceberg, httpfs and avro v2.0.1 linux_amd64 are checksummed in spikes/w3-iceberg-writer/duckdb-extensions.sha256 and the same values in spikes/w4-duckdb-sandbox/ (source repositories MIT; bundled third-party code not inventoried yet, W4). ADR-0006 (Proposed): query engine and transformation writer. Sandbox settings measured in the W4 spike (TM-D1). The W6 dbt spike uses the DuckDB 2.0.1 shared library (libduckdb.so, MIT, from the GitHub release; checksums in spikes/w6-dbt-version/libduckdb.sha256) as dbt's ADBC driver, and the same extensions for linux_amd64 and linux_arm64 (ADR-0013 proposed); the demo's dbt project (demo/dbt/runtime/) uses the same checksums. The W7 column-lineage spike pins duckdb==2.0.1 with hashes (spikes/w7-column-lineage/requirements.txt) and proposes lineage on DuckDB's own parser (json_serialize_sql), whose JSON output changed between 1.5.6 and 2.0.1: its labelled fixtures are the proposed upgrade gate."
 
 [[component]]
 name = "Open Ontologies"
@@ -301,6 +301,54 @@ license_source = "crates.io version metadata"
 watch = { method = "crates", crate = "openidconnect" }
 redistribution = "statically-linked"
 notes = "ADR-0011 (Accepted; the library is not chosen): candidate for Team mode sign-in. Evaluated against a mock identity provider in spikes/w10-oidc-mock (exact version in its own Cargo.lock, outside the workspace). Depends on rsa 0.9, affected by RUSTSEC-2023-0071 (fixed in rsa 0.10.0); see the spike README."
+
+[[component]]
+name = "sqlglot (column lineage candidate)"
+concern = "Execution lineage"
+tier = "Optional"
+kind = "python-package"
+status = "pinned"
+version = "30.40.0"
+pin = "sqlglot==30.40.0"
+pinned_in = ["spikes/w7-column-lineage/requirements.txt"]
+license = "MIT"
+license_checked = 2026-12-13
+license_source = "PyPI license_expression (sqlglot 30.40.0)"
+watch = { method = "pypi", package = "sqlglot" }
+redistribution = "not-distributed"
+notes = "W7 column-lineage spike only (spikes/w7-column-lineage/), pinned with hashes. Not proposed as the lineage engine: confidently wrong columns, no control dependence (spike README, 'Proposal'). The previous major version 29 lacks lineage(None, ...) used by the spike's adapter."
+
+[[component]]
+name = "Apache DataFusion SQL planner (column lineage candidate)"
+concern = "Execution lineage"
+tier = "Optional"
+kind = "rust-crate"
+status = "pinned"
+version = "56.0.0"
+pin = "datafusion-sql = \"=56.0.0\""
+pinned_in = ["spikes/w7-column-lineage/datafusion/Cargo.toml"]
+license = "Apache-2.0"
+license_checked = 2026-12-13
+license_source = "crates.io license field of datafusion-sql 56.0.0 (released 2026-11-24); sqlparser 0.63.0, which it uses, is Apache-2.0 on crates.io as well"
+watch = { method = "crates", crate = "datafusion-sql" }
+redistribution = "not-distributed"
+notes = "W7 column-lineage spike only: datafusion-common, -expr, -sql, -functions, -functions-aggregate, -functions-window and -functions-nested, all =56.0.0, locked by spikes/w7-column-lineage/datafusion/Cargo.lock (224 crates). cargo audit 2026-12-13 (RustSec database of 2026-12-11): no vulnerability; unmaintained warnings for chrono, chrono-tz and humantime. Not proposed as the lineage engine for DuckDB SQL (spike README, 'Proposal')."
+
+[[component]]
+name = "PyYAML"
+concern = "Execution lineage"
+tier = "Tooling"
+kind = "python-package"
+status = "pinned"
+version = "6.0.4"
+pin = "pyyaml==6.0.4"
+pinned_in = ["spikes/w7-column-lineage/requirements.txt"]
+license = "MIT"
+license_checked = 2026-12-13
+license_source = "PyPI license field and classifier 'MIT License' (PyYAML 6.0.4)"
+watch = { method = "pypi", package = "PyYAML" }
+redistribution = "not-distributed"
+notes = "Reads the dbt project's YAML in spikes/w7-column-lineage/fixtures/render_demo.py (fixture generation only)."
 
 [[component]]
 name = "Generated local secret files"
