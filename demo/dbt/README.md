@@ -235,7 +235,7 @@ Last run: 2026-12-13, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root
   - A unit test of an incremental model first looks up the model's existing table, so the first build on an empty lake failed: the unit tests errored, and dbt skipped `dim_customer_scd2`, `fct_order_items` and their tests. Each unit test sets `is_incremental` to false (the Gold models do not use it); with that, the first build passes.
   - Reporting these upstream is public communication and waits for the founder.
 - **Gold never removes rows.** Merging cannot delete a key that is no longer in the result. No key of the demo data disappears; a source that deletes would need it.
-- **One dbt run at a time.** Two concurrent runs of a model can merge the same rows twice.
+- **One dbt run at a time.** Two concurrent runs of a model can merge the same rows twice. Runs launched through Dagster wait in its run queue and run one at a time ([`../dagster/README.md`](../dagster/README.md), "Runs, failures and retries"); dbt run directly with `scripts/dbt.sh` does not go through that queue.
 - **Watermark clock.** The incremental watermark is dlt's load ID, the time of the load. A clock that goes backwards between loads could hide a load from Silver until it is rebuilt.
 - **Root S3 keys.** The container uses RustFS's own keys, as Polaris and the ingestion do (Playground known limitation).
 - **Docs page and its CDN.** The docs page loads DuckDB-WASM from jsDelivr when viewed (see "Docs"); its rendering is not verified yet.

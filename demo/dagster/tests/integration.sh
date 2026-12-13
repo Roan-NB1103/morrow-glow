@@ -5,20 +5,30 @@
 # Dagster:
 #
 #   1. the definitions load with no network at all (`dg check defs`);
-#   2. the code location and the read-only webserver start (scripts/dagster.sh
-#      up); the webserver is published on loopback only and holds no secret
-#      and no dbt project;
+#   2. the code location, the daemon and the read-only webserver start
+#      (scripts/dagster.sh up); the webserver is published on loopback only;
+#      neither it nor the daemon holds a secret or the dbt project;
 #   3. the asset graph that the webserver serves equals what dbt's manifest
 #      declares: assets, dependency edges and one asset check per dbt test;
 #   4. a run launched with scripts/dagster.sh materializes every model, every
 #      check passes, and Silver and Gold equal the landing files and the
 #      generator's ground truth (demo/dbt/tests/check_silver.py and
-#      check_gold.py, read as mg_reader); a second run changes no row;
-#   5. the read-only webserver refuses mutations in every request form it
+#      check_gold.py, read as mg_reader);
+#   5. two runs launched at once wait in the queue and run one after the
+#      other, and change no row;
+#   6. a fault (Polaris refuses the writer's commits to Gold) fails a run
+#      after Silver; once the fault is repaired, the daemon retries only the
+#      Gold models, and Gold equals the ground truth again;
+#   7. a run whose process dies (the code location's container is killed)
+#      is marked failed by run monitoring and retried; Silver and Gold equal
+#      the ground truth again;
+#   8. a fault that stays: the daemon retries twice, then stops; a run after
+#      the repair leaves every row as after the first run;
+#   9. the read-only webserver refuses mutations in every request form it
 #      parses; its UI loads nothing from another origin;
-#   6. the containers look up no name and open no connection outside the
+#  10. the containers look up no name and open no connection outside the
 #      stack, and no secret value appears in any output, log or file;
-#   7. the run history survives stopping and starting Dagster's containers.
+#  11. the run history survives stopping and starting Dagster's containers.
 #
 # Needs on the host: docker with compose, python3 3.11+, uv (or pip), curl,
 # gzip and sha256sum. With root, tcpdump and nsenter it also captures the
@@ -54,10 +64,12 @@ dc() {
 ok() { echo "ok - $1"; }
 not_ok() { echo "not ok - $1"; failures=$((failures + 1)); }
 show() { sed 's/^/#   /' "$@"; }
-# tap FILE: print a helper's TAP lines and count its failures.
+# tap FILE: print a helper's TAP lines and count its failures; a helper that
+# stopped with an error (a traceback or an "error:" line) counts as one more.
 tap() {
   cat "$1"
   failures=$((failures + $(grep -c '^not ok' "$1")))
+  if grep -q -e '^Traceback' -e '^error:' "$1"; then not_ok "$(basename "$1"): the checker stopped with an error"; fi
 }
 assets() { python3 "$dir/tests/check_assets.py" "$@"; }
 
@@ -133,7 +145,7 @@ else
 fi
 
 # 3. Landing batches of the small configuration (every day), the stack with
-#    generated secrets, Dagster's two services, and Bronze.
+#    generated secrets, Dagster's three services, and Bronze.
 python3 "$repo/demo/generator/generate.py" generate --config "$repo/demo/generator/tests/small.toml" \
   --out "$MG_LANDING_DIR" >/dev/null
 chmod -R a+rX "$work"
@@ -141,11 +153,11 @@ chmod -R a+rX "$work"
 start=$(date +%s)
 if dc up -d --wait --wait-timeout 240 >"$work/up.log" 2>&1 && dc wait lakehouse-bootstrap >>"$work/up.log" 2>&1 &&
   "$dir/scripts/dagster.sh" up >>"$work/up.log" 2>&1; then
-  ok "Playground stack, then the code location and the read-only webserver (scripts/dagster.sh up) start ($(($(date +%s) - start)) s)"
+  ok "Playground stack, then the code location, the daemon and the read-only webserver (scripts/dagster.sh up) start ($(($(date +%s) - start)) s)"
 else
-  not_ok "Playground stack, code location and read-only webserver start"
+  not_ok "Playground stack, code location, daemon and read-only webserver start"
   show "$work/up.log"
-  dc logs dagster-code dagster-webserver 2>&1 | tail -40 | show
+  dc logs dagster-code dagster-daemon dagster-webserver 2>&1 | tail -40 | show
   exit 1
 fi
 if dc run --rm --no-deps ingest sync >"$work/sync.out" 2>"$work/sync.err"; then
@@ -169,24 +181,42 @@ if dc exec -T dagster-webserver sh -c '! ls -A /run/secrets 2>/dev/null | grep -
 else
   not_ok "the webserver has no secret, no dbt project and no definitions"
 fi
+daemon=$(dc ps -q dagster-daemon)
+if dc exec -T dagster-daemon sh -c '! ls -A /run/secrets 2>/dev/null | grep -q . && [ ! -e /opt/morrow-glow/dbt ] &&
+  [ ! -e /opt/morrow-glow/dagster/src ]' &&
+  [ "$(docker inspect -f '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{end}}' "$daemon")" = "${project}_internal " ] &&
+  [ -z "$(docker inspect -f '{{range $port, $bindings := .NetworkSettings.Ports}}{{if $bindings}}{{$port}}{{end}}{{end}}' "$daemon")" ]; then
+  ok "the daemon has no secret, no dbt project and no definitions, is on the internal network only and publishes no port"
+else
+  not_ok "the daemon has no secret, no dbt project and no definitions, is on the internal network only and publishes no port"
+fi
 
-# Outbound traffic of both containers from here on (their start-up is not
-# observed; step 2 shows the code location's start-up step needs no network).
+# Outbound traffic of the code location and the webserver from here on, of
+# the daemon from its last start in step 8 and of the code location again
+# after its restart in step 9 (start-ups are not observed; step 2 shows the
+# code location's start-up step needs no network).
 observe=no
 if [ "$(id -u)" = 0 ] && command -v tcpdump >/dev/null && command -v nsenter >/dev/null; then
   subnet=$(docker network inspect "${project}_internal" -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}')
   observe=yes
-  for service in dagster-code dagster-webserver; do
-    pid=$(docker inspect -f '{{.State.Pid}}' "$(dc ps -q "$service")")
-    # Everything but traffic within the stack network and the published port.
-    nsenter -t "$pid" -n tcpdump -i any -n -U --immediate-mode -w "$work/$service.pcap" \
-      "not (src net $subnet and dst net $subnet) and not tcp port 3000" >"$work/$service.tcpdump.log" 2>&1 &
-    capture_pids="$capture_pids $!"
-    i=0
-    while ! grep -q 'listening on' "$work/$service.tcpdump.log" && [ $i -lt 50 ]; do i=$((i + 1)); sleep 0.1; done
-    grep -q 'listening on' "$work/$service.tcpdump.log" || observe=no
-  done
 fi
+# capture SERVICE: record the service's packets into a new file (a stopped
+# container's network namespace goes away: capture again after a restart).
+captures=0
+capture() {
+  [ "$observe" = yes ] || return 0
+  captures=$((captures + 1))
+  pid=$(docker inspect -f '{{.State.Pid}}' "$(dc ps -q "$1")")
+  # Everything but traffic within the stack network and the published port.
+  nsenter -t "$pid" -n tcpdump -i any -n -U --immediate-mode -w "$work/$1.$captures.pcap" \
+    "not (src net $subnet and dst net $subnet) and not tcp port 3000" >"$work/$1.$captures.tcpdump.log" 2>&1 &
+  capture_pids="$capture_pids $!"
+  i=0
+  while ! grep -q 'listening on' "$work/$1.$captures.tcpdump.log" && [ $i -lt 50 ]; do i=$((i + 1)); sleep 0.1; done
+  grep -q 'listening on' "$work/$1.$captures.tcpdump.log" || observe=no
+}
+capture dagster-code
+capture dagster-webserver
 
 # 5. The asset graph that the webserver serves, against dbt's manifest.
 state=/tmp/dagster/src/mg_dagster/defs/.local_defs_state/DbtProjectComponent__dbt__/project
@@ -221,24 +251,178 @@ for layer in silver gold; do
   fi
 done
 
-# A second run with nothing new in Bronze changes no row.
 # same_rows A B: two dumps hold the same JSON result (dbt's log lines around it carry timings).
 same_rows() { grep -q '^\[' "$1" && [ "$(grep '^\[' "$1")" = "$(grep '^\[' "$2")" ]; }
-if run_id=$("$dir/scripts/dagster.sh" launch 2>"$work/launch-2.err") &&
-  assets wait "$url" "$run_id" 600 | grep -q '"status": "SUCCESS"'; then
-  dump silver "$work/repeat-silver.dump"
-  dump gold "$work/repeat-gold.dump"
-  if same_rows "$work/silver.dump" "$work/repeat-silver.dump" && same_rows "$work/gold.dump" "$work/repeat-gold.dump"; then
-    ok "a second run with no new Bronze rows succeeds and leaves every Silver and Gold row as it was"
+# unchanged NAME: dump Silver and Gold again; both equal the first run's rows.
+unchanged() {
+  dump silver "$work/$1-silver.dump"
+  dump gold "$work/$1-gold.dump"
+  same_rows "$work/silver.dump" "$work/$1-silver.dump" && same_rows "$work/gold.dump" "$work/$1-gold.dump"
+}
+
+# 7. Two runs launched at once, with nothing new in Bronze: the queue
+#    (instance/dagster.yaml, max_concurrent_runs 1) runs them one after the
+#    other, and they change no row.
+if run_a=$("$dir/scripts/dagster.sh" launch 2>"$work/launch-2.err") &&
+  run_b=$("$dir/scripts/dagster.sh" launch 2>>"$work/launch-2.err") &&
+  assets wait "$url" "$run_a" 600 >/dev/null && assets wait "$url" "$run_b" 600 >/dev/null; then
+  assets queue "$url" "$run_a" "$run_b" >"$work/queue.out" 2>&1
+  tap "$work/queue.out"
+  if unchanged queue; then
+    ok "after both runs every Silver and Gold row is as after the first run"
   else
-    not_ok "a second run with no new Bronze rows leaves every Silver and Gold row as it was"
+    not_ok "after both runs every Silver and Gold row is as after the first run"
   fi
 else
-  not_ok "a second run with no new Bronze rows succeeds"
+  not_ok "two runs launched at once are submitted and end"
   show "$work/launch-2.err"
 fi
 
-# 7. The read-only webserver accepts no mutation; its UI loads nothing from elsewhere.
+# 8. A failure and its retry. The fault: the writer's two write privileges
+#    move from the whole catalog to the namespace silver, so Polaris refuses
+#    its commits to Gold. The daemon is stopped while the run fails and the
+#    fault is repaired; started again, it finds the failure it missed and
+#    retries the run against the repaired catalog.
+polaris=$(dc ps -q polaris)
+# grant_call METHOD JSON: add (PUT) or revoke (POST) a grant of the writer
+# catalog role as root; prints the HTTP code. Token and body go through a
+# curl config on stdin, so they are in no command line.
+grant_call() {
+  {
+    printf 'header = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\n' "$token"
+    printf 'data = "%s"\n' "$(printf '%s' "$2" | sed 's/["\\]/\\&/g')"
+  } | docker exec -i "$polaris" curl -s -m 10 -K - -X "$1" -o /dev/null -w '%{http_code} ' \
+    "http://127.0.0.1:8181/api/management/v1/catalogs/playground/catalog-roles/writer/grants"
+}
+# writer_grants fault | repair: prints the four HTTP codes (201 each).
+writer_grants() {
+  token=$(printf 'grant_type=client_credentials&client_id=root&client_secret=%s&scope=PRINCIPAL_ROLE:ALL' \
+    "$(sed -n 's/^MG_POLARIS_ROOT_SECRET=//p' "$MG_COMPOSE_SECRETS_DIR/compose.env")" |
+    docker exec -i "$polaris" curl -s -m 10 -d @- http://127.0.0.1:8181/api/catalog/v1/oauth/tokens |
+    sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+  for privilege in TABLE_WRITE_DATA TABLE_WRITE_PROPERTIES; do
+    catalog="{\"grant\":{\"type\":\"catalog\",\"privilege\":\"$privilege\"}}"
+    silver="{\"grant\":{\"type\":\"namespace\",\"namespace\":[\"silver\"],\"privilege\":\"$privilege\"}}"
+    if [ "$1" = fault ]; then
+      grant_call PUT "$silver" && grant_call POST "$catalog"
+    else
+      grant_call PUT "$catalog" && grant_call POST "$silver"
+    fi
+  done
+  token=
+}
+grants_ok() { [ "$1" = "201 201 201 201 " ]; }
+daemon_up() { dc up -d --no-deps --wait --wait-timeout 120 dagster-daemon >>"$work/daemon.log" 2>&1; }
+
+codes=$(writer_grants fault)
+if grants_ok "$codes"; then
+  ok "the fault: the writer's write privileges now cover the namespace silver only (HTTP $codes)"
+else
+  not_ok "the fault is set up (HTTP $codes)"
+fi
+dc stop dagster-daemon >"$work/daemon.log" 2>&1
+failed_run=
+if failed_run=$("$dir/scripts/dagster.sh" launch 2>"$work/launch-3.err") &&
+  assets wait "$url" "$failed_run" 10 STARTING STARTED SUCCESS FAILURE CANCELED | grep -q '"status": "QUEUED"'; then
+  ok "with the daemon stopped, a launched run waits in the queue"
+else
+  not_ok "with the daemon stopped, a launched run waits in the queue"
+  show "$work/launch-3.err"
+fi
+# The daemon starts the run; once it has started, the daemon is stopped again.
+daemon_up && assets wait "$url" "$failed_run" 60 STARTED SUCCESS FAILURE CANCELED >/dev/null
+dc stop dagster-daemon >>"$work/daemon.log" 2>&1
+assets wait "$url" "$failed_run" 600 >/dev/null
+assets failed "$url" "$failed_run" >"$work/failed.out" 2>&1
+tap "$work/failed.out"
+if unchanged failed; then
+  ok "after the failed run every Silver and Gold row is as after the first run"
+else
+  not_ok "after the failed run every Silver and Gold row is as after the first run"
+fi
+codes=$(writer_grants repair)
+if grants_ok "$codes" && daemon_up; then
+  ok "the repair: the writer's write privileges cover the catalog again (HTTP $codes); the daemon is started"
+else
+  not_ok "the fault is repaired and the daemon started (HTTP $codes)"
+  show "$work/daemon.log"
+fi
+assets retry "$url" "$failed_run" 300 >"$work/retry.out" 2>&1
+tap "$work/retry.out"
+if dump gold "$work/retry-gold.dump"; then
+  python3 "$dbt/tests/check_gold.py" check --landing "$MG_LANDING_DIR" --dump "$work/retry-gold.dump" --truth \
+    >"$work/retry-gold.check" 2>&1
+  tap "$work/retry-gold.check"
+else
+  not_ok "mg_reader dumps the gold tables after the retry"
+fi
+capture dagster-daemon
+
+# 9. A run whose process dies. The code location's container is killed while
+#    a run is in the middle of dbt build; the run stays STARTED, holding the
+#    queue's only slot, until run monitoring (instance/dagster.yaml) marks it
+#    failed after its maximum runtime, here shortened to 40 s with the tag
+#    dagster/max_runtime. The daemon then retries it like any other failed run.
+killed_run=$(python3 -I -c 'import uuid; print(uuid.uuid4())')
+if dc exec -T dagster-code python3 -s -m dagster job launch --job __ASSET_JOB \
+  --workspace /opt/morrow-glow/dagster/workspace.yaml --run-id "$killed_run" \
+  --tags '{"dagster/retry_strategy": "FROM_ASSET_FAILURE", "dagster/max_runtime": "40"}' >"$work/launch-killed.log" 2>&1 &&
+  assets progress "$url" "$killed_run" 120 2 | grep -q '"status": "STARTED"' &&
+  dc kill dagster-code >"$work/kill.log" 2>&1 &&
+  assets wait "$url" "$killed_run" 0 | grep -q '"status": "STARTED"'; then
+  ok "the code location's container is killed during a run, after two models; the run still shows STARTED"
+else
+  not_ok "the code location's container is killed during a run; the run still shows STARTED"
+  show "$work/launch-killed.log" "$work/kill.log"
+fi
+if dc up -d --no-deps --wait --wait-timeout 300 dagster-code >>"$work/kill.log" 2>&1; then
+  capture dagster-code
+else
+  not_ok "the code location starts again after it was killed"
+  show "$work/kill.log"
+fi
+assets killed "$url" "$killed_run" 300 40 >"$work/killed.out" 2>&1
+tap "$work/killed.out"
+assets retry "$url" "$killed_run" 300 >"$work/resumed.out" 2>&1
+tap "$work/resumed.out"
+for layer in silver gold; do
+  if dump "$layer" "$work/resumed-$layer.dump"; then
+    python3 "$dbt/tests/check_$layer.py" check --landing "$MG_LANDING_DIR" --dump "$work/resumed-$layer.dump" --truth \
+      >"$work/resumed-$layer.check" 2>&1
+    tap "$work/resumed-$layer.check"
+  else
+    not_ok "mg_reader dumps the $layer tables after the killed run's retry"
+  fi
+done
+
+# 10. A fault that stays: the daemon retries twice (run_retries.max_retries),
+#    each retry fails, and then it stops. After the repair, a new run
+#    materializes everything, every check passes, and no row has changed.
+fault_codes=$(writer_grants fault)
+if stuck_run=$("$dir/scripts/dagster.sh" launch 2>"$work/launch-4.err"); then
+  assets exhausted "$url" "$stuck_run" 2 600 20 >"$work/exhausted.out" 2>&1
+  tap "$work/exhausted.out"
+else
+  not_ok "a run with the fault in place is submitted"
+  show "$work/launch-4.err"
+fi
+codes=$(writer_grants repair)
+if grants_ok "$fault_codes" && grants_ok "$codes" &&
+  run_id=$("$dir/scripts/dagster.sh" launch 2>"$work/launch-5.err") &&
+  assets wait "$url" "$run_id" 600 | grep -q '"status": "SUCCESS"'; then
+  assets run "$url" "$run_id" >"$work/run-5.out" 2>&1
+  tap "$work/run-5.out"
+  if unchanged final; then
+    ok "after the failures and retries, a new run leaves every Silver and Gold row as after the first run"
+  else
+    not_ok "after the failures and retries, a new run leaves every Silver and Gold row as after the first run"
+  fi
+else
+  not_ok "after the fault (HTTP $fault_codes) and its repair (HTTP $codes) a new run succeeds"
+  show "$work/launch-5.err"
+fi
+
+# 11. The read-only webserver accepts no mutation; its UI loads nothing from elsewhere.
 assets mutations "$url" >"$work/mutations.out" 2>&1
 tap "$work/mutations.out"
 if command -v node >/dev/null && node -e "require('playwright')" >/dev/null 2>&1; then
@@ -253,40 +437,48 @@ else
   echo "# UI check skipped (needs node and Playwright)"
 fi
 
-# 8. Outbound traffic of both containers.
+# 12. Outbound traffic of the three containers.
 if [ "$observe" = yes ]; then
   sleep 2
   for pid in $capture_pids; do kill -INT "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; done
   capture_pids=
-  for service in dagster-code dagster-webserver; do
-    tcpdump -n -r "$work/$service.pcap" -T domain 'udp and dst host 127.0.0.11' 2>/dev/null |
-      grep -o -E '(A|AAAA)\? [^ ]+' | sed 's/^.*? //; s/\.$//' | sort -u >"$work/$service.names"
+  for service in dagster-code dagster-webserver dagster-daemon; do
+    for pcap in "$work/$service".*.pcap; do
+      tcpdump -n -r "$pcap" -T domain 'udp and dst host 127.0.0.11' 2>/dev/null
+    done | grep -o -E '(A|AAAA)\? [^ ]+' | sed 's/^.*? //; s/\.$//' | sort -u >"$work/$service.names"
     echo "# DNS names looked up by $service: $(tr '\n' ' ' <"$work/$service.names")"
-    tcpdump -n -r "$work/$service.pcap" \
-      'tcp[tcpflags] & tcp-syn != 0 and tcp[tcpflags] & tcp-ack == 0 and not dst net 127.0.0.0/8' \
-      >"$work/$service.syn" 2>/dev/null
+    for pcap in "$work/$service".*.pcap; do
+      tcpdump -n -r "$pcap" 'tcp[tcpflags] & tcp-syn != 0 and tcp[tcpflags] & tcp-ack == 0 and not dst net 127.0.0.0/8' \
+        2>/dev/null
+    done >"$work/$service.syn"
   done
   if [ "$(grep -cvxE 'polaris|rustfs|dagster-code' "$work/dagster-code.names")" = 0 ] &&
     grep -qx polaris "$work/dagster-code.names" &&
-    [ "$(grep -cvxE 'dagster-code' "$work/dagster-webserver.names")" = 0 ]; then
-    ok "the code location looks up only polaris, rustfs and itself; the webserver only the code location"
+    [ "$(grep -cvxE 'dagster-code' "$work/dagster-webserver.names")" = 0 ] &&
+    [ "$(grep -cvxE 'dagster-code' "$work/dagster-daemon.names")" = 0 ]; then
+    ok "the code location looks up only polaris, rustfs and itself; the webserver and the daemon only the code location"
   else
     not_ok "the containers look up only names within the stack"
   fi
-  if [ ! -s "$work/dagster-code.syn" ] && [ ! -s "$work/dagster-webserver.syn" ]; then
-    ok "neither container opens a connection outside the stack network: no telemetry, no update check"
+  if [ ! -s "$work/dagster-code.syn" ] && [ ! -s "$work/dagster-webserver.syn" ] && [ ! -s "$work/dagster-daemon.syn" ]; then
+    ok "no container opens a connection outside the stack network: no telemetry, no update check"
   else
-    not_ok "neither container opens a connection outside the stack network"
-    show "$work/dagster-code.syn" "$work/dagster-webserver.syn"
+    not_ok "no container opens a connection outside the stack network"
+    show "$work/dagster-code.syn" "$work/dagster-webserver.syn" "$work/dagster-daemon.syn"
   fi
 else
   echo "# outbound observation skipped (needs root, tcpdump and nsenter)"
 fi
 
-# 9. No secret value in any output, the stack's logs, the code location's
-#    files (dbt's target/ and logs, dagster-dbt's state) or the instance's
-#    files (run storage, event logs, compute logs).
-dc logs --no-color >"$work/stack.log" 2>&1
+# 13. No secret value in any output, the logs of every container of the stack
+#     (Dagster's three included), the code location's files (dbt's target/
+#     and logs, dagster-dbt's state) or the instance's files (run storage,
+#     event logs, compute logs).
+dc --profile dbt --profile ingest --profile dagster logs --no-color >"$work/stack.log" 2>&1
+# The search reads the Dagster containers' logs: proof the log holds them.
+for service in dagster-code dagster-daemon dagster-webserver; do
+  grep -q "^$service-1 " "$work/stack.log" || not_ok "the stack log holds $service's log (the leak search cannot be trusted)"
+done
 # /tmp is a tmpfs, which docker cp cannot read: tar it from inside.
 mkdir "$work/code-files"
 dc exec -T dagster-code tar -C /tmp -cf - dagster profile 2>/dev/null | tar -C "$work/code-files" -xf -
@@ -317,12 +509,13 @@ else
   not_ok "$leaks secret value(s) in output, logs or files (files read: code location $code_files, instance $instance_files)"
 fi
 
-# 10. The run history is in the dagster-data volume: it survives stopping and
+# 14. The run history is in the dagster-data volume: it survives stopping and
 #     starting Dagster's containers (scripts/dagster.sh stop, up).
 if "$dir/scripts/dagster.sh" stop >"$work/restart.log" 2>&1 && "$dir/scripts/dagster.sh" up >>"$work/restart.log" 2>&1 &&
   assets wait "$url" "$first_run" 5 | grep -q '"status": "SUCCESS"' &&
+  assets wait "$url" "$stuck_run" 5 | grep -q '"status": "FAILURE"' &&
   assets run "$url" "$run_id" >"$work/after-restart.out" 2>&1; then
-  ok "after scripts/dagster.sh stop and up, the webserver still shows both runs, the latest materializations and checks"
+  ok "after scripts/dagster.sh stop and up, the webserver still shows the first, the failed and the last run, the latest materializations and checks"
 else
   not_ok "the run history survives stopping and starting Dagster's containers"
   show "$work/restart.log" "$work/after-restart.out" 2>/dev/null

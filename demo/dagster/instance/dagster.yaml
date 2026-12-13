@@ -1,11 +1,11 @@
 # Dagster instance configuration ($DAGSTER_HOME/dagster.yaml), shared by the
-# webserver and the code location (compose.dagster.yaml).
+# webserver, the daemon and the code location (compose.dagster.yaml).
 #
 # Telemetry off (docs/security/telemetry-inventory.md, Dagster row).
 telemetry:
   enabled: false
 # Runs, events, schedules and their logs in SQLite files on the dagster-data
-# volume. Both containers use the same files; see README.md, "Known
+# volume. The three containers use the same files; see README.md, "Known
 # limitations", for why this is enough for the loopback demo only.
 storage:
   sqlite:
@@ -20,9 +20,31 @@ compute_logs:
   class: LocalComputeLogManager
   config:
     base_dir: /var/lib/dagster/compute-logs
-# Runs start at once, in a new process of the code location's container (the
-# default launcher). Queued runs, schedules and retries need the daemon, which
-# comes with the "run/failure/retry" deliverable.
+# Runs wait in a queue, and the daemon (dagster-daemon) starts them one at a
+# time: two dbt builds at once could merge the same rows twice (README.md,
+# "Runs, failures and retries"). A run executes in a new process of the code
+# location's container (the default launcher).
 run_coordinator:
   module: dagster.core.run_coordinator
-  class: DefaultRunCoordinator
+  class: QueuedRunCoordinator
+  config:
+    max_concurrent_runs: 1
+# The daemon retries a failed run up to twice, at once (Dagster has no delay
+# between run retries). scripts/dagster.sh launch tags each run with
+# dagster/retry_strategy FROM_ASSET_FAILURE: a retry materializes only the
+# assets that the failed run did not.
+run_retries:
+  enabled: true
+  max_retries: 2
+# The daemon marks a run as failed if it has not started within 180 s or has
+# run longer than 1800 s (a run tag dagster/max_runtime can set its own
+# limit). This also ends a run whose process died, for example when the code
+# location's container stopped during the run: such a run would otherwise
+# stay STARTED and hold the queue's only slot. The default run launcher
+# cannot check whether a run's process is alive, so the limit is the only way
+# to find it. The failed run is then retried like any other.
+run_monitoring:
+  enabled: true
+  start_timeout_seconds: 180
+  max_runtime_seconds: 1800
+  poll_interval_seconds: 30
