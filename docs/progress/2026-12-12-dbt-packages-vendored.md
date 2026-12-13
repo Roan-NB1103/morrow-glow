@@ -38,6 +38,21 @@ All with `docker run --network none`, the project's dbt-oss 2.0.15 runtime and a
 
 ## Evidence
 
+**2026-12-13, after #43 was merged:** `main` (the SCD2 unit tests) was brought into this branch with a merge commit (no rebase). The conflicts were only in `demo/README.md` and `demo/dbt/README.md`, where both PRs had edited the same lines; both contents are kept. `integration.sh` was run again on the result, this time installing the dbt runtime itself: 136 checks, all passed (134 of this PR, the unit-test check of #43 and the runtime-install check that a reused runtime skips).
+
+```text
+$ sudo demo/dbt/tests/integration.sh   # 2026-12-13, runtime installed afresh
+ok - dbt runtime installed: dbt-oss, DuckDB library and extensions match their recorded hashes
+ok - dbt packages: only vendored local packages, nothing fetched (vendored: none)
+ok - a vendored local package installs and compiles with no network, through entry.sh (tests/fixtures/mg_vendor_probe)
+ok - first build as mg_writer: 8 Silver and 6 Gold models, their tests and unit tests (Summary: 133 total | 133 success); returns created empty
+ok - the 3 unit tests (SCD2 versions, version at order time, local dates and DST) pass
+...
+# all checks passed
+```
+
+The first run, before the merge (2026-12-12):
+
 ```text
 $ sudo demo/dbt/tests/integration.sh   # MG_DBT_RUNTIME and MG_INGEST_SITE reused
 # dbt test project mg-dbt-17687
