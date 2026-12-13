@@ -1,7 +1,7 @@
 # W7: column-level lineage, comparing four approaches (spike)
 
 - Date: 2026-12-13
-- PR: draft, branch `claude/m2-lineage-spike`, from `main` (independent)
+- PR: [#47](https://github.com/Roan-NB1103/morrow-glow/pull/47) (draft), branch `claude/m2-lineage-spike`, from `main` (independent)
 - Milestone: M2 (approved), roadmap W7 ("column-level lineage"), founder decision of 2026-12-11 ([progress file](2026-12-11-m2-approval.md), "Column-level lineage": an OSS parser plus the project's own logic; DataFusion first, compared with sqlglot, DuckDB's own parser and an own IR)
 - Spike: [`spikes/w7-column-lineage/`](../../spikes/w7-column-lineage/README.md)
 
