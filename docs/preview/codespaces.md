@@ -63,7 +63,7 @@ Stop the codespace when you are done (Command Palette **Codespaces: Stop Current
 ## Security rules
 
 - Create codespaces only on branches of this repository. `switch` fetches branches of this repository only.
-- The codespace holds a `GITHUB_TOKEN` that can read and write this repository, and the checked-out branch's scripts run next to it. Branch protection on `main` is what keeps it from changing `main`. The stack's containers do not receive the token (checked with a canary value: absent from all nine containers).
+- The codespace holds a `GITHUB_TOKEN` that can read and write this repository, and the checked-out branch's scripts run next to it. Branch protection on `main` is what keeps it from changing `main`. The stack's containers do not receive the token (checked with a canary value: absent from all ten containers).
 - Never make a port public, and do not enter credentials of other services in the codespace.
 - `.devcontainer/` runs automatically in your codespace. It is in `CODEOWNERS`, and every pull request that changes it lists the change under "Human approval required".
 - Images and the Docker feature are pinned by digest, Python packages and uv by hash. The editor extensions that the image would add are removed, and VS Code telemetry is set to off in the codespace (not measured).
@@ -85,7 +85,8 @@ Verified by the agent on 2026-12-13, outside Codespaces: the pinned image run as
 - `setup` and `start` succeed; the first run of every asset ends in `SUCCESS`; the UI answers on `127.0.0.1:3000`; `status` reports the services and the UI.
 - After the stack's containers are stopped, `start` brings everything back in 41 s without a second first run.
 - `switch` to another branch deletes all three volumes, checks out the branch and starts it with a new run history whose run succeeds; it refuses a branch that changes `.devcontainer/` (exit 3) and an invalid name (exit 2) without touching the stack or the checkout.
-- The canary token is in none of the stack's nine containers.
+- The canary token is in none of the stack's ten containers.
+- All of the above was repeated after `main` (with the Dagster daemon of #51) was merged into this branch: `start` 1 min 41 s, `switch` 1 min 47 s, both runs `SUCCESS`.
 - The watchdog's script passes six tests against a fake `gh` (`.devcontainer/tests/`, also a pre-commit hook): it stops only codespaces past the limit, stops none when there are none, fails without stopping anything on more than 100 codespaces, on a missing token, on a failed stop and on an unexpected response.
 
 Not verified: building the docker-in-docker feature (its package hosts are not reachable from the agent's environment); anything of Codespaces itself (creation time, the private port and its sign-in, use from a phone browser, the idle timeout with the stack running); the watchdog against the real API (the agent's GitHub access cannot read codespaces).
