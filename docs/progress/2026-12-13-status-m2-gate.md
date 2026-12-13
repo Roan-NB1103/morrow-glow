@@ -1,7 +1,7 @@
 # M2 milestone gate: status update
 
 - Date: 2026-12-13
-- PR: (draft, link added after opening), branch `claude/m2-status-w7`, from `main`
+- PR: [#53](https://github.com/Roan-NB1103/morrow-glow/pull/53) (draft), branch `claude/m2-status-w7`, from `main`
 - Milestone: M2 (approved), gate
 
 ## Summary
