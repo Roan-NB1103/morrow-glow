@@ -1,5 +1,7 @@
-# UNNEST as a lateral table function with a column alias.
+# UNNEST as a lateral table function with a column alias. The list decides
+# which rows exist (control dependence; corrected after the first run).
 default = "src.items"
+control = ["scores"]
 
 [columns]
 id = ["id"]

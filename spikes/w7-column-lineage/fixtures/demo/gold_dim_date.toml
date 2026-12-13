@@ -1,7 +1,16 @@
 # Hand-labelled lineage of dim_date.sql (README.md, "Labels").
 # Every day comes from the local dates of orders and payments: the timestamps and
-# the store's time zone. The joins only select rows.
-control = ["silver.orders.store_id", "silver.stores.store_id", "silver.payments.order_id", "silver.orders.order_id"]
+# the store's time zone. The joins select rows; the range of dates also decides
+# which days exist (UNNEST of generate_series; corrected after the first run).
+control = [
+    "silver.orders.store_id",
+    "silver.stores.store_id",
+    "silver.payments.order_id",
+    "silver.orders.order_id",
+    "silver.orders.ordered_at",
+    "silver.stores.timezone",
+    "silver.payments.paid_at",
+]
 
 [columns]
 date_day = ["silver.orders.ordered_at", "silver.stores.timezone", "silver.payments.paid_at"]
