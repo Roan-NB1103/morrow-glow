@@ -92,6 +92,16 @@ ui_address() {
   fi
 }
 
+# The generator writes each file through mkstemp (mode 0600). The ingestion
+# container runs as uid 10010 with landing mounted read-only, so it can read
+# the files only once they are world-readable, as in demo/ingestion/tests/integration.sh.
+# (Functions run by step are in an if, where set -e does not apply: chain with &&.)
+generate_landing() {
+  python3 demo/generator/generate.py generate \
+    --config demo/generator/generator.toml --out data/local/landing &&
+    chmod -R a+rX data/local/landing
+}
+
 setup() {
   step "uv (package installer)" install_set tools .devcontainer/install-tools.sh "$state/tools" \
     .devcontainer/requirements-tools.txt
@@ -102,8 +112,7 @@ setup() {
     demo/dagster/requirements.txt
   step "ingestion packages" install_set ingest-site demo/ingestion/scripts/install-packages.sh data/local/ingest-site \
     demo/ingestion/requirements.txt
-  step "synthetic landing data" python3 demo/generator/generate.py generate \
-    --config demo/generator/generator.toml --out data/local/landing
+  step "synthetic landing data" generate_landing
 }
 
 start() {
