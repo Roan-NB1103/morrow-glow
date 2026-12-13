@@ -1,7 +1,7 @@
 # Japanese-output guard for agent sessions
 
 - Date: 2026-12-13
-- PR: draft, branch `claude/tooling-japanese-guard`, from `main` (independent)
+- PR: [#56](https://github.com/Roan-NB1103/morrow-glow/pull/56) (draft), branch `claude/tooling-japanese-guard`, from `main` (independent)
 - Scope: requested by the founder in chat on 2026-12-13 (report the cause of the agent's repeated English replies and put a reliable control in place; the founder chose this route). Agent tooling, not a roadmap deliverable; no product code changes.
 
 ## Acceptance test
