@@ -8,7 +8,10 @@ name: rust
 # - least privilege: workflow default is no permissions, the job reads
 #   contents only, and the token is never written to disk;
 # - no event payload (PR title, branch name, ...) is expanded inside run:;
-# - --locked: the build fails instead of changing Cargo.lock.
+# - --locked: the build fails instead of changing Cargo.lock;
+# - cargo-deny (deny.toml) gates licenses, crate allowlist, sources and
+#   RustSec advisories. tools/cargo-deny.sh builds the pinned version with
+#   `cargo install --locked` from crates.io; no third-party action.
 
 on:
   pull_request:
@@ -30,7 +33,7 @@ jobs:
   rust:
     name: Rust fmt, clippy and tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -51,6 +54,12 @@ jobs:
           rustup toolchain install
           rustc --version
           cargo --version
+
+      # Before any build: a crate outside deny.toml's allowlist, a license
+      # outside its list, an unknown registry or git source, a yanked crate
+      # or an advisory fails here. Installing cargo-deny takes ~3 minutes.
+      - name: Dependencies (cargo-deny)
+        run: tools/cargo-deny.sh licenses bans sources advisories
 
       - name: Format
         run: cargo fmt --all --check

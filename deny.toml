@@ -1,0 +1,50 @@
+# cargo-deny 0.22.3: the gate for third-party Rust crates (ADR-0014; founder
+# approval of serde, serde_json and this gate on 2026-12-13).
+# Run with tools/cargo-deny.sh. The pre-commit hook runs the offline checks
+# (licenses, bans, sources); advisories need the RustSec database and run in
+# CI (.github/workflows-pending/rust.yml).
+
+[graph]
+all-features = true
+
+[advisories]
+# Advisories (vulnerabilities, unsound and unmaintained crates) fail the check;
+# an exception needs an `ignore` entry with a reason and the founder's review.
+yanked = "deny"
+ignore = []
+
+[licenses]
+# Licenses of the crates in Cargo.lock as published on crates.io; a crate
+# offered under several licenses needs one of these. Copyleft licenses are not
+# on the list: adding one is a founder decision (AGENTS.md, license watch).
+allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
+confidence-threshold = 0.93
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+# Path dependencies between this workspace's own crates (publish = false).
+allow-wildcard-paths = true
+allow-workspace = true
+# Every third-party crate, direct or transitive. A crate not listed fails the
+# check: a new dependency is listed here, in docs/dependencies/inventory.toml
+# and in the pull request, for the founder's review.
+allow = [
+  "itoa",          # serde_json
+  "memchr",        # serde_json
+  "proc-macro2",   # serde_derive
+  "quote",         # serde_derive
+  "serde",
+  "serde_core",    # serde, serde_json
+  "serde_derive",  # serde (feature "derive")
+  "serde_json",
+  "syn",           # serde_derive
+  "unicode-ident", # proc-macro2, syn
+  "zmij",          # serde_json (floating-point formatting)
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
