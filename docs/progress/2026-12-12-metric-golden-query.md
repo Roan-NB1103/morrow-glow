@@ -38,6 +38,21 @@ The golden query implements this proposal; all five figures are in the golden fi
 
 ## Evidence
 
+**2026-12-13, after #43 was merged:** `main` (the SCD2 unit tests) was brought into this branch with a merge commit (no rebase). The conflicts were only in `demo/README.md` and `demo/dbt/README.md`, where both PRs had edited the same lines; both contents are kept. `integration.sh` was run again on the result, this time installing the dbt runtime itself: 139 checks, all passed (137 of this PR, the unit-test check of #43 and the runtime-install check that a reused runtime skips).
+
+```text
+$ sudo demo/dbt/tests/integration.sh   # 2026-12-13, runtime installed afresh
+ok - dbt runtime installed: dbt-oss, DuckDB library and extensions match their recorded hashes
+ok - first build as mg_writer: 8 Silver and 6 Gold models, their tests and unit tests (Summary: 133 total | 133 success); returns created empty
+ok - the 3 unit tests (SCD2 versions, version at order time, local dates and DST) pass
+...
+ok - the golden query on Gold returns the golden result: 11 rows, total_revenue 4938.55, order_count 80, average_order_value 61.73
+...
+# all checks passed
+```
+
+The first run, before the merge (2026-12-12):
+
 ```text
 $ sudo demo/dbt/tests/integration.sh   # MG_DBT_RUNTIME and MG_INGEST_SITE reused
 # dbt test project mg-dbt-7644

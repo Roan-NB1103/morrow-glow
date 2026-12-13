@@ -170,10 +170,18 @@ fi
 writer build >"$work/build-1.out" 2>&1
 if succeeded "$work/build-1.out" && grep -q 'silver.returns (incremental)' "$work/build-1.out" &&
   grep -q 'gold.fct_order_items (incremental)' "$work/build-1.out"; then
-  ok "first build as mg_writer: 8 Silver and 6 Gold models and their tests ($(summary "$work/build-1.out")); returns created empty"
+  ok "first build as mg_writer: 8 Silver and 6 Gold models, their tests and unit tests ($(summary "$work/build-1.out")); returns created empty"
 else
   not_ok "first build as mg_writer: Silver and Gold models and their tests"
   show "$work/build-1.out"
+fi
+# unit_tests FILE: the three unit tests of models/gold/_gold_unit_tests.yml ran and passed.
+unit_tests() { [ "$(grep -c 'Passed unit_test' "$1")" = 3 ] && ! grep -q 'Failed unit_test' "$1"; }
+if unit_tests "$work/build-1.out"; then
+  ok "the 3 unit tests (SCD2 versions, version at order time, local dates and DST) pass"
+else
+  not_ok "the 3 unit tests (SCD2 versions, version at order time, local dates and DST) pass"
+  grep 'unit_test' "$work/build-1.out" | show
 fi
 check_both after-day-5 --truth
 
