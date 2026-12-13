@@ -40,7 +40,8 @@ def dump_table(table: Any, bronze: bool) -> dict[str, Any]:
             "parent_snapshot_id": snap.parent_snapshot_id,
             "timestamp_ms": snap.timestamp_ms,
             "operation": summary.operation.value if summary is not None else None,
-            "summary": {k: summary[k] for k in summary} if summary is not None else {},
+            # Summary iterates as a pydantic model; its string properties are here.
+            "summary": dict(summary.additional_properties) if summary is not None else {},
         }
         if bronze:
             entry["added_load_ids"] = sorted(load_ids(table, snap.snapshot_id) - load_ids(table, snap.parent_snapshot_id))
