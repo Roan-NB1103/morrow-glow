@@ -16,7 +16,7 @@
 
 ## Result
 
-All six hold. `demo/dagster/tests/integration.sh`: **64 checks, all passed** (2026-12-13, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root, packages installed afresh from the recorded hashes). Output below.
+All six hold. `demo/dagster/tests/integration.sh`: **64 checks, all passed** (2026-12-13, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root). Output of the last run below; it reused the package directories that the run before it had installed afresh and checked against the recorded hashes (`ok - Dagster packages installed: every file matches requirements.txt's hashes`), so that check is not in it.
 
 - Dagster 1.13.33, dagster-webserver 1.13.33, dagster-dbt 0.29.33, dagster-dg-cli 1.13.33, with dbt-oss 2.0.15: 112 distributions pinned with hashes (108 on Linux), all Apache-2.0, MIT, BSD, ISC, PSF-2.0, MIT-0 or MPL-2.0 (file-level). PyPI lists vulnerabilities only for orjson 3.13.0 (below).
 - 21 assets (14 dbt models, 7 Bronze sources as external assets), 22 dependency edges and 116 asset checks, all from the manifest. A run of every asset takes about 15 s for the small configuration.
@@ -34,10 +34,9 @@ All six hold. `demo/dagster/tests/integration.sh`: **64 checks, all passed** (20
 ## Evidence
 
 ```text
-# Dagster test project mg-dagster-11949
-ok - Dagster packages installed: every file matches requirements.txt's hashes
+# Dagster test project mg-dagster-22568
 ok - dg check defs passes with no network; dagster-dbt's copy of the dbt project has no profiles.yml
-ok - Playground stack, then the code location and the read-only webserver (scripts/dagster.sh up) start (39 s)
+ok - Playground stack, then the code location and the read-only webserver (scripts/dagster.sh up) start (33 s)
 ok - Bronze: all 9 days loaded
 ok - the webserver is published on 127.0.0.1:13050 only
 ok - the webserver has no secret, no dbt project and no definitions; only the code location has the writer's secret
@@ -45,7 +44,7 @@ ok - the webserver shows 21 assets; the manifest declares 14 models and 7 source
 ok - every dependency edge (22) is one that the manifest declares, and none is missing
 ok - models are materializable assets; Bronze sources are external assets that Dagster does not run
 ok - each of the manifest's 116 tests is an asset check on the model it tests
-ok - run 52bb95d6-e8c7-406d-b66d-21a024b04690 succeeded in 16 s
+ok - run 5956d26b-db83-49db-a045-ae470bf38fd0 succeeded in 14 s
 ok - the latest materialization of each of the 14 models is from this run
 ok - all 116 asset checks (dbt tests) ran in this run and passed (116)
 ok - silver.stores: one row per key, 3 keys as in the landing files (3 rows)
@@ -94,9 +93,12 @@ ok - SCD2 fixture: the lines of order O00000043 (scd2_after) resolve to the gold
 ok - price change fixture: P0001 lines carry the price at order time (4 at 26.99, 16 at 29.68)
 ok - a second run with no new Bronze rows succeeds and leaves every Silver and Gold row as it was
 ok - the webserver refuses to launch a run (POST with JSON): UnauthorizedError
+ok - the webserver refuses to launch a run (POST with application/graphql): UnauthorizedError
+ok - the webserver refuses to launch a run (GET): UnauthorizedError
+ok - the webserver refuses to launch a run (form POST): UnauthorizedError
 ok - the UI draws the asset graph in a browser and requests nothing from another origin
-# DNS names looked up by dagster-code: dagster-code polaris rustfs 
-# DNS names looked up by dagster-webserver: dagster-code 
+# DNS names looked up by dagster-code: dagster-code polaris rustfs
+# DNS names looked up by dagster-webserver: dagster-code
 ok - the code location looks up only polaris, rustfs and itself; the webserver only the code location
 ok - neither container opens a connection outside the stack network: no telemetry, no update check
 ok - no secret value in any output, log, the code location's 1426 files outside its profile or the instance's 11 files
