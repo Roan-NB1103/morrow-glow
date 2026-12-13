@@ -51,12 +51,13 @@ From ADR-0014's validation plan, the items this PR covers:
 - `MG_WRITE_EXPECTED` unset: the extractor's output on both recorded runs equals `success.expected.jsonl` and `failure.expected.jsonl` byte for byte (79 lines each: 21 `dbt-model`, 1 `job-run`, 22 `depends_on`, 14 `materializes`, 7 `refers_to`, 14 `runs`); the same through the CLI (`cmp` with the recorded file).
 - Network: inside `unshare -rn` the CLI prints the same records; in that namespace a Python socket reaches neither `140.82.112.3:443` nor `127.0.0.1:80` (errno 101), outside it does.
 - `tools/cargo-deny.sh`: `bans ok, licenses ok, sources ok`; `tools/cargo-deny.sh advisories`: `advisories ok`. Negative checks: without `zmij` in `bans.allow`, `error[not-allowed]` and exit 2; without `Unicode-3.0` in the licenses, `licenses FAILED` (unicode-ident) and exit 4.
+- `cargo test -p morrow-glow-cli --test doctor_docker -- --ignored` (Docker end-to-end, because `main.rs` changed): 7 passed in three runs; one earlier run, right after the images were pulled, failed `rustfs_image_defaults_fail` after 45.9 s and was not reproduced; its message was not kept, so the cause is not known (likely a slow first start).
 - `pre-commit run --all-files`: every hook passed, including the new `cargo-deny` hook. `python tools/license_watch.py --online`: serde, serde_json and cargo-deny licenses match crates.io; 39 entries, 0 failures.
 
 ## Known limitations
 
 - Table locators stay `unresolved`; matching them with Polaris tables, and writing the records to the registry, are later deliverables.
-- A swap of the artifacts directory while it is being opened is not detected (documented in `artifact.rs`); the extractor is meant for directories that the platform itself writes.
+- A swap of the artifacts directory for a link, or of a file for a named pipe, while it is being opened is not detected (documented in `artifact.rs`); the extractor is meant for directories that the platform itself writes. A named pipe that is already there is refused before it is opened (found in self-review; without the check the read waited forever, with it the test passes).
 - Columns, exposures, metrics and semantic models are not extracted yet.
 - Until the founder moves `.github/workflows-pending/rust.yml`, the Rust checks and `cargo-deny` run only locally (pre-commit and by hand); the active `ci.yml` does not build Rust.
 - A fresh cloud container builds cargo-deny on the first commit that touches a Cargo file (about two minutes, once per container).

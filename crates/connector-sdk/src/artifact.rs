@@ -18,9 +18,9 @@ pub const MAX_ARTIFACT_BYTES: u64 = 64 * 1024 * 1024;
 /// A directory of artifacts. Files are read only if they resolve to a path
 /// inside it, so a symbolic link cannot lead the extractor elsewhere.
 ///
-/// Limitation: a writer that swaps a directory for a link while a file is
-/// being opened is not detected; extractors read a run's directory after the
-/// run, from a read-only mount (ADR-0014 point 6).
+/// Limitation: a writer that swaps a directory for a link, or a file for a
+/// named pipe, while a file is being opened is not detected; extractors read a
+/// run's directory after the run, from a read-only mount (ADR-0014 point 6).
 #[derive(Debug)]
 pub struct ArtifactDir {
     root: PathBuf,
@@ -90,6 +90,12 @@ impl ArtifactDir {
                 ErrorCode::OutsideDirectory,
                 "resolves to a path outside the artifacts directory".into(),
             ));
+        }
+        // Check the kind before opening: opening a named pipe (FIFO) for
+        // reading would wait for a writer.
+        let kind = std::fs::metadata(&resolved).map_err(|e| err(ErrorCode::Io, e.to_string()))?;
+        if !kind.is_file() {
+            return Err(err(ErrorCode::NotAFile, "not a regular file".into()));
         }
         let file = File::open(&resolved).map_err(|e| err(ErrorCode::Io, e.to_string()))?;
         let meta = file
@@ -285,6 +291,25 @@ mod tests {
             ArtifactDir::open(&dir.join("big.json")).unwrap_err().code,
             ErrorCode::NotAFile
         );
+        // A named pipe is refused without being opened (opening it would
+        // wait for a writer); the read runs on a thread so that a regression
+        // fails the test instead of hanging it.
+        let fifo = dir.join("fifo.json");
+        let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+        if made.is_ok_and(|s| s.success()) {
+            let (send, receive) = std::sync::mpsc::channel();
+            let root = dir.clone();
+            std::thread::spawn(move || {
+                let ad = ArtifactDir::open(&root).unwrap();
+                let _ = send.send(ad.read("fifo.json", 100).map(|a| a.text));
+            });
+            let result = receive
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("reading a named pipe must not wait");
+            assert_eq!(result.unwrap_err().code, ErrorCode::NotAFile);
+        } else {
+            eprintln!("note: mkfifo unavailable; named-pipe case not tested");
+        }
         assert_eq!(
             ArtifactDir::open(&dir.join("none")).unwrap_err().code,
             ErrorCode::NotFound
