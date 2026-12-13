@@ -3248,6 +3248,443 @@
      ]
     }
    ]
+  },
+  "holdout/alias_in_where": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "total",
+     "kind": "exact",
+     "value": [
+      "src.items.price",
+      "src.items.qty"
+     ],
+     "control": [
+      "src.items.price",
+      "src.items.qty"
+     ]
+    }
+   ]
+  },
+  "holdout/case_coalesce_subquery": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "exact",
+     "value": [
+      "src.items.id"
+     ],
+     "control": []
+    },
+    {
+     "name": "display_name",
+     "kind": "exact",
+     "value": [
+      "src.items.info",
+      "src.items.name"
+     ],
+     "control": []
+    },
+    {
+     "name": "qty_band",
+     "kind": "exact",
+     "value": [
+      "src.items.qty"
+     ],
+     "control": []
+    }
+   ]
+  },
+  "holdout/cte_chain_star": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": [
+      "src.orders.amount",
+      "src.orders.status",
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ]
+    },
+    {
+     "name": "store_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.store_id"
+     ],
+     "control": [
+      "src.orders.amount",
+      "src.orders.status",
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ]
+    },
+    {
+     "name": "timezone",
+     "kind": "exact",
+     "value": [
+      "src.stores.timezone"
+     ],
+     "control": [
+      "src.orders.amount",
+      "src.orders.status",
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ]
+    },
+    {
+     "name": "amount_rank",
+     "kind": "exact",
+     "value": [
+      "src.orders.amount",
+      "src.orders.store_id"
+     ],
+     "control": [
+      "src.orders.amount",
+      "src.orders.status",
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ]
+    }
+   ]
+  },
+  "holdout/having_alias_position": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "customer",
+     "kind": "exact",
+     "value": [
+      "src.orders.customer_id"
+     ],
+     "control": [
+      "src.orders.customer_id",
+      "src.orders.store_id"
+     ]
+    },
+    {
+     "name": "stores",
+     "kind": "exact",
+     "value": [
+      "src.orders.store_id"
+     ],
+     "control": [
+      "src.orders.customer_id",
+      "src.orders.store_id"
+     ]
+    },
+    {
+     "name": "last_order",
+     "kind": "exact",
+     "value": [
+      "src.orders.ordered_at"
+     ],
+     "control": [
+      "src.orders.customer_id",
+      "src.orders.store_id"
+     ]
+    }
+   ]
+  },
+  "holdout/in_list_not_exists": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "store_id",
+     "kind": "exact",
+     "value": [
+      "src.stores.store_id"
+     ],
+     "control": [
+      "src.orders.status",
+      "src.orders.store_id",
+      "src.stores.store_id",
+      "src.stores.timezone"
+     ]
+    },
+    {
+     "name": "timezone",
+     "kind": "exact",
+     "value": [
+      "src.stores.timezone"
+     ],
+     "control": [
+      "src.orders.status",
+      "src.orders.store_id",
+      "src.stores.store_id",
+      "src.stores.timezone"
+     ]
+    }
+   ]
+  },
+  "holdout/list_aggregate": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "customer_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.customer_id"
+     ],
+     "control": [
+      "src.orders.customer_id"
+     ]
+    },
+    {
+     "name": "order_ids",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id",
+      "src.orders.ordered_at"
+     ],
+     "control": [
+      "src.orders.customer_id"
+     ]
+    },
+    {
+     "name": "orders",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": [
+      "src.orders.customer_id"
+     ]
+    }
+   ]
+  },
+  "holdout/macro_in_where": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": [
+      "src.orders.amount"
+     ]
+    }
+   ]
+  },
+  "holdout/order_limit": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": []
+    },
+    {
+     "name": "amount",
+     "kind": "exact",
+     "value": [
+      "src.orders.amount"
+     ],
+     "control": []
+    }
+   ]
+  },
+  "holdout/qualified_star_exclude": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": [
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ]
+    },
+    {
+     "name": "customer_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.customer_id"
+     ],
+     "control": [
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ]
+    },
+    {
+     "name": "store_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.store_id"
+     ],
+     "control": [
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ]
+    },
+    {
+     "name": "status",
+     "kind": "exact",
+     "value": [
+      "src.orders.status"
+     ],
+     "control": [
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ]
+    },
+    {
+     "name": "ordered_at",
+     "kind": "exact",
+     "value": [
+      "src.orders.ordered_at"
+     ],
+     "control": [
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ]
+    },
+    {
+     "name": "timezone",
+     "kind": "exact",
+     "value": [
+      "src.stores.timezone"
+     ],
+     "control": [
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ]
+    }
+   ]
+  },
+  "holdout/struct_in_cte": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "exact",
+     "value": [
+      "src.items.id"
+     ],
+     "control": []
+    },
+    {
+     "name": "unit_price",
+     "kind": "exact",
+     "value": [
+      "src.items.price",
+      "src.items.qty"
+     ],
+     "control": []
+    },
+    {
+     "name": "total",
+     "kind": "exact",
+     "value": [
+      "src.items.price",
+      "src.items.qty"
+     ],
+     "control": []
+    }
+   ]
+  },
+  "holdout/union_distinct": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "store_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ],
+     "control": []
+    },
+    {
+     "name": "kind",
+     "kind": "exact",
+     "value": [],
+     "control": []
+    }
+   ]
+  },
+  "holdout/values_join": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": [
+      "src.orders.status"
+     ]
+    },
+    {
+     "name": "label",
+     "kind": "exact",
+     "value": [],
+     "control": [
+      "src.orders.status"
+     ]
+    }
+   ]
+  },
+  "holdout/window_frame_lag": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": []
+    },
+    {
+     "name": "delta",
+     "kind": "exact",
+     "value": [
+      "src.orders.amount",
+      "src.orders.customer_id",
+      "src.orders.ordered_at"
+     ],
+     "control": []
+    },
+    {
+     "name": "running_total",
+     "kind": "exact",
+     "value": [
+      "src.orders.amount",
+      "src.orders.customer_id",
+      "src.orders.ordered_at"
+     ],
+     "control": []
+    }
+   ]
   }
  }
 }

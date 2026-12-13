@@ -2971,6 +2971,360 @@
      ]
     }
    ]
+  },
+  "holdout/alias_in_where": {
+   "status": "failed",
+   "message": "plan: Schema error: No field named total.\nValid fields are src.items.id, src.items.name, src.items.city, src.items.price, src.items.qty, src.items.tags, src.items.scores, src.items.threshold, src.items.info, src.items.addr, src.items.payload, src.items.c_red, src.items.c_blue.",
+   "columns": []
+  },
+  "holdout/case_coalesce_subquery": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "exact",
+     "value": [
+      "src.items.id"
+     ],
+     "control": []
+    },
+    {
+     "name": "display_name",
+     "kind": "exact",
+     "value": [
+      "src.items.info",
+      "src.items.name"
+     ],
+     "control": []
+    },
+    {
+     "name": "qty_band",
+     "kind": "exact",
+     "value": [
+      "src.items.qty"
+     ],
+     "control": []
+    }
+   ]
+  },
+  "holdout/cte_chain_star": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": [
+      "src.orders.amount",
+      "src.orders.status",
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ]
+    },
+    {
+     "name": "store_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.store_id"
+     ],
+     "control": [
+      "src.orders.amount",
+      "src.orders.status",
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ]
+    },
+    {
+     "name": "timezone",
+     "kind": "exact",
+     "value": [
+      "src.stores.timezone"
+     ],
+     "control": [
+      "src.orders.amount",
+      "src.orders.status",
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ]
+    },
+    {
+     "name": "amount_rank",
+     "kind": "exact",
+     "value": [
+      "src.orders.amount",
+      "src.orders.store_id"
+     ],
+     "control": [
+      "src.orders.amount",
+      "src.orders.status",
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ]
+    }
+   ]
+  },
+  "holdout/having_alias_position": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "customer",
+     "kind": "exact",
+     "value": [
+      "src.orders.customer_id"
+     ],
+     "control": [
+      "src.orders.customer_id",
+      "src.orders.store_id"
+     ]
+    },
+    {
+     "name": "stores",
+     "kind": "exact",
+     "value": [
+      "src.orders.store_id"
+     ],
+     "control": [
+      "src.orders.customer_id",
+      "src.orders.store_id"
+     ]
+    },
+    {
+     "name": "last_order",
+     "kind": "exact",
+     "value": [
+      "src.orders.ordered_at"
+     ],
+     "control": [
+      "src.orders.customer_id",
+      "src.orders.store_id"
+     ]
+    }
+   ]
+  },
+  "holdout/in_list_not_exists": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "store_id",
+     "kind": "exact",
+     "value": [
+      "src.stores.store_id"
+     ],
+     "control": [
+      "src.orders.status",
+      "src.orders.store_id",
+      "src.stores.store_id",
+      "src.stores.timezone"
+     ]
+    },
+    {
+     "name": "timezone",
+     "kind": "exact",
+     "value": [
+      "src.stores.timezone"
+     ],
+     "control": [
+      "src.orders.status",
+      "src.orders.store_id",
+      "src.stores.store_id",
+      "src.stores.timezone"
+     ]
+    }
+   ]
+  },
+  "holdout/list_aggregate": {
+   "status": "failed",
+   "message": "plan: Error during planning: Column in SELECT must be in GROUP BY or an aggregate function: While expanding wildcard, column \"src.orders.order_id\" must appear in the GROUP BY clause or must be part of an aggregate function, currently only \"src.orders.customer_id\" appears in the SELECT clause satisfies this requirement",
+   "columns": []
+  },
+  "holdout/macro_in_where": {
+   "status": "failed",
+   "message": "plan: Error during planning: Cannot create filter with non-boolean predicate 'is_big(src.orders.amount)' returning Decimal128(18, 2)",
+   "columns": []
+  },
+  "holdout/order_limit": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": []
+    },
+    {
+     "name": "amount",
+     "kind": "exact",
+     "value": [
+      "src.orders.amount"
+     ],
+     "control": []
+    }
+   ]
+  },
+  "holdout/qualified_star_exclude": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": [
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ]
+    },
+    {
+     "name": "customer_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.customer_id"
+     ],
+     "control": [
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ]
+    },
+    {
+     "name": "store_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.store_id"
+     ],
+     "control": [
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ]
+    },
+    {
+     "name": "status",
+     "kind": "exact",
+     "value": [
+      "src.orders.status"
+     ],
+     "control": [
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ]
+    },
+    {
+     "name": "ordered_at",
+     "kind": "exact",
+     "value": [
+      "src.orders.ordered_at"
+     ],
+     "control": [
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ]
+    },
+    {
+     "name": "timezone",
+     "kind": "exact",
+     "value": [
+      "src.stores.timezone"
+     ],
+     "control": [
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ]
+    }
+   ]
+  },
+  "holdout/struct_in_cte": {
+   "status": "failed",
+   "message": "plan: Error during planning: Function 'struct_pack' does not support named arguments",
+   "columns": []
+  },
+  "holdout/union_distinct": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "store_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.store_id",
+      "src.stores.store_id"
+     ],
+     "control": []
+    },
+    {
+     "name": "kind",
+     "kind": "exact",
+     "value": [],
+     "control": []
+    }
+   ]
+  },
+  "holdout/values_join": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": [
+      "src.orders.status"
+     ]
+    },
+    {
+     "name": "label",
+     "kind": "exact",
+     "value": [],
+     "control": [
+      "src.orders.status"
+     ]
+    }
+   ]
+  },
+  "holdout/window_frame_lag": {
+   "status": "ok",
+   "message": "",
+   "columns": [
+    {
+     "name": "order_id",
+     "kind": "exact",
+     "value": [
+      "src.orders.order_id"
+     ],
+     "control": []
+    },
+    {
+     "name": "delta",
+     "kind": "exact",
+     "value": [
+      "src.orders.amount",
+      "src.orders.customer_id",
+      "src.orders.ordered_at"
+     ],
+     "control": []
+    },
+    {
+     "name": "running_total",
+     "kind": "exact",
+     "value": [
+      "src.orders.amount",
+      "src.orders.customer_id",
+      "src.orders.ordered_at"
+     ],
+     "control": []
+    }
+   ]
   }
  }
 }
