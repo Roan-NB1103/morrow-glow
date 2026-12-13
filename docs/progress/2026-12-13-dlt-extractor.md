@@ -1,7 +1,7 @@
 # dlt metadata extractor (ADR-0014, second part)
 
 - Date: 2026-12-13
-- PR: (draft, number added once opened), branch `claude/m2-dlt-extractor`, **stacked on #57** (`claude/m2-dbt-extractor`): it uses `crates/connector-sdk`, serde and the cargo-deny gate from there. Review and merge #57 first; GitHub then retargets this PR to `main`.
+- PR: #58 (draft), branch `claude/m2-dlt-extractor`, **stacked on #57** (`claude/m2-dbt-extractor`): it uses `crates/connector-sdk`, serde and the cargo-deny gate from there. Review and merge #57 first; GitHub then retargets this PR to `main`.
 - Scope: roadmap W7 "dbt/dlt metadata extractors", the dlt half: ADR-0014 validation items 3, 5 and 6 for dlt. No new third-party crate, no new Python package.
 - Follow-up, its own PR from `main`: the `dbt-runs` volume with retention for the code location (ADR-0014 decision 6, validation item 7).
 
