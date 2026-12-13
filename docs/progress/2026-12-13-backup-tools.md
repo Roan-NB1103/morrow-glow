@@ -1,7 +1,7 @@
 # W7: backup tool verification and comparison (ADR-0010)
 
 - Date: 2026-12-13
-- PR: PR_LINK_PLACEHOLDER (draft), branch `claude/m2-backup-tool-check`, independent of other open PRs
+- PR: [#50](https://github.com/Roan-NB1103/morrow-glow/pull/50) (draft), branch `claude/m2-backup-tool-check`, independent of other open PRs
 - Milestone: M2 (approved), roadmap W7, deliverable "backup/restore" (first part: the tool)
 - Decision record: [ADR-0010](../adr/0010-backup-and-restore.md) (Proposed; the five rules approved on 2026-12-11, the tool open until verified)
 - Spike: [`spikes/w7-backup-tools/`](../../spikes/w7-backup-tools/README.md)
