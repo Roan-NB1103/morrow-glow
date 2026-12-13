@@ -1,36 +1,38 @@
-# W7: dbt/dlt metadata extractors (work in progress)
+# W7: dbt/dlt metadata extractors — ADR-0014 (proposal)
 
 - Date: 2026-12-13
-- PR: not opened yet; branch `claude/m2-metadata-extractors`, from `main`
+- PR: (draft, link added after opening), branch `claude/m2-metadata-extractors`, from `main` (independent)
 - Milestone: M2 (approved), roadmap W7, "dbt/dlt metadata extractors"
-- State: upstream verification in progress. ADR-0001 requires an ADR with upstream verification before an adapter is written; this branch will propose ADR-0014.
+- Decision record: [ADR-0014](../adr/0014-dbt-and-dlt-metadata-extractors.md), **Proposed**
 
-## Upstream facts gathered so far (2026-12-13)
+## Why an ADR first
 
-Artifacts were read from a run of the Dagster demo (`demo/dagster/`, dbt-oss 2.0.15 through dagster-dbt 0.29.33, synthetic data).
+ADR-0001 requires an ADR with upstream verification before an adapter is written. The extractors also fix three key formats that ADR-0007 left open (`dbt-model`, `dlt-pipeline`, `job-run`) and change where the Dagster code location keeps dbt's run files. Both are the founder's decisions, so this PR proposes and does not implement.
 
-### dbt-oss 2.0.15
+## Acceptance test of this PR
 
-- `manifest.json` declares `dbt_schema_version` `https://schemas.getdbt.com/dbt/manifest/v12.json` (the same version as dbt Core 1.x). `metadata.adapter_type` is `duckdb`; `project_name` `mg_retail`; `metadata.env` is empty; `send_anonymous_usage_stats` and `user_id` are null.
-- Nodes: 14 models and 116 tests; 7 sources. A model has `unique_id` (for example `model.mg_retail.customer_versions`), `database` `lake`, `schema` `silver`, `alias`, `relation_name` `"lake"."silver"."customer_versions"`, `checksum` (sha256 of the file), `fqn`, `original_file_path`, `depends_on.nodes`. dbt-oss adds `depends_on.nodes_with_ref_location` (not in dbt Core 1.x).
-- `database` is DuckDB's name for the attached catalog (`lake`, set by `catalog_name` in the model config), not the Polaris catalog's name (`playground`). Resolving a model to its Iceberg table needs that mapping from the dbt project's `catalogs.yml`.
-- `run_results.json` declares `https://schemas.getdbt.com/dbt/run-results/v6.json`. 133 results: 14 models `success`, 116 tests `pass`, 3 unit tests `pass`. Each has `unique_id`, `status`, `relation_name`, `execution_time`, `timing` (compile and execute with UTC timestamps), `thread_id`, `failures`, `adapter_response`. `metadata.invocation_id` is a UUIDv7.
-- `adapter_response.rows_affected` is 0 for incremental models that wrote rows: not usable as a row count.
-- dbt-oss also writes `target/<run>/private/index/*.parquet` (35 files: nodes, edges, column_lineage, catalog_tables, …) and `.fusion_state.json`. The format is undocumented ("private"); `dbt.column_lineage.parquet` has 0 rows with dbt-oss. Not a basis for an extractor.
-- dagster-dbt runs each dbt invocation in its own target directory, `…/.local_defs_state/DbtProjectComponent__dbt__/project/target/<project>-<run id prefix>-<random>/`, under the code location's `/tmp` (tmpfs, 512 MB). One run's directory is 5.5 MB (manifest 0.9 MB, run_results 0.1 MB, dbt.log 1.8 MB, query_log.sql 0.2 MB, compiled SQL, private index). Nothing removes them.
+- The proposal rests on artifacts from a real run of the demo, not on documentation alone: schema versions, fields, counts and sizes in ADR-0014's "Upstream verification" were read from the run.
+- Every upstream claim names its source and date.
+- The validation plan states the acceptance test for the implementation PR.
 
-### dlt 1.33.0
+## What the run showed (2026-12-13, demo with synthetic data)
 
-- No OpenLineage code in the installed package.
-- `ingest.py load` reports the batch, the manifest's SHA-256, rows per table, and dlt's load IDs. Bronze rows carry `_dlt_load_id`, `_dlt_id` and the `_mg_*` provenance columns. dlt's own `_dlt_loads`, `_dlt_pipeline_state` and `_dlt_version` are plain files under `s3://warehouse/playground/bronze/`, not Iceberg tables (`demo/ingestion/README.md`).
-- dlt can export its schema to a directory on each run (`export_schema_path`); the demo does not do this today.
+- dbt-oss 2.0.15 writes `manifest.json` in schema v12 and `run_results.json` in v6, the versions of dbt Core 1.x, so the extractor can follow the published schemas.
+- The models' `database` is DuckDB's attach name `lake`, not the Polaris catalog `playground`; the mapping comes from `catalogs.yml`.
+- `rows_affected` is 0 even for models that wrote rows; row counts come from elsewhere (Iceberg snapshot summaries, through ADR-0008's collector).
+- dbt-oss also writes an undocumented `private/index` of 35 Parquet files; its column lineage table is empty.
+- dagster-dbt keeps every invocation's target directory (5.5 MB in the demo) under `DBT_TARGET_PATH`; in the code location that is the 512 MB `/tmp`, which no step empties.
+- `openlineage-dbt` 1.56.0 (released 2026-12-10) supports dbt Core v2; dlt 1.33.0 and Dagster 1.13.33 have no OpenLineage integration in their packages.
 
-### OpenLineage
+## Evidence
 
-- `openlineage-dbt` 1.56.0 (PyPI, released 2026-12-10; Apache-2.0 at the tag's `LICENSE`): its README at tag 1.56.0 has a "dbt Core v2" section. On dbt v2 the `dbt-ol` wrapper reads dbt's OpenTelemetry output while models run, and runs `dbt parse` first to learn each node's inputs. `duckdb` is a supported adapter. Events can go to a file (`OPENLINEAGE__TRANSPORT__TYPE=file`).
-- Dagster 1.13.33 and dagster-dbt 0.29.33 contain no OpenLineage code. dagster-dbt accepts another dbt executable (`dbt_executable`), so `dbt-ol` could wrap dbt; not tried.
-- `openlineage-dagster` 1.38.0 requires `dagster<=1.6.9`; `dagster-openlineage` 0.2.1 (2026-05-22) requires `dagster>=1.11.6`; maintainers and status not checked yet.
+- Artifacts copied read-only from the code location of the run/failure/retry integration test's stack (project `mg-dagster-27119`): the parse manifest, one run's `manifest.json`, `run_results.json` and `private/index`. Summarized with `python3 -I` (JSON) and pyarrow (Parquet). The files themselves are not committed; the implementation PR records trimmed fixtures.
+- dagster-dbt 0.29.33 source: `core/resource.py` (`_get_unique_target_path`), `core/dbt_cli_invocation.py` (`_get_dbt_target_path`).
+- PyPI JSON API (versions, release dates, licenses, `vulnerabilities`) for `openlineage-dbt`, `openlineage-python`, `openlineage-integration-common`, `openlineage-dagster`, `dagster-openlineage`, `dlt`; `README.md` and `LICENSE` of OpenLineage at tag `1.56.0` from raw.githubusercontent.com; Context7 for the OpenLineage and dlt documentation.
 
-## Open
+## Waiting on the founder
 
-- ADR-0014: key formats for `dbt-model`, `dlt-pipeline` and `job-run` (ADR-0007 leaves them to the first connector), where run artifacts are kept and for how long, own extractors on the public artifacts or OpenLineage events, the mapping `lake` → Polaris catalog.
+1. ADR-0014, decision 1: own extractors in Rust on dbt's and dlt's public artifacts (OpenLineage events produced from them later), and the three key formats.
+2. ADR-0014, decision 2: keep dbt's run files on a volume, the newest 50 runs (about 275 MB).
+
+Until then the next W7 item, "basic execution lineage/provenance", depends on the same decision; the backup and restore commands wait on #50's tool choice.
