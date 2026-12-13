@@ -1,0 +1,169 @@
+{
+  "checks": [
+    {
+      "detail": {
+        "none": [],
+        "several": []
+      },
+      "ok": true,
+      "text": "bronze: each snapshot added the rows of exactly one dlt load (43 of 43)"
+    },
+    {
+      "detail": [],
+      "ok": true,
+      "text": "bronze: every load ID found in a snapshot is one that `ingest.py sync` reported"
+    },
+    {
+      "detail": [],
+      "ok": true,
+      "text": "bronze: every load ID that sync reported for a table is in exactly one snapshot of that table"
+    },
+    {
+      "detail": [],
+      "ok": true,
+      "text": "bronze: every snapshot was committed while a sync ran (host clock)"
+    },
+    {
+      "detail": [
+        "mg_retail-7195bdc-01ac42d",
+        "mg_retail-e33731b-c8ffad7"
+      ],
+      "ok": true,
+      "text": "one dbt run directory per Dagster run, named after its run ID (2 found)"
+    },
+    {
+      "detail": [],
+      "ok": true,
+      "text": "every model result has an execute timing and a manifest node"
+    },
+    {
+      "detail": [],
+      "ok": true,
+      "text": "silver and gold: every snapshot falls inside the execute window of a model of its table (27 of 27)"
+    },
+    {
+      "detail": [],
+      "ok": true,
+      "text": "silver and gold: no snapshot falls inside two model executions"
+    },
+    {
+      "detail": [],
+      "ok": true,
+      "text": "silver and gold: every snapshot was committed during a Dagster run"
+    },
+    {
+      "detail": [],
+      "ok": true,
+      "text": "dbt: no input table got a new snapshot while a model that reads it executed"
+    }
+  ],
+  "facts": {
+    "adapter_response_keys": [
+      "_message",
+      "code",
+      "message",
+      "rows_affected"
+    ],
+    "bronze_snapshots": 43,
+    "dbt_inputs": {
+      "no_snapshot_yet": [
+        "e33731b:model.mg_retail.returns <- bronze.raw_returns",
+        "e33731b:model.mg_retail.fct_order_items <- silver.returns"
+      ],
+      "pairs": 44,
+      "with_version_before_execute": 42
+    },
+    "dbt_materializations": {
+      "incremental": 28
+    },
+    "ids_in_metadata": [],
+    "silver_gold_snapshots": 27,
+    "snapshots_per_model_execution": {
+      "0": 1,
+      "1": 27
+    },
+    "summary_keys.bronze": [
+      "added-data-files",
+      "added-files-size",
+      "added-records",
+      "total-data-files",
+      "total-delete-files",
+      "total-equality-deletes",
+      "total-files-size",
+      "total-position-deletes",
+      "total-records"
+    ],
+    "summary_keys.gold": [
+      "added-data-files",
+      "added-delete-files",
+      "added-dvs",
+      "added-equality-delete-files",
+      "added-equality-deletes",
+      "added-files-size",
+      "added-position-delete-files",
+      "added-position-deletes",
+      "added-records",
+      "deleted-data-files",
+      "deleted-records",
+      "removed-delete-files",
+      "removed-dvs",
+      "removed-equality-delete-files",
+      "removed-equality-deletes",
+      "removed-position-delete-files",
+      "removed-position-deletes",
+      "total-data-files",
+      "total-delete-files",
+      "total-equality-deletes",
+      "total-files-size",
+      "total-position-deletes",
+      "total-records"
+    ],
+    "summary_keys.silver": [
+      "added-data-files",
+      "added-delete-files",
+      "added-dvs",
+      "added-equality-delete-files",
+      "added-equality-deletes",
+      "added-files-size",
+      "added-position-delete-files",
+      "added-position-deletes",
+      "added-records",
+      "deleted-data-files",
+      "deleted-records",
+      "removed-delete-files",
+      "removed-dvs",
+      "removed-equality-delete-files",
+      "removed-equality-deletes",
+      "removed-position-delete-files",
+      "removed-position-deletes",
+      "total-data-files",
+      "total-delete-files",
+      "total-equality-deletes",
+      "total-files-size",
+      "total-position-deletes",
+      "total-records"
+    ],
+    "summary_values.bronze": {},
+    "summary_values.gold": {},
+    "summary_values.silver": {},
+    "table_identity": {
+      "earlier_snapshots_gone": [],
+      "new_table_uuid": [],
+      "tables": 20
+    },
+    "table_properties.bronze": [
+      "created-at",
+      "write.parquet.compression-codec"
+    ],
+    "table_properties.gold": [
+      "created-at",
+      "write.parquet.compression-codec",
+      "write.parquet.shred-variants"
+    ],
+    "table_properties.silver": [
+      "created-at",
+      "write.parquet.compression-codec",
+      "write.parquet.shred-variants"
+    ]
+  }
+}
