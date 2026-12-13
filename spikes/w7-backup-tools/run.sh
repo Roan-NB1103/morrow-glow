@@ -13,10 +13,10 @@
 # table and the dlt ingestion's own status check finds every batch in Bronze
 # with the same rows and snapshot as before.
 #
-# Needs: docker with compose, python3, the ingestion's packages
-# (MG_INGEST_SITE, demo/ingestion/scripts/install-packages.sh). Pulls the
-# pinned restic, rclone and Ubuntu images and builds a local image with
-# Ubuntu's age package. Prints TAP-style lines and a results table; exits 1 if
+# Needs: docker with compose, python3, Go 1.21 or later (it fetches the pinned
+# toolchain), the ingestion's packages (MG_INGEST_SITE,
+# demo/ingestion/scripts/install-packages.sh). Pulls the pinned restic and
+# rclone images and builds age 1.4.0 into a local image (age/Dockerfile). Prints TAP-style lines and a results table; exits 1 if
 # a check fails. Removes its projects, volumes and files at the end.
 set -u
 dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -139,14 +139,21 @@ import_state() {
 }
 
 echo "# Backup tool spike (projects $project, $project-a, $project-b; config $(basename "$config"), split after day $split)"
-docker build -q -t "$AGE_IMAGE" "$dir/age" >/dev/null || { not_ok "build the age image"; exit 1; }
+mkdir -p "$work/age-build" && cp "$dir/age/Dockerfile" "$work/age-build/"
+if ! (cd "$work/age-build" && GOBIN="$work/age-build" CGO_ENABLED=0 GOTOOLCHAIN=go1.27.5 GOFLAGS=-trimpath \
+  go install filippo.io/age/cmd/age@v1.4.0 filippo.io/age/cmd/age-keygen@v1.4.0 >"$work/age-build.log" 2>&1) ||
+  ! docker build -q -t "$AGE_IMAGE" "$work/age-build" >/dev/null; then
+  not_ok "build age 1.4.0"
+  tail -n 5 "$work/age-build.log" | sed 's/^/#   /'
+  exit 1
+fi
 mkdir -p "$work/keys" "$work/target-a" "$work/target-b" "$work/off-device"
 chmod 700 "$work/keys" "$work/off-device"
 
 # 0. Versions.
 echo "# restic: $(docker run --rm --network none "$RESTIC_IMAGE" version | head -1)"
 echo "# rclone: $(docker run --rm --network none "$RCLONE_IMAGE" version | head -1)"
-echo "# age: $(docker run --rm --network none "$AGE_IMAGE" dpkg-query -W -f '${Version}' age)"
+echo "# age: $(docker run --rm --network none "$AGE_IMAGE" age --version)"
 
 # 1. The original: Playground, Bronze from the first days of the configuration.
 use "$project"
@@ -288,6 +295,7 @@ else
   not_ok "A (restic): restore and start"
   tail -n 5 "$work/restic-restore.log" "$work/up.log" | sed 's/^/#   /'
 fi
+dc down -v >/dev/null 2>&1 # frees the published port for B
 use "$project-b"
 t0=$(now)
 cp "$work/off-device/age-identity.txt" "$work/keys/age-identity.txt"
