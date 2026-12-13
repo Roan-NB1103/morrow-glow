@@ -13,3 +13,5 @@ directory_type = "project"
 
 [tool.dg.project]
 root_module = "mg_dagster"
+# The name the webserver shows (workspace.yaml, location_name).
+code_location_name = "demo"

@@ -39,11 +39,17 @@ services:
   dagster-data-init:
     # One-shot job: gives the dagster-data volume to the containers' user. The
     # only root process of this file, with the one capability it needs and no
-    # network.
+    # network. Once the volume is the user's, it changes nothing (root has no
+    # CAP_FOWNER here, so it could not).
     image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
     profiles: [dagster]
     user: "0:0"
-    entrypoint: ["/bin/sh", "-c", "chmod 0700 /var/lib/dagster && chown 10021:10021 /var/lib/dagster"]
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        [ "$$(stat -c %u:%g:%a /var/lib/dagster)" = 10021:10021:700 ] ||
+        { chmod 0700 /var/lib/dagster && chown 10021:10021 /var/lib/dagster; }
     volumes:
       - dagster-data:/var/lib/dagster
     network_mode: none
@@ -111,6 +117,11 @@ services:
       - "3000"
       - --workspace
       - /opt/morrow-glow/dagster/workspace.yaml
+      # No mutations: the webserver neither validates the Host header nor
+      # refuses cross-site requests, and it runs mutations sent with GET or
+      # as a form (README.md, "Security"). Runs are launched with
+      # scripts/dagster.sh instead.
+      - --read-only
     environment:
       <<: *environment
     volumes:
