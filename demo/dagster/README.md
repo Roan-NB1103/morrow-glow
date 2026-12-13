@@ -123,7 +123,7 @@ sudo demo/dagster/tests/integration.sh     # root only for the packet capture
 15. stops and starts Dagster's containers with `scripts/dagster.sh` and checks that the first, the failed and the last run, the latest materializations and the checks are still shown, and that the first run's dbt directory is still in the volume;
 16. exports dbt's run directories with `scripts/dagster.sh export-runs`: the exported tree holds exactly the volume's `manifest.json` and `run_results.json` files, byte for byte, under the same run directory names, and no other file and no empty directory (a run directory with neither file is not exported; the test names such directories); a second export into the same, no longer empty directory is refused. Then it adds 55 older run directories, a file, another directory and a symbolic link with a run directory's name, and launches a run: `launch` first removes exactly the oldest run directories over 50, all of them added ones, the run succeeds, and every real run directory and every other entry (and the link's target) is still there. `prune-runs --dry-run` then reports the one directory over 50 and removes nothing; `prune-runs` removes it.
 
-Last run: see the [progress file](../../docs/progress/2026-12-13-run-failure-retry.md).
+Last run: see the [progress file](../../docs/progress/2026-12-13-dbt-runs-volume.md) (170 checks).
 
 ## Known limitations
 

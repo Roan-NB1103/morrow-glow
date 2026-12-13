@@ -15,7 +15,20 @@
 
 ## Result
 
-RESULT_PENDING
+`demo/dagster/tests/integration.sh`: **170 checks, all passed** (2026-12-13, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root; test project `mg-dagster-32008`). Unit tests: `python3 -m unittest discover -s demo/dagster/tests`, 10 passed; `pre-commit run --all-files` passed.
+
+- **`/tmp`:** after the first run, no dbt directory in the code location's `/tmp`, which grew by 0 KB (5.5 MB a run before).
+- **Volume:** the run's directory (`mg_retail-3578b7b-3725669`) is in `dbt-runs` with `manifest.json` and `run_results.json`, and is still there after `scripts/dagster.sh stop` and `up`. The volume belongs to uid 10021 with mode 0700; the webserver and the daemon do not have it.
+- **Export:** after all runs of the test (11 run directories, retries included), `export-runs` copied the volume's 20 `manifest.json` and `run_results.json` files, byte for byte (SHA-256), and nothing else. One run directory had neither file. The test does not print run IDs, but only one run did not end normally: the run whose container was killed (step 9). A second export into the same directory was refused (exit 2).
+- **Retention:** with 55 older run directories, a file, another directory and a link named like a run directory added, `launch` first removed exactly the 16 oldest run directories, all of them added ones, and its run succeeded. Every real run directory, the other entries and the link's target were still there. `prune-runs --dry-run` then reported the one directory over 50 and removed nothing; `prune-runs` removed it.
+- **Secrets:** none in any output, log, the code location's 294 files, the instance's 47 files or the 4492 files of dbt's run directories.
+
+The first run of the extended test (project `mg-dagster-2863`, the same day) had 168 of 170 checks passing. Both failures were in the new checks, not in the code under test:
+
+- the export check expected every run directory to be exported, but the killed run's has neither file;
+- the retention check counted with `find -regex` in its default (emacs) syntax, which has no `{7}`.
+
+Both checks are fixed (commit "fix two checks of the dbt-runs integration test").
 
 ## What changed
 
@@ -50,4 +63,32 @@ ADR-0014 is not edited here, so that this PR does not conflict with #58, which a
 
 ## Evidence
 
-RESULT_EVIDENCE
+```text
+$ sudo demo/dagster/tests/integration.sh
+# Dagster test project mg-dagster-32008
+ok - Dagster packages installed: every file matches requirements.txt's hashes
+ok - dg check defs passes with no network; dagster-dbt's copy of the dbt project has no profiles.yml
+ok - Playground stack, then the code location, the daemon and the read-only webserver (scripts/dagster.sh up) start (37 s)
+ok - Bronze: all 9 days loaded
+ok - the webserver is published on 127.0.0.1:13050 only
+ok - the webserver has no secret, no dbt project, no definitions and no dbt run directories; only the code location has the writer's secret
+ok - the daemon has no secret, no dbt project, no definitions and no dbt run directories, is on the internal network only and publishes no port
+ok - the code location's dbt-runs volume belongs to its user, mode 0700
+…
+ok - the latest materialization of each of the 14 models is from this run
+ok - all 116 asset checks (dbt tests) ran in this run and passed (116)
+ok - the run left no dbt directory in the code location's /tmp (0 KB more in /tmp)
+ok - the run's dbt directory mg_retail-3578b7b-3725669 is in the dbt-runs volume, with manifest.json and run_results.json
+ok - scripts/dagster.sh prune-runs --dry-run counts the run's directory and nothing else
+…
+ok - no secret value in any output, log, the code location's 294 files outside its profile, the instance's 47 files or the 4492 files of dbt's run directories
+ok - after scripts/dagster.sh stop and up, the webserver still shows the first, the failed and the last run, the latest materializations and checks
+ok - the first run's dbt directory is still in the dbt-runs volume after stop and up
+# run directories with neither manifest.json nor run_results.json: mg_retail-a3b1099-52c72d9
+ok - scripts/dagster.sh export-runs copies the 20 manifest.json and run_results.json files of the 11 run directories, byte for byte, and nothing else
+ok - scripts/dagster.sh export-runs refuses a directory that is not empty (exit 2)
+ok - scripts/dagster.sh launch first keeps the newest 50 run directories: removes the 16 oldest, all of them old
+ok - every real run directory, the file, the other directory, the link and the link's target are still there
+ok - scripts/dagster.sh prune-runs: --dry-run removes nothing, then the oldest run directory over 50 is removed
+# all checks passed
+```
