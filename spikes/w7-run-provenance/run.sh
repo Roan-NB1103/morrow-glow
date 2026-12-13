@@ -6,7 +6,8 @@
 #      loaded into Bronze through day $split by the dlt ingestion, then one
 #      Dagster run (dbt build); then the remaining days and a second run;
 #   2. every snapshot of every Bronze, Silver and Gold table, read through the
-#      Polaris catalog (snapshots.py, in the ingestion's container);
+#      Polaris catalog (snapshots.py, in the ingestion's container), after the
+#      first run and at the end;
 #   3. the dlt load IDs that `ingest.py sync` reported, the Dagster runs'
 #      start and end, and dbt's run_results.json of each run;
 #   4. analyze.py: what each snapshot records about its writer, and whether
@@ -50,7 +51,7 @@ cleanup() {
   dc --profile dbt --profile ingest --profile dagster down -v --remove-orphans >/dev/null 2>&1 || true
   # MG_SPIKE_RAW=DIR keeps analyze.py's inputs (no secret in them), to analyze again without a new run.
   if [ -n "${MG_SPIKE_RAW:-}" ]; then
-    mkdir -p "$MG_SPIKE_RAW" && (cd "$work" && cp -R snapshots.json sync* run*.json dbt "$MG_SPIKE_RAW"/ 2>/dev/null)
+    mkdir -p "$MG_SPIKE_RAW" && (cd "$work" && cp -R snapshots*.json sync* run*.json run*.id dbt "$MG_SPIKE_RAW"/ 2>/dev/null)
   fi
   rm -rf "$work"
 }
@@ -101,6 +102,7 @@ phase() {
   fi
   if run_id=$(dagster launch 2>"$work/launch$1.err") &&
     assets wait "$url" "$run_id" 600 >"$work/run$1.json" && grep -q '"status": "SUCCESS"' "$work/run$1.json"; then
+    echo "$run_id" >"$work/run$1.id"
     ok "phase $1: Dagster run $run_id succeeded"
   else
     not_ok "phase $1: Dagster run succeeded"
@@ -108,20 +110,25 @@ phase() {
     exit 1
   fi
 }
+# Every snapshot, through the catalog, from the ingestion's container.
+snapshots() { # FILE
+  if dc run --rm --no-deps -v "$dir:/spike:ro" --entrypoint python ingest -s /spike/snapshots.py \
+    >"$work/$1" 2>"$work/$1.err"; then
+    ok "$1: snapshots of every Bronze, Silver and Gold table read through the catalog"
+  else
+    not_ok "$1: snapshots read through the catalog"
+    show "$work/$1.err"
+    exit 1
+  fi
+}
 phase 1
+snapshots snapshots1.json
 python3 "$repo/demo/generator/generate.py" generate --config "$config" --out "$MG_LANDING_DIR" >/dev/null
 chmod -R a+rX "$MG_LANDING_DIR"
 phase 2
 
-# 2. Every snapshot, through the catalog, from the ingestion's container.
-if dc run --rm --no-deps -v "$dir:/spike:ro" --entrypoint python ingest -s /spike/snapshots.py \
-  >"$work/snapshots.json" 2>"$work/snapshots.err"; then
-  ok "snapshots of every Bronze, Silver and Gold table read through the catalog"
-else
-  not_ok "snapshots read through the catalog"
-  show "$work/snapshots.err"
-  exit 1
-fi
+# 2. Every snapshot at the end (snapshots1.json holds them after the first run).
+snapshots snapshots.json
 
 # 3. dbt's run_results.json and manifest.json of each run, from the code location.
 mkdir "$work/dbt"
@@ -136,8 +143,9 @@ fi
 
 # 4. The analysis.
 python3 -I "$dir/analyze.py" --work "$work" --out "$out/results.json" >"$work/analyze.out" 2>&1
+status=$?
 cat "$work/analyze.out"
 failures=$((failures + $(grep -c '^not ok' "$work/analyze.out")))
-grep -q '^Traceback' "$work/analyze.out" && not_ok "analyze.py stopped with an error"
+[ "$status" -eq 0 ] || not_ok "analyze.py stopped with exit status $status"
 
 if [ "$failures" -eq 0 ]; then echo "# all checks passed"; else echo "# $failures check(s) failed"; exit 1; fi

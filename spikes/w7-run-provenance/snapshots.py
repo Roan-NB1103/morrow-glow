@@ -46,11 +46,14 @@ def dump_table(table: Any, bronze: bool) -> dict[str, Any]:
         if bronze:
             entry["added_load_ids"] = sorted(load_ids(table, snap.snapshot_id) - load_ids(table, snap.parent_snapshot_id))
         snapshots.append(entry)
-    current = table.metadata.current_snapshot_id
+    metadata = table.metadata
     return {
+        "table_uuid": str(metadata.table_uuid),
         "properties": dict(table.properties),
-        "format_version": table.metadata.format_version,
-        "current_snapshot_id": current,
+        "format_version": metadata.format_version,
+        "current_snapshot_id": metadata.current_snapshot_id,
+        # A table that is dropped and created again starts a new metadata log.
+        "metadata_log_entries": len(metadata.metadata_log),
         "snapshots": snapshots,
     }
 

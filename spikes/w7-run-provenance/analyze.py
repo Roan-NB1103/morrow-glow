@@ -2,6 +2,7 @@
 
 Reads run.sh's work directory:
   snapshots.json        every snapshot of every Bronze, Silver and Gold table
+  snapshots1.json       the same after the first run (optional)
   sync{1,2}.json        what `ingest.py sync` loaded, with dlt's load IDs
   sync{1,2}.start/.end  when each sync ran (host clock, seconds)
   run{1,2}.json         each Dagster run's status, start and end
@@ -79,7 +80,35 @@ def load(work: Path) -> dict[str, Any]:
             "run_results": json.loads(results.read_text()),
             "manifest": json.loads(manifest.read_text()) if manifest.exists() else None,
         }
-    return {"snapshots": json.loads((work / "snapshots.json").read_text()), "phases": phases, "dbt": dbt_runs}
+    first = work / "snapshots1.json"
+    return {
+        "snapshots": json.loads((work / "snapshots.json").read_text()),
+        "snapshots1": json.loads(first.read_text()) if first.exists() else None,
+        "phases": phases,
+        "dbt": dbt_runs,
+    }
+
+
+def table_identity(report: Report, data: dict[str, Any]) -> None:
+    """Does each table keep its table-uuid and its earlier snapshots from one run to the next?"""
+    first = data["snapshots1"]
+    if first is None:
+        report.fact("table_identity", None, "table identity across runs: not measured (no snapshots1.json)")
+        return
+    final = data["snapshots"]
+    new_uuid = sorted(n for n in first if n in final and first[n]["table_uuid"] != final[n]["table_uuid"])
+    lost = sorted(
+        n
+        for n in first
+        if n in final
+        and not {s["snapshot_id"] for s in first[n]["snapshots"]} <= {s["snapshot_id"] for s in final[n]["snapshots"]}
+    )
+    report.fact(
+        "table_identity",
+        {"tables": len(first), "new_table_uuid": new_uuid, "earlier_snapshots_gone": lost},
+        f"table identity across runs: {len(first)} tables after the first run; a new table-uuid after the second: "
+        f"{len(new_uuid)} {new_uuid}; earlier snapshots no longer in the history: {len(lost)} {lost}",
+    )
 
 
 def summary_keys(report: Report, tables: dict[str, Any]) -> None:
@@ -179,6 +208,52 @@ def node_table(node: dict[str, Any]) -> str:
     return f"{node['schema']}.{node.get('alias') or node['name']}"
 
 
+def input_tables(manifest: dict[str, Any], node: dict[str, Any]) -> list[str]:
+    """The tables a model reads: its upstream models' tables and its sources' tables."""
+    tables = []
+    for uid in node.get("depends_on", {}).get("nodes", []):
+        if uid in manifest.get("nodes", {}):
+            tables.append(node_table(manifest["nodes"][uid]))
+        elif uid in manifest.get("sources", {}):
+            source = manifest["sources"][uid]
+            tables.append(f"{source['schema']}.{source.get('identifier') or source['name']}")
+    return tables
+
+
+def dbt_reads(report: Report, data: dict[str, Any]) -> None:
+    """Which version of each input could a model execution have read?
+
+    The rule tested: the input's newest snapshot committed before the model's
+    execute window opened. It is unambiguous only if no snapshot of the input
+    is committed while the model executes.
+    """
+    snaps = data["snapshots"]
+    pairs, with_version, empty, changed = 0, 0, [], []
+    for prefix, run in sorted(data["dbt"].items()):
+        manifest = run["manifest"] or {}
+        for result in run["run_results"]["results"]:
+            node = manifest.get("nodes", {}).get(result["unique_id"])
+            execute = [t for t in result.get("timing", []) if t.get("name") == "execute"]
+            if not result["unique_id"].startswith("model.") or not node or not execute:
+                continue
+            start, end = iso_ms(execute[0]["started_at"]), iso_ms(execute[0]["completed_at"])
+            for table in input_tables(manifest, node):
+                pairs += 1
+                history = snaps.get(table, {}).get("snapshots", [])
+                if any(s["timestamp_ms"] < start for s in history):
+                    with_version += 1
+                else:
+                    empty.append(f"{prefix}:{result['unique_id']} <- {table}")
+                changed += [f"{prefix}:{result['unique_id']} <- {table}" for s in history if start <= s["timestamp_ms"] <= end]
+    report.fact(
+        "dbt_inputs",
+        {"pairs": pairs, "with_version_before_execute": with_version, "no_snapshot_yet": empty},
+        f"dbt model inputs: {pairs} (model execution, input table) pairs; {with_version} with a snapshot committed "
+        f"before the execute window; without any snapshot yet: {empty}",
+    )
+    report.check(not changed, "dbt: no input table got a new snapshot while a model that reads it executed", changed[:10])
+
+
 def dbt_models(report: Report, data: dict[str, Any]) -> None:
     run_windows = {}
     for phase in data["phases"]:
@@ -251,9 +326,11 @@ def main(argv: list[str]) -> int:
     data = load(args.work)
     report = Report()
     summary_keys(report, data["snapshots"])
+    table_identity(report, data)
     run_ids_in_metadata(report, data)
     bronze(report, data)
     dbt_models(report, data)
+    dbt_reads(report, data)
     args.out.write_text(json.dumps({"checks": report.checks, "facts": report.facts}, indent=2, sort_keys=True) + "\n")
     return 0
 
