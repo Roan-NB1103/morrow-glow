@@ -585,15 +585,19 @@ fi
 volume() { dc exec -T dagster-code sh -c "cd /var/lib/mg-dbt-runs && $1"; }
 real_dirs=$(volume 'ls -1' | sort)
 real_count=$(printf '%s\n' "$real_dirs" | grep -c .)
-# Export: only the two files the extractor reads, byte for byte.
+# Export: exactly the two files the extractor reads, of every run directory
+# that has them, byte for byte, and nothing else (no other file, no empty
+# directory for a run directory that has neither).
 volume 'find . -mindepth 2 -maxdepth 2 -type f \( -name manifest.json -o -name run_results.json \) | sort | xargs sha256sum' \
   >"$work/volume-files.sha256" 2>&1
+sed 's/^[0-9a-f]*  //' "$work/volume-files.sha256" >"$work/volume-files.list"
+without=$(printf '%s\n' "$real_dirs" | while read -r d; do grep -q "^\./$d/" "$work/volume-files.list" || echo "$d"; done)
+echo "# run directories with neither manifest.json nor run_results.json: ${without:-none}"
 if "$dir/scripts/dagster.sh" export-runs "$work/exported" >"$work/export.log" 2>&1 &&
-  [ "$(find "$work/exported" -type f | wc -l)" -eq "$(wc -l <"$work/volume-files.sha256")" ] &&
-  [ -z "$(find "$work/exported" -mindepth 1 ! -type d ! -name manifest.json ! -name run_results.json)" ] &&
-  [ "$(find "$work/exported" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq "$real_count" ] &&
+  (cd "$work/exported" && find . -mindepth 1 \( -type f -o -type d -empty -o ! -type d \) | sort) >"$work/exported.list" &&
+  diff "$work/volume-files.list" "$work/exported.list" >>"$work/export.log" 2>&1 &&
   (cd "$work/exported" && sha256sum -c --quiet "$work/volume-files.sha256") >>"$work/export.log" 2>&1; then
-  ok "scripts/dagster.sh export-runs copies manifest.json and run_results.json of all $real_count run directories, byte for byte, and nothing else"
+  ok "scripts/dagster.sh export-runs copies the $(wc -l <"$work/volume-files.list") manifest.json and run_results.json files of the $real_count run directories, byte for byte, and nothing else"
 else
   not_ok "scripts/dagster.sh export-runs copies manifest.json and run_results.json of every run directory and nothing else"
   show "$work/export.log"
@@ -645,7 +649,7 @@ fi
 # prune-runs: 51 run directories now (50 and the launched run); --dry-run
 # removes nothing, then the oldest remaining fake goes.
 run_dirs() {
-  volume "find . -mindepth 1 -maxdepth 1 -type d -regex './[A-Za-z0-9_]*-[0-9a-f]\{7\}-[0-9a-f]\{7\}' | wc -l"
+  volume "find . -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex './[A-Za-z0-9_]+-[0-9a-f]{7}-[0-9a-f]{7}' | wc -l"
 }
 if "$dir/scripts/dagster.sh" prune-runs --dry-run >"$work/prune-dry.json" 2>&1 &&
   prune_check "$work/prune-dry.json" 50 old_run- 1 true 2>"$work/prune-check.err" &&
@@ -656,7 +660,7 @@ if "$dir/scripts/dagster.sh" prune-runs --dry-run >"$work/prune-dry.json" 2>&1 &
   ok "scripts/dagster.sh prune-runs: --dry-run removes nothing, then the oldest run directory over 50 is removed"
 else
   not_ok "scripts/dagster.sh prune-runs keeps the newest 50 run directories ($(run_dirs) left)"
-  show "$work/prune-dry.json" "$work/prune.json" "$work/prune-check.err"
+  show "$work/prune-dry.json" "$work/prune.json" "$work/prune-check.err" 2>/dev/null
 fi
 
 if [ "$failures" -eq 0 ]; then echo "# all checks passed"; else echo "# $failures check(s) failed"; exit 1; fi
