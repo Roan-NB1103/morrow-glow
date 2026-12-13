@@ -13,9 +13,7 @@
 
 mod artifacts;
 
-use artifacts::{
-    DltSchema, REPORT, REPORT_FORMAT, REPORT_VERSION, Report, SCHEMA_ENGINE_VERSION,
-};
+use artifacts::{DltSchema, REPORT, REPORT_FORMAT, REPORT_VERSION, Report, SCHEMA_ENGINE_VERSION};
 use morrow_glow_connector_sdk::{
     ArtifactDir, ArtifactSource, Attributes, ErrorCode, ExtractError, MAX_ARTIFACT_BYTES,
     Provenance, Records, Relation, RelationKind, Resource, TableLocator, Target, Timestamp,
@@ -76,7 +74,10 @@ fn check_load_id(value: &str) -> Result<(), ExtractError> {
     if ok {
         Ok(())
     } else {
-        Err(invalid(REPORT, format!("load_id {value:?} is not a dlt load ID")))
+        Err(invalid(
+            REPORT,
+            format!("load_id {value:?} is not a dlt load ID"),
+        ))
     }
 }
 
@@ -100,7 +101,11 @@ fn check_time(field: &str, value: &str) -> Result<(), ExtractError> {
 }
 
 fn check_sha256(field: &str, value: &str) -> Result<(), ExtractError> {
-    if value.len() == 64 && value.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+    if value.len() == 64
+        && value
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
         Ok(())
     } else {
         Err(invalid(
@@ -191,13 +196,15 @@ impl ArtifactSource for DltRun {
                 ),
             ));
         }
-        if schema.name != report.schema.name || schema.version_hash != report.schema.version_hash
-        {
+        if schema.name != report.schema.name || schema.version_hash != report.schema.version_hash {
             return Err(inconsistent(
                 schema_name,
                 format!(
                     "schema {:?} version {:?}, but {REPORT} names {:?} version {:?}",
-                    schema.name, schema.version_hash, report.schema.name, report.schema.version_hash
+                    schema.name,
+                    schema.version_hash,
+                    report.schema.name,
+                    report.schema.version_hash
                 ),
             ));
         }
@@ -309,7 +316,10 @@ impl ArtifactSource for DltRun {
         a.insert("started_at".into(), json!(report.started_at));
         a.insert("finished_at".into(), json!(report.finished_at));
         a.insert("dlt_version".into(), json!(report.dlt_version));
-        a.insert("schema_version_hash".into(), json!(report.schema.version_hash));
+        a.insert(
+            "schema_version_hash".into(),
+            json!(report.schema.version_hash),
+        );
         a.insert(
             "batch".into(),
             json!({"date": report.batch.date, "manifest_sha256": report.batch.manifest_sha256}),
