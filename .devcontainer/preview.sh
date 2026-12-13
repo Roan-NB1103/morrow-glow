@@ -84,6 +84,20 @@ launch_first_run() {
   demo/dagster/scripts/dagster.sh launch >"$state/first-run.tmp" && mv "$state/first-run.tmp" "$state/first-run"
 }
 
+# reset.sh reads compose.yaml only, so it cannot remove the dagster-data volume
+# of demo/dagster/compose.dagster.yaml and reports it as left over. Take the
+# whole stack down with that file first (its required paths only need values
+# for `down`), then let reset.sh remove the rest and check that nothing is left.
+delete_stack() {
+  if [ -f demo/dagster/compose.dagster.yaml ]; then
+    MG_DAGSTER_DIR=$repo/demo/dagster MG_DAGSTER_SITE=$repo/data/local/dagster-site \
+      MG_DBT_DIR=$repo/demo/dbt MG_DBT_RUNTIME=$repo/data/local/dbt-runtime \
+      compose -f "$repo/demo/dagster/compose.dagster.yaml" --profile dagster \
+      down --volumes --remove-orphans || return 1
+  fi
+  deployments/compose/scripts/reset.sh --yes
+}
+
 ui_address() {
   if [ -n "${CODESPACE_NAME:-}" ] && [ -n "${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-}" ]; then
     echo "https://$CODESPACE_NAME-$port.$GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN (private: sign in to GitHub)"
@@ -143,7 +157,7 @@ switch() {
     echo "  (Command Palette: \"Codespaces: Rebuild Container\", or create a new codespace on $branch)" >&2
     exit 3
   fi
-  step "delete the stack and its data" deployments/compose/scripts/reset.sh --yes
+  step "delete the stack and its data" delete_stack
   rm -rf data/local/landing "$state/first-run"
   step "check out $branch" git checkout --quiet -B "$branch" "origin/$branch"
   setup
