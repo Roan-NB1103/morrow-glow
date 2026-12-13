@@ -5,8 +5,14 @@ Used by tests/integration.sh; standard library only. Prints TAP-style lines
 
     check_assets.py graph URL OUT              dump the asset graph as JSON
     check_assets.py compare MANIFEST GRAPH     graph equals what dbt's manifest declares
-    check_assets.py wait URL RUN_ID [SECONDS]  wait until the run ends; print its status
+    check_assets.py wait URL RUN_ID [SECONDS [STATUS ...]]
+                                               wait until the run ends (or reaches a STATUS); print its status
     check_assets.py run URL RUN_ID             the run materialized every model and passed every test
+    check_assets.py queue URL RUN_A RUN_B      two runs launched at once ran one after the other
+    check_assets.py failed URL RUN_ID          the run failed as the injected fault makes it: Silver only
+    check_assets.py retry URL RUN_ID SECONDS   the daemon retried the failed run once, and only what it missed
+    check_assets.py exhausted URL RUN_ID RETRIES SECONDS QUIET
+                                               a run whose fault stays is retried RETRIES times, then no more
     check_assets.py mutations URL              the read-only webserver refuses mutations in each request form
 """
 
@@ -37,6 +43,17 @@ RUN_QUERY = """query($id: ID!) {
     }
   }
 }"""
+
+RUN_FIELDS = """runId status creationTime startTime endTime tags { key value }
+  assetSelection { path } assetMaterializations { assetKey { path } }"""
+
+DETAIL_QUERY = "query($id: ID!) { runOrError(runId: $id) { __typename ... on Run { " + RUN_FIELDS + " } } }"
+
+TAGGED_QUERY = (
+    "query($filter: RunsFilter) { runsOrError(filter: $filter) { __typename ... on Runs { results { " + RUN_FIELDS + " } } } }"
+)
+
+TERMINAL = ("SUCCESS", "FAILURE", "CANCELED")
 
 LATEST_QUERY = """{
   assetNodes {
@@ -173,14 +190,14 @@ def run_status(url, run_id):
     return post(url, RUN_QUERY, {"id": run_id})["runOrError"]
 
 
-def wait(url, run_id, seconds):
+def wait(url, run_id, seconds, statuses=TERMINAL):
     deadline = time.monotonic() + seconds
     while True:
         status = run_status(url, run_id)
-        if status.get("status") in ("SUCCESS", "FAILURE", "CANCELED") or time.monotonic() > deadline:
+        if status.get("status") in statuses or time.monotonic() > deadline:
             print(json.dumps(status))
             return
-        time.sleep(2)
+        time.sleep(1)
 
 
 def run(url, run_id):
@@ -205,6 +222,149 @@ def run(url, run_id):
     report(
         len(passed) == len(executions),
         f"all {len(executions)} asset checks (dbt tests) ran in this run and passed ({len(passed)})",
+    )
+
+
+def summary(run):
+    """The fields of a run that the checks below use."""
+    return {
+        "id": run["runId"],
+        "status": run["status"],
+        "created": run["creationTime"],
+        "start": run["startTime"] or 0,
+        "end": run["endTime"] or 0,
+        "tags": {tag["key"]: tag["value"] for tag in run["tags"]},
+        "selection": sorted(key(asset["path"]) for asset in run["assetSelection"] or []),
+        "materialized": sorted({key(m["assetKey"]["path"]) for m in run["assetMaterializations"]}),
+    }
+
+
+def detail(url, run_id):
+    return summary(post(url, DETAIL_QUERY, {"id": run_id})["runOrError"])
+
+
+def tagged(url, tag, value):
+    """Runs with the tag, oldest first."""
+    result = post(url, TAGGED_QUERY, {"filter": {"tags": [{"key": tag, "value": value}]}})["runsOrError"]
+    return sorted((summary(run) for run in result["results"]), key=lambda run: run["created"])
+
+
+def models(url):
+    return sorted(key(node["assetKey"]["path"]) for node in post(url, GRAPH_QUERY)["assetNodes"] if node["isMaterializable"])
+
+
+def queue(url, first, second):
+    """Two runs launched at once: the run queue (max_concurrent_runs 1) ran them one after the other."""
+    runs = [detail(url, first), detail(url, second)]
+    report(all(run["status"] == "SUCCESS" for run in runs), "both runs launched at once succeeded")
+    earlier, later = sorted(runs, key=lambda run: run["start"])
+    report(
+        later["created"] < earlier["end"] <= later["start"],
+        f"the queue ran them one after the other: the second was submitted {earlier['end'] - later['created']:.0f} s "
+        f"before the first ended and started {later['start'] - earlier['end']:.1f} s after it ended",
+    )
+
+
+def failed(url, run_id):
+    """The run that met the injected fault (Polaris refuses the writer's Gold commits)."""
+    run = detail(url, run_id)
+    names = models(url)
+    silver = [name for name in names if name.startswith("silver/")]
+    gold = [name for name in names if name.startswith("gold/")]
+    reason = run["tags"].get("dagster/failure_reason")
+    report(
+        run["status"] == "FAILURE" and reason == "STEP_FAILURE",
+        f"run {run_id} failed on a step ({run['status']}, dagster/failure_reason {reason})",
+    )
+    report(
+        run["materialized"] == silver and not set(run["materialized"]) & set(gold),
+        f"it materialized the {len(silver)} Silver models and none of the {len(gold)} Gold models",
+    )
+    report(
+        run["tags"].get("dagster/will_retry") == "true" and run["tags"].get("dagster/retry_strategy") == "FROM_ASSET_FAILURE",
+        "it is marked for a retry (dagster/will_retry true) of the assets it did not materialize (FROM_ASSET_FAILURE)",
+    )
+
+
+def retry(url, parent_id, seconds):
+    """The daemon retried the failed run once, with only the assets the failed run did not materialize."""
+    deadline = time.monotonic() + seconds
+    started = time.monotonic()
+    while True:
+        children = tagged(url, "dagster/parent_run_id", parent_id)
+        if (children and children[0]["status"] in TERMINAL) or time.monotonic() > deadline:
+            break
+        time.sleep(1)
+    report(
+        len(children) == 1,
+        f"the daemon launched {len(children)} retry of the failed run, ended {time.monotonic() - started:.0f} s later",
+    )
+    if not children:
+        return
+    child = children[0]
+    parent = detail(url, parent_id)
+    missed = sorted(set(models(url)) - set(parent["materialized"]))
+    tags = child["tags"]
+    report(
+        tags.get("dagster/parent_run_id") == parent_id
+        and tags.get("dagster/root_run_id") == parent_id
+        and tags.get("dagster/retry_number") == "1",
+        "the retry names the failed run as parent and root, retry number 1",
+    )
+    report(
+        child["selection"] == missed,
+        f"the retry selects exactly the {len(missed)} models that the failed run did not materialize",
+    )
+    report(
+        child["status"] == "SUCCESS" and child["materialized"] == missed,
+        f"retry {child['id']} succeeded and materialized those {len(missed)} models and no other",
+    )
+    # Each model's latest materialization and each check's latest execution:
+    # from the failed run for what it materialized, from the retry for the rest.
+    nodes = post(url, LATEST_QUERY)["assetNodes"]
+    wrong = []
+    for node in nodes:
+        if not node["isMaterializable"]:
+            continue
+        name = key(node["assetKey"]["path"])
+        expected = parent_id if name in parent["materialized"] else child["id"]
+        if [m["runId"] for m in node["assetMaterializations"]] != [expected]:
+            wrong.append(name)
+        for check in node["assetChecksOrError"].get("checks", []):
+            execution = check["executionForLatestMaterialization"] or {}
+            if (execution.get("runId"), execution.get("status")) != (expected, "SUCCEEDED"):
+                wrong.append(f"{name}:{check['name']}")
+    report(
+        not wrong,
+        "every model's latest materialization and every check's latest result are from the failed run (Silver) "
+        "or the retry (Gold), and every check passed",
+    )
+    for item in wrong[:10]:
+        print(f"#   not as expected: {item}")
+
+
+def exhausted(url, root_id, retries, seconds, quiet):
+    """A fault that stays: the run and each retry fail; after RETRIES retries the daemon stops."""
+    deadline = time.monotonic() + seconds
+    while True:
+        chain = [detail(url, root_id)] + tagged(url, "dagster/root_run_id", root_id)
+        if (len(chain) > retries and all(run["status"] in TERMINAL for run in chain)) or time.monotonic() > deadline:
+            break
+        time.sleep(1)
+    time.sleep(quiet)
+    chain = [detail(url, root_id)] + tagged(url, "dagster/root_run_id", root_id)
+    report(
+        all(run["status"] == "FAILURE" for run in chain),
+        f"with the fault in place, the run and its retries all failed ({len(chain)} runs)",
+    )
+    linked = all(
+        run["tags"].get("dagster/parent_run_id") == previous["id"] and run["tags"].get("dagster/retry_number") == str(number)
+        for number, (previous, run) in enumerate(zip(chain, chain[1:], strict=False), start=1)
+    )
+    report(
+        len(chain) == retries + 1 and linked and chain[-1]["tags"].get("dagster/will_retry") == "false",
+        f"the daemon retried {len(chain) - 1} times (max_retries {retries}), each retry the child of the one before; "
+        f"the last is marked dagster/will_retry false and no further retry came within {quiet:.0f} s",
     )
 
 
@@ -239,9 +399,17 @@ def main(argv):
     elif command == "compare":
         compare(*args)
     elif command == "wait":
-        wait(args[0], args[1], float(args[2]) if len(args) > 2 else 600)
+        wait(args[0], args[1], float(args[2]) if len(args) > 2 else 600, tuple(args[3:]) or TERMINAL)
     elif command == "run":
         run(*args)
+    elif command == "queue":
+        queue(*args)
+    elif command == "failed":
+        failed(*args)
+    elif command == "retry":
+        retry(args[0], args[1], float(args[2]))
+    elif command == "exhausted":
+        exhausted(args[0], args[1], int(args[2]), float(args[3]), float(args[4]))
     elif command == "mutations":
         mutations(*args)
     else:
