@@ -383,7 +383,7 @@ else
 fi
 assets killed "$url" "$killed_run" 300 40 >"$work/killed.out" 2>&1
 tap "$work/killed.out"
-assets retry "$url" "$killed_run" 300 covers >"$work/resumed.out" 2>&1
+assets retry "$url" "$killed_run" 300 >"$work/resumed.out" 2>&1
 tap "$work/resumed.out"
 for layer in silver gold; do
   if dump "$layer" "$work/resumed-$layer.dump"; then

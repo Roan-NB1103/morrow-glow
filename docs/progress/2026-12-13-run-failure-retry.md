@@ -32,10 +32,11 @@ RESULT_PLACEHOLDER
 
 1. **The secret search of #48 did not read the Dagster containers' logs.** `docker compose logs` without `--profile dagster` leaves out services of that profile, so `stack.log` held only the Playground's logs. Fixed: the test collects the logs with every profile and checks, as a control, that the log holds each Dagster container's lines.
 2. **Retries come at once** (upstream source: the daemon launches the retry as soon as it sees the failure; there is no delay setting). A fault that lasts longer than a few seconds uses up both retries.
-3. **A failed dbt test is retried too** (upstream source): dagster-dbt makes each dbt test of severity `error` a blocking check, and `FROM_ASSET_FAILURE` re-runs a model whose blocking check failed or did not run. With unchanged data the test fails again. Not tested.
+3. **A failed dbt test is retried too** (upstream source): dagster-dbt makes each dbt test of severity `error` a blocking check, and `FROM_ASSET_FAILURE` re-runs a model whose blocking check failed. With unchanged data the test fails again. Not tested.
 4. **The default run launcher cannot check whether a run's process is alive** (`supports_check_run_worker_health` is false). Without run monitoring a run whose process died stays `STARTED`, and with a queue of one it would block every later run. Run monitoring's runtime limit is the only way to end it.
 5. **While a fault stays,** each Gold model shows its last successful materialization and its checks show "execution failed" from the last retry (seen through the GraphQL API while the test was written).
-6. **The daemon ignores failures from before its very first start** (its log on first start: "No cursor for event type DagsterEventType.RUN_FAILURE, ignoring older events"). Not tested further.
+6. **A check that did not run is retried on its own.** `FROM_ASSET_FAILURE` re-runs a model only if it was not materialized or a blocking check of it failed; a check that did not run is re-run alone, against the model as it was written (upstream source, `get_keys_to_reexecute`; measured: the killed run had written 4 models and recorded none of the 116 checks, and its retry built 10 models and ran all 116 checks). The docstring of that function says a model is also re-run when a blocking check of it "was planned but not executed"; its code does not do that. The first version of this test expected the docstring's behavior and failed; it now expects what the code does.
+7. **The daemon ignores failures from before its very first start** (its log on first start: "No cursor for event type DagsterEventType.RUN_FAILURE, ignoring older events"). Not tested further.
 
 ## Evidence
 

@@ -10,9 +10,8 @@ Used by tests/integration.sh; standard library only. Prints TAP-style lines
     check_assets.py run URL RUN_ID             the run materialized every model and passed every test
     check_assets.py queue URL RUN_A RUN_B      two runs launched at once ran one after the other
     check_assets.py failed URL RUN_ID          the run failed as the injected fault makes it: Silver only
-    check_assets.py retry URL RUN_ID SECONDS [exact|covers]
-                                               the daemon retried the failed run once: exactly the models it
-                                               did not materialize, or (covers) at least those
+    check_assets.py retry URL RUN_ID SECONDS   the daemon retried the failed run once: exactly the models it
+                                               did not materialize and the checks that did not run
     check_assets.py progress URL RUN_ID SECONDS COUNT
                                                wait until the run has materialized COUNT models (or ended)
     check_assets.py killed URL RUN_ID SECONDS LIMIT
@@ -51,7 +50,7 @@ RUN_QUERY = """query($id: ID!) {
 }"""
 
 RUN_FIELDS = """runId status creationTime startTime endTime tags { key value }
-  assetSelection { path } assetMaterializations { assetKey { path } }"""
+  assetSelection { path } assetCheckSelection { assetKey { path } name } assetMaterializations { assetKey { path } }"""
 
 DETAIL_QUERY = "query($id: ID!) { runOrError(runId: $id) { __typename ... on Run { " + RUN_FIELDS + " } } }"
 
@@ -63,6 +62,13 @@ TERMINAL = ("SUCCESS", "FAILURE", "CANCELED")
 
 LOGS_QUERY = """query($id: ID!) {
   logsForRun(runId: $id) { __typename ... on EventConnection { events { __typename ... on MessageEvent { message } } } }
+}"""
+
+# The checks a run planned and the checks it ran (asset check evaluations), as "model:check".
+CHECK_EVENTS_QUERY = """query($id: ID!) {
+  logsForRun(runId: $id) { __typename ... on EventConnection { events { __typename
+    ... on AssetCheckEvaluationPlannedEvent { assetKey { path } checkName }
+    ... on AssetCheckEvaluationEvent { evaluation { assetKey { path } checkName } } } } }
 }"""
 
 LATEST_QUERY = """{
@@ -246,6 +252,7 @@ def summary(run):
         "tags": {tag["key"]: tag["value"] for tag in run["tags"]},
         "selection": sorted(key(asset["path"]) for asset in run["assetSelection"] or []),
         "materialized": sorted({key(m["assetKey"]["path"]) for m in run["assetMaterializations"]}),
+        "checks": sorted(f"{key(c['assetKey']['path'])}:{c['name']}" for c in run["assetCheckSelection"] or []),
     }
 
 
@@ -296,11 +303,13 @@ def failed(url, run_id):
     )
 
 
-def retry(url, parent_id, seconds, mode="exact"):
-    """The daemon retried the failed run once, with the assets that the failed run did not materialize.
+def retry(url, parent_id, seconds):
+    """The daemon retried the failed run once, with what the failed run did not finish.
 
-    mode "exact": only those. mode "covers": at least those; Dagster also retries a model that the
-    failed run materialized if one of its blocking checks (dbt tests of severity error) did not run.
+    With the FROM_ASSET_FAILURE strategy, Dagster 1.13.33 re-runs a model that the failed run did not
+    materialize or whose blocking check failed, and every check that did not run, on its own if its
+    model was materialized (upstream source: get_keys_to_reexecute). No check fails in these tests,
+    so the retry selects exactly the models that the failed run did not materialize.
     """
     deadline = time.monotonic() + seconds
     started = time.monotonic()
@@ -325,25 +334,41 @@ def retry(url, parent_id, seconds, mode="exact"):
         and tags.get("dagster/retry_number") == "1",
         "the retry names the failed run as parent and root, retry number 1",
     )
-    extra = sorted(set(child["selection"]) - set(missed))
-    if mode == "exact":
-        report(
-            child["selection"] == missed,
-            f"the retry selects exactly the {len(missed)} models that the failed run did not materialize",
-        )
-    else:
-        report(
-            set(missed) <= set(child["selection"]) <= set(models(url)),
-            f"the retry selects the {len(missed)} models that the failed run did not materialize, "
-            f"and {len(extra)} that it did but whose checks had not all run",
-        )
+    report(
+        child["selection"] == missed,
+        f"the retry selects exactly the {len(missed)} models that the failed run did not materialize",
+    )
+    # The checks: those of the models the retry re-runs, and those that the failed run planned but did
+    # not run, also for models it did materialize. Dagster runs the latter on their own, without
+    # re-running their model (seen when the run's process is killed between a model and its tests).
+    nodes = post(url, LATEST_QUERY)["assetNodes"]
+    checks_of = {
+        key(node["assetKey"]["path"]): [check["name"] for check in node["assetChecksOrError"].get("checks", [])]
+        for node in nodes
+        if node["isMaterializable"]
+    }
+    events = post(url, CHECK_EVENTS_QUERY, {"id": parent_id})["logsForRun"].get("events", [])
+    planned = {
+        f"{key(e['assetKey']['path'])}:{e['checkName']}" for e in events if e["__typename"] == "AssetCheckEvaluationPlannedEvent"
+    }
+    evaluated = {
+        f"{key(e['evaluation']['assetKey']['path'])}:{e['evaluation']['checkName']}"
+        for e in events
+        if e["__typename"] == "AssetCheckEvaluationEvent"
+    }
+    of_models = {f"{name}:{check}" for name in child["selection"] for check in checks_of.get(name, [])}
+    left = (planned - evaluated) - of_models
+    report(
+        set(child["checks"]) == of_models | left,
+        f"the retry runs the {len(of_models)} checks of those models and the {len(left)} checks of other models "
+        "that the failed run planned but did not run, and no other",
+    )
     report(
         child["status"] == "SUCCESS" and child["materialized"] == child["selection"],
         f"retry {child['id']} succeeded and materialized the {len(child['selection'])} models it selected and no other",
     )
-    # Each model's latest materialization and each check's latest execution:
-    # from the failed run for what it materialized, from the retry for the rest.
-    nodes = post(url, LATEST_QUERY)["assetNodes"]
+    # Each model's latest materialization comes from the run that materialized it last, and each
+    # check's latest execution from the run that ran it last; every check passed.
     wrong = []
     for node in nodes:
         if not node["isMaterializable"]:
@@ -353,13 +378,14 @@ def retry(url, parent_id, seconds, mode="exact"):
         if [m["runId"] for m in node["assetMaterializations"]] != [expected]:
             wrong.append(name)
         for check in node["assetChecksOrError"].get("checks", []):
+            ran = child["id"] if f"{name}:{check['name']}" in child["checks"] else parent_id
             execution = check["executionForLatestMaterialization"] or {}
-            if (execution.get("runId"), execution.get("status")) != (expected, "SUCCEEDED"):
+            if (execution.get("runId"), execution.get("status")) != (ran, "SUCCEEDED"):
                 wrong.append(f"{name}:{check['name']}")
     report(
         not wrong,
-        "every model's latest materialization and every check's latest result are from the retry for what it "
-        "materialized and from the failed run for the rest, and every check passed",
+        "every model's latest materialization is from the run that materialized it last, every check's latest "
+        "result from the run that ran it last, and every check passed",
     )
     for item in wrong[:10]:
         print(f"#   not as expected: {item}")
@@ -467,7 +493,7 @@ def main(argv):
     elif command == "failed":
         failed(*args)
     elif command == "retry":
-        retry(args[0], args[1], float(args[2]), *args[3:])
+        retry(args[0], args[1], float(args[2]))
     elif command == "progress":
         progress(args[0], args[1], float(args[2]), int(args[3]))
     elif command == "killed":
