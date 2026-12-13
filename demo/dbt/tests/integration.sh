@@ -85,6 +85,7 @@ docker run --rm --network none --user 10020:10020 -e HOME=/tmp -e PYTHONPATH=/op
   -e PYTHONDONTWRITEBYTECODE=1 -e DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false -e DO_NOT_TRACK=1 \
   -v "$MG_DBT_RUNTIME/site:/opt/morrow-glow/site:ro" -v "$dir:/opt/morrow-glow/dbt:ro" --entrypoint sh "$image" -c \
   'mkdir /tmp/p && cd /opt/morrow-glow/dbt && cp -R dbt_project.yml catalogs.yml macros models data-tests /tmp/p/ &&
+   for extra in packages.yml vendor; do if [ -e "$extra" ]; then cp -R "$extra" /tmp/p/; fi; done &&
    sed "s/@MG_[A-Z_]*@/unused/" profiles.yml.in >/tmp/p/profiles.yml && cd /tmp/p && export DBT_PROFILES_DIR=/tmp/p &&
    exec python3 -s -c "import sys; sys.argv[0] = \"dbt\"; from dbt.cli.main import cli; cli()" parse' \
   >"$work/parse.out" 2>&1
@@ -93,6 +94,38 @@ if grep -q "Finished 'parse' successfully" "$work/parse.out" && ! grep -q 'warni
 else
   not_ok "dbt parse succeeds offline, without warnings"
   show "$work/parse.out"
+fi
+
+# 2b. Packages: the project lists no package that dbt would fetch, only vendored
+#     local ones (tests/check_packages.py). And a vendored package installs and
+#     compiles with no network through entry.sh: a copy of the project with the
+#     synthetic package tests/fixtures/mg_vendor_probe and a model that calls its
+#     macro, run with dummy secrets.
+python3 "$dir/tests/check_packages.py" check >"$work/packages.check"
+cat "$work/packages.check"
+failures=$((failures + $(grep -c '^not ok' "$work/packages.check")))
+vp="$work/vendor-probe"
+mkdir -p "$vp/vendor" "$vp/models/probe" "$vp/scripts" "$work/dummy-secrets"
+cp -R "$dir/dbt_project.yml" "$dir/catalogs.yml" "$dir/profiles.yml.in" "$dir/macros" "$dir/models" "$dir/data-tests" "$vp/"
+cp "$dir/scripts/entry.sh" "$vp/scripts/"
+cp -R "$dir/tests/fixtures/mg_vendor_probe" "$vp/vendor/"
+printf 'packages:\n  - local: vendor/mg_vendor_probe\n' >"$vp/packages.yml"
+echo 'select {{ mg_vendor_probe.mg_vendor_probe_answer() }} as answer' >"$vp/models/probe/vendor_probe.sql"
+for name in polaris_reader_secret rustfs_access_key rustfs_secret_key; do echo dummy >"$work/dummy-secrets/$name"; done
+chmod -R a+rX "$vp" "$work/dummy-secrets"
+docker run --rm --network none --user 10020:10020 --cap-drop ALL --security-opt no-new-privileges:true \
+  --tmpfs /tmp:size=512m,uid=10020,gid=10020,mode=0700 -e HOME=/tmp -e PYTHONPATH=/opt/morrow-glow/site \
+  -e PYTHONDONTWRITEBYTECODE=1 -e DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false -e DO_NOT_TRACK=1 \
+  -e MG_POLARIS_PRINCIPAL=mg_reader -v "$vp:/opt/morrow-glow/dbt:ro" -v "$dir/runtime/adbc:/etc/adbc/drivers:ro" \
+  -v "$MG_DBT_RUNTIME/site:/opt/morrow-glow/site:ro" -v "$MG_DBT_RUNTIME/duckdb:/opt/morrow-glow/duckdb:ro" \
+  -v "$MG_DBT_RUNTIME/extensions:/tmp/.duckdb/extensions:ro" -v "$work/dummy-secrets:/run/secrets:ro" \
+  --entrypoint /opt/morrow-glow/dbt/scripts/entry.sh "$image" compile --select vendor_probe >"$work/vendor-probe.out" 2>&1
+if python3 "$dir/tests/check_packages.py" check --project "$vp" >"$work/vendor-probe.check" &&
+  grep -q 'Installed mg_vendor_probe' "$work/vendor-probe.out" && grep -q 'select 42 as answer' "$work/vendor-probe.out"; then
+  ok "a vendored local package installs and compiles with no network, through entry.sh (tests/fixtures/mg_vendor_probe)"
+else
+  not_ok "a vendored local package installs and compiles with no network, through entry.sh"
+  show "$work/vendor-probe.check" "$work/vendor-probe.out"
 fi
 
 # 3. Landing batches of the small configuration: days 1 to 5 first.

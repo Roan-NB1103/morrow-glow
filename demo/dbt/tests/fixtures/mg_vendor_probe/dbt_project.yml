@@ -1,0 +1,6 @@
+# A tiny dbt package written for tests/integration.sh (README.md, "Packages"):
+# vendored into a copy of the project as vendor/mg_vendor_probe, it shows that a
+# local package installs and compiles with no network. Not used by the models.
+name: mg_vendor_probe
+version: "0.0.1"
+macro-paths: ["macros"]

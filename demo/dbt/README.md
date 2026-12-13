@@ -1,6 +1,6 @@
 # dbt project: Silver and Gold
 
-The demo's dbt project (ADR-0012 layout: `demo/dbt/`). It builds **Silver** from the Bronze tables of the dlt ingestion ([`../ingestion/`](../ingestion/)): typed, deduplicated, one row per key in its latest version, plus the history of customer versions. From Silver it builds **Gold**: dimensions (date, store, product, customer as SCD Type 2) and facts (order lines, payment events) with a documented grain and local dates in each store's time zone. dbt unit tests pin the SCD2 and time-zone edge cases with hand-written rows (see "Edge cases"). `scripts/docs.sh` generates dbt's static docs site. The metric golden query (`golden/`) computes the proposed revenue metrics from Gold with plain SQL, and its recorded result is the reference that the metric layer must reproduce (see "Metric golden query"). Vendored dbt packages and publishing the docs in the branch preview are later week-6 deliverables: **planned, not built**.
+The demo's dbt project (ADR-0012 layout: `demo/dbt/`). It builds **Silver** from the Bronze tables of the dlt ingestion ([`../ingestion/`](../ingestion/)): typed, deduplicated, one row per key in its latest version, plus the history of customer versions. From Silver it builds **Gold**: dimensions (date, store, product, customer as SCD Type 2) and facts (order lines, payment events) with a documented grain and local dates in each store's time zone. dbt unit tests pin the SCD2 and time-zone edge cases with hand-written rows (see "Edge cases"). `scripts/docs.sh` generates dbt's static docs site. The metric golden query (`golden/`) computes the proposed revenue metrics from Gold with plain SQL, and its recorded result is the reference that the metric layer must reproduce (see "Metric golden query"). The project uses no dbt package; a check makes sure that any package added later is vendored and nothing is fetched at run time (see "Packages"). Publishing the docs in the branch preview is a later week-6 deliverable: **planned, not built**.
 
 - dbt-oss 2.0.15 (dbt v2, Apache-2.0) with DuckDB 2.0.1 writes Iceberg tables through the Playground's Polaris catalog ([ADR-0013](../../docs/adr/0013-dbt-v2-with-duckdb-driver.md), proposed; measured in [`spikes/w6-dbt-version/`](../../spikes/w6-dbt-version/)).
 - Every row is synthetic (D005).
@@ -40,10 +40,11 @@ demo/dbt/scripts/dbt.sh --reader show --output json --limit 1000 --inline "$(pyt
 | `models/gold/_gold_unit_tests.yml` | dbt unit tests: the SCD2 and time-zone edge cases with hand-written rows (see "Edge cases") |
 | `golden/` | The metric golden query `revenue_metrics.sql` and its recorded results `demo.json` (demo data) and `small.json` (test data) (see "Metric golden query") |
 | `data-tests/` | SQL tests of the SCD2 dimension (one current version, contiguous windows) |
+| `packages.yml`, `vendor/` | Not present: the project uses no dbt package. Vendored packages would go here (see "Packages") |
 | `runtime/` | `requirements.txt` (dbt-oss with hashes), DuckDB library and extension checksums, ADBC driver manifest |
 | `compose.dbt.yaml` | The dbt client services `dbt` (mg_writer) and `dbt-reader` (mg_reader) |
 | `scripts/` | `install-runtime.sh`, `dbt.sh`, `docs.sh`, and the container entry point `entry.sh` |
-| `tests/` | `integration.sh` (end to end), `check_silver.py`, `check_gold.py` and `check_metrics.py` (its comparisons with the landing files and the golden results) |
+| `tests/` | `integration.sh` (end to end), `check_silver.py`, `check_gold.py` and `check_metrics.py` (its comparisons with the landing files and the golden results), `check_packages.py` (only vendored packages), `fixtures/mg_vendor_probe/` (a synthetic package for the vendoring test) |
 
 ## Silver
 
@@ -169,9 +170,37 @@ View it on loopback only, for example `python3 -m http.server --bind 127.0.0.1 -
 
 Not verified here: that the page renders. This environment cannot reach jsDelivr, so the page cannot load DuckDB-WASM; rendering is checked when the docs are published in the preview (planned).
 
+## Packages
+
+The project uses **no dbt package** (no `packages.yml`). This section says why a package may only be vendored, and how.
+
+**What dbt-oss 2.0.15 does with packages** (measured 2026-12-12 with no network, `docker run --network none`):
+
+- It installs the packages listed in `packages.yml` **by itself before other commands**, not only on `dbt deps`: measured with `parse`, `compile` and `build` ("Auto installing dependencies while running `dbt build`"). It reads `dependencies.yml` the same way.
+- A package from dbt's package hub is therefore fetched at run time: offline, `parse` fails trying `https://hub.getdbt.com/api/v1/index.json`. Git and tarball packages name a URL to download from (not measured here).
+- A local package (`- local: <path>`) installs offline into the project's `dbt_packages/`, and its macros compile.
+- Without packages, `dbt deps` does nothing and needs no network.
+
+In the Playground the dbt container has no route out, so a fetch would fail rather than download; run elsewhere, it would download code at every run. So:
+
+**Rule** (checked by `tests/check_packages.py`, in pre-commit and in the end-to-end test):
+
+- `packages.yml` may list only vendored local packages, `- local: vendor/<name>`; no hub, git, tarball or private packages, no versions to resolve;
+- no `dependencies.yml`, no `packages:` in `dbt_project.yml`;
+- each vendored package has its `dbt_project.yml` and a license file, and each directory in `vendor/` is listed.
+
+**Vendoring a package** (not done yet; adding a dependency is reviewed by the founder, AGENTS.md "Operating contract" 2):
+
+1. Check the package's license, version, supported adapters and security notices, and record it in the [dependency inventory](../../docs/dependencies/inventory.toml) (source URL, release tag and commit, license).
+2. Copy that release's files, with its license, unchanged into `vendor/<name>/`. The repository's history then records exactly what is used.
+3. Add `- local: vendor/<name>` to `packages.yml`.
+4. Run `pre-commit run --all-files` and `tests/integration.sh`.
+
+`scripts/entry.sh` copies `packages.yml` and `vendor/` into the container's copy of the project when they exist; dbt then installs the vendored packages there before each command, without network (it also writes a `package-lock.yml` there, not in the repository). The end-to-end test checks this path with the synthetic package `tests/fixtures/mg_vendor_probe` in a copy of the project.
+
 ## Security
 
-- **Nothing downloaded at run time:** dbt-oss and its packages, DuckDB's library (dbt's driver, through the ADBC manifest in `runtime/adbc/`) and the extensions are installed on the host by `scripts/install-runtime.sh` and checked against the hashes in `runtime/`; the container mounts them read-only.
+- **Nothing downloaded at run time:** dbt-oss and its packages, DuckDB's library (dbt's driver, through the ADBC manifest in `runtime/adbc/`) and the extensions are installed on the host by `scripts/install-runtime.sh` and checked against the hashes in `runtime/`; the container mounts them read-only. dbt packages may only be vendored (see "Packages").
 - **No route out:** the container runs on the stack's internal network only. Without the driver manifest dbt would download a driver from the dbt Labs CDN; with it, it does not (measured in the spike).
 - **Telemetry off:** `DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false` and `DO_NOT_TRACK=1` (only the first works in 2.0.15, [telemetry inventory](../../docs/security/telemetry-inventory.md) F6). The test checks the writer's DNS lookups.
 - **Secrets from files:** `scripts/entry.sh` writes the profile from the Compose secret files into a directory only the container user can read; no secret passes through an environment variable or an argument list (ADR-0006). The test checks outputs, dbt's files and the stack's logs for secret values.
@@ -184,7 +213,7 @@ Not verified here: that the page renders. This environment cannot reach jsDelivr
 sudo demo/dbt/tests/integration.sh     # root only for the packet capture
 ```
 
-`integration.sh` starts a throwaway Playground project, loads the small generator configuration's batches into Bronze with the ingestion, and builds Silver and Gold in three steps:
+Before the stack starts, `integration.sh` parses the project with no network, checks that it lists no package that dbt would fetch, and installs the synthetic vendored package `tests/fixtures/mg_vendor_probe` with no network through `scripts/entry.sh` in a copy of the project. Then it starts a throwaway Playground project, loads the small generator configuration's batches into Bronze with the ingestion, and builds Silver and Gold in three steps:
 
 1. Days 1 to 5 are loaded. The first build runs the three unit tests and creates the eight Silver and six Gold tables (`returns` empty). The test checks that all three unit tests passed.
 2. Day 7 is loaded before day 6, and dbt runs. (Only `run`: until day 6 is loaded, some rows of day 7 refer to customers that Bronze does not hold yet, which the `relationships` tests would report; their order lines have no customer version in Gold until then.)
@@ -192,7 +221,7 @@ sudo demo/dbt/tests/integration.sh     # root only for the packet capture
 
 After each step it reads Silver as `mg_reader` and compares it with what the landing files say Silver must hold: for each key, the latest row among the loaded batches, all columns and provenance equal (`tests/check_silver.py`, which reads the files directly, independently of the models). It compares Gold the same way (`tests/check_gold.py`): every customer version and its window, the dimensions, and every fact with its local date (computed with Python's `zoneinfo`), customer version, status and returns. When every batch up to the latest is loaded, it also compares with the generator's ground truth: row counts per table, latest order statuses, late arrivals, payment and refund totals and the net amount in Gold, the price-change fixture (lines carry the price at order time) and the SCD2 fixture (two versions with the change time as boundary; the fixture order placed before the change resolves to the old segment, the one after it to the new one). It also checks that some order lines fall on another local date than their UTC date, so the time zone case is exercised. It also checks the column types, that `mg_reader` cannot write, that the writer looks up only `polaris` and `rustfs` and connects nowhere else (with root), and that no secret value appears anywhere.
 
-Last run: 2026-12-13, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root, after `main` with the SCD2 unit tests (#43) was brought into this branch: 139 checks, all passed, including the three unit tests and the metric golden query. This run installed the dbt runtime itself, which is one check more than a run that reuses an installed runtime (`MG_DBT_RUNTIME`). Before: 137 checks with the golden query and a reused runtime ([progress file](../../docs/progress/2026-12-12-metric-golden-query.md)); 133 with the unit tests ([progress file](../../docs/progress/2026-12-12-scd2-fixture.md)); 132 with the docs site ([docs progress file](../../docs/progress/2026-12-12-dbt-docs.md)); 129 before the docs checks ([Gold progress file](../../docs/progress/2026-12-12-dbt-gold.md)). Silver alone: 72 checks on 2026-12-12 ([progress file](../../docs/progress/2026-12-12-dbt-silver.md)).
+Last run: 2026-12-13, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root, after `main` with the metric golden query (#44) was brought into this branch: 140 checks, all passed, including the package checks, the three unit tests and the metric golden query, with an installed runtime reused (`MG_DBT_RUNTIME`). Before: 136 checks with the package checks and the unit tests, a run that installed the runtime itself (one check more than with a reused runtime); 137 with the golden query and a reused runtime ([progress file](../../docs/progress/2026-12-12-metric-golden-query.md)); 134 with the package checks and a reused runtime ([progress file](../../docs/progress/2026-12-12-dbt-packages-vendored.md)); 133 with the unit tests ([progress file](../../docs/progress/2026-12-12-scd2-fixture.md)); 132 with the docs site ([docs progress file](../../docs/progress/2026-12-12-dbt-docs.md)); 129 before the docs checks ([Gold progress file](../../docs/progress/2026-12-12-dbt-gold.md)). Silver alone: 72 checks on 2026-12-12 ([progress file](../../docs/progress/2026-12-12-dbt-silver.md)).
 
 ## Known limitations
 

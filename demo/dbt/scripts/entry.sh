@@ -52,6 +52,12 @@ with os.fdopen(fd, "w", encoding="utf-8") as handle:
 PY
 # Only the dbt project itself: not the runtime, scripts or tests.
 cp -R "$project/dbt_project.yml" "$project/catalogs.yml" "$project/macros" "$project/models" "$project/data-tests" /tmp/project/
+# Vendored dbt packages, if any (README.md, "Packages"): packages.yml lists only
+# local packages under vendor/ (tests/check_packages.py), which dbt installs
+# into the copy without network before each command.
+for extra in packages.yml vendor; do
+  if [ -e "$project/$extra" ]; then cp -R "$project/$extra" /tmp/project/; fi
+done
 cd /tmp/project
 export DBT_PROFILES_DIR=/tmp/profile
 exec python3 -s -c 'import sys; sys.argv[0] = "dbt"; from dbt.cli.main import cli; cli()' "$@"
