@@ -36,3 +36,12 @@ Evidence: `git log origin/main` shows the merges of #50, #51, #52 and #56; `Carg
 - Review this PR; tick or reject the listed decisions.
 
 Later the same day the founder approved `serde`, `serde_json` and the `cargo-deny` gate for the ADR-0014 extractors (agent session); `docs/status.md` and the ADR-0014 status line record it. `ureq` and the rest of ADR-0008 stay open.
+
+## Revision 2026-12-13: new PRs of the resumed M2
+
+After the founder's decisions, the agent opened #57–#60. This revision adds them to `docs/status.md`:
+
+- M2's state: the ADR-0014 extractors (#57, #58 stacked on #57) and dbt's run directories on a volume (#59) in review; the first part of basic execution lineage/provenance (#60: spike and ADR-0015, Proposed); the backup and restore commands still in progress.
+- "Waiting on the founder": the four PRs in the review line; a new item with the decisions inside the open PRs (ADR-0015's two decisions, #59's deviation from ADR-0014, #58's two notes); on the ADR-0008 line, ADR-0015's proposed change to the collector.
+
+Evidence: open PRs read through the GitHub REST API on 2026-12-13 (#49, #53–#55, #57–#60, all drafts, no comment or review by the owner); the "Waiting on the founder" sections of the progress files of #57–#60; the founder's comment on #50 ("Approval to plan B.", author `Roan-NB1103`).
