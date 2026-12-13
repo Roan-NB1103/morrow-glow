@@ -21,9 +21,12 @@ deployments/compose/scripts/compose.sh up -d --wait && deployments/compose/scrip
 demo/ingestion/scripts/ingest.sh sync          # Bronze (see ../ingestion/README.md)
 demo/dagster/scripts/dagster.sh up             # the code location, the daemon and the read-only webserver
 demo/dagster/scripts/dagster.sh launch         # queue a run of every asset (dbt build as mg_writer); prints the run ID
+demo/dagster/scripts/dagster.sh export-runs out/dbt-runs   # copy each kept dbt run's manifest.json and run_results.json
 ```
 
-Then open <http://127.0.0.1:3000> on the same machine (`MG_DAGSTER_PORT` changes the port). `scripts/dagster.sh stop` stops the three containers; the run history stays in the `dagster-data` volume. `deployments/compose/scripts/compose.sh -f demo/dagster/compose.dagster.yaml --profile dagster down -v` also removes it.
+Then open <http://127.0.0.1:3000> on the same machine (`MG_DAGSTER_PORT` changes the port). `scripts/dagster.sh stop` stops the three containers; the run history stays in the `dagster-data` volume and dbt's run directories in the `dbt-runs` volume. `deployments/compose/scripts/compose.sh -f demo/dagster/compose.dagster.yaml --profile dagster down -v` also removes both.
+
+**dbt's run directories.** Each dbt invocation of a run writes its manifest, run results, log and compiled SQL to its own directory in the `dbt-runs` volume (ADR-0014, decision 6). `scripts/dagster.sh launch` first keeps the newest 50 of them and removes the others; `scripts/dagster.sh prune-runs [--keep N] [--dry-run]` does the same on demand and prints what it kept, removed and left alone. The metadata extractor reads a run's `manifest.json` and `run_results.json` ([ADR-0014](../../docs/adr/0014-dbt-and-dlt-metadata-extractors.md)); `scripts/dagster.sh export-runs DIR` copies these two files of every run directory into `DIR` (new or empty), one subdirectory per run, and nothing else. Export before more than 50 newer runs have pushed a run out.
 
 ## Files
 
@@ -34,15 +37,17 @@ Then open <http://127.0.0.1:3000> on the same machine (`MG_DAGSTER_PORT` changes
 | `src/mg_dagster/defs/dbt/defs.yaml` | The dbt project as assets (`DbtProjectComponent`): project and profile directories, dbt executable, `cli_args: [build]` |
 | `instance/dagster.yaml` | Instance configuration: telemetry off, SQLite storage and run logs on the `dagster-data` volume, run queue (one run at a time), run retries (up to two), run monitoring (runtime limit) |
 | `workspace.yaml` | The webserver loads the definitions from the code location's gRPC server |
-| `compose.dagster.yaml` | Services `dagster-data-init`, `dagster-code`, `dagster-daemon` and `dagster-webserver` (profile `dagster`) |
+| `compose.dagster.yaml` | Services `dagster-data-init`, `dagster-code`, `dagster-daemon` and `dagster-webserver` (profile `dagster`); volumes `dagster-data` and `dbt-runs` |
 | `scripts/entry.sh` | Entry point of the code location: profile from the secret files, copies, manifest, gRPC server |
-| `scripts/dagster.sh` | `up`, `launch`, `stop` |
+| `scripts/dagster.sh` | `up`, `launch`, `stop`, `export-runs`, `prune-runs` |
+| `scripts/dbt_runs.py` | Run in the code location by `dagster.sh`: keeps the newest dbt run directories in the `dbt-runs` volume, or archives their `manifest.json` and `run_results.json` (standard library only) |
 | `scripts/dbt` | dbt for dagster-dbt (the packages are installed without console scripts) |
 | `scripts/install-packages.sh`, `scripts/lock.sh` | Install from and re-compile `requirements.txt` |
 | `requirements.in`, `requirements.txt` | Dagster packages and dbt-oss, pinned with hashes for linux x86_64 and aarch64 |
 | `tests/integration.sh` | End-to-end test (see "Tests") |
 | `tests/check_assets.py` | Compares the webserver's asset graph with dbt's manifest; checks runs, the queue, failures, retries and refused mutations |
 | `tests/ui_hosts.mjs` | Opens the UI in headless Chromium and lists the origins it requests |
+| `tests/test_dbt_runs.py` | Unit tests of `scripts/dbt_runs.py` (also a pre-commit hook) |
 
 ## How it runs
 
@@ -54,12 +59,14 @@ host 127.0.0.1:3000 ──> dagster-webserver ──gRPC──> dagster-code ─
                         dagster-daemon ─────gRPC──────────┘
                         (run queue, run retries; no secret, no dbt project, no port)
             all three ──── dagster-data volume (SQLite, run logs)
+         dagster-code ──── dbt-runs volume (dbt's run directories)
 ```
 
-- **`dagster-code`**, the code location. `scripts/entry.sh` writes `profiles.yml` from the Compose secret files into `/tmp/profile`, copies this project and the dbt project into `/tmp/dagster`, and generates dbt's manifest with `dg utils refresh-defs-state` (dagster-dbt runs `dbt parse`; no network needed, checked by the test). It then serves the definitions over gRPC on the internal network. A launched run executes in a new process of this container (Dagster's default run launcher), which runs `dbt build` and reports each model as a materialization and each test as an asset check.
+- **`dagster-code`**, the code location. `scripts/entry.sh` writes `profiles.yml` from the Compose secret files into `/tmp/profile`, copies this project and the dbt project into `/tmp/dagster`, and generates dbt's manifest with `dg utils refresh-defs-state` (dagster-dbt runs `dbt parse`; no network needed, checked by the test). It then serves the definitions over gRPC on the internal network. A launched run executes in a new process of this container (Dagster's default run launcher), which runs `dbt build` and reports each model as a materialization and each test as an asset check. dagster-dbt gives each dbt invocation its own target directory, `<op>-<run ID, 7 characters>-<random, 7 characters>`, under `DBT_TARGET_PATH`, which points at the `dbt-runs` volume.
 - **`dagster-webserver`**, the UI and its GraphQL API. It loads the definitions from `dagster-code` and never imports them itself. It has no secret, no dbt project and no definitions (checked).
 - **`dagster-daemon`**, Dagster's background process. It takes queued runs off the queue and starts them through `dagster-code`, marks runs that exceed their runtime limit as failed, and launches the retries of failed runs. Like the webserver it reaches the definitions only over gRPC; it has no secret, no dbt project and no definitions, is on the internal network only and publishes no port (checked).
 - **`dagster-data`**, the instance's storage, shared by the three. `dagster-data-init` gives it to uid 10021 before they start.
+- **`dbt-runs`**, dbt's run directories, mounted in the code location only. `dagster-data-init` gives it to uid 10021 with mode 0700 too (checked).
 - **Launching runs:** `scripts/dagster.sh launch` runs `dagster job launch` in `dagster-code`, which puts the run in the queue. The daemon starts it through the same gRPC server and run launcher that a webserver with mutations would use; the webserver shows it like any other run.
 
 ## Runs, failures and retries
@@ -78,11 +85,12 @@ Configured in `instance/dagster.yaml`; every statement below is checked by the t
 
 - **The webserver has no authentication** (upstream). Anyone who can reach its port can use its API. It is published on `127.0.0.1` only (checked), as `GRAND_DESIGN.md` requires for Dagster.
 - **Read-only webserver.** The demo needs no mutation through the UI, and a service without authentication should accept as little as possible, so the webserver runs with `--read-only`: it refuses every mutation (launching runs, wiping assets, reloading or shutting down the code location), in each of the four request forms its GraphQL endpoint parses (JSON, `application/graphql`, GET, and other POSTs with the query in the URL; checked). Runs are launched with `scripts/dagster.sh launch`. Read-only does not restrict reading: whoever can reach the port can read what the UI shows (asset names, run logs, check results, compute logs). The demo's data is synthetic; a deployment that is not loopback-only needs authentication in front of the webserver (planned with the control plane's gateway, W10).
-- **Secrets only in the code location**, from files (ADR-0006): `scripts/entry.sh` writes the profile into a directory only the container user can read; no secret passes through an environment variable or an argument list. The profile is outside the dbt project, so the copy of the project that dagster-dbt keeps as its state has no `profiles.yml` (checked). The test searches every output, the stack's logs, the code location's files (dbt's `target/` and logs, dagster-dbt's state) and the instance's files (run storage, event logs, compute logs) for every secret value.
+- **Secrets only in the code location**, from files (ADR-0006): `scripts/entry.sh` writes the profile into a directory only the container user can read; no secret passes through an environment variable or an argument list. The profile is outside the dbt project, so the copy of the project that dagster-dbt keeps as its state has no `profiles.yml` (checked). The test searches every output, the stack's logs, the code location's files (dbt's `target/` and logs, dagster-dbt's state), the instance's files (run storage, event logs, compute logs) and dbt's run directories (the `dbt-runs` volume) for every secret value.
 - **No route out:** `dagster-code` runs on the stack's internal network only. `dagster-webserver` is also on the `published` network, which can reach the outside (as RustFS, Playground known limitation); the test checks that it looks up no name but `dagster-code` and opens no connection.
 - **Telemetry off:** `telemetry: enabled: false` in `instance/dagster.yaml`; `DAGSTER_DG_UPDATE_CHECK_ENABLED=false` (the dg CLI otherwise asks PyPI for newer versions); dbt's two opt-outs. Measured: at Dagster's defaults the UI makes the **user's browser** load `https://dagster.io/oss-telemetry.js`; with the switch it requests nothing but `127.0.0.1` (checked in a browser by the test; [telemetry inventory](../../docs/security/telemetry-inventory.md) F5).
 - **Least privilege:** the three containers run as uid 10021 with every capability dropped and `no-new-privileges`. `dagster-data-init` is the only root process, with `CAP_CHOWN` only and no network.
 - **The daemon holds no secret** and reaches nothing but the code location: it is on the internal network only, publishes no port, and looks up no name but `dagster-code` (checked from its last start in the test). It can start runs, which execute in the code location with the writer's secret; whoever controls the daemon or the shared storage can therefore make dbt build the project as it is.
+- **dbt's run directories** are writable by the code location's user, and only the code location mounts them; the webserver and the daemon do not (checked). What runs there, dbt and the dbt project's code, could put anything in them. `scripts/dbt_runs.py` therefore counts and removes only directories with a run directory's name directly in the volume, follows no symbolic link, and archives only regular files named `manifest.json` or `run_results.json`, without blocking on a FIFO (unit tests). `export-runs` extracts that archive on the host with mode 0644 and without the container's owner. The exported files hold no secret (checked as part of the volume) but name every table, column and test of the dbt project.
 - **Shared storage:** the three containers write the same SQLite files, so a compromised webserver could alter the run history that the code location records, or queue runs for the daemon to start. It cannot read the secrets, which never reach the volume (checked).
 - **orjson advisories.** dagster-dbt imports orjson, whose latest release, 3.13.0, has four published advisories without a fix (PYSEC-2026-4403 to -4406; the Bronze ingestion leaves orjson out for the same reason). dagster-dbt 0.29.33 calls only `orjson.loads`, on dbt's manifest, run results and log lines, in the code location. Two advisories are in `orjson.dumps` and one needs a released `memoryview`; dagster-dbt uses neither. The fourth (a key-hash collision that assigns a value to the wrong key) needs control over the keys of dbt's output, that is over the dbt project, whose editors can already run code there (ADR-0012). orjson is installed as dagster-dbt requires; whether to accept that is a decision for the founder.
 - **Definitions are code.** Loading the definitions runs Python and `dbt parse` renders Jinja (ADR-0012, TM-C10).
@@ -94,13 +102,15 @@ Configured in `instance/dagster.yaml`; every statement below is checked by the t
 sudo demo/dagster/tests/integration.sh     # root only for the packet capture
 ```
 
+`tests/test_dbt_runs.py` runs without Docker (`python3 -m unittest discover -s demo/dagster/tests`; also a pre-commit hook): which run directories `scripts/dbt_runs.py` keeps (newest by modification time, by name at the same time), that it leaves every other entry alone, follows no link (neither a linked run directory nor a link inside one it removes), validates `--keep`, refuses a missing directory, a file or a link as the volume, and archives only regular `manifest.json` and `run_results.json` files, skipping links and FIFOs.
+
 `integration.sh` installs the packages, the dbt runtime and the ingestion's packages from their recorded hashes, then:
 
 1. runs `dg check defs` with no network at all: the Component YAML validates, `dbt parse` succeeds, every definition loads, and dagster-dbt's copy of the dbt project has no `profiles.yml`;
 2. starts a throwaway Playground project, then `scripts/dagster.sh up`, and loads every batch of the small generator configuration into Bronze;
-3. checks that the webserver is published on loopback only and holds no secret, dbt project or definitions, and that the daemon holds none of them either, is on the internal network only and publishes no port;
+3. checks that the webserver is published on loopback only and holds no secret, dbt project, definitions or dbt run directories, that the daemon holds none of them either, is on the internal network only and publishes no port, and that the code location's `dbt-runs` volume belongs to its user with mode 0700;
 4. compares the asset graph that the webserver serves with what dbt's manifest declares, derived independently by `tests/check_assets.py`: the same 21 assets (14 models, 7 Bronze sources), the same 22 dependency edges, models materializable and sources external, and each of the 116 tests as an asset check on the model it tests (relationship tests also name the model they refer to);
-5. launches a run with `scripts/dagster.sh launch` and checks that it succeeded, that the latest materialization of every model is from it, and that all 116 checks ran in it and passed;
+5. launches a run with `scripts/dagster.sh launch` and checks that it succeeded, that the latest materialization of every model is from it, and that all 116 checks ran in it and passed; that dbt's directory of the run is in the `dbt-runs` volume with `manifest.json` and `run_results.json`, that nothing of it is in the code location's `/tmp` and `/tmp` grew by less than 1 MB, and that `scripts/dagster.sh prune-runs --dry-run` counts that directory and nothing else;
 6. reads Silver and Gold as `mg_reader` and compares them with the landing files and the generator's ground truth, with the dbt project's own checkers (`../dbt/tests/check_silver.py`, `../dbt/tests/check_gold.py`);
 7. launches two runs at once with nothing new in Bronze: both succeed, the second was submitted before the first ended and started only after it ended, and no Silver or Gold row changed;
 8. injects the fault (see "Runs, failures and retries") with the daemon stopped: a launched run waits in the queue; the daemon is started until the run has started, then stopped; the run fails after the 8 Silver models, with none of the 6 Gold models, and no row changed. After the repair the daemon is started again: it launches one retry, which names the failed run as parent and root, selects and materializes exactly the 6 Gold models, and passes their checks; Gold equals the ground truth;
@@ -109,8 +119,9 @@ sudo demo/dagster/tests/integration.sh     # root only for the packet capture
 11. checks that the read-only webserver refuses a mutation in each request form its GraphQL endpoint parses (POST with JSON, POST with `application/graphql`, GET, form POST);
 12. with node and Playwright, opens the asset graph in headless Chromium: it renders, and the page requests nothing from another origin;
 13. with root, captures the packets of the code location and the webserver from after their start-up, of the daemon from its last start and of the code location again after its restart: the code location looks up only `polaris`, `rustfs` and itself, the webserver and the daemon only `dagster-code`, and none opens a connection out of the stack network;
-14. searches outputs, the logs of every container of the stack, and files for every secret value (and checks, as controls, that the log holds the three Dagster containers' logs and that the code location's own profile does contain the writer's secret);
-15. stops and starts Dagster's containers with `scripts/dagster.sh` and checks that the first, the failed and the last run, the latest materializations and the checks are still shown.
+14. searches outputs, the logs of every container of the stack, and files (dbt's run directories included) for every secret value (and checks, as controls, that the log holds the three Dagster containers' logs and that the code location's own profile does contain the writer's secret);
+15. stops and starts Dagster's containers with `scripts/dagster.sh` and checks that the first, the failed and the last run, the latest materializations and the checks are still shown, and that the first run's dbt directory is still in the volume;
+16. exports dbt's run directories with `scripts/dagster.sh export-runs`: every `manifest.json` and `run_results.json` of the volume, byte for byte, one directory per run, and no other file; a second export into the same, no longer empty directory is refused. Then it adds 55 older run directories, a file, another directory and a symbolic link with a run directory's name, and launches a run: `launch` first removes exactly the oldest run directories over 50, all of them added ones, the run succeeds, and every real run directory and every other entry (and the link's target) is still there. `prune-runs --dry-run` then reports the one directory over 50 and removes nothing; `prune-runs` removes it.
 
 Last run: see the [progress file](../../docs/progress/2026-12-13-run-failure-retry.md).
 
