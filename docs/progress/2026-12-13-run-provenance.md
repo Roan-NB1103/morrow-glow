@@ -34,7 +34,7 @@ For this first part, the spike and the proposal:
 
 ## Waiting on the founder
 
-- **ADR-0015 decision 1:** exact Bronze links from `ingest.py`, inferred Silver and Gold links from dbt's timings, and the collector recording the whole snapshot history (a change to ADR-0008).
+- ~~ADR-0015 decision 1~~ approved by the founder on 2026-12-14 in the agent session, as proposed: exact Bronze links from `ingest.py`, inferred Silver and Gold links from dbt's timings, and the collector recording the whole snapshot history (a change to ADR-0008). The founder asked to hold the implementation until a separate design request (CDC, change data capture) is assessed.
 - **ADR-0015 decision 2:** the OpenLineage export later (recommended) or within W7.
 - The implementation of the linker follows the decision. It also needs ADR-0014 (PRs #57 and #58) and ADR-0008's collector.
 

@@ -1,6 +1,6 @@
 # ADR-0015: Run provenance: job runs and Iceberg table versions
 
-- Status: Proposed (2026-12-13); a founder decision is needed
+- Status: Proposed (2026-12-13). Decision 1 approved by the founder on 2026-12-14 in the agent session, as proposed; decision 2 open
 - Date: 2026-12-13
 - Deciders: founder
 - Related:
@@ -96,7 +96,7 @@ The spike ran the demo twice on 2026-12-13 (synthetic data; days 1–5, then the
 
 Decisions for the founder:
 
-- **Decision 1 (technical):** accept points 1–7. In particular:
+- **Decision 1 (technical), approved 2026-12-14 (agent session):** accept points 1–7. In particular:
   - exact Bronze links recorded by `ingest.py`;
   - inferred Silver and Gold links from dbt's timings, shown with their confidence, instead of changing the writers;
   - the change to ADR-0008 (point 6).
