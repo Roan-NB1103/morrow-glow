@@ -87,6 +87,16 @@ repos:
         pass_filenames: false
         files: ^tools/claude-hooks/
 
+      - id: cargo-deny
+        name: Rust dependencies (cargo-deny licenses, bans, sources; offline)
+        # `script` runs the repository file as is (pre-commit 4.x also calls
+        # it `unsupported_script`). The first run builds cargo-deny once
+        # with `cargo install --locked`; see the script.
+        language: script
+        entry: tools/cargo-deny.sh
+        pass_filenames: false
+        files: ((^|/)Cargo\.(toml|lock)|^deny\.toml|^tools/cargo-deny\.sh)$
+
       - id: backup-archive-tests
         name: Playground backup archive format (unit tests)
         language: python

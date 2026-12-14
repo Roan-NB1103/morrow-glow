@@ -582,3 +582,51 @@ license_source = "Docker official image python:3.13-slim (Debian 13); Python is 
 watch = { method = "manual", url = "https://hub.docker.com/_/python" }
 redistribution = "not-distributed"
 notes = "Runs the W3 writer spike client (ADR-0006), the W4 DuckDB sandbox spike clients, the W5 Bronze ingestion and its check, the W6 dbt spike clients and the demo's dbt client (demo/dbt/); packages and extensions are mounted read-only, nothing is built on top of the image."
+
+[[component]]
+name = "serde"
+concern = "Registry and state"
+tier = "Core"
+kind = "rust-crate"
+status = "pinned"
+version = "1.0.230"
+pin = "serde = { version = \"=1.0.230\", features = [\"derive\"] }"
+pinned_in = ["Cargo.toml"]
+license = "MIT OR Apache-2.0"
+license_checked = 2026-12-13
+license_source = "crates.io version metadata (serde 1.0.230)"
+watch = { method = "crates", crate = "serde" }
+redistribution = "statically-linked"
+notes = "First third-party crate of the workspace, approved by the founder on 2026-12-13 for the ADR-0014 extractors (crates/connector-sdk, connectors/dbt, apps/cli). Exact version in Cargo.toml, every crate locked in Cargo.lock and allowlisted by name in deny.toml (cargo-deny). Brings serde_core 1.0.230 (linked) and the build-time proc-macro crates serde_derive 1.0.230, proc-macro2 1.0.107, quote 1.0.47, syn 3.0.10 and unicode-ident 1.0.27; all MIT OR Apache-2.0, except unicode-ident, which adds Unicode-3.0 for its tables and is not linked into the binaries."
+
+[[component]]
+name = "serde_json"
+concern = "Registry and state"
+tier = "Core"
+kind = "rust-crate"
+status = "pinned"
+version = "1.0.157"
+pin = "serde_json = \"=1.0.157\""
+pinned_in = ["Cargo.toml"]
+license = "MIT OR Apache-2.0"
+license_checked = 2026-12-13
+license_source = "crates.io version metadata (serde_json 1.0.157)"
+watch = { method = "crates", crate = "serde_json" }
+redistribution = "statically-linked"
+notes = "Reads dbt's manifest.json and run_results.json (strict JSON; repeated keys refused by the extractor) and writes the JSON Lines records (ADR-0014). Approved with serde on 2026-12-13. Brings itoa 1.0.19 (MIT OR Apache-2.0), memchr 2.8.4 (Unlicense OR MIT; accepted under MIT) and zmij 1.0.23 (MIT), all allowlisted in deny.toml."
+
+[[component]]
+name = "cargo-deny"
+concern = "Tooling"
+tier = "Tooling"
+kind = "rust-crate"
+status = "pinned"
+version = "0.22.3"
+pin = "version=0.22.3"
+pinned_in = ["tools/cargo-deny.sh"]
+license = "MIT OR Apache-2.0"
+license_checked = 2026-12-13
+license_source = "crates.io version metadata (cargo-deny 0.22.3, published 2026-12-03 by embark-studios)"
+watch = { method = "crates", crate = "cargo-deny" }
+redistribution = "not-distributed"
+notes = "Checks the workspace's crates against deny.toml: license allowlist, crate allowlist (bans), crates.io as the only source, yanked crates and RustSec advisories. tools/cargo-deny.sh builds it with `cargo install --locked` (its own published lockfile) from crates.io; pre-commit runs the offline checks, and the pending Rust workflow adds advisories. Its lockfile pins serde 1.0.229, which is yanked; that affects only the build of the tool, not this workspace."

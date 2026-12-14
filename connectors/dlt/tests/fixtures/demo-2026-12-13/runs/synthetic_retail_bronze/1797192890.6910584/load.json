@@ -1,0 +1,63 @@
+{
+  "batch": {
+    "date": "2026-03-28",
+    "manifest_sha256": "f14ef6d2e1fd5c039451cd356d1dc4718f6bf4d041810ea35badbe7bbb94f9ac"
+  },
+  "destination": {
+    "catalog": "playground",
+    "dataset": "bronze",
+    "table_format": "iceberg",
+    "type": "filesystem"
+  },
+  "dlt_version": "1.33.0",
+  "finished_at": "2026-12-13T20:14:52.996524Z",
+  "format": "morrow-glow/dlt-load-report",
+  "format_version": 1,
+  "load_id": "1797192890.6910584",
+  "pipeline": "synthetic_retail_bronze",
+  "schema": {
+    "file": "synthetic_retail.schema.json",
+    "name": "synthetic_retail",
+    "version_hash": "f0YpnRLdL+bi2zgLCP3CDiFOXVGwRXE3XT+4PcI3rhA="
+  },
+  "started_at": "2026-12-13T20:14:50.980211Z",
+  "status": "loaded",
+  "tables": [
+    {
+      "name": "raw_stores",
+      "rows": 3,
+      "source_file": "stores/2026-03-28.jsonl",
+      "source_sha256": "653c99e6c4013d0ddcacbf740ac7b103b4f013925e85d5a6235bc8d435ae3664"
+    },
+    {
+      "name": "raw_products",
+      "rows": 8,
+      "source_file": "products/2026-03-28.jsonl",
+      "source_sha256": "e97a72b29ed3d5c825532ec3129a7f52d05ca36e8b773f05dfd9d28e8259ea3f"
+    },
+    {
+      "name": "raw_customers",
+      "rows": 15,
+      "source_file": "customers/2026-03-28.jsonl",
+      "source_sha256": "9d719156b358162478da9f101e4fb5e4947b91d7090378a1c72023b001804bf4"
+    },
+    {
+      "name": "raw_orders",
+      "rows": 12,
+      "source_file": "orders/2026-03-28.jsonl",
+      "source_sha256": "e21ca4b18931e4643bad9e4c64f3758fd8f8d4bf6f126d1bec3e2c262d7646ad"
+    },
+    {
+      "name": "raw_order_items",
+      "rows": 27,
+      "source_file": "order_items/2026-03-28.jsonl",
+      "source_sha256": "40867daab80e5b477280e6180e0c0d4364e2c3b1dc096622221eaea3327dec7a"
+    },
+    {
+      "name": "raw_payments",
+      "rows": 12,
+      "source_file": "payments/2026-03-28.jsonl",
+      "source_sha256": "150cf7704a4bccc73493bf27d9d5a118a71f5bf5ff2c08025b50a2aaf6d31bdd"
+    }
+  ]
+}

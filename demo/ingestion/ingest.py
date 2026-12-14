@@ -37,6 +37,13 @@ command exits 1. Run one load at a time (README.md, "Incremental load").
 --landing defaults to $MG_LANDING_DIR. Secrets are named in bronze.toml (`*_ref`) and read from files in
 MG_SECRETS_DIR (default /run/secrets), never from the configuration.
 
+Run reports (ADR-0014): with --runs-dir (default: $MG_DLT_RUNS_DIR; none if
+unset), each dlt load that succeeds leaves <runs dir>/<pipeline>/<load id>/ with
+load.json (this script's report: tables, rows, source files, times) and dlt's
+schema as JSON (<schema>.schema.json), for the metadata extractor
+(connectors/dlt). The directory appears complete or not at all. A load that
+fails or is killed leaves no report.
+
 Exit codes: 0 ok, 1 a problem (invalid configuration, a batch that fails its
 checks), 2 could not run (for example the catalog is unreachable).
 The checks and the configuration need only the standard library; `load`,
@@ -67,6 +74,10 @@ LANDING_FORMAT = "synthetic-retail-v1"
 SOURCE_TABLES = ("stores", "products", "customers", "orders", "order_items", "payments", "returns")
 PROVENANCE_COLUMNS = ("_mg_batch_date", "_mg_source_file", "_mg_source_line", "_mg_source_sha256")
 MANIFEST_DIR = "_manifests"
+RUN_REPORT_FILE = "load.json"
+RUN_REPORT_FORMAT = "morrow-glow/dlt-load-report"
+RUN_REPORT_VERSION = 1
+LOAD_ID = r"^[0-9]{1,12}\.[0-9]{1,9}$"
 
 
 class IngestError(Exception):
@@ -386,8 +397,17 @@ def dlt_report() -> dict[str, Any]:
     }
 
 
-def run_dlt(config: dict[str, dict[str, Any]], props: dict[str, str], date: str, files: Sequence[BatchFile]) -> list[str]:
+def run_dlt(
+    config: dict[str, dict[str, Any]],
+    props: dict[str, str],
+    batch: Batch,
+    files: Sequence[BatchFile],
+    runs_dir: Path | None = None,
+) -> list[str]:
     """Append the given files of one batch to their Bronze tables. Returns dlt's load IDs.
+
+    With runs_dir, the load's run report and dlt's schema are written there once
+    the load has succeeded (write_run).
 
     dlt commits each table's rows of one run as one Iceberg append, so a table
     holds either all of the batch's rows for it or none (README.md, "Incremental load").
@@ -421,7 +441,7 @@ def run_dlt(config: dict[str, dict[str, Any]], props: dict[str, str], date: str,
     def source() -> Any:
         for batch_file in files:
             yield dlt.resource(
-                rows_of(batch_file, date),
+                rows_of(batch_file, batch.date),
                 name=f"{bronze['table_prefix']}{batch_file.table}",
                 write_disposition="append",
                 table_format="iceberg",
@@ -441,7 +461,138 @@ def run_dlt(config: dict[str, dict[str, Any]], props: dict[str, str], date: str,
         )
         info = pipeline.run(src, loader_file_format="parquet")
         info.raise_on_failed_jobs()
-        return [str(load_id) for load_id in info.loads_ids]
+        load_ids = [str(load_id) for load_id in info.loads_ids]
+        if runs_dir is not None:
+            # A new working directory holds exactly one load package.
+            if len(load_ids) != 1 or len(info.load_packages) != 1:
+                raise IngestError(f"batch {batch.date}: loaded, but {len(load_ids)} load packages; no run report written")
+            schema = pipeline.default_schema
+            report = run_report(
+                config,
+                batch,
+                files,
+                load_id=load_ids[0],
+                status=str(info.load_packages[0].state),
+                started_at=info.started_at,
+                finished_at=info.finished_at,
+                dlt_version=str(dlt.__version__),
+                schema_name=schema.name,
+                schema_version_hash=schema.version_hash,
+            )
+            write_run(runs_dir, report, schema.to_pretty_json())
+        return load_ids
+
+
+# --------------------------------------------------------------------------------------
+# Run reports for the metadata extractor (ADR-0014)
+# --------------------------------------------------------------------------------------
+
+
+def _utc(value: dt.datetime) -> str:
+    if value.tzinfo is None:
+        raise ValueError("a run time without a time zone")
+    return value.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def run_report(
+    config: dict[str, dict[str, Any]],
+    batch: Batch,
+    files: Sequence[BatchFile],
+    *,
+    load_id: str,
+    status: str,
+    started_at: dt.datetime,
+    finished_at: dt.datetime,
+    dlt_version: str,
+    schema_name: str,
+    schema_version_hash: str,
+) -> dict[str, Any]:
+    """The report of one successful load: what was written where, from which files.
+
+    Only names, counts, hashes and times: no credentials, no endpoint, no row values.
+    """
+    bronze = config["bronze"]
+    return {
+        "format": RUN_REPORT_FORMAT,
+        "format_version": RUN_REPORT_VERSION,
+        "pipeline": bronze["pipeline_name"],
+        "load_id": load_id,
+        "status": status,
+        "started_at": _utc(started_at),
+        "finished_at": _utc(finished_at),
+        "dlt_version": dlt_version,
+        "destination": {
+            "type": "filesystem",
+            "table_format": "iceberg",
+            "catalog": config["catalog"]["warehouse"],
+            "dataset": bronze["dataset"],
+        },
+        "schema": {
+            "name": schema_name,
+            "file": f"{schema_name}.schema.json",
+            "version_hash": schema_version_hash,
+        },
+        "batch": {"date": batch.date, "manifest_sha256": batch.manifest_sha256},
+        "tables": [
+            {
+                "name": f"{bronze['table_prefix']}{f.table}",
+                "rows": f.rows,
+                "source_file": f.rel,
+                "source_sha256": f.sha256,
+            }
+            for f in files
+        ],
+    }
+
+
+def check_runs_dir(runs_dir: Path) -> None:
+    """Refuse before loading anything if the run reports could not be written."""
+    if not runs_dir.is_dir():
+        raise IngestError(f"runs directory {runs_dir}: not a directory")
+    if not os.access(runs_dir, os.W_OK | os.X_OK):
+        raise IngestError(f"runs directory {runs_dir}: not writable")
+
+
+def write_run(runs_dir: Path, report: dict[str, Any], schema_json: str) -> Path:
+    """Write <runs_dir>/<pipeline>/<load id>/ with the report and dlt's schema.
+
+    The files are written into a hidden directory next to it and renamed into
+    place, so a reader sees the whole directory or none of it. An existing
+    report is never replaced.
+    """
+    pipeline: str = report["pipeline"]
+    load_id: str = report["load_id"]
+    schema_name: str = report["schema"]["name"]
+    if not re.fullmatch(NAME, pipeline) or not re.fullmatch(LOAD_ID, load_id) or not re.fullmatch(NAME, schema_name):
+        raise IngestError(f"run report: unexpected pipeline {pipeline!r}, load id {load_id!r} or schema {schema_name!r}")
+    parent = runs_dir / pipeline
+    parent.mkdir(mode=0o700, exist_ok=True)
+    final = parent / load_id
+    if final.exists():
+        raise IngestError(f"run report {pipeline}/{load_id} exists already")
+    staging = Path(tempfile.mkdtemp(prefix=f".{load_id}.", dir=parent))
+    try:
+        for name, text in (
+            (report["schema"]["file"], schema_json if schema_json.endswith("\n") else schema_json + "\n"),
+            (RUN_REPORT_FILE, json.dumps(report, indent=2, sort_keys=True) + "\n"),
+        ):
+            with open(staging / name, "x", encoding="utf-8") as out:
+                out.write(text)
+                out.flush()
+                os.fsync(out.fileno())
+        os.chmod(staging, 0o755)
+        os.rename(staging, final)
+    except BaseException:
+        for child in staging.glob("*"):
+            child.unlink()
+        staging.rmdir()
+        raise
+    fd = os.open(parent, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return final
 
 
 # --------------------------------------------------------------------------------------
@@ -539,7 +690,13 @@ def qualified(config: dict[str, dict[str, Any]], table: str) -> str:
     return f"{bronze['dataset']}.{bronze['table_prefix']}{table}"
 
 
-def load_one(config: dict[str, dict[str, Any]], props: dict[str, str], batch: Batch, ledger: Ledger) -> dict[str, Any]:
+def load_one(
+    config: dict[str, dict[str, Any]],
+    props: dict[str, str],
+    batch: Batch,
+    ledger: Ledger,
+    runs_dir: Path | None = None,
+) -> dict[str, Any]:
     """Load the files of a checked batch that Bronze does not hold yet; update the ledger."""
     plan = plan_batch(batch, ledger, config["bronze"]["tables"])
     if plan.conflicts:
@@ -553,27 +710,38 @@ def load_one(config: dict[str, dict[str, Any]], props: dict[str, str], batch: Ba
         "load_ids": [],
     }
     if plan.pending:
-        summary["load_ids"] = run_dlt(config, props, batch.date, plan.pending)
+        summary["load_ids"] = run_dlt(config, props, batch, plan.pending, runs_dir)
+        if runs_dir is not None:
+            pipeline = config["bronze"]["pipeline_name"]
+            summary["run_reports"] = [f"{pipeline}/{load_id}" for load_id in summary["load_ids"]]
         for f in plan.pending:
             ledger.setdefault(f.table, Counter())[(f.rel, f.sha256)] += f.rows
     return summary
 
 
-def load_batch(config: dict[str, dict[str, Any]], landing: Path, date: str, secrets_dir: Path) -> dict[str, Any]:
+def load_batch(
+    config: dict[str, dict[str, Any]], landing: Path, date: str, secrets_dir: Path, runs_dir: Path | None = None
+) -> dict[str, Any]:
     """Check one batch and append the files of it that Bronze does not hold yet."""
+    if runs_dir is not None:
+        check_runs_dir(runs_dir)
     batch = check_batch(landing, date, config["landing"]["require_synthetic"])
     props = catalog_properties(config, secrets_dir)
     ledger, _ = read_ledger(config, props)
-    return {**load_one(config, props, batch, ledger), **dlt_report()}
+    return {**load_one(config, props, batch, ledger, runs_dir), **dlt_report()}
 
 
-def sync(config: dict[str, dict[str, Any]], landing: Path, secrets_dir: Path) -> tuple[dict[str, Any], str | None]:
+def sync(
+    config: dict[str, dict[str, Any]], landing: Path, secrets_dir: Path, runs_dir: Path | None = None
+) -> tuple[dict[str, Any], str | None]:
     """Load every batch that Bronze does not fully hold, oldest first.
 
     Stops at the first batch that fails its checks or conflicts with Bronze, so that
     batches are never loaded out of order past a problem. Returns the summary and
     the problem, if any; the batches loaded before it stay loaded.
     """
+    if runs_dir is not None:
+        check_runs_dir(runs_dir)
     dates = manifest_dates(landing)
     props = catalog_properties(config, secrets_dir)
     ledger, _ = read_ledger(config, props)
@@ -583,7 +751,7 @@ def sync(config: dict[str, dict[str, Any]], landing: Path, secrets_dir: Path) ->
     for date in dates:
         try:
             batch = check_batch(landing, date, config["landing"]["require_synthetic"])
-            result = load_one(config, props, batch, ledger)
+            result = load_one(config, props, batch, ledger, runs_dir)
         except IngestError as exc:
             problem = str(exc)
             break
@@ -642,6 +810,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     ld.add_argument("--batch", required=True)
     sy = sub.add_parser("sync", help="load every batch that Bronze does not fully hold, oldest first")
     sy.add_argument("--landing", type=Path, default=landing_default, required=not landing_default, help=landing_help)
+    runs_default = os.environ.get("MG_DLT_RUNS_DIR") or None
+    for command in (ld, sy):
+        command.add_argument(
+            "--runs-dir",
+            type=Path,
+            default=runs_default,
+            help="write a run report per dlt load here (default: $MG_DLT_RUNS_DIR; none if unset)",
+        )
     st = sub.add_parser("status", help="compare each batch with what Bronze holds")
     st.add_argument("--landing", type=Path, default=landing_default, required=not landing_default, help=landing_help)
     sub.add_parser("check-config", help="validate the configuration")
@@ -665,10 +841,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1 if problems else 0
         secrets_dir = Path(os.environ.get("MG_SECRETS_DIR", "/run/secrets"))
         if args.command == "load":
-            print(json.dumps(load_batch(config, args.landing, args.batch, secrets_dir), indent=2))
+            print(json.dumps(load_batch(config, args.landing, args.batch, secrets_dir, args.runs_dir), indent=2))
             return 0
         if args.command == "sync":
-            summary, stopped = sync(config, args.landing, secrets_dir)
+            summary, stopped = sync(config, args.landing, secrets_dir, args.runs_dir)
             print(json.dumps(summary, indent=2))
             if stopped:
                 print(f"error: {stopped}", file=sys.stderr)
