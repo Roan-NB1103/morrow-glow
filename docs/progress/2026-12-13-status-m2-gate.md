@@ -71,3 +71,5 @@ Evidence: dlt 1.33.0 (pinned) read in its installed package: the filesystem dest
 Later the same day the founder chose option A for the demo data: extend the existing generator with an operation type, a sequence number and delete events, rather than a separate change-log dataset. `docs/status.md` records it; four CDC decisions stay open.
 
 The founder then chose soft deletes, with deletes only for customers and products in the demo, and asked how restored rows and past states are reproduced. `docs/status.md` records the decision and the outline of the answer, which ADR-0016 will propose; three CDC decisions stay open. Evidence for the answer: dlt 1.33.0 creates each load ID from the Unix time at which the load package is created, increasing over time (`create_load_id` in `dlt/common/storages/load_package.py`).
+
+The founder then chose to keep the record time in the versions table from the first stage (bitemporal reading of the versions table; Gold's SCD2 dimension keeps the source time only). Two CDC decisions stay open: when to add a database change-log reader and which one, and the place in the roadmap.
