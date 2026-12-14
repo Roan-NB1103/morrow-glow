@@ -19,12 +19,23 @@ name = "morrow-glow-cli"
 version = "0.0.0"
 dependencies = [
  "morrow-glow-connector-dbt",
+ "morrow-glow-connector-dlt",
  "morrow-glow-connector-sdk",
  "serde_json",
 ]
 
 [[package]]
 name = "morrow-glow-connector-dbt"
+version = "0.0.0"
+dependencies = [
+ "morrow-glow-connector-sdk",
+ "morrow-glow-metadata-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "morrow-glow-connector-dlt"
 version = "0.0.0"
 dependencies = [
  "morrow-glow-connector-sdk",

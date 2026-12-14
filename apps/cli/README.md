@@ -1,11 +1,12 @@
 # CLI
 
-Status: preview. The binary name `morrow-glow` is provisional (decision D001). Implemented: `--help`, `--version`, a minimal `doctor` and `extract dbt`. The other commands in `GRAND_DESIGN.md` §3 (`init`, `up`, `demo seed`, `demo verify`, `status`, `down`) are planned.
+Status: preview. The binary name `morrow-glow` is provisional (decision D001). Implemented: `--help`, `--version`, a minimal `doctor`, `extract dbt` and `extract dlt`. The other commands in `GRAND_DESIGN.md` §3 (`init`, `up`, `demo seed`, `demo verify`, `status`, `down`) are planned.
 
 ```sh
 cargo run -q -p morrow-glow-cli -- doctor                     # project from COMPOSE_PROJECT_NAME, else morrow-glow
 cargo run -q -p morrow-glow-cli -- doctor --project NAME
 cargo run -q -p morrow-glow-cli -- extract dbt --target-dir DIR --catalogs demo/dbt/catalogs.yml --environment playground
+cargo run -q -p morrow-glow-cli -- extract dlt --run-dir DIR --environment playground
 ```
 
 ## `doctor`
@@ -59,4 +60,24 @@ cargo run -q -p morrow-glow-cli -- extract dbt \
 
 Verified on 2026-12-13 (`apps/cli/tests/extract.rs`): on the recorded artifacts of the demo it prints exactly `connectors/dbt/tests/fixtures/demo-2026-12-13/*.expected.jsonl`; without `--read-at` only the read time differs; a refused artifact prints only the error; it runs inside a network namespace without network.
 
-Planned: `extract dlt` (dlt load packages and schema), and writing the records to the registry instead of stdout.
+## `extract dlt`
+
+Reads the run directory of one dlt load (`<runs dir>/<pipeline>/<load id>/`: the run report `load.json` and dlt's schema, written by the demo's ingestion into the `dlt-runs` volume and copied to the host with `demo/ingestion/scripts/export-runs.sh`) and prints the records of ADR-0014 as JSON Lines on stdout: the pipeline, the Bronze tables of its schema (by locator, unresolved, with their columns) and the run with the rows it loaded per table. What is read, checked and returned is described in `connectors/dlt/README.md`.
+
+| Option | Meaning |
+|---|---|
+| `--run-dir DIR` | the load's run directory |
+| `--environment NAME` | the environment in the canonical keys, e.g. `playground` |
+| `--read-at YYYY-MM-DDTHH:MM:SSZ` | as for `extract dbt` |
+
+Options, exit status and output are as for `extract dbt`.
+
+```sh
+cargo run -q -p morrow-glow-cli -- extract dlt \
+  --run-dir connectors/dlt/tests/fixtures/demo-2026-12-13/runs/synthetic_retail_bronze/1797192900.3622572 \
+  --environment playground --read-at 2026-12-13T21:00:00Z | head -3
+```
+
+Verified on 2026-12-13 (`apps/cli/tests/extract_dlt.rs`): on the run directories of two demo loads it prints exactly `connectors/dlt/tests/fixtures/demo-2026-12-13/*.expected.jsonl`; a refused report prints only the error; it runs inside a network namespace without network; and the 7 tables that the second load reports are, locator for locator, the 7 sources that `extract dbt` reports for the demo's dbt project.
+
+Planned: writing the records to the registry instead of stdout.

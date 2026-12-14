@@ -16,6 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 morrow-glow-connector-dbt.workspace = true
+morrow-glow-connector-dlt.workspace = true
 morrow-glow-connector-sdk.workspace = true
 
 [dev-dependencies]
