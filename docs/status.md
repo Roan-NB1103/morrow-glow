@@ -8,7 +8,7 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 |---|---|---|---|
 | M0 Public-ready baseline and skeleton | W1–2 | approved | **gate passed** (2026-12-11): every agent deliverable of W1–W2 merged (#4–#13, #15); human items still open below (staged CI workflows, D001 reservation, settings part A) |
 | M1 Local Iceberg lakehouse slice | W3–4 | approved by the founder in the agent session on 2026-12-11; recorded on `main` by #14 | **milestone gate** (2026-12-11): every W3–W4 PR is merged (#16, #17, #19–#23, #25). W3 done. W4: registry IDs done (#20, ADR-0007 accepted); integration CI staged (#21); DuckDB sandbox spike (#22) and collector/inspection design (#23) merged. Agent work left in M1: the collector and table inspection, after the ADR-0008 decision; the DuckDB product query path, now unblocked by the D003 direction (2026-12-11). Outside the roadmap: domain configuration (#25, ADR-0009 accepted), the publication boundary in `SECURITY.md` (#27), backup and restore (#28, ADR-0010: direction approved, built in M2) and sign-in through an external identity provider (#29, ADR-0011 accepted) |
-| M2 ELT and medallion with Dagster | W5–7 | approved by the founder in the agent session on 2026-12-11; recorded on `main` by #31 | **milestone gate (2026-12-13), then resumed; milestone gate again (2026-12-14):** every W5–W7 deliverable has a PR; work beyond the first part of basic execution lineage/provenance waits on ADR-0015's decisions (#60). On 2026-12-13 the founder took the decisions of the first gate (below). W5 done: generator (#34), Bronze ingestion (#35), incremental load (#37), crash tests (#38); D005 decided. W6: dbt version check (#39, ADR-0013 decisions taken), Silver (#40), Gold (#41), docs (#42), SCD2 fixture (#43), metric golden query (#44) and vendored packages (#45) merged; the preview stage 1 workflow is blocked (below). W7: lineage spike (#47), Dagster assets (#48), backup tool comparison (#50, tool B chosen), run/failure/retry (#51) and the ADR-0014 metadata extractors design (#52, approved) merged; in review: preview stage 2 with Codespaces (#49, direction decided) and two fixes found while checking it (#54, #55). In review since: the ADR-0014 extractors, dbt (#57) and dlt (#58, stacked on #57), and dbt's run directories on a volume (#59); basic execution lineage/provenance, first part: a spike and the proposal ADR-0015 (#60, decision needed). In review since 2026-12-14: the backup and restore commands with the CI restore test (#61, ADR-0010 tool B; ADR-0010's validation plan passed, Accepted is the founder's call). Outside the roadmap: a Japanese-output guard for agent sessions (#56); a design study for change data capture (CDC), requested by the founder on 2026-12-14 (basic direction, demo data form, delete semantics and record time decided, two decisions open; no implementation until they are taken) |
+| M2 ELT and medallion with Dagster | W5–7 | approved by the founder in the agent session on 2026-12-11; recorded on `main` by #31 | **milestone gate (2026-12-13), then resumed; milestone gate again (2026-12-14):** every W5–W7 deliverable has a PR; work beyond the first part of basic execution lineage/provenance waits on ADR-0015's decisions (#60). On 2026-12-13 the founder took the decisions of the first gate (below). W5 done: generator (#34), Bronze ingestion (#35), incremental load (#37), crash tests (#38); D005 decided. W6: dbt version check (#39, ADR-0013 decisions taken), Silver (#40), Gold (#41), docs (#42), SCD2 fixture (#43), metric golden query (#44) and vendored packages (#45) merged; the preview stage 1 workflow is blocked (below). W7: lineage spike (#47), Dagster assets (#48), backup tool comparison (#50, tool B chosen), run/failure/retry (#51) and the ADR-0014 metadata extractors design (#52, approved) merged; in review: preview stage 2 with Codespaces (#49, direction decided) and two fixes found while checking it (#54, #55). The ADR-0014 extractors, dbt (#57) and dlt (#58), merged on 2026-12-14; in review: dbt's run directories on a volume (#59); basic execution lineage/provenance, first part: a spike and the proposal ADR-0015 (#60, decision needed). In review since 2026-12-14: the backup and restore commands with the CI restore test (#61, ADR-0010 tool B; ADR-0010's validation plan passed, Accepted is the founder's call). Outside the roadmap: a Japanese-output guard for agent sessions (#56); a design study for change data capture (CDC), requested by the founder on 2026-12-14 (basic direction, demo data form, delete semantics and record time decided, two decisions open; no implementation until they are taken) |
 | M3 Ontology and metric semantics | W8–9 | not approved | not started |
 | M4 API, UI and read-only MCP | W10–11 | not approved | not started |
 | M5 Reference demo and docs | W12–13 | not approved | not started |
@@ -16,8 +16,8 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 
 ## Waiting on the founder
 
-- [ ] Review and merge this status update. Done 2026-12-11: #4–#35; 2026-12-11 to 2026-12-13: #36–#48; 2026-12-13: #50–#52, #56.
-- [ ] Review the open PRs (the steps for the founder are in each PR's `docs/progress/` file): #49, preview stage 2 with GitHub Codespaces within the free quota (it amends ADR-0004 and stages the watchdog workflow); #54, `reset.sh` also removes volumes that overlay files added; #55, the pip fallback of the install scripts accepts every compatible manylinux tag; #57, the dbt extractor and `extract dbt` (it also updates the staged `rust.yml` with a `cargo-deny` step); #58, the dlt extractor and `extract dlt`, with run reports from the ingestion (stacked on #57: merge #57 first); #59, dbt's run directories on the `dbt-runs` volume, with export and retention; #60, the run provenance spike and ADR-0015; #61, the backup and restore commands with the CI restore test (stages `backup-restore.yml`). A VM for previews, or the tunnel's domain (about 11 USD a year), still needs a spending approval.
+- [ ] Review and merge this status update. Done 2026-12-11: #4–#35; 2026-12-11 to 2026-12-13: #36–#48; 2026-12-13: #50–#52, #56; 2026-12-14: #57, #58.
+- [ ] Review the open PRs (the steps for the founder are in each PR's `docs/progress/` file): #49, preview stage 2 with GitHub Codespaces within the free quota (it amends ADR-0004 and stages the watchdog workflow); #54, `reset.sh` also removes volumes that overlay files added; #55, the pip fallback of the install scripts accepts every compatible manylinux tag; #59, dbt's run directories on the `dbt-runs` volume, with export and retention; #60, the run provenance spike and ADR-0015; #61, the backup and restore commands with the CI restore test (stages `backup-restore.yml`). A VM for previews, or the tunnel's domain (about 11 USD a year), still needs a spending approval.
 - [ ] Decisions from merged M2 PRs, not recorded as decided (tick or reject each):
   - #48: the webserver's exposure (recommended: `--read-only` now, authentication through the control plane's gateway at W10) and orjson 3.13.0 in the Dagster code location (four advisories without a fix; exposure in `demo/dagster/README.md`).
   - #47: the column-level lineage approach; #44: the revenue definition (business decision).
@@ -26,10 +26,10 @@ This file is the delegation switch described in `AGENTS.md` ("Delegation"). Only
 - [ ] Decisions in the open M2 PRs:
   - #60, ADR-0015 (Proposed), run provenance: decision 2, the OpenLineage export later with the mapping fixed now (recommended), or within W7. Decision 1 was approved on 2026-12-14 (below).
   - #59: a deviation from ADR-0014 decision 6. `scripts/dagster.sh export-runs` copies the run files out instead of a read-only mount, and the retention counts directories without recording what was exported.
-  - #58: two implementation notes added to ADR-0014 (dlt's schema read as JSON; `writes` taken from the schema).
+  - #58 (merged 2026-12-14; merging it did not decide them): two implementation notes added to ADR-0014 (dlt's schema read as JSON; `writes` taken from the schema).
   - #61: whether ADR-0010 becomes Accepted; the restore rule that leaves out objects the restored catalog does not reference (dlt would otherwise bring back a table created during the backup and load its rows twice); two security rules against crafted archives, since age encrypts but does not sign (the secrets file holds only `MG_NAME=VALUE` lines; `pg_restore` runs as the database owner, not a superuser).
 - [ ] Change data capture (CDC) design study (founder request, 2026-12-14; outside the roadmap so far). The basic direction and the form of the demo data are decided (below). Two decisions are open, asked one at a time in the agent session: when to add a database change-log reader and which one (a source PostgreSQL in an optional Compose profile; dlt `pg_replication` first in a spike); the place in the roadmap. After them the agent writes ADR-0016 (Proposed) in a draft PR. No implementation until then.
-- [ ] Move the staged workflows into `.github/workflows/`: `rust.yml`, `license-watch.yml` and the updated `ci.yml` (replaces the current one; it now also runs the domain configuration check of ADR-0009) and `integration.yml` (#21), and `demo.yml` (#34, #35: unit tests of the demo generator and of the ingestion checks) can all be moved now. After the `integration.yml` move, the agent updates `pinned_in` of the Docker Compose inventory entry. From M2 on (founder decision 2026-12-11), the agent stages a new workflow in the PR that needs it, and the founder moves it into `.github/workflows/` inside that PR.
+- [ ] Move the staged workflows into `.github/workflows/`: `rust.yml` (since #57 with a `cargo-deny` step and a 30-minute limit), `license-watch.yml` and the updated `ci.yml` (replaces the current one; it now also runs the domain configuration check of ADR-0009) and `integration.yml` (#21), and `demo.yml` (#34, #35: unit tests of the demo generator and of the ingestion checks) can all be moved now. After the `integration.yml` move, the agent updates `pinned_in` of the Docker Compose inventory entry. From M2 on (founder decision 2026-12-11), the agent stages a new workflow in the PR that needs it, and the founder moves it into `.github/workflows/` inside that PR.
 - [ ] Accept, change or reject ADR-0008 (on `main`, Proposed; merging #23 did not decide it): Polaris collector and table inspection. It adds the first third-party Rust crates (`ureq`, `serde`, `serde_json`) with `cargo-deny`, and an `mg_collector` principal. The W4 collector and inspection implementation waits on this. Part of it is decided (2026-12-13, below): `serde`, `serde_json` and the `cargo-deny` gate come in with the ADR-0014 extractors. Still open for ADR-0008: `ureq`, the `mg_collector` principal and the rest of the design. ADR-0015 decision 1 (#60, approved 2026-12-14) adds that the collector records every snapshot in a table's history, not only the current one.
 - [ ] Decide whether the read-only storage identity for the DuckDB query path (part of TM-E6, planned W10) moves forward. #22 shows that a session holding the RustFS root key can write objects under the catalog's prefix.
 - [ ] Decide how DuckDB and development tools on the host reach the Polaris catalog: a loopback port on a network with outbound access (as RustFS), or clients only inside the internal network. Decided for the pipelines on 2026-12-11: dlt, dbt and Dagster run on the internal network, and only the Dagster UI is published on loopback. ADR-0008 proposes the collector inside the network.
@@ -191,7 +191,7 @@ flowchart TB
 
 </details>
 
-Built today: the key and ID types and their tests (`crates/metadata-core`), the running catalog and storage, and the domain configuration. Not built: the registry, the collector and every other model; they are dashed.
+Built today: the key and ID types and their tests (`crates/metadata-core`), the dbt and dlt metadata extractors (ADR-0014), the running catalog and storage, and the domain configuration. Not built: the registry, the collector and every other model; they are dashed.
 
 ### Project tree with status
 
@@ -203,7 +203,9 @@ morrow-glow/
 ├── GRAND_DESIGN.md, ROADMAP_16_WEEKS.md  done     design and plan
 ├── README.md, LICENSE, NOTICE,
 │   CONTRIBUTING.md, SECURITY.md          done     Phase P baseline (W1)
-├── Cargo.toml, rust-toolchain.toml       done     workspace: apps/cli, crates/metadata-core
+├── Cargo.toml, rust-toolchain.toml,
+│   deny.toml                             done     workspace: apps/cli, crates/*, connectors/dbt, dlt;
+│                                                  serde, serde_json, checked by cargo-deny (#57)
 ├── .claude/                              done     session-start hook, permission rules (founder-owned)
 ├── .github/
 │   ├── workflows/ci.yml                  done     hygiene: gitleaks, actionlint, zizmor
@@ -213,16 +215,19 @@ morrow-glow/
 │   │   pull_request_template.md          done
 │   └── ISSUE_TEMPLATE/                   planned
 ├── apps/
-│   ├── cli/                              done     `doctor` (W2); `inspect` design (ADR-0008); `init`, `up` planned
+│   ├── cli/                              done     `doctor` (W2); `extract dbt`, `extract dlt` (ADR-0014, W7);
+│   │                                              `inspect` design (ADR-0008); `init`, `up` planned
 │   └── web/                              planned  React UI (W11)
 ├── crates/
 │   ├── metadata-core/                    done     ResourceId, CanonicalKey (ADR-0007, W4); no caller yet
-│   ├── connector-sdk/                    design   CatalogSource trait (ADR-0008)
+│   ├── connector-sdk/                    done     ArtifactSource trait and records (ADR-0014, #57);
+│   │                                     design   CatalogSource trait (ADR-0008)
 │   ├── control-plane/                    planned  Axum, REST/OpenAPI, MCP gateway (W10)
 │   └── security-core/                    planned  authn/authz, audit (W10)
 ├── connectors/
 │   ├── polaris/                          design   collector (ADR-0008)
-│   └── dbt/, dlt/, dagster/, duckdb/     planned  W5-W7
+│   ├── dbt/, dlt/                        done     metadata extractors (ADR-0014, #57, #58)
+│   └── dagster/, duckdb/                 planned
 ├── services/*-adapter/                   planned  ontology, semantic, lineage adapters (W8-W9)
 ├── config/
 │   ├── domains.toml                      done     single source of domains (ADR-0009)

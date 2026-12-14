@@ -73,3 +73,9 @@ Later the same day the founder chose option A for the demo data: extend the exis
 The founder then chose soft deletes, with deletes only for customers and products in the demo, and asked how restored rows and past states are reproduced. `docs/status.md` records the decision and the outline of the answer, which ADR-0016 will propose; three CDC decisions stay open. Evidence for the answer: dlt 1.33.0 creates each load ID from the Unix time at which the load package is created, increasing over time (`create_load_id` in `dlt/common/storages/load_package.py`).
 
 The founder then chose to keep the record time in the versions table from the first stage (bitemporal reading of the versions table; Gold's SCD2 dimension keeps the source time only). Two CDC decisions stay open: when to add a database change-log reader and which one, and the place in the roadmap.
+
+## Revision 2026-12-14: #57 and #58 merged
+
+The founder merged #57 (dbt extractor) and #58 (dlt extractor). This revision changes `docs/status.md`: both PRs leave the review line and join the merged list; M2's state; the staged `rust.yml` now has the `cargo-deny` step; the project tree shows the extractors, `extract dbt` and `extract dlt`. #58's two notes on ADR-0014 stay open: merging the PR did not decide them.
+
+Evidence: `origin/main` at b9c98c0 (#57 merged as 0e8038c, #58 as b9c98c0, its base retargeted to `main`); the check "Secrets scan and workflow audit" passed on b9c98c0. The two PRs that then conflicted with `main` were brought up to date by bringing `main` into them: #61 (`.pre-commit-config.yaml`, both hooks kept) and #49 (`docs/dependencies/inventory.toml`, both sets of entries kept); all 14 hooks pass on every file of each. One pair of open PRs still conflicts: #54 and #59 (`demo/dagster/README.md`); the second to be merged needs `main` brought in.
