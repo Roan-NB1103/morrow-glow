@@ -20,8 +20,8 @@
       restored catalog, "NAMESPACE.TABLE s3://BUCKET/.../metadata/FILE.json".
       (1) Every file of a table directory (one holding metadata/*.json) that
       no catalog table points to; (2) in each catalog table's metadata
-      directory, the .json files whose names sort after its current metadata
-      file. Writers that register a table from its storage location when the
+      directory, the other .json files of the same or a later version than
+      its current metadata file. Writers that register a table from its storage location when the
       catalog lacks it (dlt takes the last metadata file by name) would
       otherwise revive files written after the catalog dump. Prints a summary
       to stderr.
@@ -227,6 +227,22 @@ def read_tables(text: str) -> dict[str, str]:
     return tables
 
 
+def not_older(name: str, current: str) -> bool:
+    """True if metadata file NAME is not the CURRENT one and not of an older version.
+
+    Iceberg names metadata files VERSION-UUID.metadata.json. A file of the same
+    or a later version than the current one is unreferenced (a commit after the
+    catalog dump, or a commit that lost). Names without a version number are
+    compared as text, as dlt picks the last name.
+    """
+    if name == current:
+        return False
+    a, b = re.match(r"(\d+)-", name), re.match(r"(\d+)-", current)
+    if a and b:
+        return int(a.group(1)) >= int(b.group(1))
+    return name > current
+
+
 def unreferenced(objects: Path, tables: dict[str, str]) -> tuple[list[str], list[str]]:
     """Object keys a restore must not put back, and the table directories they come from."""
     keys = sorted(p.relative_to(objects).as_posix() for p in objects.rglob("*") if p.is_file())
@@ -249,7 +265,8 @@ def unreferenced(objects: Path, tables: dict[str, str]) -> tuple[list[str], list
             result.append(key)
             continue
         rest = key[len(owner) + 1 :]
-        if rest.startswith("metadata/") and "/" not in rest[9:] and rest.endswith(".json") and rest[9:] > tables[owner]:
+        name = rest.removeprefix("metadata/")
+        if name != rest and "/" not in name and name.endswith(".json") and not_older(name, tables[owner]):
             result.append(key)
     return result, sorted(orphan_dirs)
 

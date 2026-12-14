@@ -122,7 +122,7 @@ rclone_run "$work/rclone.conf" "$work/stage/objects" check /data rustfs: --one-w
   die "rclone check: RustFS does not hold every restored object"
 # Objects that the restored catalog does not reference are taken out again
 # (backup/archive.py unreferenced): files of tables created after the catalog
-# dump, and metadata files newer than a table's current one. Polaris must run
+# dump, and metadata files of the same or a later version than a table's current one. Polaris must run
 # to load the tables, and it reads their metadata from RustFS.
 note "Restoring project $project: catalog server"
 if ! dc up -d --wait --wait-timeout 240 polaris >>"$work/up.log" 2>&1; then

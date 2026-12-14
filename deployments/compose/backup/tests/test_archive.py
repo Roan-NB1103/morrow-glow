@@ -309,6 +309,21 @@ class UnreferencedTest(Case):
         self.assertEqual(keys, ["warehouse/ns/data/x.parquet", "warehouse/ns/metadata/00000-a.metadata.json"])
         self.assertEqual(dirs, ["warehouse/ns"])
 
+    def test_versions(self) -> None:
+        current = "00009-b.metadata.json"
+        for name, expected in (
+            ("00009-b.metadata.json", False),
+            ("00008-z.metadata.json", False),
+            ("00009-a.metadata.json", True),
+            ("00009-c.metadata.json", True),
+            ("00010-a.metadata.json", True),
+            ("100000-a.metadata.json", True),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(archive.not_older(name, current), expected)
+        self.assertFalse(archive.not_older("99999-z.metadata.json", "100000-a.metadata.json"))
+        self.assertTrue(archive.not_older("v2.metadata.json", "v1.metadata.json"))
+
     def test_nothing_unreferenced(self) -> None:
         layout = ("warehouse/a/t/metadata/00000-a.metadata.json", "warehouse/a/t/data/x.parquet")
         tables = archive.read_tables("a.t s3://warehouse/a/t/metadata/00000-a.metadata.json\n\n")
