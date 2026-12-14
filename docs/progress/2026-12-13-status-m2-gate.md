@@ -56,3 +56,5 @@ The agent opened #61, the backup and restore commands (ADR-0010, tool B). With i
 Evidence: open PRs read through the GitHub REST API on 2026-12-14 (#49, #53–#55, #57–#61, all drafts, no comment or review by the owner since 2026-12-13T21:00Z); `origin/main` still at d252c07; the progress record of #61.
 
 Later on 2026-12-14 the founder approved ADR-0015 decision 1 as proposed (agent session) and asked to hold further work until a separate design request; `docs/status.md` records it. Decision 2 stays open.
+
+The same day the founder set how decisions are recorded: taken in the agent session, then recorded by the agent in the open PRs; a merge alone does not decide a PR's proposals. ADR-0015's status line in #60 now records decision 1.
