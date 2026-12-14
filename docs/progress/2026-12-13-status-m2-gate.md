@@ -58,3 +58,12 @@ Evidence: open PRs read through the GitHub REST API on 2026-12-14 (#49, #53–#5
 Later on 2026-12-14 the founder approved ADR-0015 decision 1 as proposed (agent session) and asked to hold further work until a separate design request; `docs/status.md` records it. Decision 2 stays open.
 
 The same day the founder set how decisions are recorded: taken in the agent session, then recorded by the agent in the open PRs; a merge alone does not decide a PR's proposals. ADR-0015's status line in #60 now records decision 1.
+
+## Revision 2026-12-14: CDC design study
+
+The founder asked for a design study: how change data capture (CDC) fits the current architecture, building on the SCD2 dimension that already exists. In the agent session the founder approved the recommended basic direction: Bronze stays an append-only change log; deletes, the current state and SCD2 history are applied in dbt's Silver and Gold; file and database sources are brought to one change-event shape before Silver. This revision changes `docs/status.md`:
+
+- M2's state: the CDC design study under "Outside the roadmap".
+- "Waiting on the founder": a new item with the five open CDC decisions, and the basic direction as decided.
+
+Evidence: dlt 1.33.0 (pinned) read in its installed package: the filesystem destination's merge strategies for Iceberg are `upsert` and `insert-only` (`cdc` is filtered out), and the Iceberg merge calls PyIceberg's `upsert` in batches of 1,000 rows without delete handling. The current generator, Bronze ingestion and dbt models on `main` (d252c07). ADR-0016 follows the remaining decisions; nothing is implemented yet.
