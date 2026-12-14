@@ -1,0 +1,17 @@
+[package]
+name = "morrow-glow-connector-sdk"
+description = "Records, bounded artifact reading and errors shared by the read-only metadata extractors (ADR-0014)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+morrow-glow-metadata-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

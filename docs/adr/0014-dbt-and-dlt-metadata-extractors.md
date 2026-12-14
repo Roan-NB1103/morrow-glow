@@ -74,3 +74,10 @@ The acceptance test for the implementation PR:
 ## Replacement path
 
 The extractors read documented artifact files only. If dbt's artifact schemas change, only `connectors/dbt` changes. If the project adopts OpenLineage as its interchange format, the records map to OpenLineage jobs, runs and datasets, and `dbt-ol` can replace the dbt extractor's run part. The keys do not depend on dbt or dlt internals beyond `unique_id`, the pipeline name and the run IDs (ADR-0007).
+
+## Implementation notes
+
+Details that differ from the text above, found while implementing the dlt extractor (2026-12-13, `docs/progress/2026-12-13-dlt-extractor.md`). They change no decision; they are listed for the founder's review.
+
+- **dlt's schema as JSON, written by `ingest.py`.** Decision 2 names dlt's schema export (`export_schema_path`). In dlt 1.33.0 that export writes YAML only: `Pipeline._configure` builds its `SchemaStorageConfiguration` without the format setting, so the format cannot be set through dlt's configuration. `ingest.py` instead writes `Schema.to_pretty_json()` (the stored schema without defaults, the content the export writes as YAML) beside its run report, so the extractor reads JSON only and needs no YAML parser for dlt's schema.
+- **`writes` from the schema, rows from the run.** A dlt pipeline `writes` each data table of its schema after the load (as a dbt model `materializes` its table, from the manifest rather than from what ran). What one load wrote, with rows per table, is on that load's `runs` relation. So one real load gives the pipeline's seven Bronze tables (validation item 3) once all seven have received data.

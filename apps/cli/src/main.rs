@@ -1,12 +1,14 @@
 //! Command-line entry point.
 //!
 //! The binary and crate names are provisional (decision D001 in
-//! `AGENTS.md`). Implemented: `--help`, `--version` and a minimal `doctor`.
+//! `AGENTS.md`). Implemented: `--help`, `--version`, a minimal `doctor`,
+//! `extract dbt` and `extract dlt` (ADR-0014).
 //! The other commands described in `GRAND_DESIGN.md` §3 (`init`, `up`, ...)
 //! are planned and rejected as unknown.
 
 mod docker;
 mod doctor;
+mod extract;
 
 use std::fmt;
 use std::io::{self, Write};
@@ -32,6 +34,10 @@ enum Action {
     Doctor {
         project: Option<String>,
     },
+    /// `extract dbt --target-dir DIR --catalogs FILE --environment NAME [--read-at TIME]`.
+    ExtractDbt(extract::DbtArgs),
+    /// `extract dlt --run-dir DIR --environment NAME [--read-at TIME]`.
+    ExtractDlt(extract::DltArgs),
 }
 
 /// A command line that cannot be acted on.
@@ -43,6 +49,10 @@ enum UsageError {
     Unexpected(String),
     /// An option needs a value that is missing or empty.
     MissingValue(&'static str),
+    /// A required option is missing.
+    Required(&'static str),
+    /// An option's value is not in the form it needs.
+    InvalidValue(&'static str, String),
 }
 
 impl fmt::Display for UsageError {
@@ -53,6 +63,8 @@ impl fmt::Display for UsageError {
             Self::Unknown(arg) => write!(f, "unknown command or option {arg:?}"),
             Self::Unexpected(arg) => write!(f, "unexpected argument {arg:?}"),
             Self::MissingValue(option) => write!(f, "{option} needs a value"),
+            Self::Required(option) => write!(f, "{option} is required"),
+            Self::InvalidValue(option, value) => write!(f, "invalid value for {option}: {value:?}"),
         }
     }
 }
@@ -77,6 +89,12 @@ where
             };
             Action::Doctor { project }
         }
+        Some("extract") => match args.next().as_deref() {
+            Some("dbt") => return extract::parse_dbt(args).map(Action::ExtractDbt),
+            Some("dlt") => return extract::parse_dlt(args).map(Action::ExtractDlt),
+            Some(other) => return Err(UsageError::Unknown(format!("extract {other}"))),
+            None => return Err(UsageError::Unknown("extract".to_owned())),
+        },
         Some(other) => return Err(UsageError::Unknown(other.to_owned())),
     };
     match args.next() {
@@ -91,16 +109,38 @@ fn help() -> String {
          \n\
          Usage: {NAME} [--help | --version]\n\
          \x20      {NAME} doctor [--project NAME]\n\
+         \x20      {NAME} extract dbt --target-dir DIR --catalogs FILE --environment NAME\n\
+         \x20                         [--read-at YYYY-MM-DDTHH:MM:SSZ]\n\
+         \x20      {NAME} extract dlt --run-dir DIR --environment NAME\n\
+         \x20                         [--read-at YYYY-MM-DDTHH:MM:SSZ]\n\
          \n\
          Commands:\n\
          \x20 doctor   Check a running Playground: ports only on loopback, no default or\n\
          \x20          plain-text credentials, telemetry switches off, services healthy.\n\
          \x20          Project: --project, else COMPOSE_PROJECT_NAME, else {DEFAULT_PROJECT}.\n\
          \x20          Exit status 1 if any check fails.\n\
+         \x20 extract  Print metadata as JSON Lines (ADR-0014). dbt: a dbt invocation's target\n\
+         \x20          directory (manifest.json, run_results.json) and the project's\n\
+         \x20          catalogs.yml give its models, sources, run and relations. dlt: one\n\
+         \x20          load's run directory (load.json and dlt's schema, written by the\n\
+         \x20          demo's ingestion) gives the pipeline, its Bronze tables and the\n\
+         \x20          run. Reads files only: no network, no credentials. --read-at sets the\n\
+         \x20          read time in the provenance (default: now). On a refused artifact:\n\
+         \x20          one JSON error line on stderr, exit status 1, nothing on stdout.\n\
          \n\
          Planned (GRAND_DESIGN.md section 3): init, up, demo seed, demo verify, status, down.\n\
          The binary name is provisional (decision D001).\n"
     )
+}
+
+/// Prints the records of an extraction, or only its error.
+fn extracted(
+    result: Result<Vec<u8>, morrow_glow_connector_sdk::ExtractError>,
+) -> (io::Result<()>, u8) {
+    match result {
+        Ok(lines) => (io::stdout().lock().write_all(&lines), 0),
+        Err(error) => (writeln!(io::stderr(), "{}", error.to_json_line()), 1),
+    }
 }
 
 fn main() -> ExitCode {
@@ -128,6 +168,8 @@ fn main() -> ExitCode {
                 u8::from(report.failed()),
             )
         }
+        Ok(Action::ExtractDbt(dbt)) => extracted(extract::run_dbt(&dbt)),
+        Ok(Action::ExtractDlt(dlt)) => extracted(extract::run_dlt(&dlt)),
         Err(error) => (
             writeln!(
                 io::stderr(),
@@ -206,6 +248,124 @@ mod tests {
             parse(args(&["doctor", "--project", "a", "b"])),
             Err(UsageError::Unexpected("b".to_owned()))
         );
+    }
+
+    #[test]
+    fn extract_dbt_arguments() {
+        let ok = extract::DbtArgs {
+            target_dir: "t".into(),
+            catalogs: "c.yml".into(),
+            environment: "playground".into(),
+            read_at: None,
+        };
+        let base = [
+            "extract",
+            "dbt",
+            "--target-dir",
+            "t",
+            "--catalogs",
+            "c.yml",
+            "--environment",
+            "playground",
+        ];
+        assert_eq!(parse(args(&base)), Ok(Action::ExtractDbt(ok.clone())));
+        let mut with_time = base.to_vec();
+        with_time.extend(["--read-at", "2026-12-13T13:00:00Z"]);
+        assert_eq!(
+            parse(args(&with_time)),
+            Ok(Action::ExtractDbt(extract::DbtArgs {
+                read_at: morrow_glow_connector_sdk::Timestamp::parse("2026-12-13T13:00:00Z"),
+                ..ok
+            }))
+        );
+        let cases: &[(&[&str], UsageError)] = &[
+            (&["extract"], UsageError::Unknown("extract".into())),
+            (
+                &["extract", "airbyte"],
+                UsageError::Unknown("extract airbyte".into()),
+            ),
+            (&["extract", "dbt"], UsageError::Required("--target-dir")),
+            (
+                &["extract", "dbt", "--target-dir", "t", "--catalogs", "c"],
+                UsageError::Required("--environment"),
+            ),
+            (
+                &["extract", "dbt", "--target-dir"],
+                UsageError::MissingValue("--target-dir"),
+            ),
+            (
+                &["extract", "dbt", "--target-dir", ""],
+                UsageError::MissingValue("--target-dir"),
+            ),
+            (
+                &["extract", "dbt", "--target-dir", "a", "--target-dir", "b"],
+                UsageError::Unexpected("--target-dir".into()),
+            ),
+            (
+                &["extract", "dbt", "--force"],
+                UsageError::Unexpected("--force".into()),
+            ),
+            (
+                &["extract", "dbt", "--read-at", "2026-12-13"],
+                UsageError::InvalidValue("--read-at", "2026-12-13".into()),
+            ),
+        ];
+        for (list, error) in cases {
+            assert_eq!(parse(args(list)).as_ref(), Err(error), "{list:?}");
+        }
+    }
+
+    #[test]
+    fn extract_dlt_arguments() {
+        let ok = extract::DltArgs {
+            run_dir: "runs/p/1.2".into(),
+            environment: "playground".into(),
+            read_at: None,
+        };
+        let base = [
+            "extract",
+            "dlt",
+            "--environment",
+            "playground",
+            "--run-dir",
+            "runs/p/1.2",
+        ];
+        assert_eq!(parse(args(&base)), Ok(Action::ExtractDlt(ok.clone())));
+        let mut with_time = base.to_vec();
+        with_time.extend(["--read-at", "2026-12-13T21:00:00Z"]);
+        assert_eq!(
+            parse(args(&with_time)),
+            Ok(Action::ExtractDlt(extract::DltArgs {
+                read_at: morrow_glow_connector_sdk::Timestamp::parse("2026-12-13T21:00:00Z"),
+                ..ok
+            }))
+        );
+        let cases: &[(&[&str], UsageError)] = &[
+            (&["extract", "dlt"], UsageError::Required("--run-dir")),
+            (
+                &["extract", "dlt", "--run-dir", "r"],
+                UsageError::Required("--environment"),
+            ),
+            (
+                &["extract", "dlt", "--run-dir", "r", "--catalogs", "c"],
+                UsageError::Unexpected("--catalogs".into()),
+            ),
+            (
+                &["extract", "dlt", "--environment", ""],
+                UsageError::MissingValue("--environment"),
+            ),
+            (
+                &["extract", "dlt", "--run-dir", "a", "--run-dir", "b"],
+                UsageError::Unexpected("--run-dir".into()),
+            ),
+            (
+                &["extract", "dlt", "--run-dir", "r", "--read-at", "now"],
+                UsageError::InvalidValue("--read-at", "now".into()),
+            ),
+        ];
+        for (list, error) in cases {
+            assert_eq!(parse(args(list)).as_ref(), Err(error), "{list:?}");
+        }
     }
 
     #[test]

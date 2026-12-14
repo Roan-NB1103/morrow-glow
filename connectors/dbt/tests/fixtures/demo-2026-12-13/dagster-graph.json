@@ -1,0 +1,666 @@
+{
+ "bronze/raw_customers": {
+  "checks": [],
+  "deps": [],
+  "executable": false,
+  "materializable": false
+ },
+ "bronze/raw_order_items": {
+  "checks": [],
+  "deps": [],
+  "executable": false,
+  "materializable": false
+ },
+ "bronze/raw_orders": {
+  "checks": [],
+  "deps": [],
+  "executable": false,
+  "materializable": false
+ },
+ "bronze/raw_payments": {
+  "checks": [],
+  "deps": [],
+  "executable": false,
+  "materializable": false
+ },
+ "bronze/raw_products": {
+  "checks": [],
+  "deps": [],
+  "executable": false,
+  "materializable": false
+ },
+ "bronze/raw_returns": {
+  "checks": [],
+  "deps": [],
+  "executable": false,
+  "materializable": false
+ },
+ "bronze/raw_stores": {
+  "checks": [],
+  "deps": [],
+  "executable": false,
+  "materializable": false
+ },
+ "gold/dim_customer_scd2": {
+  "checks": [
+   [
+    "accepted_values_dim_customer_scd2_segment__standard__plus__gold",
+    []
+   ],
+   [
+    "not_null_dim_customer_scd2_customer_id",
+    []
+   ],
+   [
+    "not_null_dim_customer_scd2_customer_version_id",
+    []
+   ],
+   [
+    "not_null_dim_customer_scd2_is_current",
+    []
+   ],
+   [
+    "not_null_dim_customer_scd2_segment",
+    []
+   ],
+   [
+    "not_null_dim_customer_scd2_valid_from",
+    []
+   ],
+   [
+    "not_null_dim_customer_scd2_version_number",
+    []
+   ],
+   [
+    "scd2_one_current_version_per_customer",
+    []
+   ],
+   [
+    "scd2_windows_are_contiguous",
+    []
+   ],
+   [
+    "unique_dim_customer_scd2_customer_version_id",
+    []
+   ]
+  ],
+  "deps": [
+   "silver/customer_versions"
+  ],
+  "executable": true,
+  "materializable": true
+ },
+ "gold/dim_date": {
+  "checks": [
+   [
+    "not_null_dim_date_date_day",
+    []
+   ],
+   [
+    "unique_dim_date_date_day",
+    []
+   ]
+  ],
+  "deps": [
+   "silver/orders",
+   "silver/payments",
+   "silver/stores"
+  ],
+  "executable": true,
+  "materializable": true
+ },
+ "gold/dim_product": {
+  "checks": [
+   [
+    "not_null_dim_product_category",
+    []
+   ],
+   [
+    "not_null_dim_product_product_id",
+    []
+   ],
+   [
+    "unique_dim_product_product_id",
+    []
+   ]
+  ],
+  "deps": [
+   "silver/products"
+  ],
+  "executable": true,
+  "materializable": true
+ },
+ "gold/dim_store": {
+  "checks": [
+   [
+    "accepted_values_dim_store_store_type__online__physical",
+    []
+   ],
+   [
+    "not_null_dim_store_store_id",
+    []
+   ],
+   [
+    "not_null_dim_store_store_type",
+    []
+   ],
+   [
+    "not_null_dim_store_timezone",
+    []
+   ],
+   [
+    "unique_dim_store_store_id",
+    []
+   ]
+  ],
+  "deps": [
+   "silver/stores"
+  ],
+  "executable": true,
+  "materializable": true
+ },
+ "gold/fct_order_items": {
+  "checks": [
+   [
+    "accepted_values_fct_order_items_order_status__placed__shipped__delivered__cancelled",
+    []
+   ],
+   [
+    "not_null_fct_order_items_customer_id",
+    []
+   ],
+   [
+    "not_null_fct_order_items_customer_version_id",
+    []
+   ],
+   [
+    "not_null_fct_order_items_line_amount",
+    []
+   ],
+   [
+    "not_null_fct_order_items_order_date_local",
+    []
+   ],
+   [
+    "not_null_fct_order_items_order_id",
+    []
+   ],
+   [
+    "not_null_fct_order_items_order_item_id",
+    []
+   ],
+   [
+    "not_null_fct_order_items_order_status",
+    []
+   ],
+   [
+    "not_null_fct_order_items_ordered_at",
+    []
+   ],
+   [
+    "not_null_fct_order_items_product_id",
+    []
+   ],
+   [
+    "not_null_fct_order_items_quantity",
+    []
+   ],
+   [
+    "not_null_fct_order_items_refund_amount",
+    []
+   ],
+   [
+    "not_null_fct_order_items_returned_quantity",
+    []
+   ],
+   [
+    "not_null_fct_order_items_store_id",
+    []
+   ],
+   [
+    "not_null_fct_order_items_unit_price",
+    []
+   ],
+   [
+    "relationships_fct_order_items_customer_version_id__customer_version_id__ref_dim_customer_scd2_",
+    [
+     "gold/dim_customer_scd2"
+    ]
+   ],
+   [
+    "relationships_fct_order_items_order_date_local__date_day__ref_dim_date_",
+    [
+     "gold/dim_date"
+    ]
+   ],
+   [
+    "relationships_fct_order_items_product_id__product_id__ref_dim_product_",
+    [
+     "gold/dim_product"
+    ]
+   ],
+   [
+    "relationships_fct_order_items_store_id__store_id__ref_dim_store_",
+    [
+     "gold/dim_store"
+    ]
+   ],
+   [
+    "unique_fct_order_items_order_item_id",
+    []
+   ]
+  ],
+  "deps": [
+   "gold/dim_customer_scd2",
+   "silver/order_items",
+   "silver/orders",
+   "silver/returns",
+   "silver/stores"
+  ],
+  "executable": true,
+  "materializable": true
+ },
+ "gold/fct_payments": {
+  "checks": [
+   [
+    "accepted_values_fct_payments_payment_type__payment__refund",
+    []
+   ],
+   [
+    "not_null_fct_payments_amount",
+    []
+   ],
+   [
+    "not_null_fct_payments_customer_id",
+    []
+   ],
+   [
+    "not_null_fct_payments_order_id",
+    []
+   ],
+   [
+    "not_null_fct_payments_paid_at",
+    []
+   ],
+   [
+    "not_null_fct_payments_paid_date_local",
+    []
+   ],
+   [
+    "not_null_fct_payments_payment_id",
+    []
+   ],
+   [
+    "not_null_fct_payments_payment_type",
+    []
+   ],
+   [
+    "not_null_fct_payments_signed_amount",
+    []
+   ],
+   [
+    "not_null_fct_payments_store_id",
+    []
+   ],
+   [
+    "relationships_fct_payments_paid_date_local__date_day__ref_dim_date_",
+    [
+     "gold/dim_date"
+    ]
+   ],
+   [
+    "relationships_fct_payments_store_id__store_id__ref_dim_store_",
+    [
+     "gold/dim_store"
+    ]
+   ],
+   [
+    "unique_fct_payments_payment_id",
+    []
+   ]
+  ],
+  "deps": [
+   "silver/orders",
+   "silver/payments",
+   "silver/stores"
+  ],
+  "executable": true,
+  "materializable": true
+ },
+ "silver/customer_versions": {
+  "checks": [
+   [
+    "accepted_values_customer_versions_segment__standard__plus__gold",
+    []
+   ],
+   [
+    "not_null_customer_versions__dlt_load_id",
+    []
+   ],
+   [
+    "not_null_customer_versions_customer_id",
+    []
+   ],
+   [
+    "not_null_customer_versions_customer_version_id",
+    []
+   ],
+   [
+    "not_null_customer_versions_segment",
+    []
+   ],
+   [
+    "not_null_customer_versions_updated_at",
+    []
+   ],
+   [
+    "unique_customer_versions_customer_version_id",
+    []
+   ]
+  ],
+  "deps": [
+   "bronze/raw_customers"
+  ],
+  "executable": true,
+  "materializable": true
+ },
+ "silver/customers": {
+  "checks": [
+   [
+    "accepted_values_customers_segment__standard__plus__gold",
+    []
+   ],
+   [
+    "not_null_customers__dlt_load_id",
+    []
+   ],
+   [
+    "not_null_customers_customer_id",
+    []
+   ],
+   [
+    "not_null_customers_segment",
+    []
+   ],
+   [
+    "not_null_customers_updated_at",
+    []
+   ],
+   [
+    "unique_customers_customer_id",
+    []
+   ]
+  ],
+  "deps": [
+   "bronze/raw_customers"
+  ],
+  "executable": true,
+  "materializable": true
+ },
+ "silver/order_items": {
+  "checks": [
+   [
+    "not_null_order_items__dlt_load_id",
+    []
+   ],
+   [
+    "not_null_order_items_order_id",
+    []
+   ],
+   [
+    "not_null_order_items_order_item_id",
+    []
+   ],
+   [
+    "not_null_order_items_product_id",
+    []
+   ],
+   [
+    "not_null_order_items_updated_at",
+    []
+   ],
+   [
+    "relationships_order_items_order_id__order_id__ref_orders_",
+    [
+     "silver/orders"
+    ]
+   ],
+   [
+    "relationships_order_items_product_id__product_id__ref_products_",
+    [
+     "silver/products"
+    ]
+   ],
+   [
+    "unique_order_items_order_item_id",
+    []
+   ]
+  ],
+  "deps": [
+   "bronze/raw_order_items"
+  ],
+  "executable": true,
+  "materializable": true
+ },
+ "silver/orders": {
+  "checks": [
+   [
+    "accepted_values_orders_status__placed__shipped__delivered__cancelled",
+    []
+   ],
+   [
+    "not_null_orders__dlt_load_id",
+    []
+   ],
+   [
+    "not_null_orders_customer_id",
+    []
+   ],
+   [
+    "not_null_orders_order_id",
+    []
+   ],
+   [
+    "not_null_orders_order_total",
+    []
+   ],
+   [
+    "not_null_orders_ordered_at",
+    []
+   ],
+   [
+    "not_null_orders_status",
+    []
+   ],
+   [
+    "not_null_orders_store_id",
+    []
+   ],
+   [
+    "not_null_orders_updated_at",
+    []
+   ],
+   [
+    "relationships_orders_customer_id__customer_id__ref_customers_",
+    [
+     "silver/customers"
+    ]
+   ],
+   [
+    "relationships_orders_store_id__store_id__ref_stores_",
+    [
+     "silver/stores"
+    ]
+   ],
+   [
+    "unique_orders_order_id",
+    []
+   ]
+  ],
+  "deps": [
+   "bronze/raw_orders"
+  ],
+  "executable": true,
+  "materializable": true
+ },
+ "silver/payments": {
+  "checks": [
+   [
+    "accepted_values_payments_method__card__wallet__gift_card",
+    []
+   ],
+   [
+    "accepted_values_payments_payment_type__payment__refund",
+    []
+   ],
+   [
+    "not_null_payments__dlt_load_id",
+    []
+   ],
+   [
+    "not_null_payments_amount",
+    []
+   ],
+   [
+    "not_null_payments_order_id",
+    []
+   ],
+   [
+    "not_null_payments_payment_id",
+    []
+   ],
+   [
+    "not_null_payments_payment_type",
+    []
+   ],
+   [
+    "not_null_payments_updated_at",
+    []
+   ],
+   [
+    "relationships_payments_order_id__order_id__ref_orders_",
+    [
+     "silver/orders"
+    ]
+   ],
+   [
+    "unique_payments_payment_id",
+    []
+   ]
+  ],
+  "deps": [
+   "bronze/raw_payments"
+  ],
+  "executable": true,
+  "materializable": true
+ },
+ "silver/products": {
+  "checks": [
+   [
+    "accepted_values_products_category__home__kitchen__outdoor__stationery",
+    []
+   ],
+   [
+    "not_null_products__dlt_load_id",
+    []
+   ],
+   [
+    "not_null_products_product_id",
+    []
+   ],
+   [
+    "not_null_products_unit_price",
+    []
+   ],
+   [
+    "not_null_products_updated_at",
+    []
+   ],
+   [
+    "unique_products_product_id",
+    []
+   ]
+  ],
+  "deps": [
+   "bronze/raw_products"
+  ],
+  "executable": true,
+  "materializable": true
+ },
+ "silver/returns": {
+  "checks": [
+   [
+    "accepted_values_returns_reason__damaged__wrong_size__not_as_described__changed_mind",
+    []
+   ],
+   [
+    "not_null_returns__dlt_load_id",
+    []
+   ],
+   [
+    "not_null_returns_order_item_id",
+    []
+   ],
+   [
+    "not_null_returns_return_id",
+    []
+   ],
+   [
+    "not_null_returns_updated_at",
+    []
+   ],
+   [
+    "relationships_returns_order_item_id__order_item_id__ref_order_items_",
+    [
+     "silver/order_items"
+    ]
+   ],
+   [
+    "unique_returns_return_id",
+    []
+   ]
+  ],
+  "deps": [
+   "bronze/raw_returns"
+  ],
+  "executable": true,
+  "materializable": true
+ },
+ "silver/stores": {
+  "checks": [
+   [
+    "accepted_values_stores_store_type__online__physical",
+    []
+   ],
+   [
+    "not_null_stores__dlt_load_id",
+    []
+   ],
+   [
+    "not_null_stores_store_id",
+    []
+   ],
+   [
+    "not_null_stores_store_type",
+    []
+   ],
+   [
+    "not_null_stores_timezone",
+    []
+   ],
+   [
+    "not_null_stores_updated_at",
+    []
+   ],
+   [
+    "unique_stores_store_id",
+    []
+   ]
+  ],
+  "deps": [
+   "bronze/raw_stores"
+  ],
+  "executable": true,
+  "materializable": true
+ }
+}
