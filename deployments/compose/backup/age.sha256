@@ -1,0 +1,12 @@
+# age 1.4.0 (https://github.com/FiloSottile/age, BSD-3-Clause), release assets
+# and the binaries inside them. Checked by scripts/backup.sh before it builds
+# the local image morrow-glow-age:1.4.0 (backup/Dockerfile.age).
+# Verified 2026-12-13: built bit-for-bit from tag v1.4.0
+# (27282b6f4feedd127d810e21e119d1ca61fcbadb) with go1.27.0, -trimpath,
+# CGO_ENABLED=0; see docs/progress/2026-12-13-backup-restore.md.
+63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  age-v1.4.0-linux-amd64.tar.gz
+6626cb0c408c915ed7a0142e07a372407b7026acc851ae9850bdfed17f5707af  linux-amd64/age
+bcc001aa922dd062ebc8a83385abac101737e3cab7e7efc316097c374fabb7e3  linux-amd64/age-keygen
+2d6f8a8c3eb30f365103993601a71fce71e57eeccf6a4c43c42192f899eab436  age-v1.4.0-linux-arm64.tar.gz
+e4421cf4609c8a83ed592883e4db33e52749652dd112278acadd86af89cbebec  linux-arm64/age
+d39bd4691bbde42d45650bde691c672ee01fae0462fe719a6ed223441622a523  linux-arm64/age-keygen

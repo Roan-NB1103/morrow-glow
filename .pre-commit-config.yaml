@@ -86,3 +86,10 @@ repos:
         entry: python -m unittest discover -s tools/claude-hooks/tests
         pass_filenames: false
         files: ^tools/claude-hooks/
+
+      - id: backup-archive-tests
+        name: Playground backup archive format (unit tests)
+        language: python
+        entry: python -m unittest discover -s deployments/compose/backup/tests
+        pass_filenames: false
+        files: ^deployments/compose/backup/
