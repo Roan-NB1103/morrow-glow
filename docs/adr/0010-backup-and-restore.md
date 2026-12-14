@@ -95,6 +95,16 @@ Before Accepted:
   - a restore into a new project that has no secrets file of its own starts, and the bootstrap job and both principals sign in.
 - Ordering test: commit to a table while a backup runs. Every table in the restored catalog must load.
 
+Result on 2026-12-14 with tool chain B (`deployments/compose/tests/backup-restore.sh`, all checks passed; evidence in [`docs/progress/2026-12-14-backup-restore.md`](../progress/2026-12-14-backup-restore.md)). The founder decides whether the record becomes Accepted.
+
+- Back up, `reset.sh --yes --secrets`, restore: passed. Every table, `demo.events` included, names the metadata file of the catalog dump, and the dlt ingestion finds the same rows and snapshots.
+- The objects named by the catalog exist: passed (every current metadata file is among the restored objects; `rclone check --one-way`).
+- Resource IDs: not applicable yet; the registry comes in W10 and the W15 re-test covers it.
+- The archive is unreadable without the key: passed. No secret value and no catalog, Iceberg or Parquet string is in the archive; a wrong identity and one changed byte are refused before anything is created.
+- A restore into a non-empty project is refused: passed (exit 2, nothing changed).
+- A restore into a new project with no secrets file of its own starts: passed (`restore --verify`; the bootstrap job completes and both principals sign in).
+- Ordering test: passed, with a finding. A commit during the backup, after the catalog dump, created a table; its files were in the archive but not in its catalog. Every table of the restored catalog loaded. But dlt registers a table from the last metadata file at its location when the catalog lacks it, so the next sync brought the table back and loaded its rows twice. The restore therefore deletes from the object store what no table of the restored catalog references: the files of tables the catalog does not name, and metadata files of the same or a later version than a table's current one. The archive keeps them. With that, the next sync gives the original's row counts.
+
 ## Replacement path
 
 The archive is a standard database dump plus object files, encrypted with a documented tool. Another tool can read or replace it. The commands are a thin wrapper over the chosen tool.
