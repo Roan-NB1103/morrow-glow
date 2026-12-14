@@ -54,3 +54,5 @@ The agent opened #61, the backup and restore commands (ADR-0010, tool B). With i
 - "Waiting on the founder": #61 in the review line; its decisions (ADR-0010 Accepted, the restore rule, two security rules) under "Decisions in the open M2 PRs".
 
 Evidence: open PRs read through the GitHub REST API on 2026-12-14 (#49, #53–#55, #57–#61, all drafts, no comment or review by the owner since 2026-12-13T21:00Z); `origin/main` still at d252c07; the progress record of #61.
+
+Later on 2026-12-14 the founder approved ADR-0015 decision 1 as proposed (agent session) and asked to hold further work until a separate design request; `docs/status.md` records it. Decision 2 stays open.
