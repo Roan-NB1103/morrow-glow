@@ -67,3 +67,5 @@ The founder asked for a design study: how change data capture (CDC) fits the cur
 - "Waiting on the founder": a new item with the five open CDC decisions, and the basic direction as decided.
 
 Evidence: dlt 1.33.0 (pinned) read in its installed package: the filesystem destination's merge strategies for Iceberg are `upsert` and `insert-only` (`cdc` is filtered out), and the Iceberg merge calls PyIceberg's `upsert` in batches of 1,000 rows without delete handling. The current generator, Bronze ingestion and dbt models on `main` (d252c07). ADR-0016 follows the remaining decisions; nothing is implemented yet.
+
+Later the same day the founder chose option A for the demo data: extend the existing generator with an operation type, a sequence number and delete events, rather than a separate change-log dataset. `docs/status.md` records it; four CDC decisions stay open.
