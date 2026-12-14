@@ -48,6 +48,15 @@ not_ok() {
   failures=$((failures + 1))
 }
 expect() { if [ "$2" = "$3" ]; then ok "$1"; else not_ok "$1 (got '$2', want '$3')"; fi; }
+# same LABEL WANT GOT: the two files are equal; on a difference, show both (they hold no secret).
+same() {
+  if cmp -s "$2" "$3"; then
+    ok "$1"
+  else
+    not_ok "$1"
+    diff "$2" "$3" | head -n 20 | sed 's/^/#   /'
+  fi
+}
 ingest() { "$repo/demo/ingestion/scripts/ingest.sh" "$@"; }
 # leftovers: containers, volumes and networks of this test's projects.
 leftovers() {
@@ -73,7 +82,7 @@ cleanup() {
     docker volume ls -q --filter "$l" | xargs -r docker volume rm >/dev/null 2>&1
     docker network ls -q --filter "$l" | xargs -r docker network rm >/dev/null 2>&1
   done
-  [ -n "${MG_BACKUP_TEST_LOGS:-}" ] && mkdir -p "$MG_BACKUP_TEST_LOGS" && cp "$work"/*.log "$MG_BACKUP_TEST_LOGS"/ 2>/dev/null
+  [ -n "${MG_BACKUP_TEST_LOGS:-}" ] && mkdir -p "$MG_BACKUP_TEST_LOGS" && cp "$work"/*.log "$work"/*.json "$work"/*.txt "$MG_BACKUP_TEST_LOGS"/ 2>/dev/null
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -214,17 +223,16 @@ expect "original deleted: nothing of the project left, no secrets file" \
 expect "restore of backup 2: exit 0" "$?" 0
 tail -n 1 "$work/restore.log" | sed 's/^/# /'
 catalog_state "$work/catalog-restored.txt"
-expect "restored: the catalog names the metadata files of the catalog dump ($(wc -l <"$work/catalog1.txt" | tr -d ' ') tables)" \
-  "$(cmp -s "$work/catalog1.txt" "$work/catalog-restored.txt" && echo same)" same
+same "restored: the catalog names the metadata files of the catalog dump ($(wc -l <"$work/catalog1.txt" | tr -d ' ') tables)" \
+  "$work/catalog1.txt" "$work/catalog-restored.txt"
 bronze_state "$work/bronze-restored.json"
-expect "restored: the ingestion finds the same rows and snapshots as at the catalog dump" \
-  "$(cmp -s "$work/bronze1.json" "$work/bronze-restored.json" && echo same)" same
+same "restored: the ingestion finds the same rows and snapshots as at the catalog dump" \
+  "$work/bronze1.json" "$work/bronze-restored.json"
 expect "restored: mg_writer and mg_reader sign in with the restored secrets" "$(signs_in)" "mg_writer mg_reader "
 ingest sync >"$work/sync-after.log" 2>&1
 expect "restored: a new sync loads the remaining days" "$?" 0
 bronze_state "$work/bronze-after-rows.json" rows
-expect "restored: then every Bronze table has the original's rows" \
-  "$(cmp -s "$work/bronze2-rows.json" "$work/bronze-after-rows.json" && echo same)" same
+same "restored: then every Bronze table has the original's rows" "$work/bronze2-rows.json" "$work/bronze-after-rows.json"
 
 # 8. No secret value or private key in any log.
 sed -n 's/^[A-Z_]*=//p' "$MG_COMPOSE_SECRETS_DIR/compose.env" >"$work/secret-values"

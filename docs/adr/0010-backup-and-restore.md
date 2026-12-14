@@ -52,16 +52,18 @@ Timing (founder decision 2026-12-11): M2 (W5–W7) instead of W15, and at the la
 
 ## Upstream verification
 
-Not done yet. The candidates must be verified before a choice is made (`AGENTS.md` rule 2): version, licence, maintenance, encryption format, S3 support, append-only or immutable modes.
+Done on 2026-12-13 for both candidates (`AGENTS.md` rule 2); the full comparison, restic included, is in [`spikes/w7-backup-tools/README.md`](../../spikes/w7-backup-tools/README.md). The founder chose tool chain B on 2026-12-13 (comment "Approval to plan B." on #50). The values below are for the chain the commands use.
 
 | Item | Value | Evidence (command, URL, date) |
 |---|---|---|
-| Archive and encryption tool | Candidates: restic; `pg_dump` + an S3 mirror + age | To verify |
-| License (SPDX) | To verify per candidate | — |
-| Telemetry / phone-home defaults | To verify | — |
-| Default credentials / bindings | None expected: the tool runs as a one-shot job on the internal network | — |
-| Security notices | To verify | — |
-| RustFS object listing and copy for a full mirror | To measure on RustFS 1.0.7 | — |
+| Archive and encryption tool | B: `pg_dump` (custom format, from the PostgreSQL 18.7 image in `compose.yaml`) + rclone 1.76.1 + a `tar` with a manifest (`deployments/compose/backup/archive.py`) + age 1.4.0 | Spike README, "Results" and "Findings" (2026-12-13) |
+| Pins | rclone image `rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134` (multi-arch index); age release tarballs and binaries for linux-amd64 and linux-arm64 by SHA-256 in `deployments/compose/backup/age.sha256` | Binaries reproduced bit for bit from tag v1.4.0 (`27282b6f4feedd127d810e21e119d1ca61fcbadb`) with go1.27.0, `-trimpath`, `CGO_ENABLED=0` (2026-12-13); the release `.proof` asset was not checked |
+| License (SPDX) | rclone MIT; age BSD-3-Clause (its dependencies BSD-3-Clause) | rclone image label `org.opencontainers.image.licenses` (2026-12-14) and `COPYING` in the Go module; age `LICENSE` in the release tarballs; `docs/dependencies/inventory.toml` |
+| Encryption | age public-key encryption; `age-keygen` 1.4.0 makes post-quantum hybrid keys (ML-KEM-768 + X25519) by default. The device that makes backups holds only the public key | age 1.4.0 `age-keygen --help`; spike README "Upstream verification" |
+| Telemetry / phone-home defaults | None found in rclone or age; age runs with `--network none`, rclone only on the project's internal network (no route out) | Keyword search of the module sources; runs without a route out (spike, 2026-12-13; commands, 2026-12-14) |
+| Default credentials / bindings | None: one-shot containers, no port published; rclone uses the project's RustFS credentials from a `0600` config file mounted read-only | `deployments/compose/backup/lib.sh` |
+| Security notices | rclone: 29 advisories, all fixed in 1.75.1 or earlier, none affects 1.76.1 (mostly server features, not used). age: GHSA-32gq-x56h-299c, fixed in 1.2.1 (Ubuntu 24.04's age 1.1.1 is affected, so it is not used) | GitHub Advisory Database, reviewed 2026-12-13 (spike README) |
+| RustFS object listing and copy for a full mirror | `rclone copy rustfs: DIR` and back, then `rclone check --one-way`, on RustFS 1.0.7 | Spike and `deployments/compose/tests/backup-restore.sh` |
 
 ## Consequences
 
