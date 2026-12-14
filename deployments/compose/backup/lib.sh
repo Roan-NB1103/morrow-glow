@@ -68,17 +68,16 @@ ensure_age() {
     mv "$cache/$tarball.part" "$cache/$tarball"
   fi
   [ "$(sha256 "$cache/$tarball")" = "$(pinned "$tarball")" ] || die "$tarball: SHA-256 differs from backup/age.sha256"
-  mkdir "$work/age-build"
-  tar -xzf "$cache/$tarball" -C "$work/age-build" age/age age/age-keygen || die "cannot unpack $tarball"
-  mv "$work/age-build/age/age" "$work/age-build/age/age-keygen" "$work/age-build/"
-  [ "$(sha256 "$work/age-build/age")" = "$want" ] &&
-    [ "$(sha256 "$work/age-build/age-keygen")" = "$(pinned "linux-$arch/age-keygen")" ] ||
+  mkdir "$work/age-unpack" "$work/age-build"
+  tar -xzf "$cache/$tarball" -C "$work/age-unpack" age/age age/age-keygen || die "cannot unpack $tarball"
+  [ "$(sha256 "$work/age-unpack/age/age")" = "$want" ] &&
+    [ "$(sha256 "$work/age-unpack/age/age-keygen")" = "$(pinned "linux-$arch/age-keygen")" ] ||
     die "the age binaries in $tarball differ from backup/age.sha256"
-  rmdir "$work/age-build/age"
+  cp "$work/age-unpack/age/age" "$work/age-unpack/age/age-keygen" "$work/age-build/"
   cp "$backup_dir/Dockerfile.age" "$work/age-build/Dockerfile"
   docker build -q --label "io.morrow-glow.age.sha256=$want" -t "$AGE_IMAGE" "$work/age-build" >/dev/null ||
     die "cannot build $AGE_IMAGE"
-  rm -rf "$work/age-build"
+  rm -rf "$work/age-unpack" "$work/age-build"
 }
 
 # age and age-keygen: no network, no capabilities, read-only root, as the invoking user.
@@ -92,14 +91,16 @@ age_encrypt() { age_docker "$AGE_IMAGE" -e -r "$1"; }
 # age_decrypt IDENTITY_FILE: stdin to stdout; the identity is mounted read-only.
 age_decrypt() { age_docker -v "$1:/run/identity:ro" "$AGE_IMAGE" -d -i /run/identity; }
 
-# read_recipient FILE: print the one age public key in FILE, or fail.
+# read_recipient FILE: print the one age public key in FILE, or fail. Accepts
+# the post-quantum hybrid keys (ML-KEM-768 + X25519, age1pq1...) that
+# age-keygen 1.4.0 makes by default, and classic X25519 keys (age1...).
 read_recipient() {
   [ -f "$1" ] || die "$1: no recipient file (create one with scripts/backup.sh keygen)"
   if grep -q 'AGE-SECRET-KEY-' "$1"; then
     die "$1 holds a private key (identity); give the public key (recipient) file instead"
   fi
   keys=$(grep -v '^[[:space:]]*\(#\|$\)' "$1")
-  printf '%s\n' "$keys" | grep -Eqx 'age1[02-9ac-hj-np-z]{58}' && [ "$(printf '%s\n' "$keys" | wc -l)" -eq 1 ] ||
+  printf '%s\n' "$keys" | grep -Eqx 'age1pq1[02-9ac-hj-np-z]{1000,}|age1[02-9ac-hj-np-z]{58}' && [ "$(printf '%s\n' "$keys" | wc -l)" -eq 1 ] ||
     die "$1 must hold exactly one age public key (age1...)"
   printf '%s\n' "$keys"
 }

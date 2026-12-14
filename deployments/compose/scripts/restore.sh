@@ -128,7 +128,7 @@ fi
 check_restored "$work/stage/objects" || die "the restored catalog failed its check"
 tables=$(wc -l <"$work/tables.txt" | tr -d ' ')
 if [ "$verify" -eq 1 ]; then
-  echo "Verified: $archive restores into a new project; $tables tables load and name restored metadata files; mg_writer and mg_reader sign in. The throwaway project is removed."
+  echo "Verified: $archive restores into a new project; tables: $tables, each loads and names a restored metadata file; mg_writer and mg_reader sign in. The throwaway project is removed."
 else
-  echo "Restored project $project from $archive: $tables tables load and name restored metadata files; mg_writer and mg_reader sign in."
+  echo "Restored project $project from $archive: tables: $tables, each loads and names a restored metadata file; mg_writer and mg_reader sign in."
 fi

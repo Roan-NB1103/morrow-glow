@@ -490,6 +490,38 @@ redistribution = "not-distributed"
 notes = "Release binary docker-compose-linux-x86_64 for the integration workflow, checked by SHA-256 (same as the published .sha256 and as the plugin the smoke test was verified with). Local runs use the Compose installed on the host."
 
 [[component]]
+name = "rclone"
+concern = "Backup"
+tier = "Tooling"
+kind = "container-image"
+status = "pinned"
+version = "1.76.1"
+pin = "sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134"
+pinned_in = ["deployments/compose/backup/lib.sh"]
+license = "MIT"
+license_checked = 2026-12-14
+license_source = "Image label org.opencontainers.image.licenses=MIT (rclone/rclone:1.76.1, inspected 2026-12-14)"
+watch = { method = "oci-label", ref = "rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134", label = "org.opencontainers.image.licenses" }
+redistribution = "reference-only"
+notes = "ADR-0010 plan B: scripts/backup.sh and restore.sh copy the RustFS objects with it, on the project's internal network only. Multi-arch index (linux/amd64, arm64, 386, arm/v7). Advisories reviewed in spikes/w7-backup-tools/README.md (none affects 1.76.1; server features are not used)."
+
+[[component]]
+name = "age"
+concern = "Backup"
+tier = "Tooling"
+kind = "toolchain"
+status = "pinned"
+version = "1.4.0"
+pin = "63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd"
+pinned_in = ["deployments/compose/backup/age.sha256"]
+license = "BSD-3-Clause"
+license_checked = 2026-12-13
+license_source = "LICENSE in the v1.4.0 release tarballs and at tag v1.4.0 of github.com/FiloSottile/age (read 2026-12-13)"
+watch = { method = "manual", url = "https://github.com/FiloSottile/age/blob/v1.4.0/LICENSE" }
+redistribution = "not-distributed"
+notes = "ADR-0010 plan B: encrypts the backup archive to a public key. scripts/backup.sh downloads the release tarball for linux-amd64 (pin) or linux-arm64, checks it and both binaries against backup/age.sha256 and builds a local scratch image. Binaries reproduced bit for bit from tag v1.4.0 with go1.27.0 on 2026-12-13; the release .proof asset was not checked. Default keys are post-quantum hybrid (ML-KEM-768 + X25519)."
+
+[[component]]
 name = "pre-commit"
 concern = "Tooling"
 tier = "Tooling"
