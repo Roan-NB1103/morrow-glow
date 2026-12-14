@@ -149,6 +149,12 @@ class PackTest(Case):
         with self.assertRaisesRegex(archive.Invalid, "polaris.dump"):
             self.pack(self.stage(files))
 
+    def test_refuses_secrets_file_a_restore_refuses(self) -> None:
+        files = dict(FILES)
+        files["compose.env"] = b"MG_POSTGRES_PASSWORD=edited by hand\n"
+        with self.assertRaisesRegex(archive.Invalid, "compose.env line 1"):
+            self.pack(self.stage(files))
+
     def test_empty_object_store(self) -> None:
         files = {n: FILES[n] for n in archive.FIXED}
         summary = archive.summary(self.unpack(self.pack(self.stage(files))))

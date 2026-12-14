@@ -90,6 +90,8 @@ def stage_files(stage: Path) -> list[str]:
     missing = [n for n in FIXED if n not in names]
     if missing:
         raise Invalid(f"missing from the staging directory: {', '.join(missing)}")
+    # Refuse now what a restore would refuse, so that no backup is written that cannot be restored.
+    check_secrets_file((stage / "compose.env").read_bytes())
     return sorted(names)
 
 

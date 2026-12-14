@@ -104,6 +104,7 @@ Result on 2026-12-14 with tool chain B (`deployments/compose/tests/backup-restor
 - A restore into a non-empty project is refused: passed (exit 2, nothing changed).
 - A restore into a new project with no secrets file of its own starts: passed (`restore --verify`; the bootstrap job completes and both principals sign in).
 - Ordering test: passed, with a finding. A commit during the backup, after the catalog dump, created a table; its files were in the archive but not in its catalog. Every table of the restored catalog loaded. But dlt registers a table from the last metadata file at its location when the catalog lacks it, so the next sync brought the table back and loaded its rows twice. The restore therefore deletes from the object store what no table of the restored catalog references: the files of tables the catalog does not name, and metadata files of the same or a later version than a table's current one. The archive keeps them. With that, the next sync gives the original's row counts.
+- Found while implementing: age encrypts but does not sign, so anyone who has the recipient can make an archive that the identity decrypts. The restore limits what such an archive can do: the secrets file may hold only `MG_NAME=VALUE` lines with letters and digits as values, and comments; `pg_restore` runs as the database owner `polaris`, not a superuser. A crafted archive's catalog and objects would still become the Playground's data; restore only archives you made. Both rules await the founder's review.
 
 ## Replacement path
 
