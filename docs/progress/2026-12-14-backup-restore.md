@@ -1,7 +1,7 @@
 # W7: backup and restore commands (ADR-0010, tool chain B)
 
 - Date: 2026-12-14
-- PR: draft, branch `claude/m2-backup-restore`, from `main` (independent)
+- PR: [#61](https://github.com/Roan-NB1103/morrow-glow/pull/61) (draft), branch `claude/m2-backup-restore`, from `main` (independent)
 - Milestone: M2 (approved), roadmap W7 ("backup/restore", moved from W15 by the founder on 2026-12-11)
 - Decision records: [ADR-0010](../adr/0010-backup-and-restore.md) (five rules approved 2026-12-11 with #28; tool chain B, `pg_dump` + rclone + age, chosen by the founder on 2026-12-13 in a comment on #50). No new ADR. ADR-0010 stays Proposed: it becomes Accepted when the founder agrees that its validation plan passed (below).
 
