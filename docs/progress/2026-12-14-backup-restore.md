@@ -18,17 +18,18 @@ ADR-0010's validation plan, on a Playground with Bronze loaded by the dlt ingest
 
 ## Result
 
-`deployments/compose/tests/backup-restore.sh`: **30 checks, all passed** (2026-12-14, commit `0b1124d`, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root; test project `mg-bkr-28983`; configuration `demo/generator/tests/small.toml`, split after day 5).
+`deployments/compose/tests/backup-restore.sh`: **30 checks, all passed** (2026-12-14, commit `ef41fad`, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root; test project `mg-bkr-2463`; configuration `demo/generator/tests/small.toml`, split after day 5).
 
+- **Unit tests** (`python3 -I -m unittest discover -s deployments/compose/backup/tests`): 35, all passed; they cover crafted archives (paths, links, duplicates, sizes, hashes, secrets-file lines) and the restore rule below.
 - **Original:** Bronze loaded through day 5; 7 tables in the catalog (6 Bronze, `demo.events`).
-- **Backup 1:** 109 files (107 objects, the secrets file, the catalog dump), 452,199 bytes before encryption. Encrypted archive `0600`, nothing else in the output directory, no staging file left. A control decrypts it and finds every marker (the 7 secret values, `polaris_schema`, `format-version`, `PAR1`, `bronze`); the encrypted archive contains none.
-- **Backup 2 with a commit in between:** the test seam ran `ingest sync` between the catalog dump and the object copy; it loaded days 6 to 9 and created `bronze.raw_returns`. Archive: 195 files (193 objects), 880,445 bytes before encryption; the catalog moved on (8 tables).
+- **Backup 1:** 109 files (107 objects, the secrets file, the catalog dump), 452,160 bytes before encryption. Encrypted archive `0600`, nothing else in the output directory, no staging file left. A control decrypts it and finds every marker (the 7 secret values, `polaris_schema`, `format-version`, `PAR1`, `bronze`); the encrypted archive contains none.
+- **Backup 2 with a commit in between:** the test seam ran `ingest sync` between the catalog dump and the object copy; it loaded days 6 to 9 and created `bronze.raw_returns`. Archive: 195 files (193 objects), 880,299 bytes before encryption; the catalog moved on (8 tables).
 - **Refusals:** restore into the running project: exit 2, the catalog unchanged. Wrong identity ("no identity matched any of the recipients"), one changed byte ("failed to decrypt and authenticate payload chunk"), the public key given as identity (exit 2) and the identity given as recipient: all refused, and no container, volume or network of a throwaway project left behind.
 - **`restore --verify` of backup 1:** exit 0; 7 tables load and name restored metadata files; both principals sign in; nothing left behind; the original untouched.
 - **Restore of backup 2 after `reset.sh --yes --secrets`:** exit 0. The catalog names, for all 7 tables, the metadata file of the catalog dump; the ingestion's status shows the same rows and snapshot per Bronze table as at the dump; `mg_writer` and `mg_reader` sign in with the restored secrets. A new `ingest sync` loads days 6 to 9 again, and every Bronze table then has the original's row count.
 - No secret value or private key (9 values) in any of the 19 logs.
 
-Runs 1 and 2 of the same day failed and led to the finding below; run 3 passed with a first version of the fix that compared metadata file names as text, run 4 (above) with the version-number comparison; the first manual run found two script bugs (the age binaries were unpacked over their own directory; the recipient check expected only X25519 keys, but age 1.4.0 makes post-quantum keys by default).
+Runs 1 and 2 of the same day failed and led to the finding below; run 3 passed with a first version of the fix that compared metadata file names as text, run 4 with the version-number comparison (commit `0b1124d`), run 5 with the hardening below (commit `e4e0323`), run 6 (above) on the final commit; each of runs 3 to 6 passed all 30 checks; the first manual run found two script bugs (the age binaries were unpacked over their own directory; the recipient check expected only X25519 keys, but age 1.4.0 makes post-quantum keys by default).
 
 ## Finding: a restore must not put back what its catalog does not reference
 
