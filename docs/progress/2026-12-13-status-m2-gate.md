@@ -45,3 +45,12 @@ After the founder's decisions, the agent opened #57–#60. This revision adds th
 - "Waiting on the founder": the four PRs in the review line; a new item with the decisions inside the open PRs (ADR-0015's two decisions, #59's deviation from ADR-0014, #58's two notes); on the ADR-0008 line, ADR-0015's proposed change to the collector.
 
 Evidence: open PRs read through the GitHub REST API on 2026-12-13 (#49, #53–#55, #57–#60, all drafts, no comment or review by the owner); the "Waiting on the founder" sections of the progress files of #57–#60; the founder's comment on #50 ("Approval to plan B.", author `Roan-NB1103`).
+
+## Revision 2026-12-14: #61 and the second gate
+
+The agent opened #61, the backup and restore commands (ADR-0010, tool B). With it every W5–W7 deliverable has a PR, so M2 is at its milestone gate again; basic execution lineage/provenance beyond the spike and ADR-0015 waits on ADR-0015's two decisions. This revision changes `docs/status.md`:
+
+- M2's state: the second gate; #61 in review instead of "in progress".
+- "Waiting on the founder": #61 in the review line; its decisions (ADR-0010 Accepted, the restore rule, two security rules) under "Decisions in the open M2 PRs".
+
+Evidence: open PRs read through the GitHub REST API on 2026-12-14 (#49, #53–#55, #57–#61, all drafts, no comment or review by the owner since 2026-12-13T21:00Z); `origin/main` still at d252c07; the progress record of #61.
