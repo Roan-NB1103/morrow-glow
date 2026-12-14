@@ -1,0 +1,169 @@
+# Shared by scripts/backup.sh and scripts/restore.sh (ADR-0010 plan B).
+# Sourced, not run. The caller sets $dir (deployments/compose) and $work (a
+# private temporary directory it removes at exit), and calls use_project.
+# shellcheck shell=sh disable=SC2154
+
+AGE_VERSION=1.4.0
+AGE_IMAGE=morrow-glow-age:$AGE_VERSION
+# rclone 1.76.1, multi-arch index digest checked 2026-12-13 (docs/dependencies/inventory.toml).
+RCLONE_IMAGE=rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
+CATALOG=playground
+backup_dir=$dir/backup
+repo_dir=$(CDPATH='' cd -- "$dir/../.." && pwd)
+
+die() {
+  echo "error: $*" >&2
+  exit 1
+}
+note() { echo "$*" >&2; }
+
+# use_project: set $env_file and $project the way scripts/reset.sh does
+# (COMPOSE_PROJECT_NAME, else `name:` in compose.yaml; MG_COMPOSE_SECRETS_DIR).
+use_project() {
+  env_file="${MG_COMPOSE_SECRETS_DIR:-$dir/secrets}/compose.env"
+  project=$(dc config 2>/dev/null | sed -n 's/^name: //p' | head -n 1)
+  [ -n "$project" ] || die "cannot read the Compose project name"
+}
+dc() {
+  if [ -f "$env_file" ]; then set -- --env-file "$env_file" "$@"; else set -- --env-file /dev/null "$@"; fi
+  docker compose --progress quiet --project-directory "$dir" -f "$dir/compose.yaml" "$@"
+}
+secret() { sed -n "s/^$1=//p" "$env_file"; }
+
+# absolute PATH: PATH made absolute (its directory must exist).
+absolute() {
+  d=$(CDPATH='' cd -- "$(dirname -- "$1")" 2>/dev/null && pwd) || die "$(dirname -- "$1"): no such directory"
+  printf '%s/%s\n' "${d%/}" "$(basename -- "$1")"
+}
+# inside_repo PATH: true if the absolute PATH is in this repository's working tree.
+inside_repo() {
+  case $1 in "$repo_dir" | "$repo_dir"/*) return 0 ;; *) return 1 ;; esac
+}
+
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1
+}
+pinned() { awk -v f="$1" '$2 == f { print $1 }' "$backup_dir/age.sha256"; }
+
+# ensure_age: make sure the local image $AGE_IMAGE holds the pinned age
+# binaries. Downloads the release tarball once (cached), checks it and both
+# binaries against backup/age.sha256, and builds the image from them.
+ensure_age() {
+  case $(docker version --format '{{.Server.Arch}}' 2>/dev/null) in
+    amd64 | x86_64) arch=amd64 ;;
+    arm64 | aarch64) arch=arm64 ;;
+    *) die "age $AGE_VERSION is pinned for linux-amd64 and linux-arm64 Docker hosts only" ;;
+  esac
+  want=$(pinned "linux-$arch/age")
+  have=$(docker image inspect --format '{{ index .Config.Labels "io.morrow-glow.age.sha256" }}' "$AGE_IMAGE" 2>/dev/null) || have=
+  [ -n "$want" ] && [ "$have" = "$want" ] && return 0
+
+  tarball=age-v$AGE_VERSION-linux-$arch.tar.gz
+  cache=${XDG_CACHE_HOME:-$HOME/.cache}/morrow-glow
+  mkdir -p "$cache"
+  if [ ! -f "$cache/$tarball" ] || [ "$(sha256 "$cache/$tarball")" != "$(pinned "$tarball")" ]; then
+    note "Downloading age $AGE_VERSION ($tarball) from GitHub"
+    curl -fsSL --proto '=https' --tlsv1.2 -o "$cache/$tarball.part" \
+      "https://github.com/FiloSottile/age/releases/download/v$AGE_VERSION/$tarball" || die "cannot download $tarball"
+    mv "$cache/$tarball.part" "$cache/$tarball"
+  fi
+  [ "$(sha256 "$cache/$tarball")" = "$(pinned "$tarball")" ] || die "$tarball: SHA-256 differs from backup/age.sha256"
+  mkdir "$work/age-build"
+  tar -xzf "$cache/$tarball" -C "$work/age-build" age/age age/age-keygen || die "cannot unpack $tarball"
+  mv "$work/age-build/age/age" "$work/age-build/age/age-keygen" "$work/age-build/"
+  [ "$(sha256 "$work/age-build/age")" = "$want" ] &&
+    [ "$(sha256 "$work/age-build/age-keygen")" = "$(pinned "linux-$arch/age-keygen")" ] ||
+    die "the age binaries in $tarball differ from backup/age.sha256"
+  rmdir "$work/age-build/age"
+  cp "$backup_dir/Dockerfile.age" "$work/age-build/Dockerfile"
+  docker build -q --label "io.morrow-glow.age.sha256=$want" -t "$AGE_IMAGE" "$work/age-build" >/dev/null ||
+    die "cannot build $AGE_IMAGE"
+  rm -rf "$work/age-build"
+}
+
+# age and age-keygen: no network, no capabilities, read-only root, as the invoking user.
+age_docker() {
+  docker run --rm -i --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+    --user "$(id -u):$(id -g)" "$@"
+}
+age_keygen() { age_docker --entrypoint /usr/local/bin/age-keygen "$AGE_IMAGE" "$@"; }
+# age_encrypt RECIPIENT: stdin to stdout.
+age_encrypt() { age_docker "$AGE_IMAGE" -e -r "$1"; }
+# age_decrypt IDENTITY_FILE: stdin to stdout; the identity is mounted read-only.
+age_decrypt() { age_docker -v "$1:/run/identity:ro" "$AGE_IMAGE" -d -i /run/identity; }
+
+# read_recipient FILE: print the one age public key in FILE, or fail.
+read_recipient() {
+  [ -f "$1" ] || die "$1: no recipient file (create one with scripts/backup.sh keygen)"
+  if grep -q 'AGE-SECRET-KEY-' "$1"; then
+    die "$1 holds a private key (identity); give the public key (recipient) file instead"
+  fi
+  keys=$(grep -v '^[[:space:]]*\(#\|$\)' "$1")
+  printf '%s\n' "$keys" | grep -Eqx 'age1[02-9ac-hj-np-z]{58}' && [ "$(printf '%s\n' "$keys" | wc -l)" -eq 1 ] ||
+    die "$1 must hold exactly one age public key (age1...)"
+  printf '%s\n' "$keys"
+}
+
+# rclone_conf FILE: an rclone remote "rustfs" for the project's RustFS, mode 0600.
+rclone_conf() {
+  (
+    umask 077
+    printf '[rustfs]\ntype = s3\nprovider = Other\nendpoint = http://rustfs:9000\nregion = us-east-1\nforce_path_style = true\naccess_key_id = %s\nsecret_access_key = %s\n' \
+      "$(secret MG_RUSTFS_ACCESS_KEY)" "$(secret MG_RUSTFS_SECRET_KEY)" >"$1"
+  )
+}
+# rclone_run CONF DIR ARGS...: rclone on the project's internal network (no
+# route out), with DIR at /data, as the invoking user.
+rclone_run() {
+  conf=$1 data=$2
+  shift 2
+  docker run --rm --network "${project}_internal" --cap-drop ALL --security-opt no-new-privileges --read-only \
+    --tmpfs /tmp --user "$(id -u):$(id -g)" -e HOME=/tmp -e RCLONE_CONFIG=/run/rclone.conf \
+    -v "$conf:/run/rclone.conf:ro" -v "$data:/data" "$RCLONE_IMAGE" "$@"
+}
+
+# token PRINCIPAL SECRET_NAME: an OAuth token for a catalog principal, or nothing.
+token() {
+  printf 'grant_type=client_credentials&client_id=%s&client_secret=%s&scope=PRINCIPAL_ROLE:ALL' "$1" "$(secret "$2")" |
+    docker exec -i "$(dc ps -q polaris)" curl -s -m 10 -d @- http://127.0.0.1:8181/api/catalog/v1/oauth/tokens |
+    python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("access_token", ""))' 2>/dev/null
+}
+# catalog_get TOKEN PATH: GET a catalog API path of the Playground catalog.
+catalog_get() {
+  printf 'header = "Authorization: Bearer %s"\n' "$1" |
+    docker exec -i "$(dc ps -q polaris)" curl -s -m 10 -K - "http://127.0.0.1:8181/api/catalog/v1/$CATALOG$2"
+}
+
+# check_restored OBJECTS_DIR: both principals sign in, and every table of the
+# catalog loads as mg_reader and names a metadata file that is among the
+# restored objects. Prints one line per table to $work/tables.txt.
+check_restored() {
+  writer=$(token mg_writer MG_POLARIS_WRITER_SECRET)
+  reader=$(token mg_reader MG_POLARIS_READER_SECRET)
+  writer_ok=$([ -n "$writer" ] && echo yes)
+  writer=
+  [ -n "$writer_ok" ] || { note "mg_writer cannot sign in"; return 1; }
+  [ -n "$reader" ] || { note "mg_reader cannot sign in"; return 1; }
+  namespaces=$(catalog_get "$reader" /namespaces |
+    python3 -I -c 'import json,sys; print(" ".join(".".join(n) for n in json.load(sys.stdin)["namespaces"]))') ||
+    { note "cannot list the namespaces of catalog $CATALOG"; return 1; }
+  : >"$work/tables.txt"
+  for ns in $namespaces; do
+    tables=$(catalog_get "$reader" "/namespaces/$ns/tables" |
+      python3 -I -c 'import json,sys; print(" ".join(i["name"] for i in json.load(sys.stdin)["identifiers"]))') ||
+      { note "cannot list the tables of $ns"; return 1; }
+    for t in $tables; do
+      location=$(catalog_get "$reader" "/namespaces/$ns/tables/$t" |
+        python3 -I -c 'import json,sys; print(json.load(sys.stdin)["metadata-location"])') ||
+        { note "$ns.$t does not load"; return 1; }
+      case $location in
+        s3://*/*) key=${location#s3://} ;;
+        *) note "$ns.$t: unexpected metadata location $location"; return 1 ;;
+      esac
+      [ -f "$1/$key" ] || { note "$ns.$t: metadata file $location is not among the restored objects"; return 1; }
+      printf '%s.%s %s\n' "$ns" "$t" "$location" >>"$work/tables.txt"
+    done
+  done
+  reader=
+  sort -o "$work/tables.txt" "$work/tables.txt"
+}
