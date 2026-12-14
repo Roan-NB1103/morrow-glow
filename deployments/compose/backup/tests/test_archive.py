@@ -256,6 +256,88 @@ class UnpackTest(Case):
         self.assertFalse((self.tmp / "escape").exists())
 
 
+class UnreferencedTest(Case):
+    CURRENT = "00003-c.metadata.json"
+    LAYOUT = (
+        # A catalog table: older, current and newer metadata files, data, a manifest.
+        "warehouse/bronze/orders/metadata/00001-a.metadata.json",
+        "warehouse/bronze/orders/metadata/00002-b.metadata.json",
+        "warehouse/bronze/orders/metadata/00003-c.metadata.json",
+        "warehouse/bronze/orders/metadata/00004-d.metadata.json",
+        "warehouse/bronze/orders/metadata/snap-1-1-x.avro",
+        "warehouse/bronze/orders/data/part-0.parquet",
+        # A table directory that the catalog does not name (created after the dump).
+        "warehouse/bronze/returns/metadata/00000-e.metadata.json",
+        "warehouse/bronze/returns/data/part-0.parquet",
+        # Data of a table that never committed metadata: not a table directory.
+        "warehouse/bronze/stray/data/part-0.parquet",
+        # Other objects.
+        "warehouse/README.txt",
+        "other-bucket/notes/metadata.json",
+    )
+
+    def objects(self, layout: tuple[str, ...] = LAYOUT) -> Path:
+        root = self.tmp / "objects"
+        for key in layout:
+            path = root / key
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x")
+        return root
+
+    def test_rules(self) -> None:
+        tables = archive.read_tables(f"bronze.orders s3://warehouse/bronze/orders/metadata/{self.CURRENT}\n")
+        keys, dirs = archive.unreferenced(self.objects(), tables)
+        self.assertEqual(
+            keys,
+            [
+                "warehouse/bronze/orders/metadata/00004-d.metadata.json",
+                "warehouse/bronze/returns/data/part-0.parquet",
+                "warehouse/bronze/returns/metadata/00000-e.metadata.json",
+            ],
+        )
+        self.assertEqual(dirs, ["warehouse/bronze/returns"])
+
+    def test_nested_catalog_table_inside_orphan_directory(self) -> None:
+        layout = (
+            "warehouse/ns/metadata/00000-a.metadata.json",
+            "warehouse/ns/data/x.parquet",
+            "warehouse/ns/t/metadata/00000-b.metadata.json",
+            "warehouse/ns/t/data/y.parquet",
+        )
+        tables = archive.read_tables("ns.t s3://warehouse/ns/t/metadata/00000-b.metadata.json\n")
+        keys, dirs = archive.unreferenced(self.objects(layout), tables)
+        self.assertEqual(keys, ["warehouse/ns/data/x.parquet", "warehouse/ns/metadata/00000-a.metadata.json"])
+        self.assertEqual(dirs, ["warehouse/ns"])
+
+    def test_nothing_unreferenced(self) -> None:
+        layout = ("warehouse/a/t/metadata/00000-a.metadata.json", "warehouse/a/t/data/x.parquet")
+        tables = archive.read_tables("a.t s3://warehouse/a/t/metadata/00000-a.metadata.json\n\n")
+        self.assertEqual(archive.unreferenced(self.objects(layout), tables), ([], []))
+
+    def test_bad_tables_line(self) -> None:
+        for line in (
+            "a.t",
+            "a.t http://x/y/metadata/z.json",
+            "a.t s3://bucket/metadata/z.json",
+            "a.t s3://b/t/metadata/z.avro",
+            "x y z",
+        ):
+            with self.subTest(line=line), self.assertRaisesRegex(archive.Invalid, "tables line 1"):
+                archive.read_tables(line + "\n")
+
+    def test_main(self) -> None:
+        tables = self.tmp / "tables.txt"
+        tables.write_text(f"bronze.orders s3://warehouse/bronze/orders/metadata/{self.CURRENT}\n")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = archive.main(["unreferenced", str(self.objects()), str(tables)])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(out.getvalue().splitlines()), 3)
+        note = json.loads(err.getvalue())
+        self.assertEqual(note["unreferenced_objects"], 3)
+        self.assertEqual(note["table_directories_not_in_catalog"], ["warehouse/bronze/returns"])
+
+
 class MainTest(Case):
     def run_main(self, *args: str) -> tuple[int, str]:
         err = io.StringIO()

@@ -12,9 +12,11 @@
 # The archive is decrypted and every file checked against its manifest before
 # anything is created: a wrong key or a changed byte stops the restore there.
 # Then: secrets file, PostgreSQL and RustFS, the Polaris database, the catalog
-# (pg_restore), the objects (rclone copy, then rclone check), the rest of the
-# stack. Last, mg_writer and mg_reader must sign in, and every table must load
-# as mg_reader and name a metadata file that was restored.
+# (pg_restore), the objects (rclone copy, then rclone check), Polaris. Objects
+# that no table of the restored catalog references (files written after the
+# catalog dump) are removed again, so that no writer revives them. Then the
+# rest of the stack. Last, mg_writer and mg_reader must sign in, and every table
+# must load as mg_reader and name a metadata file that was restored.
 # Needs docker with compose, python3, curl and sha256sum, and free disk for two
 # plaintext copies under TMPDIR. Exit 0 restored and checked, 1 failure,
 # 2 usage error or project not empty (nothing changed).
@@ -23,7 +25,7 @@ umask 077
 dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 
 usage() {
-  sed -n '2,21s/^# \{0,1\}//p' "$0" >&2
+  sed -n '2,23s/^# \{0,1\}//p' "$0" >&2
   exit 2
 }
 verify=0
@@ -33,7 +35,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --verify) verify=1; shift ;;
     --identity) [ $# -ge 2 ] || usage; identity=$2; shift 2 ;;
-    -h | --help) sed -n '2,21s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,23s/^# \{0,1\}//p' "$0"; exit 0 ;;
     -*) echo "error: unknown option $1" >&2; usage ;;
     *) [ -z "$archive" ] || usage; archive=$1; shift ;;
   esac
@@ -118,6 +120,23 @@ rclone_conf "$work/rclone.conf"
 rclone_run "$work/rclone.conf" "$work/stage/objects" copy /data rustfs: --stats 0 || die "rclone copy into RustFS failed"
 rclone_run "$work/rclone.conf" "$work/stage/objects" check /data rustfs: --one-way --quiet ||
   die "rclone check: RustFS does not hold every restored object"
+# Objects that the restored catalog does not reference are taken out again
+# (backup/archive.py unreferenced): files of tables created after the catalog
+# dump, and metadata files newer than a table's current one. Polaris must run
+# to load the tables, and it reads their metadata from RustFS.
+note "Restoring project $project: catalog server"
+if ! dc up -d --wait --wait-timeout 240 polaris >>"$work/up.log" 2>&1; then
+  die "Polaris did not start: $(tail -n 3 "$work/up.log")"
+fi
+catalog_tables "$work/tables.txt" || die "the restored catalog cannot be read"
+mkdir "$work/lists"
+python3 -I "$backup_dir/archive.py" unreferenced "$work/stage/objects" "$work/tables.txt" \
+  >"$work/lists/unreferenced.txt" 2>"$work/unreferenced.out" || die "$(cat "$work/unreferenced.out")"
+if [ -s "$work/lists/unreferenced.txt" ]; then
+  rclone_run "$work/rclone.conf" "$work/lists" delete rustfs: --files-from-raw /data/unreferenced.txt --stats 0 ||
+    die "rclone delete of the unreferenced objects failed"
+  note "Not restored, as no table of the restored catalog references them: $(cat "$work/unreferenced.out")"
+fi
 rm -f "$work/rclone.conf"
 note "Restoring project $project: starting the stack"
 if ! { dc up -d --wait --wait-timeout 240 && dc wait lakehouse-bootstrap; } >>"$work/up.log" 2>&1; then

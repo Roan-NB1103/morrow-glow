@@ -14,6 +14,18 @@
       the size and SHA-256 the manifest gives; nothing is written outside
       DEST. Prints the manifest's summary as JSON.
 
+  archive.py unreferenced OBJECTS TABLES
+      Lists, one per line, the object keys under OBJECTS (BUCKET/KEY) that a
+      restore must not put back, given TABLES: one line per table of the
+      restored catalog, "NAMESPACE.TABLE s3://BUCKET/.../metadata/FILE.json".
+      (1) Every file of a table directory (one holding metadata/*.json) that
+      no catalog table points to; (2) in each catalog table's metadata
+      directory, the .json files whose names sort after its current metadata
+      file. Writers that register a table from its storage location when the
+      catalog lacks it (dlt takes the last metadata file by name) would
+      otherwise revive files written after the catalog dump. Prints a summary
+      to stderr.
+
 Exit codes: 0 ok, 1 invalid or damaged archive, 2 usage error. Standard
 library only; Python 3.11+.
 """
@@ -200,6 +212,48 @@ def unpack(source: BinaryIO, dest: Path) -> dict[str, Any]:
     return manifest
 
 
+def read_tables(text: str) -> dict[str, str]:
+    """Map each catalog table's directory (BUCKET/PATH) to its current metadata file name."""
+    tables: dict[str, str] = {}
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        parts = line.split()
+        location = parts[-1]
+        match = re.fullmatch(r"s3://([^/]+/(?:[^/]+/)*?[^/]+)/metadata/([^/]+\.json)", location)
+        if len(parts) != 2 or match is None:
+            raise Invalid(f"tables line {number}: expected 'NAMESPACE.TABLE s3://BUCKET/.../metadata/FILE.json'")
+        tables[match.group(1)] = match.group(2)
+    return tables
+
+
+def unreferenced(objects: Path, tables: dict[str, str]) -> tuple[list[str], list[str]]:
+    """Object keys a restore must not put back, and the table directories they come from."""
+    keys = sorted(p.relative_to(objects).as_posix() for p in objects.rglob("*") if p.is_file())
+    # Table directories: every parent of a "metadata" directory that holds a .json file.
+    table_dirs = set(tables)
+    for key in keys:
+        parts = key.split("/")
+        for i in range(1, len(parts) - 1):
+            if parts[i] == "metadata" and i == len(parts) - 2 and parts[-1].endswith(".json"):
+                table_dirs.add("/".join(parts[:i]))
+    orphan_dirs: set[str] = set()
+    result = []
+    for key in keys:
+        # The deepest table directory that holds this key decides.
+        owner = max((d for d in table_dirs if key.startswith(d + "/")), key=len, default=None)
+        if owner is None:
+            continue
+        if owner not in tables:
+            orphan_dirs.add(owner)
+            result.append(key)
+            continue
+        rest = key[len(owner) + 1 :]
+        if rest.startswith("metadata/") and "/" not in rest[9:] and rest.endswith(".json") and rest[9:] > tables[owner]:
+            result.append(key)
+    return result, sorted(orphan_dirs)
+
+
 def summary(manifest: dict[str, Any]) -> dict[str, Any]:
     files = manifest["files"]
     objects = [n for n in files if n.startswith("objects/")]
@@ -224,6 +278,14 @@ def main(argv: list[str]) -> int:
             with open(argv[1], "rb") as source:
                 manifest = unpack(source, Path(argv[2]))
             print(json.dumps(summary(manifest), sort_keys=True))
+            return 0
+        if len(argv) == 3 and argv[0] == "unreferenced":
+            tables = read_tables(Path(argv[2]).read_text())
+            keys, dirs = unreferenced(Path(argv[1]), tables)
+            for key in keys:
+                print(key)
+            note = {"catalog_tables": len(tables), "unreferenced_objects": len(keys), "table_directories_not_in_catalog": dirs}
+            print(json.dumps(note, sort_keys=True), file=sys.stderr)
             return 0
     except Invalid as exc:
         print(f"error: {exc}", file=sys.stderr)

@@ -191,6 +191,11 @@ catalog_state "$work/catalog2.txt"
 bronze_state "$work/bronze2-rows.json" rows
 expect "backup 2: the remaining days were committed during the backup (the catalog moved on)" \
   "$(cmp -s "$work/catalog1.txt" "$work/catalog2.txt" && echo same || echo moved)" moved
+# Tables created by that commit: their files are in the archive, but not in its catalog.
+cut -d ' ' -f 1 "$work/catalog1.txt" >"$work/names1.txt"
+grep -vF -f "$work/names1.txt" "$work/catalog2.txt" | sed 's|^[^ ]* s3://\(.*\)/metadata/[^/]*$|\1|' >"$work/new-table-dirs.txt"
+expect "backup 2: the commit created a table ($(tr '\n' ' ' <"$work/new-table-dirs.txt"))" \
+  "$([ -s "$work/new-table-dirs.txt" ] && echo yes)" yes
 
 # 5. Refusals.
 "$scripts/restore.sh" --identity "$identity" "$archive2" >"$work/restore-running.log" 2>&1
@@ -222,6 +227,8 @@ expect "original deleted: nothing of the project left, no secrets file" \
 "$scripts/restore.sh" --identity "$identity" "$archive2" >"$work/restore.log" 2>&1
 expect "restore of backup 2: exit 0" "$?" 0
 tail -n 1 "$work/restore.log" | sed 's/^/# /'
+expect "restored: the files of the tables created after the catalog dump are not put back" \
+  "$(while read -r d; do grep -qF "\"$d\"" "$work/restore.log" || echo "$d"; done <"$work/new-table-dirs.txt")" ""
 catalog_state "$work/catalog-restored.txt"
 same "restored: the catalog names the metadata files of the catalog dump ($(wc -l <"$work/catalog1.txt" | tr -d ' ') tables)" \
   "$work/catalog1.txt" "$work/catalog-restored.txt"

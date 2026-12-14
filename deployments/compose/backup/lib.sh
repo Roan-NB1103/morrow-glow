@@ -135,20 +135,15 @@ catalog_get() {
     docker exec -i "$(dc ps -q polaris)" curl -s -m 10 -K - "http://127.0.0.1:8181/api/catalog/v1/$CATALOG$2"
 }
 
-# check_restored OBJECTS_DIR: both principals sign in, and every table of the
-# catalog loads as mg_reader and names a metadata file that is among the
-# restored objects. Prints one line per table to $work/tables.txt.
-check_restored() {
-  writer=$(token mg_writer MG_POLARIS_WRITER_SECRET)
+# catalog_tables OUT: "NAMESPACE.TABLE METADATA-LOCATION" for every table of the
+# catalog, loaded as mg_reader, sorted. Fails if a table does not load.
+catalog_tables() {
   reader=$(token mg_reader MG_POLARIS_READER_SECRET)
-  writer_ok=$([ -n "$writer" ] && echo yes)
-  writer=
-  [ -n "$writer_ok" ] || { note "mg_writer cannot sign in"; return 1; }
   [ -n "$reader" ] || { note "mg_reader cannot sign in"; return 1; }
   namespaces=$(catalog_get "$reader" /namespaces |
     python3 -I -c 'import json,sys; print(" ".join(".".join(n) for n in json.load(sys.stdin)["namespaces"]))') ||
     { note "cannot list the namespaces of catalog $CATALOG"; return 1; }
-  : >"$work/tables.txt"
+  : >"$1"
   for ns in $namespaces; do
     tables=$(catalog_get "$reader" "/namespaces/$ns/tables" |
       python3 -I -c 'import json,sys; print(" ".join(i["name"] for i in json.load(sys.stdin)["identifiers"]))') ||
@@ -157,14 +152,24 @@ check_restored() {
       location=$(catalog_get "$reader" "/namespaces/$ns/tables/$t" |
         python3 -I -c 'import json,sys; print(json.load(sys.stdin)["metadata-location"])') ||
         { note "$ns.$t does not load"; return 1; }
-      case $location in
-        s3://*/*) key=${location#s3://} ;;
-        *) note "$ns.$t: unexpected metadata location $location"; return 1 ;;
-      esac
-      [ -f "$1/$key" ] || { note "$ns.$t: metadata file $location is not among the restored objects"; return 1; }
-      printf '%s.%s %s\n' "$ns" "$t" "$location" >>"$work/tables.txt"
+      printf '%s.%s %s\n' "$ns" "$t" "$location" >>"$1"
     done
   done
   reader=
-  sort -o "$work/tables.txt" "$work/tables.txt"
+  sort -o "$1" "$1"
+}
+
+# check_restored OBJECTS_DIR: both principals sign in, and every table of the
+# catalog loads as mg_reader and names a metadata file that is among the
+# restored objects. Writes the tables to $work/tables.txt.
+check_restored() {
+  [ -n "$(token mg_writer MG_POLARIS_WRITER_SECRET)" ] || { note "mg_writer cannot sign in"; return 1; }
+  catalog_tables "$work/tables.txt" || return 1
+  while read -r table location; do
+    case $location in
+      s3://*/*) key=${location#s3://} ;;
+      *) note "$table: unexpected metadata location $location"; return 1 ;;
+    esac
+    [ -f "$1/$key" ] || { note "$table: metadata file $location is not among the restored objects"; return 1; }
+  done <"$work/tables.txt"
 }
