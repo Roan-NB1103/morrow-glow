@@ -32,7 +32,7 @@ sys.modules["archive"] = archive
 SPEC.loader.exec_module(archive)
 
 FILES = {
-    "compose.env": b"MG_POSTGRES_PASSWORD=synthetic-test-value\n",
+    "compose.env": b"MG_POSTGRES_PASSWORD=syntheticTestValue1\n",
     "polaris.dump": b"PGDMP synthetic\x00\x01",
     "objects/warehouse/bronze/orders/metadata/00000-a.metadata.json": b'{"format-version": 2}',
     "objects/warehouse/bronze/orders/data/part 0.parquet": b"PAR1" + bytes(range(256)) * 9,
@@ -237,6 +237,24 @@ class UnpackTest(Case):
                 files = dict(FILES)
                 files[name] = b"x"
                 self.refused(build(valid_members(files)), "name not allowed")
+
+    def test_secrets_file(self) -> None:
+        for content in (
+            b"COMPOSE_FILE=/tmp/x.yaml\n",
+            b"MG_RUSTFS_S3_PORT=0.0.0.0:9000\n",
+            b"MG_X=a b\n",
+            b"MG_X=$(id)\n",
+            b"MG_X=ok\r\n",
+            b"MG_X=\xc3\xa9\n",
+            b"export MG_X=ok\n",
+        ):
+            with self.subTest(content=content):
+                files = dict(FILES)
+                files["compose.env"] = content
+                for child in sorted(self.dest.rglob("*"), reverse=True):
+                    child.unlink() if child.is_file() else child.rmdir()
+                self.refused(build(valid_members(files)), "compose.env")
+        archive.check_secrets_file(b"# Generated\n\nMG_A=abc123\nMG_B_2=XYZ\n")
 
     def test_truncated(self) -> None:
         data = build(valid_members())

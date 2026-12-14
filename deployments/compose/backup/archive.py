@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """The plaintext side of a Playground backup (ADR-0010): manifest, tar, safe unpack.
 
   archive.py pack STAGE PROJECT TOOLS_JSON
@@ -12,7 +11,8 @@
       make one. Only regular files are accepted, only at the names the
       manifest lists (compose.env, polaris.dump, objects/...), each once, with
       the size and SHA-256 the manifest gives; nothing is written outside
-      DEST. Prints the manifest's summary as JSON.
+      DEST. compose.env may hold only MG_NAME=VALUE lines and comments.
+      Prints the manifest's summary as JSON.
 
   archive.py unreferenced OBJECTS TABLES
       Lists, one per line, the object keys under OBJECTS (BUCKET/KEY) that a
@@ -153,6 +153,21 @@ def read_manifest(data: bytes) -> dict[str, Any]:
     return manifest
 
 
+def check_secrets_file(data: bytes) -> None:
+    """Refuse a secrets file with anything but MG_NAME=VALUE lines ([A-Za-z0-9] values) and comments.
+
+    The restored file is passed to docker compose as an environment file; an
+    archive is not authenticated, so it must not set other variables.
+    """
+    try:
+        text = data.decode("ascii")
+    except UnicodeDecodeError:
+        raise Invalid("compose.env is not ASCII") from None
+    for number, line in enumerate(text.split("\n"), 1):
+        if line and not line.startswith("#") and not re.fullmatch(r"MG_[A-Z0-9_]+=[A-Za-z0-9]+", line):
+            raise Invalid(f"compose.env line {number}: only MG_NAME=VALUE lines and comments are allowed")
+
+
 def make_dirs(dest: Path, directory: Path) -> None:
     """Create the directories between DEST and DIRECTORY, each with mode 0700."""
     path = dest
@@ -204,6 +219,8 @@ def unpack(source: BinaryIO, dest: Path) -> dict[str, Any]:
                     out.write(block)
             if digest.hexdigest() != entry["sha256"]:
                 raise Invalid(f"{name}: SHA-256 differs from the manifest")
+            if name == "compose.env":
+                check_secrets_file(target.read_bytes())
     if manifest is None:
         raise Invalid("empty archive")
     missing = sorted(set(manifest["files"]) - seen)

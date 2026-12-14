@@ -113,8 +113,19 @@ if ! { dc up -d polaris-db-setup && dc wait polaris-db-setup; } >>"$work/up.log"
   die "polaris-db-setup failed: $(tail -n 3 "$work/up.log")"
 fi
 note "Restoring project $project: catalog"
-docker exec -i "$(dc ps -q postgres)" pg_restore -U postgres -d polaris --clean --if-exists --exit-on-error \
+# The archive is not authenticated: whoever has the public key can make one.
+# So the dump is restored as the unprivileged role polaris over TCP (the
+# Unix socket admits only the superuser), not as the superuser, into the
+# schema that polaris-db-setup created; the dump's CREATE SCHEMA entry is
+# left out. (pg_restore --role would not do: RESET ROLE undoes it.)
+pg=$(dc ps -q postgres)
+docker exec -i "$pg" pg_restore -l <"$work/stage/polaris.dump" >"$work/toc.all" || die "cannot read the catalog dump"
+grep -v '^[0-9]*; [0-9]* [0-9]* SCHEMA - polaris_schema ' "$work/toc.all" >"$work/toc" || true
+docker exec -i "$pg" sh -c 'umask 077 && cat >/tmp/restore.toc' <"$work/toc" || die "cannot pass the restore list"
+PGPASSWORD=$(secret MG_POLARIS_DB_PASSWORD) docker exec -i -e PGPASSWORD "$pg" \
+  pg_restore -h 127.0.0.1 -U polaris -d polaris --no-owner --no-privileges --exit-on-error -L /tmp/restore.toc \
   <"$work/stage/polaris.dump" || die "pg_restore of the Polaris database failed"
+docker exec "$pg" rm -f /tmp/restore.toc
 note "Restoring project $project: objects"
 rclone_conf "$work/rclone.conf"
 rclone_run "$work/rclone.conf" "$work/stage/objects" copy /data rustfs: --stats 0 || die "rclone copy into RustFS failed"
