@@ -45,6 +45,13 @@ repos:
         pass_filenames: false
         files: ^demo/generator/
 
+      - id: codespaces-watchdog-tests
+        name: Codespaces watchdog (unit tests)
+        language: python
+        entry: python -m unittest discover -s .devcontainer/tests
+        pass_filenames: false
+        files: ^(\.devcontainer/tests/|\.github/workflows(-pending)?/codespaces-watchdog\.yml$)
+
       - id: demo-ingestion-tests
         name: demo Bronze ingestion (unit tests)
         language: python
