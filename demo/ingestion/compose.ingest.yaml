@@ -7,9 +7,36 @@
 #   (scripts/install-packages.sh) and mounted read-only; nothing is downloaded at
 #   run time. Code and landing data are mounted read-only too.
 # - Catalog principal mg_writer (least privilege); secrets are Compose secret files.
+# - dlt-runs: the one writable volume. ingest.py writes a run report and dlt's
+#   schema there after each load (ADR-0014), for the metadata extractor;
+#   scripts/export-runs.sh copies them out. dlt-runs-init gives it to the
+#   container's user first (scripts/ingest.sh and tests/integration.sh run it).
 # - Known limitation: the S3 credentials are RustFS's own keys, as for Polaris
 #   (deployments/compose/README.md, "Known limitations").
 services:
+  dlt-runs-init:
+    # One-shot job: gives the dlt-runs volume to the ingest container's user.
+    # The only root process of this file, with the one capability it needs and
+    # no network. Once the volume is the user's, it changes nothing.
+    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    profiles: [ingest]
+    user: "0:0"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        [ "$$(stat -c %u:%g:%a /var/lib/mg-dlt-runs)" = 10010:10010:700 ] ||
+        { chmod 0700 /var/lib/mg-dlt-runs && chown 10010:10010 /var/lib/mg-dlt-runs; }
+    volumes:
+      - dlt-runs:/var/lib/mg-dlt-runs
+    network_mode: none
+    restart: "no"
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt: ["no-new-privileges:true"]
+    labels:
+      morrow-glow.role: job
+
   ingest:
     # Python 3.13.18 on Debian, index digest checked 2026-12-11.
     image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
@@ -23,6 +50,7 @@ services:
       PYTHONDONTWRITEBYTECODE: "1"
       MG_LANDING_DIR: /data/landing
       MG_SECRETS_DIR: /run/secrets
+      MG_DLT_RUNS_DIR: /var/lib/mg-dlt-runs
       # Also set by ingest.py before it imports dlt (README.md, "Security").
       RUNTIME__DLTHUB_TELEMETRY: "false"
       DLT_USE_JSON: simplejson
@@ -43,8 +71,12 @@ services:
       - ${MG_INGESTION_DIR:?}:/opt/morrow-glow/ingestion:ro
       - ${MG_INGEST_SITE:?}:/opt/morrow-glow/site:ro
       - ${MG_LANDING_DIR:?}:/data/landing:ro
+      - dlt-runs:/var/lib/mg-dlt-runs
     tmpfs: ["/tmp:size=256m,uid=10010,gid=10010,mode=0700"]
     networks: [internal]
     restart: "no"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+
+volumes:
+  dlt-runs: {}

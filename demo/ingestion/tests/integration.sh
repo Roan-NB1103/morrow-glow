@@ -40,6 +40,8 @@ cleanup() {
   docker rm -f -v "$ingest" "$gate" >/dev/null 2>&1 || true
   docker network rm "$project-egress" >/dev/null 2>&1 || true
   dc down -v --remove-orphans >/dev/null 2>&1 || true
+  # `down -v` keeps volumes that only services of a profile use (dlt-runs).
+  docker volume ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT INT TERM
@@ -79,7 +81,15 @@ else
 fi
 
 # 3. The ingest container idles; each command runs in it with docker exec, so that
-#    the capture below sees all of them.
+#    the capture below sees all of them. Before it starts, the dlt-runs volume
+#    for the run reports is given to its user (as scripts/ingest.sh does).
+if dc run --rm --no-deps dlt-runs-init >"$work/runs-init.log" 2>&1 &&
+  dc run --rm --no-deps dlt-runs-init >>"$work/runs-init.log" 2>&1; then
+  ok "dlt-runs volume given to the ingest user (and the job runs again as a no-op)"
+else
+  not_ok "dlt-runs volume given to the ingest user"
+  sed 's/^/#   /' "$work/runs-init.log"
+fi
 dc run -d --no-deps --name "$ingest" --entrypoint sleep ingest infinity >/dev/null
 run_ingest() { docker exec "$ingest" python -s /opt/morrow-glow/ingestion/ingest.py "$@"; }
 # pyq FILE EXPR: evaluate a Python expression over the JSON document in FILE (as d).
@@ -255,6 +265,60 @@ run_ingest sync >"$work/sync-3.out" 2>"$work/sync-3.err" &&
   [ "$(pyq "$work/sync-3.out" '" ".join(b["batch"] for b in d["loaded"])')" = "$(echo $late)" ] &&
   [ "$(pyq "$work/sync-3.out" 'len(d["already_loaded"])')" = 5 ] &&
   ok "sync loads days 6 to 9 only" || { not_ok "sync loads days 6 to 9 only"; sed 's/^/#   /' "$work/sync-3.err"; }
+# 9b. Run reports (ADR-0014): every load that completed left exactly one report
+#     directory, named by its load ID, with its tables, rows and dlt's schema; the
+#     killed loads and the refused ones left none; nothing half-written remains.
+#     scripts/export-runs.sh copies them out of the volume.
+if "$dir/scripts/export-runs.sh" "$work/runs" >"$work/export.log" 2>&1; then
+  ok "export-runs.sh copies the run reports out of the volume"
+else
+  not_ok "export-runs.sh copies the run reports out of the volume"
+  sed 's/^/#   /' "$work/export.log"
+fi
+hidden=$(docker exec "$ingest" find /var/lib/mg-dlt-runs -mindepth 1 -name '.*' | wc -l)
+if [ "$hidden" = 0 ]; then ok "no half-written run report in the volume"; else not_ok "$hidden half-written run report(s) in the volume"; fi
+if python3 - "$work" >"$work/runs-check.out" 2>&1 <<'PY'
+import json, sys
+from pathlib import Path
+work = Path(sys.argv[1])
+runs = work / "runs" / "synthetic_retail_bronze"
+expected = {}
+for name in ("sync-1", "sync-2", "load-again", "sync-3"):
+    d = json.loads((work / f"{name}.out").read_text())
+    for load in d["loaded"] if "batch" not in d else [d]:
+        for load_id in load["load_ids"]:
+            expected[load_id] = load
+found = sorted(p.name for p in runs.iterdir()) if runs.is_dir() else []
+problems = []
+if sorted(expected) != found:
+    problems.append(f"report directories {found}, load IDs {sorted(expected)}")
+for load_id, load in expected.items():
+    run = runs / load_id
+    r = json.loads((run / "load.json").read_text())
+    schema = json.loads((run / r["schema"]["file"]).read_text())
+    rows = {f'{r["destination"]["dataset"]}.{t["name"]}': t["rows"] for t in r["tables"]}
+    checks = {
+        "load ID": r["load_id"] == load_id,
+        "batch": r["batch"] == {"date": load["batch"], "manifest_sha256": load["manifest_sha256"]},
+        "tables and rows": rows == load["loaded"],
+        "named in the summary": load["run_reports"] == [f"synthetic_retail_bronze/{load_id}"],
+        "status": r["status"] == "loaded",
+        "schema": schema["name"] == r["schema"]["name"] and schema["version_hash"] == r["schema"]["version_hash"],
+        "tables in the schema": {t["name"] for t in r["tables"]} <= set(schema["tables"]),
+        "only these files": sorted(p.name for p in run.iterdir()) == sorted(["load.json", r["schema"]["file"]]),
+    }
+    problems += [f"{load_id}: {name}" for name, good in checks.items() if not good]
+print(f"{len(expected)} loads checked")
+print("\n".join(problems))
+sys.exit(1 if problems else 0)
+PY
+then
+  ok "one complete run report per completed load ($(head -1 "$work/runs-check.out")), none for killed or refused loads"
+else
+  not_ok "one complete run report per completed load"
+  sed 's/^/#   /' "$work/runs-check.out"
+fi
+
 telemetry_off=yes
 json_simple=yes
 for f in "$work"/sync-*.out "$work/load-again.out"; do
@@ -309,9 +373,10 @@ for name in MG_POLARIS_WRITER_SECRET MG_POLARIS_READER_SECRET MG_POLARIS_ROOT_SE
   MG_POSTGRES_PASSWORD MG_POLARIS_DB_PASSWORD; do
   value=$(sed -n "s/^$name=//p" "$MG_COMPOSE_SECRETS_DIR/compose.env")
   [ -n "$value" ] || continue
-  if grep -aqF "$value" "$work"/*.out "$work"/*.err "$work/stack.log"; then leaks=$((leaks + 1)); fi
+  if grep -raqF "$value" "$work"/*.out "$work"/*.err "$work/stack.log" "$work/runs"; then leaks=$((leaks + 1)); fi
 done
-[ "$leaks" -eq 0 ] && ok "no secret value in the ingestion output or the stack's logs" || not_ok "$leaks secret value(s) in output or logs"
+[ "$leaks" -eq 0 ] && ok "no secret value in the ingestion output, the run reports or the stack's logs" ||
+  not_ok "$leaks secret value(s) in output, run reports or logs"
 
 echo "# $failures failure(s)"
 [ "$failures" -eq 0 ]
