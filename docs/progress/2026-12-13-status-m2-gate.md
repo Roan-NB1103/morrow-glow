@@ -101,3 +101,5 @@ The founder then chose the CDC database change-log reader (option A: after the g
 The founder then chose the place of CDC in the roadmap (option A: stage 1, the generator's change events through Silver and Gold, as an added M2 deliverable before M3; stage 2, the database change-log reader, after v0.1.0 in v0.2.x). Every CDC decision is now taken; the hold on new implementation ends. The open item now asks for the review of ADR-0016 and the roadmap change, which follow in a draft PR.
 
 The agent then opened #62 (ADR-0016, Proposed, and the roadmap change). It names a breaking change of keys and columns, which the open CDC item now asks the founder to decide.
+
+The founder then approved the breaking change that #62 names (version key from the sequence number; `is_deleted`/`deleted_at`). The open CDC item now asks only for the review of #62.
