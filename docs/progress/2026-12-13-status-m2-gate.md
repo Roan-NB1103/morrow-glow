@@ -97,3 +97,5 @@ The founder then accepted #61's security rule 2 (`pg_restore` as the database ow
 The founder then accepted ADR-0010 (status line changed here, since this PR already edits it; #61 records it in the results). Every decision inside the open M2 PRs is now taken; the item is removed from "Waiting on the founder".
 
 The founder then chose the CDC database change-log reader (option A: after the generator's change events work through Silver and Gold, a source PostgreSQL in an optional Compose profile, read with dlt's `pg_replication`; adopted only after a spike). One CDC decision stays open: the place in the roadmap.
+
+The founder then chose the place of CDC in the roadmap (option A: stage 1, the generator's change events through Silver and Gold, as an added M2 deliverable before M3; stage 2, the database change-log reader, after v0.1.0 in v0.2.x). Every CDC decision is now taken; the hold on new implementation ends. The open item now asks for the review of ADR-0016 and the roadmap change, which follow in a draft PR.
