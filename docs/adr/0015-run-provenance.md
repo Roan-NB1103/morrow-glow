@@ -1,6 +1,6 @@
 # ADR-0015: Run provenance: job runs and Iceberg table versions
 
-- Status: Proposed (2026-12-13). Decision 1 approved by the founder on 2026-12-14 in the agent session, as proposed; decision 2 open
+- Status: Proposed (2026-12-13); decisions taken. Decision 1 approved by the founder on 2026-12-14 in the agent session, as proposed; decision 2 on 2026-12-15, as recommended (the OpenLineage export later). The record becomes Accepted when its validation plan passes
 - Date: 2026-12-13
 - Deciders: founder
 - Related:
@@ -100,7 +100,7 @@ Decisions for the founder:
   - exact Bronze links recorded by `ingest.py`;
   - inferred Silver and Gold links from dbt's timings, shown with their confidence, instead of changing the writers;
   - the change to ADR-0008 (point 6).
-- **Decision 2 (scope):** the OpenLineage export later, as point 8 proposes (recommended), or within W7.
+- **Decision 2 (scope), approved 2026-12-15 (agent session):** the OpenLineage export later, as point 8 proposes (recommended), not within W7. The mapping of point 8 is fixed now.
 
 ## Upstream verification
 
