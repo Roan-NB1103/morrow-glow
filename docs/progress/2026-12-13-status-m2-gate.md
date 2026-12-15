@@ -95,3 +95,5 @@ The founder then accepted #61's security rule 1 (secrets-file lines); `docs/stat
 The founder then accepted #61's security rule 2 (`pg_restore` as the database owner); one decision of #61 stays open: whether ADR-0010 becomes Accepted.
 
 The founder then accepted ADR-0010 (status line changed here, since this PR already edits it; #61 records it in the results). Every decision inside the open M2 PRs is now taken; the item is removed from "Waiting on the founder".
+
+The founder then chose the CDC database change-log reader (option A: after the generator's change events work through Silver and Gold, a source PostgreSQL in an optional Compose profile, read with dlt's `pg_replication`; adopted only after a spike). One CDC decision stays open: the place in the roadmap.
