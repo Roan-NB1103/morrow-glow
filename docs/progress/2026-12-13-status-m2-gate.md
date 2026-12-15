@@ -93,3 +93,5 @@ The same day the founder accepted #61's restore rule (unreferenced objects are n
 The founder then accepted #61's security rule 1 (secrets-file lines); `docs/status.md`, ADR-0010 and #61's progress record note it.
 
 The founder then accepted #61's security rule 2 (`pg_restore` as the database owner); one decision of #61 stays open: whether ADR-0010 becomes Accepted.
+
+The founder then accepted ADR-0010 (status line changed here, since this PR already edits it; #61 records it in the results). Every decision inside the open M2 PRs is now taken; the item is removed from "Waiting on the founder".

@@ -1,6 +1,6 @@
 # ADR-0010: Backup and restore of local state
 
-- Status: Proposed; direction and timing approved. The founder approved the five rules and the move from W15 to M2 on 2026-12-11, when merging #28. The record becomes Accepted when the validation plan below passes. Tool chosen on 2026-12-13: B, `pg_dump` + `rclone copy` + `age`, as the comparison in `spikes/w7-backup-tools/` proposed (the founder's comment on #50, then #50 merged); the implementation PR fills in the upstream verification below.
+- Status: Accepted (2026-12-15, the founder in the agent session, after the validation plan passed with #61; resource IDs are re-tested in W15, once the registry exists). The founder approved the five rules and the move from W15 to M2 on 2026-12-11, when merging #28. Tool chosen on 2026-12-13: B, `pg_dump` + `rclone copy` + `age`, as the comparison in `spikes/w7-backup-tools/` proposed (the founder's comment on #50, then #50 merged); the implementation PR fills in the upstream verification below.
 - Date: 2026-12-11
 - Deciders: founder
 - Related: founder review of 2026-12-11; TM-C8 (data loss on a single device), TM-C9 (compromised user device); ADR-0007 (registry IDs minted once); D006 (Open Ontologies persistence, W8); D007 (authentication: the founder decided on 2026-12-11 that a central Team mode is a must for v1.0.0; ADR-0011, accepted on 2026-12-11 by merging #29); roadmap W15 "backup/restore smoke"
