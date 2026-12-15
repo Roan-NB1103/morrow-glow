@@ -23,7 +23,7 @@ demo/dagster/scripts/dagster.sh up             # the code location, the daemon a
 demo/dagster/scripts/dagster.sh launch         # queue a run of every asset (dbt build as mg_writer); prints the run ID
 ```
 
-Then open <http://127.0.0.1:3000> on the same machine (`MG_DAGSTER_PORT` changes the port). `scripts/dagster.sh stop` stops the three containers; the run history stays in the `dagster-data` volume. `deployments/compose/scripts/compose.sh -f demo/dagster/compose.dagster.yaml --profile dagster down -v` also removes it.
+Then open <http://127.0.0.1:3000> on the same machine (`MG_DAGSTER_PORT` changes the port). `scripts/dagster.sh stop` stops the three containers; the run history stays in the `dagster-data` volume. `deployments/compose/scripts/reset.sh --yes` removes it together with the rest of the Playground's data.
 
 ## Files
 

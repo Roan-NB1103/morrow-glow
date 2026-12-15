@@ -417,13 +417,18 @@ check "health.sh --wait reports recovery after the services resume" in_project "
 # 16. Reset: dry run by default; --yes deletes data but keeps credentials;
 # --secrets also deletes the secrets file.
 volumes() { docker volume ls -q --filter "label=com.docker.compose.project=$project" | wc -l | tr -d ' '; }
+# A volume that an overlay file creates (as dagster-data of
+# demo/dagster/compose.dagster.yaml) is not in compose.yaml but carries the
+# project's label; reset.sh must remove it as well.
+docker volume create --label "com.docker.compose.project=$project" --label com.docker.compose.volume=overlay-data \
+  "${project}_overlay-data" >/dev/null
 in_project "$project" "$work/good" "$scripts/reset.sh" >"$work/reset-dry.out" 2>&1
 rc=$?
-expect "reset.sh without --yes exits 0 and lists the volumes" "$rc:$(grep -c '^  volume ' "$work/reset-dry.out")" 0:2
+expect "reset.sh without --yes exits 0 and lists the volumes, the overlay's too" "$rc:$(grep -c '^  volume ' "$work/reset-dry.out")" 0:3
 code=$(s3 "$real_user" "$real_key" http://127.0.0.1:9000/smoke-bucket/hello.txt)
-expect "the dry run keeps the data" "$(volumes):$code" 2:200
+expect "the dry run keeps the data" "$(volumes):$code" 3:200
 check "reset.sh --yes succeeds" in_project "$project" "$work/good" "$scripts/reset.sh" --yes
-expect "reset.sh --yes removes the project's containers and volumes" "$(running_count "$project"):$(volumes)" 0:0
+expect "reset.sh --yes removes the project's containers and volumes, the overlay's too" "$(running_count "$project"):$(volumes)" 0:0
 check "health.sh exits 1 when the services are missing" sh -c "! COMPOSE_PROJECT_NAME=$project MG_COMPOSE_SECRETS_DIR=$work/good MG_RUSTFS_S3_PORT=$port '$scripts/health.sh'"
 if dc "$project" "$work/good" up -d --wait --wait-timeout 180 >"$work/up2.log" 2>&1 &&
   dc "$project" "$work/good" wait lakehouse-bootstrap >>"$work/up2.log" 2>&1; then
