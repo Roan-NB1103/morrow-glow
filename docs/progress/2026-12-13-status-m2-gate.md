@@ -91,3 +91,5 @@ The same day the founder approved ADR-0015 decision 2 as recommended (the OpenLi
 The same day the founder accepted #61's restore rule (unreferenced objects are not put back) and suggested declaring tables in advance, kept as a later improvement. `docs/status.md` records both; #61 notes them in ADR-0010 and its progress record.
 
 The founder then accepted #61's security rule 1 (secrets-file lines); `docs/status.md`, ADR-0010 and #61's progress record note it.
+
+The founder then accepted #61's security rule 2 (`pg_restore` as the database owner); one decision of #61 stays open: whether ADR-0010 becomes Accepted.
