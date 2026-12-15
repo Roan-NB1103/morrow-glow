@@ -1,6 +1,6 @@
 # ADR-0016: Change data capture: a change log in Bronze, applied in Silver and Gold
 
-- Status: Proposed (2026-12-15); every design decision below was taken by the founder in the agent session on 2026-12-14 and 2026-12-15; Accepted once the validation plan passes
+- Status: Proposed (2026-12-15); every design decision below was taken by the founder in the agent session on 2026-12-14 and 2026-12-15, and the breaking change of keys and columns (Consequences) was approved on 2026-12-15; Accepted once the validation plan passes
 - Date: 2026-12-15
 - Deciders: founder
 - Related: founder request of 2026-12-14 (change data capture); roadmap M2 (W5–7) and "Beyond v0.1.0" (v0.2.x), both changed by this record's PR; ADR-0006 (Iceberg writer), ADR-0013 (dbt with the DuckDB driver), ADR-0015 (run provenance, decision 1: the Bronze commit of each load is recorded); W5 generator (#34), Bronze ingestion (#35), SCD2 fixture (#43), metric golden query (#44)
@@ -78,7 +78,7 @@ Positive:
 
 Negative and harder:
 
-- **Breaking change of keys and columns (for the founder's review with this record).** The version key of `customer_versions` and `dim_customer_scd2` changes from `customer_id || '@' || updated_at` to one built from `_mg_seq`, because two changes in the same second would collide. Silver's `customers` and `products` gain `is_deleted` and `deleted_at`; `dim_product` gains them too. No public release uses these tables yet.
+- **Breaking change of keys and columns (approved by the founder on 2026-12-15 in the agent session).** The version key of `customer_versions` and `dim_customer_scd2` changes from `customer_id || '@' || updated_at` to one built from `_mg_seq`, because two changes in the same second would collide. Silver's `customers` and `products` gain `is_deleted` and `deleted_at`; `dim_product` gains them too. No public release uses these tables yet.
 - Silver grows: the versions tables keep every version and tombstone. The demo's volume is small (28 days, a few changes a day).
 - The generator's golden checksums are recorded again. The revenue goldens (#44) and the existing rows must not change; if a placement of deletes would change them, the implementation stops and reports instead.
 - Record time depends on ADR-0015 decision 1 being implemented ("basic execution lineage/provenance", next in W7); stage 1 follows it.
