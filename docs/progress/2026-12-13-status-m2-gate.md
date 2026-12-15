@@ -87,3 +87,5 @@ In the agent session the founder accepted the two implementation notes that #58 
 The same day the founder accepted #59's two differences from ADR-0014 decision 6 (export to the host instead of a read-only mount; retention by count only). `docs/status.md` records it; #59 adds both points to ADR-0014's implementation notes.
 
 The same day the founder approved ADR-0015 decision 2 as recommended (the OpenLineage export later). `docs/status.md` records it and M2's state; #60 records it in ADR-0015's status line, its decision 2 and its progress record.
+
+The same day the founder accepted #61's restore rule (unreferenced objects are not put back) and suggested declaring tables in advance, kept as a later improvement. `docs/status.md` records both; #61 notes them in ADR-0010 and its progress record.
