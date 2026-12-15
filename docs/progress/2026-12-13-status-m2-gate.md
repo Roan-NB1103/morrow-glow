@@ -89,3 +89,5 @@ The same day the founder accepted #59's two differences from ADR-0014 decision 6
 The same day the founder approved ADR-0015 decision 2 as recommended (the OpenLineage export later). `docs/status.md` records it and M2's state; #60 records it in ADR-0015's status line, its decision 2 and its progress record.
 
 The same day the founder accepted #61's restore rule (unreferenced objects are not put back) and suggested declaring tables in advance, kept as a later improvement. `docs/status.md` records both; #61 notes them in ADR-0010 and its progress record.
+
+The founder then accepted #61's security rule 1 (secrets-file lines); `docs/status.md`, ADR-0010 and #61's progress record note it.
