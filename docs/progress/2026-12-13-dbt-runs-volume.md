@@ -46,19 +46,21 @@ Both checks are fixed (commit "fix two checks of the dbt-runs integration test")
 3. **The start-up parse is not moved.** dagster-dbt's `dbt parse` and `dbt deps` at start-up pass the project's own `target_path` (`dagster_dbt/dbt_project.py`), so the manifest that defines the assets stays in the code location's copy of the project (`/tmp/dagster/dbt/target`), not in the volume.
 4. **One run directory takes 5780 KiB** (`du`, this run): compiled SQL, dbt's log, `private/` (dbt-oss's index), `manifest.json`, `run_results.json`, `semantic_manifest.json` and others. 50 take about 280 MiB.
 
-## Deviation from ADR-0014 for the founder to confirm
+## Deviation from ADR-0014, confirmed by the founder
+
+Confirmed on 2026-12-15 in the agent session. The two points below are now in ADR-0014's implementation notes.
 
 ADR-0014, decision 6 says "The extractor mounts it read-only" and that older directories are removed "after they are extracted". In this PR:
 
 - The extractor (`morrow-glow extract dbt`, #57) is a command-line program on the host, and a named Docker volume cannot be read from the host without a container. Instead of mounting the volume into a container for the extractor, `scripts/dagster.sh export-runs DIR` copies the two files the extractor reads into a host directory; `extract dbt` then reads that directory.
 - Retention counts directories; it does not record what was exported. A user who exports at least every 50 runs loses nothing. A record of extracted runs belongs with the lineage store (next W7 item, "basic execution lineage/provenance").
 
-ADR-0014 is not edited here, so that this PR does not conflict with #58, which appends implementation notes to it. If the founder agrees, the agent adds these two points to the ADR's implementation notes after #58 is merged.
+ADR-0014 was not edited at first, so that this PR would not conflict with #58, which appended implementation notes to it. After #58 was merged (2026-12-14) and the founder confirmed the deviation, `main` was brought into this branch and the two points were added to the ADR's implementation notes.
 
 ## Waiting on the founder
 
-1. Review and merge this PR (independent of #57 and #58).
-2. Confirm the deviation above.
+1. Review and merge this PR (#57 and #58 are merged).
+2. ~~Confirm the deviation above.~~ Confirmed on 2026-12-15.
 3. Merge #54 too: without it, `reset.sh --yes` leaves the Dagster volumes, now `dbt-runs` as well as `dagster-data`, and exits 1.
 
 ## Evidence
