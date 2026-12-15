@@ -40,7 +40,9 @@ Fix: after copying the objects back, `restore.sh` starts Polaris, lists the rest
 1. every file of a table directory (one with `metadata/*.json`) that no catalog table points to;
 2. in a catalog table's `metadata/`, the other `.json` files of the same or a later version than its current metadata file.
 
-The archive keeps everything; only the restored object store leaves these out. In the final run this left out 33 objects, among them every file of the table directory `warehouse/playground/bronze/raw_returns` (the per-file split was not recorded). This is a choice inside the approved plan B, listed for review below.
+The archive keeps everything; only the restored object store leaves these out. In the final run this left out 33 objects, among them every file of the table directory `warehouse/playground/bronze/raw_returns` (the per-file split was not recorded). This is a choice inside the approved plan B; the founder accepted it on 2026-12-15 in the agent session.
+
+The founder also asked whether every table could be defined in the catalog in advance, so that a backup's catalog always names it. That would prevent this case, but not replace the rule: commits during a backup still leave later metadata and data files in tables the catalog names; tables that were not declared will still appear (a new source table, a new dbt model, a rename); and tables created ahead must match what dlt and dbt write, column for column. Declaring tables ahead is kept as a later improvement, next to the pipeline definitions as files (ADR-0012) and the registry; the restore rule stays as the safety net.
 
 ## Hardening: archives are not signed
 
@@ -84,6 +86,6 @@ Not covered: a crafted archive's catalog and objects still become the Playground
 
 - Review and merge this draft PR.
 - Decide whether ADR-0010 becomes Accepted, given the results above (resource IDs are re-tested in W15).
-- Review the restore rule of the finding above (objects the restored catalog does not reference are not put back).
+- ~~Review the restore rule of the finding above~~ accepted by the founder on 2026-12-15 in the agent session (objects the restored catalog does not reference are not put back).
 - Review the two security rules under "Hardening" (secrets-file lines; `pg_restore` without superuser rights).
 - Move `.github/workflows-pending/backup-restore.yml` to `.github/workflows/` (agents cannot write there).
