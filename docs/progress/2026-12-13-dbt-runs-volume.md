@@ -37,7 +37,7 @@ Both checks are fixed (commit "fix two checks of the dbt-runs integration test")
 - `demo/dagster/scripts/dagster.sh`: `export-runs DIR` (through a temporary file, so that a failure of the archive step stops the script; extracted with `--no-same-owner`), `prune-runs [--keep N] [--dry-run]`, and `launch` prunes to the newest 50 first.
 - `demo/dagster/tests/test_dbt_runs.py` (new, 10 unit tests) and a pre-commit hook `demo-dagster-tests`.
 - `demo/dagster/tests/integration.sh`: the checks under "Result".
-- `demo/dagster/README.md`: Usage, Files, How it runs, Security, Tests, Known limitations (the `/tmp` limitation is gone; retention, `prune-runs` and `reset.sh` added).
+- `demo/dagster/README.md`: Usage, Files, How it runs, Security, Tests, Known limitations (the `/tmp` limitation is gone; retention and `prune-runs` added; the `reset.sh` limitation was removed again when #54 was merged on 2026-12-16).
 
 ## Findings
 
@@ -61,7 +61,7 @@ ADR-0014 was not edited at first, so that this PR would not conflict with #58, w
 
 1. Review and merge this PR (#57 and #58 are merged).
 2. ~~Confirm the deviation above.~~ Confirmed on 2026-12-15.
-3. Merge #54 too: without it, `reset.sh --yes` leaves the Dagster volumes, now `dbt-runs` as well as `dagster-data`, and exits 1.
+3. ~~Merge #54 too~~ done (merged 2026-12-16); `main` was merged into this branch and `reset.sh --yes` now removes `dbt-runs` and `dagster-data`.
 
 ## Evidence
 
