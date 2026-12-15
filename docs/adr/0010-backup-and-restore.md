@@ -95,7 +95,7 @@ Before Accepted:
   - a restore into a new project that has no secrets file of its own starts, and the bootstrap job and both principals sign in.
 - Ordering test: commit to a table while a backup runs. Every table in the restored catalog must load.
 
-Result on 2026-12-14 with tool chain B (`deployments/compose/tests/backup-restore.sh`, all checks passed; evidence in [`docs/progress/2026-12-14-backup-restore.md`](../progress/2026-12-14-backup-restore.md)). The founder decides whether the record becomes Accepted.
+Result on 2026-12-14 with tool chain B (`deployments/compose/tests/backup-restore.sh`, all checks passed; evidence in [`docs/progress/2026-12-14-backup-restore.md`](../progress/2026-12-14-backup-restore.md)). The founder accepted the record on 2026-12-15 in the agent session; the status line changes with the status PR (#53).
 
 - Back up, `reset.sh --yes --secrets`, restore: passed. Every table, `demo.events` included, names the metadata file of the catalog dump, and the dlt ingestion finds the same rows and snapshots.
 - The objects named by the catalog exist: passed (every current metadata file is among the restored objects; `rclone check --one-way`).

@@ -85,7 +85,7 @@ Not covered: a crafted archive's catalog and objects still become the Playground
 ## Waiting on the founder
 
 - Review and merge this draft PR.
-- Decide whether ADR-0010 becomes Accepted, given the results above (resource IDs are re-tested in W15).
+- ~~Decide whether ADR-0010 becomes Accepted~~ accepted by the founder on 2026-12-15 in the agent session (resource IDs are re-tested in W15).
 - ~~Review the restore rule of the finding above~~ accepted by the founder on 2026-12-15 in the agent session (objects the restored catalog does not reference are not put back).
 - ~~Review the two security rules under "Hardening"~~ accepted by the founder on 2026-12-15 in the agent session (secrets-file lines; `pg_restore` without superuser rights).
 - Move `.github/workflows-pending/backup-restore.yml` to `.github/workflows/` (agents cannot write there).
