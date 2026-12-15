@@ -1,6 +1,6 @@
 # ADR-0014: dbt and dlt metadata extractors
 
-- Status: Proposed; direction approved. The founder approved both decisions as proposed on 2026-12-13 (comment on #52, then #52 merged). The record becomes Accepted when its validation plan passes. On 2026-12-13, in the agent session, the founder also approved the first third-party Rust crates for the extractors: `serde` and `serde_json`, with a `cargo-deny` gate.
+- Status: Proposed; direction approved. The founder approved both decisions as proposed on 2026-12-13 (comment on #52, then #52 merged). The record becomes Accepted when its validation plan passes. On 2026-12-13, in the agent session, the founder also approved the first third-party Rust crates for the extractors: `serde` and `serde_json`, with a `cargo-deny` gate. On 2026-12-15, in the agent session, the founder accepted the two implementation notes added by #58 (below).
 - Date: 2026-12-13
 - Deciders: founder
 - Related: roadmap W7 "dbt/dlt metadata extractors" and the next item "basic execution lineage/provenance"; exit criterion of W7 ("Asset graph reflects actual runs, not hand-authored mock edges"); ADR-0001 (adapters in `connectors/*`, an ADR with upstream verification before each adapter); ADR-0007 (canonical keys; the `dbt-model`, `dlt-pipeline` and `job-run` formats are left to the first connector that records them); ADR-0008 (Polaris collector, Proposed: trait style, JSON output before the registry exists); ADR-0012 (pipeline definitions as files; Dagster through components, no custom Python); ADR-0013 (dbt-oss 2.0.15); `GRAND_DESIGN.md` §2 (components table: dbt artifacts, dlt "metadata, load result and lineage emitted via adapter"; OpenLineage optional)
@@ -77,7 +77,7 @@ The extractors read documented artifact files only. If dbt's artifact schemas ch
 
 ## Implementation notes
 
-Details that differ from the text above, found while implementing the dlt extractor (2026-12-13, `docs/progress/2026-12-13-dlt-extractor.md`). They change no decision; they are listed for the founder's review.
+Details that differ from the text above, found while implementing the dlt extractor (2026-12-13, `docs/progress/2026-12-13-dlt-extractor.md`). They change no decision. The founder accepted both on 2026-12-15 in the agent session (#58 had been merged on 2026-12-14).
 
 - **dlt's schema as JSON, written by `ingest.py`.** Decision 2 names dlt's schema export (`export_schema_path`). In dlt 1.33.0 that export writes YAML only: `Pipeline._configure` builds its `SchemaStorageConfiguration` without the format setting, so the format cannot be set through dlt's configuration. `ingest.py` instead writes `Schema.to_pretty_json()` (the stored schema without defaults, the content the export writes as YAML) beside its run report, so the extractor reads JSON only and needs no YAML parser for dlt's schema.
 - **`writes` from the schema, rows from the run.** A dlt pipeline `writes` each data table of its schema after the load (as a dbt model `materializes` its table, from the manifest rather than from what ran). What one load wrote, with rows per table, is on that load's `runs` relation. So one real load gives the pipeline's seven Bronze tables (validation item 3) once all seven have received data.

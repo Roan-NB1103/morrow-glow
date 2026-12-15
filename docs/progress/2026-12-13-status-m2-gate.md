@@ -79,3 +79,7 @@ The founder then chose to keep the record time in the versions table from the fi
 The founder merged #57 (dbt extractor) and #58 (dlt extractor). This revision changes `docs/status.md`: both PRs leave the review line and join the merged list; M2's state; the staged `rust.yml` now has the `cargo-deny` step; the project tree shows the extractors, `extract dbt` and `extract dlt`. #58's two notes on ADR-0014 stay open: merging the PR did not decide them.
 
 Evidence: `origin/main` at b9c98c0 (#57 merged as 0e8038c, #58 as b9c98c0, its base retargeted to `main`); the check "Secrets scan and workflow audit" passed on b9c98c0. The two PRs that then conflicted with `main` were brought up to date by bringing `main` into them: #61 (`.pre-commit-config.yaml`, both hooks kept) and #49 (`docs/dependencies/inventory.toml`, both sets of entries kept); all 14 hooks pass on every file of each. One pair of open PRs still conflicts: #54 and #59 (`demo/dagster/README.md`); the second to be merged needs `main` brought in.
+
+## Revision 2026-12-15: #58's notes accepted
+
+In the agent session the founder accepted the two implementation notes that #58 added to ADR-0014. This revision brings `main` into this branch (b9c98c0, with #57 and #58), records the acceptance in ADR-0014's status line and in its notes, and moves the item in `docs/status.md` from the open decisions to the decided ones.
