@@ -83,3 +83,5 @@ Evidence: `origin/main` at b9c98c0 (#57 merged as 0e8038c, #58 as b9c98c0, its b
 ## Revision 2026-12-15: #58's notes accepted
 
 In the agent session the founder accepted the two implementation notes that #58 added to ADR-0014. This revision brings `main` into this branch (b9c98c0, with #57 and #58), records the acceptance in ADR-0014's status line and in its notes, and moves the item in `docs/status.md` from the open decisions to the decided ones.
+
+The same day the founder accepted #59's two differences from ADR-0014 decision 6 (export to the host instead of a read-only mount; retention by count only). `docs/status.md` records it; #59 adds both points to ADR-0014's implementation notes.
