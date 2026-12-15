@@ -46,7 +46,7 @@ The founder also asked whether every table could be defined in the catalog in ad
 
 ## Hardening: archives are not signed
 
-age encryption keeps an archive secret but does not show who made it: anyone who has the recipient (the public key, kept on the machine that makes backups) can make an archive that the identity decrypts. Besides the manifest checks (regular files only, listed names only, sizes and SHA-256), two rules limit what a crafted archive can do on restore. They are security changes, listed for review below.
+age encryption keeps an archive secret but does not show who made it: anyone who has the recipient (the public key, kept on the machine that makes backups) can make an archive that the identity decrypts. Besides the manifest checks (regular files only, listed names only, sizes and SHA-256), two rules limit what a crafted archive can do on restore. They are security changes, listed for review below; the founder accepted rule 1 on 2026-12-15 in the agent session.
 
 1. **Secrets file:** `archive.py` accepts `compose.env` only as ASCII `MG_NAME=VALUE` lines with letters and digits as values, and comments. A crafted archive therefore cannot put Compose variables (`COMPOSE_FILE`, `COMPOSE_PROJECT_NAME`), a port binding such as `0.0.0.0:9000` or shell syntax into the restored project's secrets file. `init-secrets.sh` writes only such lines (values from `tr -dc 'A-Za-z0-9'`). `backup.sh create` applies the same rule, so a hand-edited secrets file fails the backup, not a later restore.
 2. **Catalog dump:** `restore.sh` runs `pg_restore` as `polaris`, the owner of the Polaris database and schema and not a superuser, over TCP with its password, with `--no-owner --no-privileges --exit-on-error` and a restore list without the `polaris_schema` SCHEMA entry (`polaris-db-setup` created the schema). Before, it ran as the superuser `postgres` with `--clean --if-exists`, so SQL in a crafted dump would have run with superuser rights (for example `COPY ... TO PROGRAM`, which runs commands in the PostgreSQL container).
@@ -87,5 +87,5 @@ Not covered: a crafted archive's catalog and objects still become the Playground
 - Review and merge this draft PR.
 - Decide whether ADR-0010 becomes Accepted, given the results above (resource IDs are re-tested in W15).
 - ~~Review the restore rule of the finding above~~ accepted by the founder on 2026-12-15 in the agent session (objects the restored catalog does not reference are not put back).
-- Review the two security rules under "Hardening" (secrets-file lines; `pg_restore` without superuser rights).
+- Review the second security rule under "Hardening" (`pg_restore` without superuser rights). The first (secrets-file lines) was accepted by the founder on 2026-12-15 in the agent session.
 - Move `.github/workflows-pending/backup-restore.yml` to `.github/workflows/` (agents cannot write there).
