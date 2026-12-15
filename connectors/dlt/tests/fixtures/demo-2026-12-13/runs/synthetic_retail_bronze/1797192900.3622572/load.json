@@ -1,0 +1,57 @@
+{
+  "batch": {
+    "date": "2026-04-02",
+    "manifest_sha256": "637c8075dfad93beedd21098f806452ff13ca8ac623d72eb2b34e347cf1dd394"
+  },
+  "destination": {
+    "catalog": "playground",
+    "dataset": "bronze",
+    "table_format": "iceberg",
+    "type": "filesystem"
+  },
+  "dlt_version": "1.33.0",
+  "finished_at": "2026-12-13T20:15:02.009675Z",
+  "format": "morrow-glow/dlt-load-report",
+  "format_version": 1,
+  "load_id": "1797192900.3622572",
+  "pipeline": "synthetic_retail_bronze",
+  "schema": {
+    "file": "synthetic_retail.schema.json",
+    "name": "synthetic_retail",
+    "version_hash": "xFK0JWHwz7oVVVynooOJkDRH4C+7kwb/e66wy87H/e4="
+  },
+  "started_at": "2026-12-13T20:15:00.513963Z",
+  "status": "loaded",
+  "tables": [
+    {
+      "name": "raw_customers",
+      "rows": 3,
+      "source_file": "customers/2026-04-02.jsonl",
+      "source_sha256": "bcf175e9bea49b4f4235d1ce6a34c0fed4aa5cd00624b200ea120d5aec87594a"
+    },
+    {
+      "name": "raw_orders",
+      "rows": 31,
+      "source_file": "orders/2026-04-02.jsonl",
+      "source_sha256": "f92b27c95b56a5cf5c139107289cf50fec8b883908e20c04d0e54caf12ca8e0f"
+    },
+    {
+      "name": "raw_order_items",
+      "rows": 15,
+      "source_file": "order_items/2026-04-02.jsonl",
+      "source_sha256": "a0b0ae2701a3a55af295b512adea283d134e53a43163a0be72c8a67e5c7a164d"
+    },
+    {
+      "name": "raw_payments",
+      "rows": 21,
+      "source_file": "payments/2026-04-02.jsonl",
+      "source_sha256": "4e3b44c63b221fd65551f66a0363f7b2e8da6ec44d8b9c0959d91d06853e09ef"
+    },
+    {
+      "name": "raw_returns",
+      "rows": 5,
+      "source_file": "returns/2026-04-02.jsonl",
+      "source_sha256": "cfdaf7e82d37dcf0070e5361739df05f34fb2bdc1813c982f0cea8bcb746cec5"
+    }
+  ]
+}

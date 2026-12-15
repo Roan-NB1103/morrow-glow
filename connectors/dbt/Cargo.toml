@@ -1,0 +1,18 @@
+[package]
+name = "morrow-glow-connector-dbt"
+description = "Read-only extractor of dbt's manifest.json and run_results.json (ADR-0014)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+morrow-glow-connector-sdk.workspace = true
+morrow-glow-metadata-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

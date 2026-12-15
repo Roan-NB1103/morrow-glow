@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import datetime as dt
 import hashlib
 import io
 import json
@@ -459,6 +460,7 @@ class IncrementalLoad(unittest.TestCase):
         # Bronze, as the ledger that read_ledger would return; run_dlt "loads" by recording calls.
         self.ledger: ing.Ledger = {}
         self.dlt_calls: list[tuple[str, list[str]]] = []
+        self.runs_dirs: list[Path | None] = []
         self.fail_on: str | None = None
         for name, fake in (
             ("read_ledger", self.fake_read_ledger),
@@ -474,10 +476,12 @@ class IncrementalLoad(unittest.TestCase):
         # A copy, as a fresh read from the catalog would be.
         return {t: Counter(c) for t, c in self.ledger.items()}, {t: None for t in self.tables}
 
-    def fake_run_dlt(self, _config: Any, _props: Any, date: str, files: Any) -> list[str]:
+    def fake_run_dlt(self, _config: Any, _props: Any, batch: ing.Batch, files: Any, runs_dir: Path | None = None) -> list[str]:
+        date = batch.date
         if date == self.fail_on:
             raise ConnectionError("catalog unreachable")
         self.dlt_calls.append((date, [f.rel for f in files]))
+        self.runs_dirs.append(runs_dir)
         for f in files:
             self.ledger.setdefault(f.table, Counter())[(f.rel, f.sha256)] += f.rows
         return [f"load-{date}"]
@@ -615,6 +619,32 @@ class IncrementalLoad(unittest.TestCase):
         self.assertEqual([b["batch"] for b in summary["loaded"]], self.dates[4:])
         self.assertEqual(self.ledger, full_ledger([self.batch(d) for d in self.dates]))
 
+    def test_runs_dir_is_passed_on_and_named_in_the_summary(self) -> None:
+        runs = Path(self._work.name) / "runs"
+        runs.mkdir()
+        code, out, _ = self.cli("load", "--batch", self.dates[0], "--runs-dir", str(runs))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["run_reports"], [f"synthetic_retail_bronze/load-{self.dates[0]}"])
+        code, out, _ = run_cli(
+            "sync", "--landing", str(self.landing), env={"MG_SECRETS_DIR": str(self.secrets), "MG_DLT_RUNS_DIR": str(runs)}
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(self.runs_dirs, [runs] * len(self.dates))
+        # Without the option and without $MG_DLT_RUNS_DIR: no reports, no key.
+        self.ledger.clear()
+        code, out, _ = self.cli("load", "--batch", self.dates[0])
+        self.assertEqual((code, self.runs_dirs[-1]), (0, None))
+        self.assertNotIn("run_reports", json.loads(out))
+
+    def test_an_unusable_runs_dir_is_refused_before_anything_is_loaded(self) -> None:
+        missing = Path(self._work.name) / "missing"
+        for command in (["load", "--batch", self.dates[0]], ["sync"]):
+            with self.subTest(command=command[0]):
+                code, out, err = self.cli(*command, "--runs-dir", str(missing))
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn("not a directory", err)
+        self.assertEqual(self.dlt_calls, [])
+
     def test_status(self) -> None:
         self.assertEqual(self.cli("load", "--batch", self.dates[0])[0], 0)
         code, out, _ = self.cli("status")
@@ -658,11 +688,179 @@ class DltWorkingDirectory(unittest.TestCase):
         config = ing.load_config(CONFIG)
         props = {"s3.access-key-id": "x", "s3.secret-access-key": "x"}
         with mock.patch.dict(sys.modules, modules), mock.patch.object(ing, "import_dlt", lambda: fake_dlt):
-            first = ing.run_dlt(config, props, "2026-01-01", [])
-            second = ing.run_dlt(config, props, "2026-01-02", [])
+            first = ing.run_dlt(config, props, ing.Batch("2026-01-01", "0" * 64, ()), [])
+            second = ing.run_dlt(config, props, ing.Batch("2026-01-02", "0" * 64, ()), [])
         self.assertEqual((first, second), (["load-1"], ["load-2"]))
         self.assertEqual(len(set(seen)), 2)
         self.assertFalse(any(Path(d).exists() for d in seen))
+
+
+def fake_dlt_module(pipeline: Any) -> tuple[Any, dict[str, types.ModuleType]]:
+    """dlt replaced: `pipeline` builds the pipeline object that run_dlt uses."""
+    fake_dlt = mock.MagicMock(secrets={}, config={}, __version__="1.33.0")
+    fake_dlt.pipeline.side_effect = pipeline
+    fake_dlt.source.side_effect = lambda **_: lambda _fn: lambda: types.SimpleNamespace(schema=mock.MagicMock(settings={}))
+    specs = types.ModuleType("dlt.common.configuration.specs")
+    specs.AwsCredentials = mock.MagicMock()  # type: ignore[attr-defined]
+    modules = {name: types.ModuleType(name) for name in ("dlt", "dlt.common", "dlt.common.configuration")}
+    modules["dlt.common.configuration.specs"] = specs
+    return fake_dlt, modules
+
+
+T0 = dt.datetime(2026, 12, 13, 20, 0, 0, 123456, tzinfo=dt.UTC)
+T1 = dt.datetime(2026, 12, 13, 20, 0, 9, 5, tzinfo=dt.UTC)
+
+
+class RunReports(unittest.TestCase):
+    """The run report of a load (ADR-0014) and how it is written."""
+
+    def setUp(self) -> None:
+        self._work = tempfile.TemporaryDirectory()
+        self.runs = Path(self._work.name) / "runs"
+        self.runs.mkdir()
+        self.config = ing.load_config(CONFIG)
+        self.batch = ing.Batch(
+            "2026-01-02",
+            "a" * 64,
+            (
+                ing.BatchFile("stores", Path("/landing/stores/2026-01-02.jsonl"), "stores/2026-01-02.jsonl", 3, "b" * 64),
+                ing.BatchFile("orders", Path("/landing/orders/2026-01-02.jsonl"), "orders/2026-01-02.jsonl", 7, "c" * 64),
+            ),
+        )
+
+    def tearDown(self) -> None:
+        self._work.cleanup()
+
+    def report(self, load_id: str = "1765656000.123456") -> dict[str, Any]:
+        return ing.run_report(
+            self.config,
+            self.batch,
+            self.batch.files,
+            load_id=load_id,
+            status="loaded",
+            started_at=T0,
+            finished_at=T1,
+            dlt_version="1.33.0",
+            schema_name="synthetic_retail",
+            schema_version_hash="hash=",
+        )
+
+    def test_report_names_tables_rows_and_sources_only(self) -> None:
+        report = self.report()
+        self.assertEqual(report["format"], "morrow-glow/dlt-load-report")
+        self.assertEqual(report["format_version"], 1)
+        self.assertEqual(
+            (report["pipeline"], report["load_id"], report["status"]), ("synthetic_retail_bronze", "1765656000.123456", "loaded")
+        )
+        self.assertEqual(
+            (report["started_at"], report["finished_at"]), ("2026-12-13T20:00:00.123456Z", "2026-12-13T20:00:09.000005Z")
+        )
+        self.assertEqual(
+            report["destination"], {"type": "filesystem", "table_format": "iceberg", "catalog": "playground", "dataset": "bronze"}
+        )
+        self.assertEqual(
+            report["schema"], {"name": "synthetic_retail", "file": "synthetic_retail.schema.json", "version_hash": "hash="}
+        )
+        self.assertEqual(report["batch"], {"date": "2026-01-02", "manifest_sha256": "a" * 64})
+        self.assertEqual(
+            report["tables"],
+            [
+                {"name": "raw_stores", "rows": 3, "source_file": "stores/2026-01-02.jsonl", "source_sha256": "b" * 64},
+                {"name": "raw_orders", "rows": 7, "source_file": "orders/2026-01-02.jsonl", "source_sha256": "c" * 64},
+            ],
+        )
+        text = json.dumps(report)
+        for absent in ("/landing", "polaris:8181", "rustfs", "mg_writer", "secret", "s3://"):
+            self.assertNotIn(absent, text)
+        naive = T0.replace(tzinfo=None)
+        with self.assertRaises(ValueError):
+            ing.run_report(
+                self.config,
+                self.batch,
+                (),
+                load_id="1.1",
+                status="loaded",
+                started_at=naive,
+                finished_at=T1,
+                dlt_version="x",
+                schema_name="s",
+                schema_version_hash="h",
+            )
+
+    def test_written_whole_and_never_replaced(self) -> None:
+        report = self.report()
+        path = ing.write_run(self.runs, report, '{"name": "synthetic_retail"}')
+        self.assertEqual(path, self.runs / "synthetic_retail_bronze" / "1765656000.123456")
+        self.assertEqual(sorted(p.name for p in path.iterdir()), ["load.json", "synthetic_retail.schema.json"])
+        self.assertEqual(json.loads((path / "load.json").read_text()), report)
+        self.assertEqual((path / "synthetic_retail.schema.json").read_text(), '{"name": "synthetic_retail"}\n')
+        self.assertEqual([p.name for p in path.parent.iterdir()], ["1765656000.123456"])
+        with self.assertRaisesRegex(ing.IngestError, "exists already"):
+            ing.write_run(self.runs, report, "{}")
+        self.assertEqual(json.loads((path / "load.json").read_text()), report)
+
+    def test_a_failed_write_leaves_nothing(self) -> None:
+        with mock.patch.object(json, "dumps", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            ing.write_run(self.runs, self.report(), "{}")
+        self.assertEqual(list((self.runs / "synthetic_retail_bronze").iterdir()), [])
+
+    def test_unexpected_names_are_refused(self) -> None:
+        for field, value in (("load_id", "../x"), ("load_id", "1"), ("pipeline", "a/b"), ("pipeline", "..")):
+            with self.subTest(field=field, value=value):
+                report = self.report()
+                report[field] = value
+                with self.assertRaisesRegex(ing.IngestError, "unexpected"):
+                    ing.write_run(self.runs, report, "{}")
+        self.assertEqual(list(self.runs.iterdir()), [])
+
+    def test_runs_dir_checks(self) -> None:
+        ing.check_runs_dir(self.runs)
+        with self.assertRaisesRegex(ing.IngestError, "not a directory"):
+            ing.check_runs_dir(self.runs / "missing")
+        if os.geteuid() != 0:  # root may write anyway
+            self.runs.chmod(0o500)
+            try:
+                with self.assertRaisesRegex(ing.IngestError, "not writable"):
+                    ing.check_runs_dir(self.runs)
+            finally:
+                self.runs.chmod(0o700)
+
+    def test_run_dlt_writes_the_report_of_its_load(self) -> None:
+        schema = mock.MagicMock(version_hash="hash=")
+        schema.name = "synthetic_retail"
+        schema.to_pretty_json.return_value = '{\n  "name": "synthetic_retail"\n}'
+
+        def pipeline(**_: Any) -> Any:
+            info = mock.MagicMock(loads_ids=["1765656000.5"], started_at=T0, finished_at=T1)
+            info.load_packages = [mock.MagicMock(state="loaded")]
+            return mock.MagicMock(run=mock.MagicMock(return_value=info), default_schema=schema)
+
+        fake_dlt, modules = fake_dlt_module(pipeline)
+        props = {"s3.access-key-id": "x", "s3.secret-access-key": "x"}
+        with mock.patch.dict(sys.modules, modules), mock.patch.object(ing, "import_dlt", lambda: fake_dlt):
+            load_ids = ing.run_dlt(self.config, props, self.batch, self.batch.files, self.runs)
+        self.assertEqual(load_ids, ["1765656000.5"])
+        run = self.runs / "synthetic_retail_bronze" / "1765656000.5"
+        report = json.loads((run / "load.json").read_text())
+        self.assertEqual((report["load_id"], report["dlt_version"], report["status"]), ("1765656000.5", "1.33.0", "loaded"))
+        self.assertEqual([t["name"] for t in report["tables"]], ["raw_stores", "raw_orders"])
+        self.assertEqual((run / "synthetic_retail.schema.json").read_text(), '{\n  "name": "synthetic_retail"\n}\n')
+
+    def test_run_dlt_refuses_to_guess_with_several_load_packages(self) -> None:
+        def pipeline(**_: Any) -> Any:
+            info = mock.MagicMock(loads_ids=["1.1", "1.2"], started_at=T0, finished_at=T1)
+            info.load_packages = [mock.MagicMock(state="loaded")] * 2
+            return mock.MagicMock(run=mock.MagicMock(return_value=info))
+
+        fake_dlt, modules = fake_dlt_module(pipeline)
+        props = {"s3.access-key-id": "x", "s3.secret-access-key": "x"}
+        with (
+            mock.patch.dict(sys.modules, modules),
+            mock.patch.object(ing, "import_dlt", lambda: fake_dlt),
+            self.assertRaisesRegex(ing.IngestError, "2 load packages; no run report"),
+        ):
+            ing.run_dlt(self.config, props, self.batch, self.batch.files, self.runs)
+        self.assertEqual(list(self.runs.iterdir()), [])
 
 
 if __name__ == "__main__":

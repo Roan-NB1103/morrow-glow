@@ -1,10 +1,12 @@
 # CLI
 
-Status: preview. The binary name `morrow-glow` is provisional (decision D001). Implemented: `--help`, `--version` and a minimal `doctor`. The other commands in `GRAND_DESIGN.md` §3 (`init`, `up`, `demo seed`, `demo verify`, `status`, `down`) are planned.
+Status: preview. The binary name `morrow-glow` is provisional (decision D001). Implemented: `--help`, `--version`, a minimal `doctor`, `extract dbt` and `extract dlt`. The other commands in `GRAND_DESIGN.md` §3 (`init`, `up`, `demo seed`, `demo verify`, `status`, `down`) are planned.
 
 ```sh
 cargo run -q -p morrow-glow-cli -- doctor                     # project from COMPOSE_PROJECT_NAME, else morrow-glow
 cargo run -q -p morrow-glow-cli -- doctor --project NAME
+cargo run -q -p morrow-glow-cli -- extract dbt --target-dir DIR --catalogs demo/dbt/catalogs.yml --environment playground
+cargo run -q -p morrow-glow-cli -- extract dlt --run-dir DIR --environment playground
 ```
 
 ## `doctor`
@@ -35,3 +37,47 @@ Verified on 2026-12-10 with Docker Engine 29.9.3 and Compose v5.7.1 on linux/amd
 Polaris and one-shot jobs added on 2026-12-11: unit tests, end-to-end tests with a real Polaris container at its image defaults (fails `persistence` and `telemetry`, warns `storage-types`) and with jobs that exit 0 and 1; on the Playground with Polaris it reports 29 ok.
 
 Not checked yet (planned): memory, disk, free ports and CPU architecture before start-up; image signatures; TLS and identity for exposed deployments; the Polaris root principal's secret and token signing keys; services added in later weeks (Dagster, ...), whose rules are added with each service.
+
+## `extract dbt`
+
+Reads the target directory of one dbt invocation (`manifest.json`, and `run_results.json` if present) and the project's `catalogs.yml`, and prints the records of ADR-0014 as JSON Lines on stdout: the models, seeds, snapshots and sources, their dependencies, the tables they write or read (by locator, unresolved), and the run with each node's status and test results. What is read, checked and returned is described in `connectors/dbt/README.md`.
+
+| Option | Meaning |
+|---|---|
+| `--target-dir DIR` | the invocation's target directory |
+| `--catalogs FILE` | the dbt project's `catalogs.yml` (maps dbt's database name to the catalog's warehouse) |
+| `--environment NAME` | the environment in the canonical keys, e.g. `playground` |
+| `--read-at YYYY-MM-DDTHH:MM:SSZ` | the read time recorded in the provenance; default: now. With a fixed time, the same files give the same bytes |
+
+Each option is given once, in any order. Exit status 0 with the records on stdout; 1 with one JSON line `{"error":{"code":…,"artifact":…,"message":…}}` on stderr and nothing on stdout when an artifact is refused, and 1 without a message when stdout cannot be written (for example after `| head` closed the pipe); 2 on a usage error. It reads local files only: no network access, no credentials, no Docker.
+
+```sh
+cargo run -q -p morrow-glow-cli -- extract dbt \
+  --target-dir connectors/dbt/tests/fixtures/demo-2026-12-13/failure \
+  --catalogs demo/dbt/catalogs.yml --environment playground \
+  --read-at 2026-12-13T13:00:00Z | head -3
+```
+
+Verified on 2026-12-13 (`apps/cli/tests/extract.rs`): on the recorded artifacts of the demo it prints exactly `connectors/dbt/tests/fixtures/demo-2026-12-13/*.expected.jsonl`; without `--read-at` only the read time differs; a refused artifact prints only the error; it runs inside a network namespace without network.
+
+## `extract dlt`
+
+Reads the run directory of one dlt load (`<runs dir>/<pipeline>/<load id>/`: the run report `load.json` and dlt's schema, written by the demo's ingestion into the `dlt-runs` volume and copied to the host with `demo/ingestion/scripts/export-runs.sh`) and prints the records of ADR-0014 as JSON Lines on stdout: the pipeline, the Bronze tables of its schema (by locator, unresolved, with their columns) and the run with the rows it loaded per table. What is read, checked and returned is described in `connectors/dlt/README.md`.
+
+| Option | Meaning |
+|---|---|
+| `--run-dir DIR` | the load's run directory |
+| `--environment NAME` | the environment in the canonical keys, e.g. `playground` |
+| `--read-at YYYY-MM-DDTHH:MM:SSZ` | as for `extract dbt` |
+
+Options, exit status and output are as for `extract dbt`.
+
+```sh
+cargo run -q -p morrow-glow-cli -- extract dlt \
+  --run-dir connectors/dlt/tests/fixtures/demo-2026-12-13/runs/synthetic_retail_bronze/1797192900.3622572 \
+  --environment playground --read-at 2026-12-13T21:00:00Z | head -3
+```
+
+Verified on 2026-12-13 (`apps/cli/tests/extract_dlt.rs`): on the run directories of two demo loads it prints exactly `connectors/dlt/tests/fixtures/demo-2026-12-13/*.expected.jsonl`; a refused report prints only the error; it runs inside a network namespace without network; and the 7 tables that the second load reports are, locator for locator, the 7 sources that `extract dbt` reports for the demo's dbt project.
+
+Planned: writing the records to the registry instead of stdout.
