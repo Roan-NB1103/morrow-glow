@@ -1,7 +1,7 @@
 # CDC stage 1, item 2 (part 2): commit records for the record time (ADR-0016 decision 7)
 
 - Date: 2026-12-16
-- PR: draft, branch `claude/m2-cdc-record-time`, from `main` (26277bf, with #63, #65 and #66)
+- PR: [#67](https://github.com/Roan-NB1103/morrow-glow/pull/67) (draft), branch `claude/m2-cdc-record-time`, from `main` (26277bf, with #63, #65 and #66)
 - Milestone: M2 (approved), the change data capture deliverable added before M3 by ADR-0016 decision 6
 - Decision record: ADR-0016 (Proposed). The founder chose option A for where Silver reads the record time in the agent session on 2026-12-16; this PR records it as decision 7 and replaces the open question of plan item 2.
 
