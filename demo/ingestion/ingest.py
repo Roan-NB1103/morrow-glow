@@ -12,10 +12,18 @@ Bronze keeps every source row as it arrived:
     included), integers stay integers; dlt's type detection is switched off;
   * duplicates and superseded versions stay; cleaning happens in Silver;
   * each row gets provenance columns: _mg_batch_date, _mg_source_file,
-    _mg_source_line and _mg_source_sha256 (besides dlt's _dlt_load_id, _dlt_id).
+    _mg_source_line and _mg_source_sha256 (besides dlt's _dlt_load_id, _dlt_id);
+  * rows of the tables that the batch's manifest lists under "cdc" are change
+    events (ADR-0016: Bronze is an append-only change log, deletes included) and
+    also get _mg_op, _mg_seq, _mg_source_ts and _mg_tx_id, from the source
+    columns change_op, change_seq and updated_at and the batch date. The source
+    columns stay as they are. Without "cdc" in the manifest nothing is added.
 
 Before anything is loaded, every file of the batch is checked against its
 manifest (SHA-256 and row count), and the manifest must be labeled synthetic.
+Rows of change-log tables are checked too: an operation (insert, update or
+delete), a sequence number that no other change of the batch has, and a UTC
+source time.
 
 Commands:
   batches [--landing DIR]    List the batches whose manifest and files check out.
@@ -73,6 +81,18 @@ CONFIG_SCHEMA_VERSION = 1
 LANDING_FORMAT = "synthetic-retail-v1"
 SOURCE_TABLES = ("stores", "products", "customers", "orders", "order_items", "payments", "returns")
 PROVENANCE_COLUMNS = ("_mg_batch_date", "_mg_source_file", "_mg_source_line", "_mg_source_sha256")
+# Change events (ADR-0016). Source rows may use no column name that starts with
+# one of RESERVED_PREFIXES.
+CHANGE_COLUMNS = ("_mg_op", "_mg_seq", "_mg_source_ts", "_mg_tx_id")
+RESERVED_PREFIXES = ("_mg_", "_dlt_")
+CHANGE_OPS = ("insert", "update", "delete")
+# The landing format's change columns (the manifest's "cdc" must name these) and
+# the source time of each change, also of a delete.
+CHANGE_OP_COLUMN = "change_op"
+CHANGE_SEQ_COLUMN = "change_seq"
+SOURCE_TIME_COLUMN = "updated_at"
+UTC_TIMESTAMP = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$"
+MAX_SEQ = 2**63 - 1  # an Iceberg long
 MANIFEST_DIR = "_manifests"
 RUN_REPORT_FILE = "load.json"
 RUN_REPORT_FORMAT = "morrow-glow/dlt-load-report"
@@ -242,6 +262,7 @@ class BatchFile:
     rel: str
     rows: int
     sha256: str
+    cdc: bool = False  # rows are change events (the manifest lists the table under "cdc")
 
 
 @dataclass(frozen=True)
@@ -275,6 +296,8 @@ def check_batch(landing: Path, date: str, require_synthetic: bool = True) -> Bat
         raise IngestError(f"{manifest_path}: batch_date is {manifest.get('batch_date')!r}, expected {date}")
     if require_synthetic and manifest.get("synthetic") is not True:
         raise IngestError(f"{manifest_path}: not labeled synthetic; refusing to load it into the demo")
+    cdc_tables = change_log_tables(manifest, manifest_path)
+    seqs: set[int] = set()
     files = []
     for entry in manifest.get("files", []):
         rel = str(entry.get("path", ""))
@@ -290,8 +313,70 @@ def check_batch(landing: Path, date: str, require_synthetic: bool = True) -> Bat
             raise IngestError(f"{path}: SHA-256 differs from the manifest; refusing the batch")
         if content.count(b"\n") != entry.get("rows") or (content and not content.endswith(b"\n")):
             raise IngestError(f"{path}: row count differs from the manifest; refusing the batch")
-        files.append(BatchFile(table, path, rel, int(entry["rows"]), digest))
+        if table in cdc_tables:
+            check_change_events(path, content, date, seqs)
+        files.append(BatchFile(table, path, rel, int(entry["rows"]), digest, table in cdc_tables))
     return Batch(date, hashlib.sha256(raw).hexdigest(), tuple(files))
+
+
+def change_log_tables(manifest: dict[str, Any], where: Path) -> frozenset[str]:
+    """The tables whose rows are change events, from the manifest's "cdc" (none without it)."""
+    if "cdc" not in manifest:
+        return frozenset()
+    cdc = manifest["cdc"]
+    if not isinstance(cdc, dict) or set(cdc) != {"tables", "op_column", "seq_column"}:
+        raise IngestError(f"{where}: cdc must be an object with exactly tables, op_column and seq_column")
+    if cdc["op_column"] != CHANGE_OP_COLUMN or cdc["seq_column"] != CHANGE_SEQ_COLUMN:
+        raise IngestError(f"{where}: cdc: op_column and seq_column must be {CHANGE_OP_COLUMN} and {CHANGE_SEQ_COLUMN}")
+    tables = cdc["tables"]
+    if (
+        not isinstance(tables, list)
+        or not tables
+        or not all(isinstance(t, str) and t in SOURCE_TABLES for t in tables)
+        or len(set(tables)) != len(tables)
+    ):
+        raise IngestError(f"{where}: cdc.tables must be a non-empty list of source tables, each listed once")
+    return frozenset(tables)
+
+
+def change_event(row: dict[str, Any], batch_date: str, where: str) -> dict[str, Any]:
+    """The change-event columns of one row of a change-log table (ADR-0016). Raises IngestError."""
+    op, seq, at = row.get(CHANGE_OP_COLUMN), row.get(CHANGE_SEQ_COLUMN), row.get(SOURCE_TIME_COLUMN)
+    if not isinstance(op, str) or op not in CHANGE_OPS:
+        raise IngestError(f"{where}: {CHANGE_OP_COLUMN} must be one of {', '.join(CHANGE_OPS)}")
+    if type(seq) is not int or not 1 <= seq <= MAX_SEQ:
+        raise IngestError(f"{where}: {CHANGE_SEQ_COLUMN} must be an integer from 1 to {MAX_SEQ}")
+    if not isinstance(at, str) or not re.fullmatch(UTC_TIMESTAMP, at) or not _is_time(at):
+        raise IngestError(f"{where}: {SOURCE_TIME_COLUMN} must be a UTC time (YYYY-MM-DDTHH:MM:SS[.ffffff]Z)")
+    return {"_mg_op": op, "_mg_seq": seq, "_mg_source_ts": at, "_mg_tx_id": batch_date}
+
+
+def _is_time(value: str) -> bool:
+    try:
+        dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return True
+
+
+def check_change_events(path: Path, content: bytes, batch_date: str, seqs: set[int]) -> None:
+    """Check every row of a change-log file; seqs collects the batch's sequence numbers."""
+    try:
+        lines = content.decode("utf-8").splitlines()
+    except UnicodeDecodeError:
+        raise IngestError(f"{path}: not UTF-8") from None
+    for number, line in enumerate(lines, start=1):
+        where = f"{path}:{number}"
+        try:
+            row = json.loads(line)
+        except ValueError:
+            raise IngestError(f"{where}: not JSON") from None
+        if not isinstance(row, dict):
+            raise IngestError(f"{where}: not a JSON object")
+        seq = change_event(row, batch_date, where)["_mg_seq"]
+        if seq in seqs:
+            raise IngestError(f"{where}: {CHANGE_SEQ_COLUMN} {seq} is used by another change of the batch")
+        seqs.add(seq)
 
 
 def list_batches(landing: Path, require_synthetic: bool = True) -> tuple[list[Batch], list[str]]:
@@ -310,19 +395,22 @@ def list_batches(landing: Path, require_synthetic: bool = True) -> tuple[list[Ba
 
 
 def rows_of(batch_file: BatchFile, batch_date: str) -> Iterator[dict[str, Any]]:
-    """The file's rows as JSON objects, each with its provenance columns."""
+    """The file's rows as JSON objects, each with its provenance columns and, in a
+    change-log file (BatchFile.cdc), its change-event columns."""
     with batch_file.path.open("r", encoding="utf-8") as fh:
         for number, line in enumerate(fh, start=1):
             row = json.loads(line)
             if not isinstance(row, dict):
                 raise IngestError(f"{batch_file.path}:{number}: not a JSON object")
-            clash = [c for c in PROVENANCE_COLUMNS if c in row]
-            if clash or any(k.startswith("_dlt_") for k in row):
+            if any(k.startswith(RESERVED_PREFIXES) for k in row):
                 raise IngestError(f"{batch_file.path}:{number}: reserved column name in the source row")
+            # The file is read anew, so its change events are checked again.
+            event = change_event(row, batch_date, f"{batch_file.path}:{number}") if batch_file.cdc else {}
             row["_mg_batch_date"] = batch_date
             row["_mg_source_file"] = batch_file.rel
             row["_mg_source_line"] = number
             row["_mg_source_sha256"] = batch_file.sha256
+            row.update(event)
             yield row
 
 
