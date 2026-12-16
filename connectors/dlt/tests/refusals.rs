@@ -361,7 +361,7 @@ fn to_v2(dir: &Path, change: impl FnOnce(&mut serde_json::Value)) {
         let rows = table["rows"].clone();
         table["snapshots"] = serde_json::json!({
             "rule": "dlt-load-report/v1",
-            "table_uuid": format!("uuid-{i}"),
+            "table_uuid": format!("00000000-0000-4000-8000-{i:012x}"),
             "before": before,
             "after": before + 1,
             "chain_complete": true,
@@ -396,6 +396,32 @@ fn extract_v2(
 fn a_version_2_report_is_accepted() {
     let records = extract_v2("v2", |_| {}).unwrap();
     assert_eq!((records.resources.len(), records.relations.len()), (2, 7));
+    // The checked snapshots go into the `runs` relation, unchanged.
+    let runs: serde_json::Value = String::from_utf8(records.to_json_lines())
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+        .find(|r| r["record"] == "relation" && r["type"] == "runs")
+        .unwrap();
+    let first = &runs["attributes"]["tables"][0];
+    assert_eq!(
+        first["snapshots"],
+        serde_json::json!({
+            "rule": "dlt-load-report/v1",
+            "table_uuid": "00000000-0000-4000-8000-000000000000",
+            "before": 100,
+            "after": 101,
+            "chain_complete": true,
+            "confidence": "exact",
+            "new": [{
+                "snapshot_id": 101,
+                "parent_snapshot_id": 100,
+                "committed_at": "2026-12-13T20:54:51.250000Z",
+                "operation": "append",
+                "added_records": first["rows"],
+            }],
+        })
+    );
     // A table created by the load (no earlier snapshot), and one the load did
     // not change (no new snapshot), are accepted too.
     extract_v2("v2-created", |r| {
@@ -427,7 +453,7 @@ fn a_version_2_report_is_accepted() {
 #[test]
 fn version_2_snapshots_that_do_not_hold() {
     type Change = fn(&mut serde_json::Value);
-    let cases: [(&str, Change, ErrorCode); 12] = [
+    let cases: [(&str, Change, ErrorCode); 15] = [
         (
             "no-snapshots",
             |r| {
@@ -491,6 +517,21 @@ fn version_2_snapshots_that_do_not_hold() {
             "no-uuid",
             |r| r["tables"][0]["snapshots"]["table_uuid"] = serde_json::Value::Null,
             ErrorCode::Inconsistent,
+        ),
+        (
+            "uuid-form",
+            |r| r["tables"][0]["snapshots"]["table_uuid"] = "uuid-0".into(),
+            ErrorCode::InvalidValue,
+        ),
+        (
+            "no-snapshot-marker",
+            |r| r["tables"][0]["snapshots"]["before"] = (-1).into(),
+            ErrorCode::InvalidValue,
+        ),
+        (
+            "negative-snapshot-id",
+            |r| r["tables"][0]["snapshots"]["new"][0]["snapshot_id"] = (-5).into(),
+            ErrorCode::InvalidValue,
         ),
     ];
     for (test, change, code) in cases {

@@ -138,6 +138,33 @@ fn check_sha256(field: &str, value: &str) -> Result<(), ExtractError> {
     }
 }
 
+/// A UUID as PyIceberg prints a table's `table-uuid`: lower-case hex in the
+/// 8-4-4-4-12 form.
+fn check_uuid(field: &str, value: &str) -> Result<(), ExtractError> {
+    let well_formed = value.len() == 36
+        && value.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => matches!(b, b'0'..=b'9' | b'a'..=b'f'),
+        });
+    if well_formed {
+        Ok(())
+    } else {
+        Err(invalid(REPORT, format!("{field} is not a lower-case UUID")))
+    }
+}
+
+/// An Iceberg snapshot ID is non-negative (ADR-0007); `-1` means "no snapshot"
+/// in table metadata and is written as `null` in the report.
+fn check_snapshot_id(table: &str, what: &str, id: Option<i64>) -> Result<(), ExtractError> {
+    match id {
+        Some(id) if id < 0 => Err(invalid(
+            REPORT,
+            format!("table {table:?}: {what} {id} is not a snapshot ID"),
+        )),
+        _ => Ok(()),
+    }
+}
+
 impl DltRun {
     fn check_report(report: &Report) -> Result<(), ExtractError> {
         if report.format != REPORT_FORMAT || !REPORT_VERSIONS.contains(&report.format_version) {
@@ -242,11 +269,18 @@ fn check_snapshots(table: &str, rows: u64, s: &TableSnapshots) -> Result<(), Ext
             s.confidence
         )));
     }
+    if let Some(uuid) = &s.table_uuid {
+        check_uuid("tables[].snapshots.table_uuid", uuid)?;
+    }
     if s.after.is_some() && s.table_uuid.is_none() {
         return Err(bad("a current snapshot without a table UUID"));
     }
+    check_snapshot_id(table, "before", s.before)?;
+    check_snapshot_id(table, "after", s.after)?;
     let mut seen = BTreeSet::new();
     for (i, snapshot) in s.new.iter().enumerate() {
+        check_snapshot_id(table, "snapshot_id", Some(snapshot.snapshot_id))?;
+        check_snapshot_id(table, "parent_snapshot_id", snapshot.parent_snapshot_id)?;
         check_time(
             "tables[].snapshots.new[].committed_at",
             &snapshot.committed_at,
@@ -292,6 +326,33 @@ fn check_snapshots(table: &str, rows: u64, s: &TableSnapshots) -> Result<(), Ext
         }
     }
     Ok(())
+}
+
+/// A table's checked snapshots as they go into the `runs` relation: the
+/// report's fields, unchanged.
+fn snapshots_value(s: &TableSnapshots) -> Value {
+    let new: Vec<Value> = s
+        .new
+        .iter()
+        .map(|n| {
+            json!({
+                "snapshot_id": n.snapshot_id,
+                "parent_snapshot_id": n.parent_snapshot_id,
+                "committed_at": n.committed_at,
+                "operation": n.operation,
+                "added_records": n.added_records,
+            })
+        })
+        .collect();
+    json!({
+        "rule": s.rule,
+        "table_uuid": s.table_uuid,
+        "before": s.before,
+        "after": s.after,
+        "chain_complete": s.chain_complete,
+        "confidence": s.confidence,
+        "new": new,
+    })
 }
 
 impl ArtifactSource for DltRun {
@@ -387,12 +448,18 @@ impl ArtifactSource for DltRun {
                     ),
                 ));
             }
-            loaded.push(json!({
+            let mut entry = json!({
                 "name": table.name,
                 "rows": table.rows,
                 "source_file": table.source_file,
                 "source_sha256": table.source_sha256,
-            }));
+            });
+            // Version 2: the checked snapshots, as the linker's input (ADR-0015
+            // decision 7); version 1 gives the same bytes as before.
+            if let Some(s) = &table.snapshots {
+                entry["snapshots"] = snapshots_value(s);
+            }
+            loaded.push(entry);
         }
 
         // The pipeline writes every data table of its schema, whichever of
