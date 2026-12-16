@@ -39,6 +39,7 @@ import ingest as ing  # noqa: E402
 CONFIG = INGESTION_DIR / "bronze.toml"
 SCHEMA = INGESTION_DIR / "bronze.schema.json"
 SMALL = REPO / "demo" / "generator" / "tests" / "small.toml"
+SMALL_CDC = REPO / "demo" / "generator" / "tests" / "small-cdc.toml"
 
 
 def run_cli(*args: str, env: dict[str, str] | None = None) -> tuple[int, str, str]:
@@ -160,6 +161,9 @@ class Packaging(unittest.TestCase):
 class LandingBatches(unittest.TestCase):
     """check_batch and list_batches on a generated copy of the small configuration."""
 
+    GENERATOR_CONFIG = SMALL
+    CHANGE_LOG_TABLES: frozenset[str] = frozenset()
+
     _tmp: tempfile.TemporaryDirectory[str]
     source: Path
     config: gen.Config
@@ -169,7 +173,7 @@ class LandingBatches(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls._tmp = tempfile.TemporaryDirectory()
         cls.source = Path(cls._tmp.name) / "landing"
-        cls.config = gen.load_config(SMALL)
+        cls.config = gen.load_config(cls.GENERATOR_CONFIG)
         gen.generate(cls.config, cls.source)
         cls.dates = [cls.config.date_of(d).isoformat() for d in range(1, cls.config.days + 1)]
 
@@ -211,6 +215,7 @@ class LandingBatches(unittest.TestCase):
         for f in first.files:
             self.assertEqual(f.rel, f"{f.table}/{first.date}.jsonl")
             self.assertEqual(f.rows, len(f.path.read_bytes().splitlines()))
+        self.assertEqual({f.table for b in batches for f in b.files if f.cdc}, set(self.CHANGE_LOG_TABLES))
 
     def test_changed_file_is_refused(self) -> None:
         date = self.dates[-1]
@@ -300,7 +305,7 @@ class LandingBatches(unittest.TestCase):
     def test_reserved_column_names_are_refused(self) -> None:
         batch = ing.check_batch(self.landing, self.dates[0])
         orders = next(f for f in batch.files if f.table == "orders")
-        for content in ('{"_mg_source_line": 1}\n', '{"_dlt_id": "x"}\n'):
+        for content in ('{"_mg_source_line": 1}\n', '{"_mg_op": "insert"}\n', '{"_mg_later": 1}\n', '{"_dlt_id": "x"}\n'):
             with self.subTest(content=content):
                 orders.path.write_text(content, encoding="utf-8")
                 with self.assertRaisesRegex(ing.IngestError, "reserved column name"):
@@ -308,6 +313,183 @@ class LandingBatches(unittest.TestCase):
         orders.path.write_text("[1, 2]\n", encoding="utf-8")
         with self.assertRaisesRegex(ing.IngestError, "not a JSON object"):
             list(ing.rows_of(orders, batch.date))
+
+    def test_tables_listed_under_cdc_must_carry_change_columns(self) -> None:
+        date = self.dates[0]
+        cdc = {"tables": ["orders"], "op_column": "change_op", "seq_column": "change_seq"}
+        self.edit_manifest(date, lambda m: m.update(cdc=cdc))
+        with self.assertRaisesRegex(ing.IngestError, rf"orders/{date}\.jsonl:1: change_op must be one of"):
+            ing.check_batch(self.landing, date)
+
+
+class ChangeEventBatches(LandingBatches):
+    """The same checks with [cdc] (ADR-0016), and the change-event columns of customers and products."""
+
+    GENERATOR_CONFIG = SMALL_CDC
+    CHANGE_LOG_TABLES = frozenset({"customers", "products"})
+    SPEC: dict[str, Any] = {"tables": ["customers", "products"], "op_column": "change_op", "seq_column": "change_seq"}
+
+    def lines(self, date: str, table: str) -> list[str]:
+        return (self.landing / table / f"{date}.jsonl").read_text(encoding="utf-8").splitlines()
+
+    def write_file(self, date: str, table: str, content: bytes) -> None:
+        """Replace a landing file and update its manifest entry, so that only the row checks can refuse it."""
+        rel = f"{table}/{date}.jsonl"
+        (self.landing / rel).write_bytes(content)
+
+        def change(manifest: dict[str, Any]) -> None:
+            entry = next(e for e in manifest["files"] if e["path"] == rel)
+            entry.update(sha256=hashlib.sha256(content).hexdigest(), rows=content.count(b"\n"))
+
+        self.edit_manifest(date, change)
+
+    def write_lines(self, date: str, table: str, lines: list[str]) -> None:
+        self.write_file(date, table, "".join(line + "\n" for line in lines).encode("utf-8"))
+
+    def test_manifest_declares_the_change_log_tables(self) -> None:
+        for date in self.dates:
+            manifest = json.loads(self.manifest_path(date).read_text(encoding="utf-8"))
+            self.assertEqual(manifest["cdc"], self.SPEC)
+
+    def test_change_rows_carry_change_columns(self) -> None:
+        batches, problems = ing.list_batches(self.landing)
+        self.assertEqual(problems, [])
+        ops: Counter[tuple[str, str]] = Counter()
+        seqs: list[int] = []
+        for batch in batches:
+            for f in batch.files:
+                source = [json.loads(line) for line in f.path.read_text(encoding="utf-8").splitlines()]
+                for row, line in zip(ing.rows_of(f, batch.date), source, strict=True):
+                    where = f"{f.rel}:{row['_mg_source_line']}"
+                    # The source columns stay as they arrived, change_op and change_seq included.
+                    self.assertEqual({k: v for k, v in row.items() if not k.startswith("_mg_")}, line, where)
+                    if not f.cdc:
+                        self.assertFalse(set(ing.CHANGE_COLUMNS) & row.keys(), where)
+                        continue
+                    self.assertEqual(list(row)[-4:], list(ing.CHANGE_COLUMNS), where)
+                    expected = {
+                        "_mg_op": line["change_op"],
+                        "_mg_seq": line["change_seq"],
+                        "_mg_source_ts": line["updated_at"],
+                        "_mg_tx_id": batch.date,
+                    }
+                    self.assertEqual({c: row[c] for c in ing.CHANGE_COLUMNS}, expected, where)
+                    ops[(f.table, row["_mg_op"])] += 1
+                    seqs.append(row["_mg_seq"])
+        truth = json.loads(self.manifest_path(self.dates[-1]).read_text(encoding="utf-8"))["truth_through_batch"]["cdc"]
+        self.assertEqual(dict(ops), {(t, op): n for t, by_op in truth["changes"].items() for op, n in by_op.items() if n})
+        self.assertGreater(ops[("customers", "delete")], 0)
+        self.assertGreater(ops[("products", "delete")], 0)
+        # One sequence over both tables and all batches, each number once. Numbers
+        # can be missing: they belong to changes that arrive after the last batch.
+        self.assertEqual(len(set(seqs)), len(seqs))
+        self.assertEqual(min(seqs), 1)
+
+    def test_a_late_delete_keeps_its_source_time(self) -> None:
+        manifest = json.loads(self.manifest_path(self.dates[-1]).read_text(encoding="utf-8"))
+        late = manifest["truth_through_batch"]["cdc"]["fixtures"]["late_delete"]
+        batch = ing.check_batch(self.landing, late["arrival_batch_date"])
+        customers = next(f for f in batch.files if f.table == "customers")
+        row = next(r for r in ing.rows_of(customers, batch.date) if r["customer_id"] == late["customer_id"])
+        self.assertEqual(row["_mg_op"], "delete")
+        self.assertEqual(row["_mg_seq"], late["change_seq"])
+        self.assertEqual(row["_mg_source_ts"], late["deleted_at"])
+        self.assertEqual(row["_mg_tx_id"], late["arrival_batch_date"])
+        self.assertLess(row["_mg_source_ts"][:10], row["_mg_tx_id"])
+
+    def test_invalid_change_events_are_refused(self) -> None:
+        date = self.dates[0]
+        good = self.lines(date, "customers")
+        first = json.loads(good[0])
+        taken = json.loads(self.lines(date, "products")[0])["change_seq"]
+        invalid_op = "change_op must be one of"
+        invalid_seq = "change_seq must be an integer"
+        invalid_time = "updated_at must be a UTC time"
+        cases: list[tuple[dict[str, Any], str]] = [
+            ({"change_op": "upsert"}, invalid_op),
+            ({"change_op": "DELETE"}, invalid_op),
+            ({"change_op": None}, invalid_op),
+            ({"change_op": ["insert"]}, invalid_op),
+            ({"change_seq": "7"}, invalid_seq),
+            ({"change_seq": True}, invalid_seq),
+            ({"change_seq": 1.0}, invalid_seq),
+            ({"change_seq": 0}, invalid_seq),
+            ({"change_seq": -1}, invalid_seq),
+            ({"change_seq": 2**63}, invalid_seq),
+            ({"change_seq": None}, invalid_seq),
+            ({"updated_at": "2026-03-28 09:00:00"}, invalid_time),
+            ({"updated_at": "2026-03-28T09:00:00+09:00"}, invalid_time),
+            ({"updated_at": "2026-02-30T09:00:00Z"}, invalid_time),
+            ({"updated_at": 1774688400}, invalid_time),
+            ({"updated_at": None}, invalid_time),
+            ({"change_seq": taken}, f"change_seq {taken} is used by another change of the batch"),
+        ]
+        for change, message in cases:
+            with self.subTest(change=change):
+                self.write_lines(date, "customers", [json.dumps({**first, **change}), *good[1:]])
+                with self.assertRaisesRegex(ing.IngestError, rf"customers/{date}\.jsonl:1: {re.escape(message)}"):
+                    ing.check_batch(self.landing, date)
+                batches, problems = ing.list_batches(self.landing)
+                self.assertNotIn(date, [b.date for b in batches])
+                self.assertEqual(len(problems), 1)
+        for column in ("change_op", "change_seq", "updated_at"):
+            with self.subTest(missing=column):
+                row = {k: v for k, v in first.items() if k != column}
+                self.write_lines(date, "customers", [json.dumps(row), *good[1:]])
+                with self.assertRaisesRegex(ing.IngestError, rf"customers/{date}\.jsonl:1: {column} must"):
+                    ing.check_batch(self.landing, date)
+        # Twice in one file.
+        second = json.loads(good[1])
+        self.write_lines(date, "customers", [good[0], json.dumps({**second, "change_seq": first["change_seq"]}), *good[2:]])
+        with self.assertRaisesRegex(ing.IngestError, rf"customers/{date}\.jsonl:2: change_seq {first['change_seq']} is used"):
+            ing.check_batch(self.landing, date)
+        for content, message in ((b"{\n", "not JSON"), (b"[1]\n", "not a JSON object"), (b"\xff\n", "not UTF-8")):
+            with self.subTest(content=content):
+                self.write_file(date, "customers", content)
+                with self.assertRaisesRegex(ing.IngestError, message):
+                    ing.check_batch(self.landing, date)
+
+    def test_rows_of_checks_change_events_again(self) -> None:
+        date = self.dates[0]
+        batch = ing.check_batch(self.landing, date)
+        customers = next(f for f in batch.files if f.table == "customers")
+        self.assertTrue(customers.cdc)
+        first = json.loads(self.lines(date, "customers")[0])
+        customers.path.write_text(json.dumps({**first, "change_op": "upsert"}) + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(ing.IngestError, "change_op must be one of"):
+            list(ing.rows_of(customers, batch.date))
+
+    def test_manifest_cdc_must_have_its_exact_shape(self) -> None:
+        date = self.dates[0]
+        spec = self.SPEC
+        cases: list[tuple[Any, str]] = [
+            ([], "cdc must be an object"),
+            (None, "cdc must be an object"),
+            ({k: v for k, v in spec.items() if k != "seq_column"}, "cdc must be an object"),
+            ({**spec, "time_column": "updated_at"}, "cdc must be an object"),
+            ({**spec, "op_column": "op"}, "op_column and seq_column must be"),
+            ({**spec, "seq_column": "lsn"}, "op_column and seq_column must be"),
+            ({**spec, "tables": []}, "cdc.tables must be"),
+            ({**spec, "tables": "customers"}, "cdc.tables must be"),
+            ({**spec, "tables": ["accounts"]}, "cdc.tables must be"),
+            ({**spec, "tables": ["customers", "customers"]}, "cdc.tables must be"),
+            ({**spec, "tables": [["customers"]]}, "cdc.tables must be"),
+        ]
+        for value, message in cases:
+            with self.subTest(cdc=value):
+                self.edit_manifest(date, lambda m, v=value: m.update(cdc=v))
+                with self.assertRaisesRegex(ing.IngestError, message):
+                    ing.check_batch(self.landing, date)
+
+    def test_without_cdc_in_the_manifest_nothing_is_added(self) -> None:
+        date = self.dates[0]
+        self.edit_manifest(date, lambda m: m.pop("cdc"))
+        batch = ing.check_batch(self.landing, date)
+        self.assertFalse([f.rel for f in batch.files if f.cdc])
+        customers = next(f for f in batch.files if f.table == "customers")
+        for row in ing.rows_of(customers, date):
+            self.assertIn("change_op", row)
+            self.assertFalse(set(ing.CHANGE_COLUMNS) & row.keys())
 
 
 class Secrets(unittest.TestCase):

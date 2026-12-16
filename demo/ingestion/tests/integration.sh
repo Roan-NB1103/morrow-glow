@@ -1,6 +1,7 @@
 #!/bin/sh
 # End-to-end test of the Bronze ingestion (README.md, "Tests"): a throwaway
-# Playground stack and the small generator configuration's batches, delivered in
+# Playground stack and the batches of the small generator configuration with
+# change data capture (small-cdc.toml, ADR-0016), delivered in
 # two steps (days 1 to 5, then 6 to 9) and loaded incrementally through
 # `ingest.py sync` as mg_writer. Two loads are killed in the middle (a crash),
 # through a proxy in front of the catalog (tests/catalog_gate.py): one before a
@@ -8,7 +9,8 @@
 # answer never reached the client. The next sync must complete them without
 # loading anything twice. Repeats must load nothing; tampered, changed and
 # unauthorized loads must be refused. Then the Bronze tables are checked as
-# mg_reader against the landing files and the generator's ground truth.
+# mg_reader against the landing files and the generator's ground truth, the
+# change-event columns of customers and products included.
 #
 # Needs on the host: docker with compose, python3 3.11+, and uv or pip.
 # With root, tcpdump and nsenter it also captures the ingest container's
@@ -48,8 +50,10 @@ trap cleanup EXIT INT TERM
 
 echo "# ingestion test project $project"
 
-# 1. Packages from hashes, and the landing batches from the small configuration:
-#    first only days 1 to 5, as if the later days had not arrived yet.
+# 1. Packages from hashes, and the landing batches from the small configuration
+#    with [cdc]: first only days 1 to 5, as if the later days had not arrived yet.
+#    Its customers and products are change logs (inserts, updates, deletes); every
+#    other table is the same as without [cdc].
 if [ -n "${MG_INGEST_SITE:-}" ]; then
   export MG_INGEST_SITE
 else
@@ -62,7 +66,7 @@ else
     exit 1
   fi
 fi
-small="$repo/demo/generator/tests/small.toml"
+small="$repo/demo/generator/tests/small-cdc.toml"
 python3 "$repo/demo/generator/generate.py" generate --config "$small" --out "$MG_LANDING_DIR" --through-day 5 >/dev/null
 chmod -R a+rX "$work"
 early=$(python3 "$dir/ingest.py" batches --landing "$MG_LANDING_DIR" | cut -d' ' -f1)
@@ -377,7 +381,7 @@ else
 fi
 
 # 11. Bronze as mg_reader: exactly once, equal to the source lines, ground truth,
-#    late arrivals included.
+#    late arrivals and the change-event columns included.
 dc run --rm --no-deps bronze-check | tee "$work/check.out"
 grep -q '^ok' "$work/check.out" || not_ok "Bronze check ran"
 failures=$((failures + $(grep -c '^not ok' "$work/check.out")))

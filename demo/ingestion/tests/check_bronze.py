@@ -17,6 +17,8 @@ LANDING = Path("/data/landing")
 SECRETS = Path("/run/secrets")
 SOURCE_TABLES = ("stores", "products", "customers", "orders", "order_items", "payments", "returns")
 SOURCE_TYPES = {"string", "long"}  # JSON strings and integers, kept as they arrived
+# Change-event columns of the change-log tables (ADR-0016) and their Iceberg types.
+CHANGE_COLUMNS = {"_mg_op": "string", "_mg_seq": "long", "_mg_source_ts": "string", "_mg_tx_id": "string"}
 
 failures = 0
 
@@ -85,6 +87,9 @@ def main() -> int:
         for entry in json.loads(path.read_text())["files"]:
             files[entry["path"]] = entry
 
+    change_logs = set(last.get("cdc", {}).get("tables", []))
+    cdc_truth = last["truth_through_batch"].get("cdc", {})
+    seqs: list[int] = []
     expected_tables = {f"raw_{t}" for t in SOURCE_TABLES if truth[t]["rows"] > 0}
     listed = {name for _, name in catalog.list_tables("bronze")}
     report(listed == expected_tables, f"namespace bronze holds exactly {sorted(expected_tables)} (found {sorted(listed)})")
@@ -142,6 +147,30 @@ def main() -> int:
         guessed = {k: v for k, v in types.items() if v not in SOURCE_TYPES}
         report(not guessed, f"{name}: source columns are string or long, no guessed types {guessed or ''}")
 
+        columns = {f.name: str(f.field_type) for f in iceberg.schema().fields if f.name in CHANGE_COLUMNS}
+        if table in change_logs:
+            report(columns == CHANGE_COLUMNS, f"{name}: change-event columns {CHANGE_COLUMNS}")
+            differ = sum(
+                1
+                for r in rows
+                if (r["_mg_op"], r["_mg_seq"], r["_mg_source_ts"], r["_mg_tx_id"])
+                != (r["change_op"], r["change_seq"], r["updated_at"], r["_mg_batch_date"])
+            )
+            report(differ == 0, f"{name}: change-event columns equal change_op, change_seq, updated_at, batch ({differ} differ)")
+            ops = dict(Counter(r["_mg_op"] for r in rows))
+            expected_ops = {op: n for op, n in cdc_truth["changes"][table].items() if n}
+            report(ops == expected_ops and ops.get("delete", 0) > 0, f"{name}: operations {ops}, ground truth {expected_ops}")
+            seqs.extend(r["_mg_seq"] for r in rows)
+            late = cdc_truth.get("fixtures", {}).get("late_delete")
+            if table == "customers" and late:
+                hits = [r for r in rows if r["customer_id"] == late["customer_id"] and r["_mg_op"] == "delete"]
+                report(
+                    [(r["_mg_source_ts"], r["_mg_tx_id"]) for r in hits] == [(late["deleted_at"], late["arrival_batch_date"])],
+                    f"{name}: the late delete of {late['customer_id']} keeps its source time and arrives in a later batch",
+                )
+        else:
+            report(not columns, f"{name}: no change-event columns")
+
         if table == "orders":
             # Late arrivals: orders whose first ("placed") row reached a later batch
             # than the day they were placed. A load that tracked a cursor on
@@ -152,6 +181,11 @@ def main() -> int:
                 len(late) == expected and expected > 0,
                 f"{name}: {len(late)} late-arriving orders, ground truth {expected}",
             )
+    if change_logs:
+        report(
+            len(seqs) == len(set(seqs)) and min(seqs) >= 1,
+            f"change logs {sorted(change_logs)}: {len(seqs)} changes, each _mg_seq once",
+        )
     print(f"# {unreferenced} data file(s) in total that no snapshot references (left by interrupted appends)")
     return 1 if failures else 0
 
