@@ -1,7 +1,7 @@
 # CDC stage 1, PR 1: generator change columns and delete events (ADR-0016)
 
 - Date: 2026-12-16
-- PR: draft, branch `claude/m2-cdc-generator`, from `main`, independent of the other open PRs
+- PR: [#65](https://github.com/Roan-NB1103/morrow-glow/pull/65) (draft), branch `claude/m2-cdc-generator`, from `main`, independent of the other open PRs
 - Milestone: M2 (approved), the change data capture deliverable added before M3 by ADR-0016 decision 6
 - Decision record: ADR-0016, in [#62](https://github.com/Roan-NB1103/morrow-glow/pull/62) (Proposed; every decision taken by the founder in the agent session on 2026-12-14 and 2026-12-15, including the breaking change). This PR is item 1 of its stage-1 validation plan.
 
@@ -43,5 +43,5 @@ From ADR-0016's validation plan, item 1, with one change of sequence (below):
 
 ## Waiting on the founder
 
-- Confirm the change of sequence (design decision 1) and the added product fixture (design decision 6); both are recorded in ADR-0016's plan in #62.
+- Confirm the change of sequence (design decision 1) and the added product fixture (design decision 6); both are recorded in ADR-0016's plan in [#62](https://github.com/Roan-NB1103/morrow-glow/pull/62).
 - Review and merge this PR; it does not depend on any other open PR.
