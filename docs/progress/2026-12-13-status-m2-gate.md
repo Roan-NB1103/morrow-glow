@@ -105,3 +105,5 @@ The agent then opened #62 (ADR-0016, Proposed, and the roadmap change). It names
 The founder then approved the breaking change that #62 names (version key from the sequence number; `is_deleted`/`deleted_at`). The open CDC item now asks only for the review of #62.
 
 The founder then merged #54 and #55 (2026-12-15). #59 conflicted with `main` in `demo/dagster/README.md`; the agent merged `main` into it and resolved the conflict (a36e8ee). `docs/status.md` lists #54 and #55 as merged.
+
+The agent then resumed basic execution lineage/provenance (2026-12-16) and opened #63: the dlt run reports record each Bronze table's snapshots (ADR-0015 decision 3 and validation item 6), checked end to end against the catalog. `docs/status.md` lists it under the M2 row and in the review item.
