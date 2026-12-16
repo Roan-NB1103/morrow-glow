@@ -19,6 +19,11 @@ late-arriving orders and exact duplicate rows. Each manifest records the
 ground truth through its batch, so that later stages can be checked against
 an independent result.
 
+Optional change data capture (ADR-0016 stage 1): with a [cdc] table in the
+configuration, rows of customers and products carry change_op and change_seq,
+and delete events and their fixtures are added (README.md, "Change data
+capture"). Without it the output is the same as before the option existed.
+
 Determinism: the same configuration gives byte-identical files on every
 platform and supported Python version. The generator uses its own random
 number generator (SplitMix64, seeded per entity through SHA-256), integer
