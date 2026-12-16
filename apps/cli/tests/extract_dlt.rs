@@ -124,7 +124,7 @@ fn a_refused_run_prints_only_an_error() {
     let report = fs::read_to_string(run_dir(LOADS[0]).join("load.json")).unwrap();
     fs::write(
         dir.join("load.json"),
-        report.replacen("\"format_version\": 1", "\"format_version\": 2", 1),
+        report.replacen("\"format_version\": 1", "\"format_version\": 3", 1),
     )
     .unwrap();
     fs::copy(

@@ -77,7 +77,7 @@ fn another_report_format_or_schema_engine() {
         (
             "format-version",
             "\"format_version\": 1",
-            "\"format_version\": 2",
+            "\"format_version\": 3",
             ErrorCode::SchemaVersion,
         ),
         (
@@ -340,4 +340,172 @@ fn a_run_directory_or_environment_that_cannot_be_used() {
         .unwrap();
     assert_eq!(e.code, ErrorCode::NotFound);
     fs::remove_dir_all(&base).unwrap();
+}
+
+// --- Version 2: each table's snapshots (ADR-0015 decision 3) -----------------
+
+/// Turn the copy's `load.json` into version 2: one exact snapshot per table,
+/// then apply `change` to the JSON value.
+fn to_v2(dir: &Path, change: impl FnOnce(&mut serde_json::Value)) {
+    let path = dir.join("load.json");
+    let mut report: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    report["format_version"] = 2.into();
+    for (i, table) in report["tables"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .enumerate()
+    {
+        let before = 100 * (i as i64 + 1);
+        let rows = table["rows"].clone();
+        table["snapshots"] = serde_json::json!({
+            "rule": "dlt-load-report/v1",
+            "table_uuid": format!("uuid-{i}"),
+            "before": before,
+            "after": before + 1,
+            "chain_complete": true,
+            "confidence": "exact",
+            "new": [{
+                "snapshot_id": before + 1,
+                "parent_snapshot_id": before,
+                "committed_at": "2026-12-13T20:54:51.250000Z",
+                "operation": "append",
+                "added_records": rows,
+            }],
+        });
+    }
+    change(&mut report);
+    fs::write(&path, serde_json::to_string_pretty(&report).unwrap()).unwrap();
+}
+
+fn extract_v2(
+    test: &str,
+    change: impl FnOnce(&mut serde_json::Value),
+) -> Result<morrow_glow_connector_sdk::Records, (ErrorCode, Option<String>)> {
+    let base = setup(test, |d| to_v2(d, change));
+    let result = DltRun::new(&base.join("run"), "playground").and_then(|s| s.extract(read_at()));
+    fs::remove_dir_all(&base).unwrap();
+    result.map_err(|e| {
+        assert!(!e.message.is_empty());
+        (e.code, e.artifact)
+    })
+}
+
+#[test]
+fn a_version_2_report_is_accepted() {
+    let records = extract_v2("v2", |_| {}).unwrap();
+    assert_eq!((records.resources.len(), records.relations.len()), (2, 7));
+    // A table created by the load (no earlier snapshot), and one the load did
+    // not change (no new snapshot), are accepted too.
+    extract_v2("v2-created", |r| {
+        let s = &mut r["tables"][0]["snapshots"];
+        s["before"] = serde_json::Value::Null;
+        s["new"][0]["parent_snapshot_id"] = serde_json::Value::Null;
+    })
+    .unwrap();
+    extract_v2("v2-none", |r| {
+        let s = &mut r["tables"][0]["snapshots"];
+        s["after"] = s["before"].clone();
+        s["new"] = serde_json::json!([]);
+        s["confidence"] = "none".into();
+    })
+    .unwrap();
+    // Two new snapshots: ambiguous, every candidate listed.
+    extract_v2("v2-ambiguous", |r| {
+        let s = &mut r["tables"][0]["snapshots"];
+        let mut second = s["new"][0].clone();
+        second["snapshot_id"] = 102.into();
+        second["parent_snapshot_id"] = 101.into();
+        s["new"].as_array_mut().unwrap().push(second);
+        s["after"] = 102.into();
+        s["confidence"] = "ambiguous".into();
+    })
+    .unwrap();
+}
+
+#[test]
+fn version_2_snapshots_that_do_not_hold() {
+    type Change = fn(&mut serde_json::Value);
+    let cases: [(&str, Change, ErrorCode); 12] = [
+        (
+            "no-snapshots",
+            |r| {
+                r["tables"][0].as_object_mut().unwrap().remove("snapshots");
+            },
+            ErrorCode::InvalidValue,
+        ),
+        (
+            "snapshots-in-v1",
+            |r| r["format_version"] = 1.into(),
+            ErrorCode::InvalidValue,
+        ),
+        (
+            "rule",
+            |r| r["tables"][0]["snapshots"]["rule"] = "other/v1".into(),
+            ErrorCode::InvalidValue,
+        ),
+        (
+            "unknown-field",
+            |r| r["tables"][0]["snapshots"]["extra"] = 1.into(),
+            ErrorCode::InvalidJson,
+        ),
+        (
+            "confidence",
+            |r| r["tables"][0]["snapshots"]["confidence"] = "ambiguous".into(),
+            ErrorCode::Inconsistent,
+        ),
+        (
+            "incomplete-but-exact",
+            |r| r["tables"][0]["snapshots"]["chain_complete"] = false.into(),
+            ErrorCode::Inconsistent,
+        ),
+        (
+            "not-the-current",
+            |r| r["tables"][0]["snapshots"]["after"] = 999.into(),
+            ErrorCode::Inconsistent,
+        ),
+        (
+            "not-after-before",
+            |r| r["tables"][0]["snapshots"]["before"] = 999.into(),
+            ErrorCode::Inconsistent,
+        ),
+        (
+            "rows",
+            |r| r["tables"][0]["snapshots"]["new"][0]["added_records"] = 9999.into(),
+            ErrorCode::Inconsistent,
+        ),
+        (
+            "time",
+            |r| {
+                r["tables"][0]["snapshots"]["new"][0]["committed_at"] = "2026-12-13 20:54:51".into()
+            },
+            ErrorCode::InvalidValue,
+        ),
+        (
+            "operation",
+            |r| r["tables"][0]["snapshots"]["new"][0]["operation"] = "truncate".into(),
+            ErrorCode::InvalidValue,
+        ),
+        (
+            "no-uuid",
+            |r| r["tables"][0]["snapshots"]["table_uuid"] = serde_json::Value::Null,
+            ErrorCode::Inconsistent,
+        ),
+    ];
+    for (test, change, code) in cases {
+        let got = extract_v2(test, change).expect_err(test);
+        assert_eq!(got, (code, Some("load.json".into())), "{test}");
+    }
+    let broken = extract_v2("broken-chain", |r| {
+        let s = &mut r["tables"][0]["snapshots"];
+        let mut second = s["new"][0].clone();
+        second["snapshot_id"] = 102.into();
+        second["parent_snapshot_id"] = 555.into();
+        s["new"].as_array_mut().unwrap().push(second);
+        s["after"] = 102.into();
+        s["confidence"] = "ambiguous".into();
+    })
+    .expect_err("broken-chain");
+    assert_eq!(broken, (ErrorCode::Inconsistent, Some("load.json".into())));
 }

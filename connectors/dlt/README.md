@@ -6,7 +6,7 @@ Status: preview (ADR-0014, direction approved). Reads the run directory of one d
 
 dlt keeps no run record that is both stable and safe to read: its run trace is a pickle in the working directory, and its `LoadInfo` can carry the destination's displayable credentials. So the demo's ingestion (`demo/ingestion/ingest.py`) writes its own report after each load that succeeded, into the `dlt-runs` volume: `<runs dir>/<pipeline>/<load id>/` with
 
-- `load.json`, the run report (format `morrow-glow/dlt-load-report`, version 1, below);
+- `load.json`, the run report (format `morrow-glow/dlt-load-report`, version 2 since ADR-0015; version 1 is still read; below);
 - `<schema name>.schema.json`, dlt's schema after the load, as dlt's `Schema.to_pretty_json()` writes it (the content dlt's own schema export writes as YAML).
 
 The directory is written whole or not at all (staged, then renamed) and never replaced. `demo/ingestion/scripts/export-runs.sh DIR` copies the volume's run directories to the host (`demo/ingestion/README.md`).
@@ -15,7 +15,7 @@ The directory is written whole or not at all (staged, then renamed) and never re
 
 | File | Checked |
 |---|---|
-| `load.json` | `format` and `format_version`; no unknown or repeated field; `status` is `loaded`; pipeline and schema name `^[a-z][a-z0-9_]{0,62}$` (the rule `ingest.py` applies when it writes); load ID `<seconds>.<fraction>`; times `YYYY-MM-DDTHH:MM:SS.ffffffZ`, finished not before started; schema file `<schema name>.schema.json`; SHA-256 values lower-case hex; at least one table, none twice |
+| `load.json` | `format` and `format_version`; no unknown or repeated field; `status` is `loaded`; pipeline and schema name `^[a-z][a-z0-9_]{0,62}$` (the rule `ingest.py` applies when it writes); load ID `<seconds>.<fraction>`; times `YYYY-MM-DDTHH:MM:SS.ffffffZ`, finished not before started; schema file `<schema name>.schema.json`; SHA-256 values lower-case hex; at least one table, none twice; version 1 without and version 2 with each table's `snapshots` (rule `dlt-load-report/v1`; `confidence` `exact` for one new snapshot, `ambiguous` for more or for a chain that `ingest.py` could not follow, `none` for none; the new snapshots form a chain from `before` to `after`; Iceberg operations only; commit times as above; an `exact` snapshot added as many records as the table's `rows`). The snapshots are checked, not yet turned into records: ADR-0015's linker does that |
 | `<schema name>.schema.json` | `engine_version` 11 (dlt 1.33.0); `name` and `version_hash` equal the report's; every table of the report is a data table of the schema (below); a column's `name`, where present, equals its key; a repeated table or column is refused |
 
 Nothing else is opened (not dlt's working directory, not its pickled trace). Each file must be a regular file inside the run directory (symbolic links are followed only if they stay inside), at most 64 MiB, UTF-8 and strict JSON. The run directory's own name is not used: the report says which pipeline and load it is. No network access.
