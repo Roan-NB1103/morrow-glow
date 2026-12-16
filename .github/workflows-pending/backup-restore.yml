@@ -1,0 +1,83 @@
+name: backup-restore
+
+# Restore test of the Playground backup (ADR-0010 plan B, rule 5):
+# deployments/compose/tests/backup-restore.sh loads Bronze with the dlt
+# ingestion, backs it up with scripts/backup.sh (pg_dump, rclone, age), deletes
+# the project, restores it with scripts/restore.sh and compares the catalog
+# and the ingestion's status; it also checks the refusals (wrong key, changed
+# byte, non-empty project) and restore --verify. It pulls the images pinned in
+# compose.yaml and the rclone image (about 3 GB from Docker Hub), downloads
+# age 1.4.0 from GitHub (checked against backup/age.sha256) and installs the
+# ingestion's packages from hashes. Same hardening as integration.yml
+# (GRAND_DESIGN.md §4):
+# - no third-party actions: checkout is plain git; Docker Compose is the
+#   upstream release binary, checked against the SHA-256 below;
+# - least privilege: workflow default is no permissions, the job reads
+#   contents only, and the token is never written to disk;
+# - no event payload (PR title, branch name, ...) is expanded inside run:.
+# The keys the test makes are throwaway keys in a temporary directory; no
+# secret of the repository is used.
+
+on:
+  pull_request:
+    paths:
+      - "deployments/compose/**"
+      - "demo/ingestion/**"
+      - "demo/generator/**"
+      - ".github/workflows/backup-restore.yml"
+  push:
+    branches: [main]
+    paths:
+      - "deployments/compose/**"
+      - "demo/ingestion/**"
+      - "demo/generator/**"
+      - ".github/workflows/backup-restore.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: backup-restore-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Docker Compose release binary (Apache-2.0), as in integration.yml.
+  COMPOSE_VERSION: "5.7.1"
+  COMPOSE_SHA256: af426722a8af5de812fcee30cc1c39f0639f5f723cbadefb25e5d4db054064cf
+
+jobs:
+  restore-test:
+    name: Backup and restore test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Check out (plain git, credentials not persisted)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth 1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='Checked out %H'
+
+      - name: Install the pinned Docker Compose
+        run: |
+          set -euo pipefail
+          url="https://github.com/docker/compose/releases/download/v${COMPOSE_VERSION}/docker-compose-linux-x86_64"
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/docker-compose" "$url"
+          echo "${COMPOSE_SHA256}  $RUNNER_TEMP/docker-compose" | sha256sum -c -
+          mkdir -p "$HOME/.docker/cli-plugins"
+          install -m 0755 "$RUNNER_TEMP/docker-compose" "$HOME/.docker/cli-plugins/docker-compose"
+          test "$(docker compose version --short)" = "$COMPOSE_VERSION"
+          echo "Docker Engine $(docker version --format '{{.Server.Version}}'), Docker Compose $(docker compose version --short), $(python3 --version)"
+
+      - name: Backup archive format (unit tests)
+        run: python3 -I -m unittest discover -s deployments/compose/backup/tests -v
+
+      - name: Backup and restore test
+        run: deployments/compose/tests/backup-restore.sh
