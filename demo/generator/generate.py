@@ -19,6 +19,11 @@ late-arriving orders and exact duplicate rows. Each manifest records the
 ground truth through its batch, so that later stages can be checked against
 an independent result.
 
+Optional change data capture (ADR-0016 stage 1): with a [cdc] table in the
+configuration, rows of customers and products carry change_op and change_seq,
+and delete events and their fixtures are added (README.md, "Change data
+capture"). Without it the output is the same as before the option existed.
+
 Determinism: the same configuration gives byte-identical files on every
 platform and supported Python version. The generator uses its own random
 number generator (SplitMix64, seeded per entity through SHA-256), integer
@@ -91,6 +96,38 @@ PRICE_PRODUCT = "P0001"
 PRICE_CHANGE_SECOND = 6 * 3600
 FIXTURE_PRODUCT = "P0002"
 FIXTURE_STORE = "S01"
+
+# Change data capture (ADR-0016 stage 1), only with a [cdc] table in the
+# configuration (README.md, "Change data capture"). Without it the output is
+# the same as before the option existed.
+CDC_TABLES = ("customers", "products")
+CHANGE_OP = "change_op"
+CHANGE_SEQ = "change_seq"
+ROW_COLUMNS = {
+    "customers": (
+        "customer_id",
+        "first_name",
+        "last_name",
+        "email",
+        "segment",
+        "city",
+        "signup_date",
+        "created_at",
+        "updated_at",
+    ),
+    "products": ("product_id", "product_name", "category", "unit_price", "currency", "updated_at"),
+}
+# Fixture entities of the CDC cases. They never order and are never sold, so
+# that the orders, their lines, payments and returns stay byte-identical.
+CDC_REINSERT_CUSTOMER = "CF00001"
+CDC_SAME_SECOND_CUSTOMER = "CF00002"
+CDC_LATE_DELETE_CUSTOMER = "CF00003"
+CDC_DELETE_PRODUCT = "PF001"
+CDC_INSERT_SECOND = 9 * 3600
+CDC_DELETE_SECOND = 10 * 3600
+CDC_REINSERT_SECOND = 11 * 3600
+CDC_SAME_SECOND = 14 * 3600
+LATE_DELETE_DELAY = 2  # days between the late fixture delete and its batch
 
 
 class GeneratorError(Exception):
@@ -216,6 +253,66 @@ FIXTURE_FIELDS = (
     ),
     Field("price_change_day", "int", f"Day on which the price of product {PRICE_PRODUCT} rises by 10 %; at most `days`.", 1, 366),
 )
+CDC_FIELDS = (
+    Field(
+        "customer_delete_per_mille",
+        "int",
+        "Customers deleted after their last activity, per 1000; a delete that would fall after the last day is not made.",
+        0,
+        1000,
+    ),
+    Field(
+        "product_delete_per_mille",
+        "int",
+        "Products deleted after their last sale or return, per 1000; a delete that would fall after the last day is not made.",
+        0,
+        1000,
+    ),
+    Field(
+        "late_delete_per_mille",
+        "int",
+        "Random deletes that reach a batch 1-2 days after the day of the delete, per 1000.",
+        0,
+        1000,
+    ),
+    Field("reinsert_delete_day", "int", f"Day on which fixture customer {CDC_REINSERT_CUSTOMER} is deleted (10:00 UTC).", 2, 366),
+    Field(
+        "reinsert_day",
+        "int",
+        f"Day on which customer {CDC_REINSERT_CUSTOMER} is inserted again (11:00 UTC); later than reinsert_delete_day.",
+        3,
+        366,
+    ),
+    Field(
+        "same_second_day",
+        "int",
+        f"Day on which fixture customer {CDC_SAME_SECOND_CUSTOMER} changes segment, then city, "
+        "in the same second (14:00:00 UTC).",
+        2,
+        366,
+    ),
+    Field(
+        "late_delete_day",
+        "int",
+        f"Day on which fixture customer {CDC_LATE_DELETE_CUSTOMER} is deleted (10:00 UTC); "
+        f"the delete reaches the batch {LATE_DELETE_DELAY} days later, which must be at most `days`.",
+        2,
+        366 - LATE_DELETE_DELAY,
+    ),
+    Field("product_delete_day", "int", f"Day on which fixture product {CDC_DELETE_PRODUCT} is deleted (10:00 UTC).", 2, 366),
+)
+
+
+@dataclass(frozen=True)
+class CdcConfig:
+    customer_delete_per_mille: int
+    product_delete_per_mille: int
+    late_delete_per_mille: int
+    reinsert_delete_day: int
+    reinsert_day: int
+    same_second_day: int
+    late_delete_day: int
+    product_delete_day: int
 
 
 @dataclass(frozen=True)
@@ -237,12 +334,19 @@ class Config:
     return_per_mille: int
     scd2_change_day: int
     price_change_day: int
+    cdc: CdcConfig | None = None
 
     def canonical(self) -> dict[str, Any]:
-        """The configuration as written, in a stable form (for its hash)."""
+        """The configuration as written, in a stable form (for its hash).
+
+        Without [cdc] it has no `cdc` key, so the hash of an existing
+        configuration did not change when the option was added.
+        """
         top = {f.name: getattr(self, f.name) for f in TOP_FIELDS}
         top["start_date"] = self.start_date.isoformat()
         top["fixtures"] = {f.name: getattr(self, f.name) for f in FIXTURE_FIELDS}
+        if self.cdc is not None:
+            top["cdc"] = {f.name: getattr(self.cdc, f.name) for f in CDC_FIELDS}
         return top
 
     def sha256(self) -> str:
@@ -288,15 +392,31 @@ def _check_fields(table: dict[str, Any], fields: Sequence[Field], where: str) ->
 
 def parse_config(data: dict[str, Any]) -> Config:
     """Validate a parsed TOML document. Unknown keys are errors."""
-    top_table = {k: v for k, v in data.items() if k != "fixtures"}
+    top_table = {k: v for k, v in data.items() if k not in ("fixtures", "cdc")}
     fixtures = data.get("fixtures")
     if not isinstance(fixtures, dict):
         raise GeneratorError("config: missing table [fixtures]")
     values = _check_fields(top_table, TOP_FIELDS, "config")
     values.update(_check_fields(fixtures, FIXTURE_FIELDS, "fixtures"))
+    days = values["days"]
     for name in ("scd2_change_day", "price_change_day"):
-        if values[name] > values["days"]:
-            raise GeneratorError(f"fixtures.{name}: must not be later than days ({values['days']})")
+        if values[name] > days:
+            raise GeneratorError(f"fixtures.{name}: must not be later than days ({days})")
+    if "cdc" in data:
+        if not isinstance(data["cdc"], dict):
+            raise GeneratorError("config: cdc must be a table [cdc]")
+        cdc = CdcConfig(**_check_fields(data["cdc"], CDC_FIELDS, "cdc"))
+        for name in ("reinsert_delete_day", "reinsert_day", "same_second_day", "late_delete_day", "product_delete_day"):
+            if getattr(cdc, name) > days:
+                raise GeneratorError(f"cdc.{name}: must not be later than days ({days})")
+        if cdc.reinsert_day <= cdc.reinsert_delete_day:
+            raise GeneratorError("cdc.reinsert_day: must be later than cdc.reinsert_delete_day")
+        if cdc.late_delete_day + LATE_DELETE_DELAY > days:
+            raise GeneratorError(
+                f"cdc.late_delete_day: its delete reaches the batch {LATE_DELETE_DELAY} days later, "
+                f"so it must be at most days - {LATE_DELETE_DELAY} ({days - LATE_DELETE_DELAY})"
+            )
+        values["cdc"] = cdc
     try:
         values["start_date"] + dt.timedelta(days=values["days"] + 5)
     except OverflowError:
@@ -335,12 +455,24 @@ def json_schema() -> dict[str, Any]:
         "required": [f.name for f in FIXTURE_FIELDS],
         "properties": {f.name: prop(f) for f in FIXTURE_FIELDS},
     }
+    properties["cdc"] = {
+        "type": "object",
+        "description": (
+            "Optional change data capture (ADR-0016): change columns on customers and products, "
+            "delete events and their fixtures. Without this table the output has neither."
+        ),
+        "additionalProperties": False,
+        "required": [f.name for f in CDC_FIELDS],
+        "properties": {f.name: prop(f) for f in CDC_FIELDS},
+    }
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "Synthetic retail data generator configuration",
         "description": (
             "Configuration of demo/generator/generate.py. The generator also checks that "
-            "fixture days are not later than `days`, which this schema does not express."
+            "fixture and cdc days are not later than `days`, that cdc.reinsert_day is later than "
+            "cdc.reinsert_delete_day, and that the late delete of cdc.late_delete_day arrives by `days`; "
+            "this schema does not express those rules."
         ),
         "type": "object",
         "additionalProperties": False,
@@ -448,7 +580,7 @@ class Emission:
 
 
 class Simulation:
-    """Day-by-day simulation. Batch j depends only on days 1..j."""
+    """Day-by-day simulation. Batch j depends only on days 1..j (without [cdc]; see apply_cdc)."""
 
     def __init__(self, config: Config) -> None:
         self.c = config
@@ -774,6 +906,281 @@ def rng_days(seed: int, n: int) -> int:
 
 
 # --------------------------------------------------------------------------------------
+# Change data capture (ADR-0016 stage 1, only with [cdc])
+# --------------------------------------------------------------------------------------
+
+TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+
+
+@dataclass(frozen=True)
+class Change:
+    """One change of a customer or product at the source; `row` is None for a delete."""
+
+    at: str  # source time (UTC), the row's updated_at
+    order: int  # the order in which the change was made; breaks ties within one second
+    table: str
+    key: str
+    row: dict[str, Any] | None
+    arrival: int  # day of the batch the change reaches
+
+
+@dataclass(frozen=True)
+class CdcFixture:
+    name: str
+    complete_day: int  # the batch from which every event of the fixture has arrived
+    facts: dict[str, Any]
+
+
+def _shift(ts: str, seconds: int) -> str:
+    moment = dt.datetime.strptime(ts, TIME_FORMAT) + dt.timedelta(seconds=seconds)
+    return moment.strftime(TIME_FORMAT)
+
+
+def _day_of(config: Config, ts: str) -> int:
+    return (dt.date.fromisoformat(ts[:10]) - config.start_date).days + 1
+
+
+def _last_activity(days: Sequence[list[Emission]]) -> dict[tuple[str, str], str]:
+    """Latest source time of every customer and product over the whole period.
+
+    It counts the entity's own rows and every row that refers to it: a customer
+    through its orders and their lines, payments and returns; a product through
+    its order lines and their returns.
+    """
+    order_customer: dict[str, str] = {}
+    item_product: dict[str, str] = {}
+    for emissions in days:
+        for e in emissions:
+            if e.table == "orders":
+                order_customer[e.row["order_id"]] = e.row["customer_id"]
+            elif e.table == "order_items":
+                item_product[e.row["order_item_id"]] = e.row["product_id"]
+    last: dict[tuple[str, str], str] = {}
+
+    def touch(table: str, key: str, ts: str) -> None:
+        if ts > last.get((table, key), ""):
+            last[(table, key)] = ts
+
+    for emissions in days:
+        for e in emissions:
+            row, ts = e.row, e.row["updated_at"]
+            if e.table in CDC_TABLES:
+                touch(e.table, row[PRIMARY_KEYS[e.table]], ts)
+            elif e.table == "orders":
+                touch("customers", row["customer_id"], ts)
+            elif e.table == "order_items":
+                touch("customers", order_customer[row["order_id"]], ts)
+                touch("products", row["product_id"], ts)
+            elif e.table == "payments":
+                touch("customers", order_customer[row["order_id"]], ts)
+            elif e.table == "returns":
+                touch("customers", order_customer[row["order_id"]], ts)
+                touch("products", item_product[row["order_item_id"]], ts)
+    return last
+
+
+def _fixture_customer(sim: Simulation, customer_id: str) -> Customer:
+    """A customer who exists from 09:00 UTC on day 1 and never orders."""
+    rng = stream(sim.seed, "customer", customer_id)
+    first_name = word(rng, 2)
+    last_name = word(rng, 3)
+    created_at = timestamp(sim.c.date_of(1), CDC_INSERT_SECOND)
+    return Customer(
+        customer_id=customer_id,
+        first_name=first_name,
+        last_name=last_name,
+        email=f"{first_name}.{last_name}.{customer_id}@example.com".lower(),
+        segment=rng.weighted(SEGMENTS, SEGMENT_WEIGHTS),
+        city=rng.choice(sim.cities),
+        signup_date=sim.c.date_of(1).isoformat(),
+        created_at=created_at,
+        updated_at=created_at,
+    )
+
+
+def _fixture_product(sim: Simulation, product_id: str) -> Product:
+    """A product listed from 09:00 UTC on day 1 and never sold."""
+    rng = stream(sim.seed, "product", product_id)
+    category = rng.choice(sorted(CATEGORIES))
+    return Product(
+        product_id=product_id,
+        product_name=f"{rng.choice(ADJECTIVES)} {rng.choice(CATEGORIES[category])}",
+        category=category,
+        price_cents=rng.between(3, 120) * 100 - 1,
+        updated_at=timestamp(sim.c.date_of(1), CDC_INSERT_SECOND),
+    )
+
+
+def _tombstone(table: str, key: str, at: str) -> dict[str, Any]:
+    """A delete event: the key and the source time; the other columns are empty."""
+    row: dict[str, Any] = dict.fromkeys(ROW_COLUMNS[table])
+    row[PRIMARY_KEYS[table]] = key
+    row["updated_at"] = at
+    return row
+
+
+def apply_cdc(config: Config, sim: Simulation) -> tuple[list[list[Emission]], list[CdcFixture]]:
+    """Every day's rows with change columns and delete events (ADR-0016 stage 1).
+
+    The simulation runs over the whole period first, because a delete is placed
+    after the entity's last activity in the period: no row refers to an entity
+    after it was deleted, and the rows of every other table stay byte-identical
+    to the output without [cdc]. Batch j therefore depends on the whole period;
+    writing with --through-day still gives the same files as one run.
+
+    `change_seq` numbers all changes of customers and products in one sequence,
+    in the order of their source time (ties: the order in which they were made),
+    as a database log does. It is unique and increasing but has gaps where a
+    change reaches a batch after the last day. `change_op` is `insert` for the
+    first change of a key and for the first change after a delete, `delete` for
+    a delete and `update` otherwise.
+    """
+    cdc = config.cdc
+    if cdc is None:  # pragma: no cover - programming error
+        raise AssertionError("apply_cdc needs [cdc]")
+    days = [sim.run_day(day) for day in range(1, config.days + 1)]
+    changes: list[Change] = []
+
+    def add(at: str, table: str, key: str, row: dict[str, Any] | None, arrival: int) -> Change:
+        change = Change(at, len(changes), table, key, row, arrival)
+        changes.append(change)
+        return change
+
+    for emissions in days:
+        for e in emissions:
+            if e.table in CDC_TABLES:
+                add(e.row["updated_at"], e.table, e.row[PRIMARY_KEYS[e.table]], e.row, e.day)
+
+    # Fixtures. Their entities never order and are not in sim.customer_ids or
+    # sim.product_ids, so the random choices of the simulation do not change.
+    def at(day: int, second: int) -> str:
+        return timestamp(config.date_of(day), second)
+
+    first = _fixture_customer(sim, CDC_REINSERT_CUSTOMER)
+    reinsert = [
+        add(first.updated_at, "customers", first.customer_id, first.row(), 1),
+        add(at(cdc.reinsert_delete_day, CDC_DELETE_SECOND), "customers", first.customer_id, None, cdc.reinsert_delete_day),
+    ]
+    old_segment = first.segment
+    first.segment = SEGMENTS[(SEGMENTS.index(old_segment) + 1) % len(SEGMENTS)]
+    first.signup_date = config.date_of(cdc.reinsert_day).isoformat()
+    first.created_at = first.updated_at = at(cdc.reinsert_day, CDC_REINSERT_SECOND)
+    reinsert.append(add(first.updated_at, "customers", first.customer_id, first.row(), cdc.reinsert_day))
+
+    same = _fixture_customer(sim, CDC_SAME_SECOND_CUSTOMER)
+    same_changes = [add(same.updated_at, "customers", same.customer_id, same.row(), 1)]
+    same.updated_at = at(cdc.same_second_day, CDC_SAME_SECOND)
+    same.segment = SEGMENTS[(SEGMENTS.index(same.segment) + 1) % len(SEGMENTS)]
+    same_changes.append(add(same.updated_at, "customers", same.customer_id, same.row(), cdc.same_second_day))
+    same.city = sim.cities[(sim.cities.index(same.city) + 1) % len(sim.cities)]
+    same_changes.append(add(same.updated_at, "customers", same.customer_id, same.row(), cdc.same_second_day))
+
+    late = _fixture_customer(sim, CDC_LATE_DELETE_CUSTOMER)
+    add(late.updated_at, "customers", late.customer_id, late.row(), 1)
+    late_delete = add(
+        at(cdc.late_delete_day, CDC_DELETE_SECOND),
+        "customers",
+        late.customer_id,
+        None,
+        cdc.late_delete_day + LATE_DELETE_DELAY,
+    )
+
+    product = _fixture_product(sim, CDC_DELETE_PRODUCT)
+    add(product.updated_at, "products", product.product_id, product.row(), 1)
+    product_delete = add(
+        at(cdc.product_delete_day, CDC_DELETE_SECOND), "products", product.product_id, None, cdc.product_delete_day
+    )
+
+    # Random deletes, each from the entity's own stream, an hour to two days
+    # after its last activity and never before the first day. A delete that
+    # would fall after the last day is not made.
+    last = _last_activity(days)
+    period_start = at(1, 0)
+    period_end = at(config.days + 1, 0)
+    candidates = [("customers", cid) for cid in sim.customer_ids if cid != SCD2_CUSTOMER]
+    candidates += [("products", pid) for pid in sim.product_ids if pid not in (PRICE_PRODUCT, FIXTURE_PRODUCT)]
+    for table, key in candidates:
+        rng = stream(config.seed, "cdc-delete", key)
+        rate = cdc.customer_delete_per_mille if table == "customers" else cdc.product_delete_per_mille
+        if not rng.per_mille(rate):
+            continue
+        offset = rng.between(3600, 2 * SECONDS_PER_DAY)
+        delay = rng.between(1, 2) if rng.per_mille(cdc.late_delete_per_mille) else 0
+        deleted_at = _shift(max(last[(table, key)], period_start), offset)
+        if deleted_at >= period_end:
+            continue
+        add(deleted_at, table, key, None, _day_of(config, deleted_at) + delay)
+
+    # One sequence in source-time order; operation types from each key's history.
+    seq_of: dict[int, int] = {}
+    state: dict[tuple[str, str], str] = {}
+    out = [[e for e in emissions if e.table not in CDC_TABLES] for emissions in days]
+    for seq, change in enumerate(sorted(changes, key=lambda ch: (ch.at, ch.order)), start=1):
+        seq_of[change.order] = seq
+        previous = state.get((change.table, change.key))
+        if change.row is None:
+            if previous in (None, "delete"):  # pragma: no cover - programming error
+                raise AssertionError(f"delete of a missing {change.table} key {change.key}")
+            op = "delete"
+        else:
+            op = "insert" if previous in (None, "delete") else "update"
+        state[(change.table, change.key)] = op
+        row = dict(change.row) if change.row is not None else _tombstone(change.table, change.key, change.at)
+        row[CHANGE_OP] = op
+        row[CHANGE_SEQ] = seq
+        if change.arrival <= config.days:
+            out[change.arrival - 1].append(Emission(change.arrival, change.table, row))
+
+    fixtures = [
+        CdcFixture(
+            "reinsert",
+            cdc.reinsert_day,
+            {
+                "customer_id": CDC_REINSERT_CUSTOMER,
+                "inserted_at": reinsert[0].at,
+                "deleted_at": reinsert[1].at,
+                "reinserted_at": reinsert[2].at,
+                "old_segment": old_segment,
+                "new_segment": first.segment,
+                "change_seqs": [seq_of[ch.order] for ch in reinsert],
+            },
+        ),
+        CdcFixture(
+            "same_second",
+            cdc.same_second_day,
+            {
+                "customer_id": CDC_SAME_SECOND_CUSTOMER,
+                "changed_at": same.updated_at,
+                "segment": same.segment,
+                "city": same.city,
+                "change_seqs": [seq_of[ch.order] for ch in same_changes[1:]],
+            },
+        ),
+        CdcFixture(
+            "late_delete",
+            late_delete.arrival,
+            {
+                "customer_id": CDC_LATE_DELETE_CUSTOMER,
+                "deleted_at": late_delete.at,
+                "source_batch_date": config.date_of(cdc.late_delete_day).isoformat(),
+                "arrival_batch_date": config.date_of(late_delete.arrival).isoformat(),
+                "change_seq": seq_of[late_delete.order],
+            },
+        ),
+        CdcFixture(
+            "product_delete",
+            cdc.product_delete_day,
+            {
+                "product_id": CDC_DELETE_PRODUCT,
+                "deleted_at": product_delete.at,
+                "change_seq": seq_of[product_delete.order],
+            },
+        ),
+    ]
+    return out, fixtures
+
+
+# --------------------------------------------------------------------------------------
 # Batches and ground truth
 # --------------------------------------------------------------------------------------
 
@@ -792,7 +1199,8 @@ def to_cents(text: str) -> int:
 class Truth:
     """Cumulative ground truth, counted from the rows a loader receives."""
 
-    def __init__(self) -> None:
+    def __init__(self, cdc: bool = False) -> None:
+        self.cdc = cdc
         self.rows = {t: 0 for t in TABLES}
         self.duplicates = {t: 0 for t in TABLES}
         self.keys: dict[str, set[str]] = {t: set() for t in TABLES}
@@ -800,6 +1208,10 @@ class Truth:
         self.late_orders: set[str] = set()
         self.payments_cents = 0
         self.refunds_cents = 0
+        # With [cdc]: change counts, the latest change of each key, late deletes.
+        self.ops = {t: {"insert": 0, "update": 0, "delete": 0} for t in CDC_TABLES}
+        self.latest_change: dict[tuple[str, str], tuple[int, str]] = {}
+        self.late_deletes = 0
 
     def add(self, table: str, row: dict[str, Any], duplicate: bool) -> None:
         self.rows[table] += 1
@@ -807,6 +1219,12 @@ class Truth:
             self.duplicates[table] += 1
             return
         self.keys[table].add(row[PRIMARY_KEYS[table]])
+        if self.cdc and table in CDC_TABLES:
+            op, seq = row[CHANGE_OP], row[CHANGE_SEQ]
+            self.ops[table][op] += 1
+            key = (table, row[PRIMARY_KEYS[table]])
+            if key not in self.latest_change or seq > self.latest_change[key][0]:
+                self.latest_change[key] = (seq, op)
         if table == "orders":
             latest = self.order_latest.get(row["order_id"])
             if latest is None or row["updated_at"] > latest[0]:
@@ -817,11 +1235,11 @@ class Truth:
             else:
                 self.refunds_cents += to_cents(row["amount"])
 
-    def summary(self, fixtures: dict[str, Any]) -> dict[str, Any]:
+    def summary(self, fixtures: dict[str, Any], cdc_fixtures: dict[str, Any] | None = None) -> dict[str, Any]:
         statuses: dict[str, int] = {}
         for _, status in self.order_latest.values():
             statuses[status] = statuses.get(status, 0) + 1
-        return {
+        result: dict[str, Any] = {
             "tables": {
                 t: {
                     "rows": self.rows[t],
@@ -843,6 +1261,18 @@ class Truth:
             },
             "fixtures": fixtures,
         }
+        if self.cdc:
+            result["cdc"] = {
+                "changes": {t: dict(self.ops[t]) for t in CDC_TABLES},
+                # Keys whose latest change that has arrived (highest change_seq) is a delete.
+                "deleted_keys": {
+                    t: sorted(k for (table, k), (_, op) in self.latest_change.items() if table == t and op == "delete")
+                    for t in CDC_TABLES
+                },
+                "late_deletes": self.late_deletes,
+                "fixtures": cdc_fixtures or {},
+            }
+        return result
 
 
 @dataclass
@@ -853,18 +1283,24 @@ class Batch:
     manifest: bytes
 
 
-def _row_sort_key(row: dict[str, Any], table: str) -> tuple[str, str]:
-    return (row["updated_at"], row[PRIMARY_KEYS[table]])
+def _row_sort_key(row: dict[str, Any], table: str) -> tuple[str, str, int]:
+    # change_seq orders two changes of one key in the same second (only with [cdc]).
+    return (row["updated_at"], row[PRIMARY_KEYS[table]], row.get(CHANGE_SEQ, 0))
 
 
 def build_batches(config: Config, through: int | None = None) -> Iterable[Batch]:
     """Yield the batches of days 1..through, each with its files and manifest."""
     last = config.days if through is None else through
     sim = Simulation(config)
-    truth = Truth()
-    for day in range(1, last + 1):
+    truth = Truth(cdc=config.cdc is not None)
+    cdc_fixtures: list[CdcFixture] = []
+    if config.cdc is None:
+        per_day: Iterable[list[Emission]] = (sim.run_day(day) for day in range(1, last + 1))
+    else:
+        all_days, cdc_fixtures = apply_cdc(config, sim)
+        per_day = all_days[:last]
+    for day, emissions in enumerate(per_day, start=1):
         date = config.date_of(day)
-        emissions = sim.run_day(day)
         by_table: dict[str, list[dict[str, Any]]] = {t: [] for t in TABLES}
         for e in emissions:
             by_table[e.table].append(e.row)
@@ -884,6 +1320,8 @@ def build_batches(config: Config, through: int | None = None) -> Iterable[Batch]
                     meta = sim.order_meta[row["order_id"]]
                     if meta["arrival_day"] > meta["ordered_day"]:
                         truth.late_orders.add(row["order_id"])
+                if row.get(CHANGE_OP) == "delete" and row["updated_at"][:10] < date.isoformat():
+                    truth.late_deletes += 1
                 if table in DUPLICATED_TABLES and dup_rng.per_mille(config.duplicate_per_mille):
                     lines.append(line)
                     truth.add(table, row, duplicate=True)
@@ -900,11 +1338,12 @@ def build_batches(config: Config, through: int | None = None) -> Iterable[Batch]
             )
         fixtures: dict[str, Any] = {}
         for name in ("scd2", "price_change"):
-            if name in sim.fixtures:
+            # With [cdc] the simulation has already run every day.
+            if name in sim.fixtures and sim.fixtures[name]["batch_date"] <= date.isoformat():
                 fixtures[name] = dict(sim.fixtures[name])
         if "scd2" in fixtures:
             fixtures["scd2"]["orders"] = dict(sorted(sim.fixtures.get("scd2_orders", {}).items()))
-        manifest = {
+        manifest: dict[str, Any] = {
             "generator": GENERATOR_NAME,
             "generator_version": GENERATOR_VERSION,
             "synthetic": True,
@@ -915,9 +1354,13 @@ def build_batches(config: Config, through: int | None = None) -> Iterable[Batch]
             "batch_day": day,
             "batch_date": date.isoformat(),
             "days": config.days,
-            "files": entries,
-            "truth_through_batch": truth.summary(fixtures),
         }
+        if config.cdc is not None:
+            manifest["cdc"] = {"tables": list(CDC_TABLES), "op_column": CHANGE_OP, "seq_column": CHANGE_SEQ}
+        manifest["files"] = entries
+        manifest["truth_through_batch"] = truth.summary(
+            fixtures, {f.name: f.facts for f in cdc_fixtures if f.complete_day <= day} if config.cdc is not None else None
+        )
         manifest_bytes = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
         yield Batch(day=day, date=date, files=files, manifest=manifest_bytes)
 
