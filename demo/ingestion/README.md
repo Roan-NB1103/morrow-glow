@@ -14,7 +14,7 @@ State: implemented and tested on linux/amd64 (unit tests and the end-to-end test
 | `requirements.in`, `requirements.txt` | dlt 1.33.0 and PyIceberg 0.12.0; 67 pinned distributions with hashes for every platform (`scripts/lock.sh`). orjson is left out (see "Security") |
 | `compose.ingest.yaml` | The `ingest` service, the one-shot `dlt-runs-init` job and the `dlt-runs` volume, added to the Playground stack as a second Compose file |
 | `scripts/` | `install-packages.sh` (packages from hashes into a host directory), `ingest.sh` (run a command in the container), `export-runs.sh` (copy the run reports to the host), `lock.sh` |
-| `tests/` | Unit tests, the end-to-end test `integration.sh`, the Bronze check `check_bronze.py` that it runs as the reader principal, and `catalog_gate.py`, a test-only proxy in front of the catalog that stops a load at a chosen commit |
+| `tests/` | Unit tests, the end-to-end test `integration.sh`, the Bronze check `check_bronze.py` that it runs as the reader principal, the run reports' snapshot check `check_snapshots.py`, and `catalog_gate.py`, a test-only proxy in front of the catalog that stops a load at a chosen commit |
 
 ## Usage
 
@@ -145,7 +145,9 @@ It also prints, per table, the number of data files in the bucket that no snapsh
 
 It copies the run reports out with `export-runs.sh` and checks that there is exactly one complete report per completed load (9), none for the killed or refused loads, and no half-written one in the volume; each report's load ID, batch, rows, schema and tables agree with the command's output and dlt's schema.
 
-It also checks that no secret value appears in any output, in the run reports or in the stack's logs. With root, `tcpdump` and `nsenter`, it captures the ingest container's outbound packets. A control connection to 192.0.2.1 must show up, and there must be no other lookup or connection. Last run 2026-12-13: 0 failures (92 checks); DNS lookups only of `polaris`, `rustfs` and the test proxy `catalog-gate`; 7 data files left by the stopped appends, one per table.
+`tests/check_snapshots.py` then checks the snapshots in the reports against the catalog (ADR-0015 validation item 6): for every table of every report, one `exact` new snapshot that is in the table's history with the same parent, commit time, operation and record count, and that follows the snapshot current before the load; no snapshot claimed by two reports. As a cross-check that `ingest.py` itself does not make, it reads `_dlt_load_id`: the snapshot added exactly the report's rows with that load ID, and its parent holds none. Snapshots that no report claims (the killed loads' committed appends) are counted.
+
+It also checks that no secret value appears in any output, in the run reports or in the stack's logs. With root, `tcpdump` and `nsenter`, it captures the ingest container's outbound packets. A control connection to 192.0.2.1 must show up, and there must be no other lookup or connection. Last run 2026-12-16: 0 failures (94 checks; the snapshot check 127 checks over 9 reports and 39 table loads, 4 snapshots of the killed loads claimed by no report); DNS lookups only of `polaris`, `rustfs` and the test proxy `catalog-gate`; 7 data files left by the stopped appends (0 to 2 per table).
 
 ## Known limitations
 

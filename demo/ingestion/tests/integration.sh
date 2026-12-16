@@ -319,6 +319,22 @@ else
   sed 's/^/#   /' "$work/runs-check.out"
 fi
 
+# 9c. Snapshots in the run reports (ADR-0015 validation item 6): each table's one
+#     new snapshot equals the catalog's record of it and follows the snapshot that
+#     was current before the load; cross-checked with _dlt_load_id (test only).
+docker exec "$ingest" python -s /opt/morrow-glow/ingestion/tests/check_snapshots.py \
+  >"$work/snapshots.out" 2>"$work/snapshots.err"
+snapshots_rc=$?
+grep '^not ok' "$work/snapshots.out" | sed 's/^/#   /' || true
+checked=$(grep -c '^ok' "$work/snapshots.out")
+bad=$(grep -c '^not ok' "$work/snapshots.out")
+if [ "$snapshots_rc" = 0 ] && [ "$bad" = 0 ] && [ "$checked" -gt 1 ]; then
+  ok "run reports' snapshots equal the catalog's history ($checked checks; $(grep -m1 '^# ' "$work/snapshots.out" | sed 's/^# //'))"
+else
+  not_ok "run reports' snapshots equal the catalog's history ($bad failed, exit $snapshots_rc)"
+  sed 's/^/#   /' "$work/snapshots.err"
+fi
+
 telemetry_off=yes
 json_simple=yes
 for f in "$work"/sync-*.out "$work/load-again.out"; do
