@@ -849,7 +849,7 @@ def derive_commits(
         if info is None:
             problems.append(f"{where}: snapshot {snapshot_id} is no longer in the table's metadata")
         elif info.operation != "append":
-            problems.append(f"{where}: snapshot {snapshot_id} is a {info.operation}, not an append")
+            problems.append(f"{where}: snapshot {snapshot_id} has operation {info.operation}, not append")
         elif others:
             problems.append(f"{where}: snapshot {snapshot_id} also added rows of {len(others)} other load(s)")
         elif info.added_records is not None and info.added_records != rows:

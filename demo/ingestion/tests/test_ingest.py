@@ -1014,7 +1014,12 @@ class CommitRecords(unittest.TestCase):
                 {k: v for k, v in self.SNAPSHOTS.items() if k != 2},
                 "no longer in the table's metadata",
             ),
-            ("not an append", self.FILES, {**self.SNAPSHOTS, 2: snapshot(2, 1, 1, "overwrite")}, "is a overwrite, not an append"),
+            (
+                "not an append",
+                self.FILES,
+                {**self.SNAPSHOTS, 2: snapshot(2, 1, 1, "overwrite")},
+                "has operation overwrite, not append",
+            ),
             (
                 "added rows differ",
                 self.FILES,
