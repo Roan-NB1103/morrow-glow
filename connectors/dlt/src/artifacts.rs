@@ -8,7 +8,11 @@ use serde::Deserialize;
 
 pub const REPORT: &str = "load.json";
 pub const REPORT_FORMAT: &str = "morrow-glow/dlt-load-report";
-pub const REPORT_VERSION: u32 = 1;
+/// Version 1 (ADR-0014) and version 2, which adds each table's snapshots
+/// (ADR-0015 decision 3).
+pub const REPORT_VERSIONS: [u32; 2] = [1, 2];
+/// The mapping rule that version 2 names in each table's snapshots.
+pub const SNAPSHOT_RULE: &str = "dlt-load-report/v1";
 /// dlt's schema engine version in dlt 1.33.0 (`SCHEMA_ENGINE_VERSION`).
 pub const SCHEMA_ENGINE_VERSION: u32 = 11;
 
@@ -63,6 +67,33 @@ pub struct TableLoad {
     pub rows: u64,
     pub source_file: String,
     pub source_sha256: String,
+    /// Required in version 2, absent in version 1.
+    #[serde(default)]
+    pub snapshots: Option<TableSnapshots>,
+}
+
+/// The snapshots that one load committed to one table, as `ingest.py` read
+/// them through the catalog before and after the load.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TableSnapshots {
+    pub rule: String,
+    pub table_uuid: Option<String>,
+    pub before: Option<i64>,
+    pub after: Option<i64>,
+    pub chain_complete: bool,
+    pub confidence: String,
+    pub new: Vec<NewSnapshot>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewSnapshot {
+    pub snapshot_id: i64,
+    pub parent_snapshot_id: Option<i64>,
+    pub committed_at: String,
+    pub operation: Option<String>,
+    pub added_records: Option<u64>,
 }
 
 /// dlt's stored schema (`Schema.to_dict`), the parts that are read.

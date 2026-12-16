@@ -62,7 +62,7 @@ import sys
 import tempfile
 import tomllib
 from collections import Counter
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -76,7 +76,10 @@ PROVENANCE_COLUMNS = ("_mg_batch_date", "_mg_source_file", "_mg_source_line", "_
 MANIFEST_DIR = "_manifests"
 RUN_REPORT_FILE = "load.json"
 RUN_REPORT_FORMAT = "morrow-glow/dlt-load-report"
-RUN_REPORT_VERSION = 1
+# Version 2 (ADR-0015 decision 3) adds each table's snapshots to version 1.
+RUN_REPORT_VERSION = 2
+SNAPSHOT_RULE = "dlt-load-report/v1"  # ADR-0015's mapping rule for Bronze
+MAX_NEW_SNAPSHOTS = 64  # more new snapshots than this per load: the chain is not followed further
 LOAD_ID = r"^[0-9]{1,12}\.[0-9]{1,9}$"
 
 
@@ -422,6 +425,7 @@ def run_dlt(
     from dlt.common.configuration.specs import AwsCredentials
 
     bronze = config["bronze"]
+    names = [f"{bronze['table_prefix']}{f.table}" for f in files]
     dlt.secrets["iceberg_catalog.iceberg_catalog_config"] = props
     dlt.config["iceberg_catalog.iceberg_catalog_name"] = config["catalog"]["warehouse"]
     dlt.config["iceberg_catalog.iceberg_catalog_type"] = "rest"
@@ -459,6 +463,10 @@ def run_dlt(
             destination=destination,
             dataset_name=bronze["dataset"],
         )
+        # ADR-0015 decision 3: each table's state right before the load, so that the
+        # snapshots it commits can be told apart from earlier ones.
+        catalog = open_catalog(config, props) if runs_dir is not None else None
+        before = {name: table_state(catalog, bronze["dataset"], name) for name in names} if catalog else {}
         info = pipeline.run(src, loader_file_format="parquet")
         info.raise_on_failed_jobs()
         load_ids = [str(load_id) for load_id in info.loads_ids]
@@ -466,6 +474,9 @@ def run_dlt(
             # A new working directory holds exactly one load package.
             if len(load_ids) != 1 or len(info.load_packages) != 1:
                 raise IngestError(f"batch {batch.date}: loaded, but {len(load_ids)} load packages; no run report written")
+            if catalog is None:
+                raise IngestError(f"batch {batch.date}: loaded, but the catalog was not read before the load")
+            snapshots = {name: load_snapshots(catalog, bronze["dataset"], name, before[name]) for name in names}
             schema = pipeline.default_schema
             report = run_report(
                 config,
@@ -478,6 +489,7 @@ def run_dlt(
                 dlt_version=str(dlt.__version__),
                 schema_name=schema.name,
                 schema_version_hash=schema.version_hash,
+                snapshots=snapshots,
             )
             write_run(runs_dir, report, schema.to_pretty_json())
         return load_ids
@@ -506,12 +518,17 @@ def run_report(
     dlt_version: str,
     schema_name: str,
     schema_version_hash: str,
+    snapshots: dict[str, dict[str, Any]],
 ) -> dict[str, Any]:
     """The report of one successful load: what was written where, from which files.
 
-    Only names, counts, hashes and times: no credentials, no endpoint, no row values.
+    Only names, counts, hashes, snapshot IDs and times: no credentials, no endpoint,
+    no row values. snapshots holds each table's entry from new_snapshots.
     """
     bronze = config["bronze"]
+    names = [f"{bronze['table_prefix']}{f.table}" for f in files]
+    if sorted(snapshots) != sorted(names):
+        raise ValueError(f"snapshots for {sorted(snapshots)}, tables {sorted(names)}")
     return {
         "format": RUN_REPORT_FORMAT,
         "format_version": RUN_REPORT_VERSION,
@@ -539,8 +556,126 @@ def run_report(
                 "rows": f.rows,
                 "source_file": f.rel,
                 "source_sha256": f.sha256,
+                "snapshots": snapshots[f"{bronze['table_prefix']}{f.table}"],
             }
             for f in files
+        ],
+    }
+
+
+# --------------------------------------------------------------------------------------
+# Snapshots that a load committed (ADR-0015 decision 3)
+# --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SnapshotInfo:
+    snapshot_id: int
+    parent_id: int | None
+    timestamp_ms: int
+    operation: str | None
+    added_records: int | None
+
+
+def snapshot_info(snapshot: Any) -> SnapshotInfo:
+    """The parts of a PyIceberg snapshot that a run report keeps (no file paths)."""
+    summary = snapshot.summary
+    added = summary.additional_properties.get("added-records") if summary is not None else None
+    return SnapshotInfo(
+        snapshot_id=snapshot.snapshot_id,
+        parent_id=snapshot.parent_snapshot_id,
+        timestamp_ms=snapshot.timestamp_ms,
+        operation=summary.operation.value if summary is not None else None,
+        added_records=int(added) if added is not None else None,
+    )
+
+
+def open_catalog(config: dict[str, dict[str, Any]], props: dict[str, str]) -> Any:
+    from pyiceberg.catalog import load_catalog
+
+    return load_catalog(config["catalog"]["warehouse"], **props)
+
+
+def _load_table(catalog: Any, dataset: str, name: str) -> Any | None:
+    from pyiceberg.exceptions import NoSuchNamespaceError, NoSuchTableError
+
+    try:
+        return catalog.load_table((dataset, name))
+    except (NoSuchTableError, NoSuchNamespaceError):
+        return None
+
+
+def table_state(catalog: Any, dataset: str, name: str) -> tuple[str | None, int | None]:
+    """A table's UUID and current snapshot ID; (None, None) if it does not exist."""
+    table = _load_table(catalog, dataset, name)
+    if table is None:
+        return None, None
+    current = table.current_snapshot()
+    return str(table.metadata.table_uuid), current.snapshot_id if current else None
+
+
+def load_snapshots(catalog: Any, dataset: str, name: str, before: tuple[str | None, int | None]) -> dict[str, Any]:
+    """Read the table again after a load and list the snapshots committed since before."""
+    table = _load_table(catalog, dataset, name)
+    if table is None:
+        return new_snapshots(before, (None, None), lambda _id: None)
+    known = {s.snapshot_id: s for s in table.metadata.snapshots}
+    current = table.current_snapshot()
+    after = (str(table.metadata.table_uuid), current.snapshot_id if current else None)
+    return new_snapshots(before, after, lambda sid: snapshot_info(known[sid]) if sid in known else None)
+
+
+def new_snapshots(
+    before: tuple[str | None, int | None],
+    after: tuple[str | None, int | None],
+    lookup: Callable[[int], SnapshotInfo | None],
+    limit: int = MAX_NEW_SNAPSHOTS,
+) -> dict[str, Any]:
+    """The snapshots of one table committed between two reads, oldest first.
+
+    before and after are (table UUID, current snapshot ID) as table_state reads
+    them. The chain is followed from the current snapshot through parent links
+    back to the one current before. One new snapshot is "exact": the load
+    committed it. More than one is "ambiguous": another writer may have committed
+    in between, and no snapshot is chosen. None is "none". If the chain cannot be
+    followed back (the table was replaced, a snapshot expired, more than limit
+    snapshots), chain_complete is false and the result is "ambiguous" too.
+    """
+    chain: list[SnapshotInfo] = []
+    complete = before[0] is None or before[0] == after[0]
+    current = after[1]
+    while current is not None and current != before[1]:
+        if len(chain) == limit:
+            complete = False
+            break
+        info = lookup(current)
+        if info is None:
+            complete = False
+            break
+        chain.append(info)
+        current = info.parent_id
+    if current is None and before[1] is not None:
+        complete = False  # the snapshot current before is not an ancestor
+    chain.reverse()
+    confidence = {0: "none", 1: "exact"}.get(len(chain), "ambiguous") if complete else "ambiguous"
+    return {
+        "rule": SNAPSHOT_RULE,
+        "table_uuid": after[0],
+        "before": before[1],
+        "after": after[1],
+        "chain_complete": complete,
+        "confidence": confidence,
+        "new": [
+            {
+                "snapshot_id": i.snapshot_id,
+                "parent_snapshot_id": i.parent_id,
+                "committed_at": _utc(
+                    dt.datetime.fromtimestamp(i.timestamp_ms // 1000, dt.UTC) + dt.timedelta(milliseconds=i.timestamp_ms % 1000)
+                ),
+                "operation": i.operation,
+                "added_records": i.added_records,
+            }
+            for i in chain
         ],
     }
 

@@ -15,7 +15,10 @@
 
 mod artifacts;
 
-use artifacts::{DltSchema, REPORT, REPORT_FORMAT, REPORT_VERSION, Report, SCHEMA_ENGINE_VERSION};
+use artifacts::{
+    DltSchema, REPORT, REPORT_FORMAT, REPORT_VERSIONS, Report, SCHEMA_ENGINE_VERSION,
+    SNAPSHOT_RULE, TableSnapshots,
+};
 use morrow_glow_connector_sdk::{
     ArtifactDir, ArtifactSource, Attributes, ErrorCode, ExtractError, MAX_ARTIFACT_BYTES,
     Provenance, Records, Relation, RelationKind, Resource, TableLocator, Target, Timestamp,
@@ -135,14 +138,41 @@ fn check_sha256(field: &str, value: &str) -> Result<(), ExtractError> {
     }
 }
 
+/// A UUID as PyIceberg prints a table's `table-uuid`: lower-case hex in the
+/// 8-4-4-4-12 form.
+fn check_uuid(field: &str, value: &str) -> Result<(), ExtractError> {
+    let well_formed = value.len() == 36
+        && value.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => matches!(b, b'0'..=b'9' | b'a'..=b'f'),
+        });
+    if well_formed {
+        Ok(())
+    } else {
+        Err(invalid(REPORT, format!("{field} is not a lower-case UUID")))
+    }
+}
+
+/// An Iceberg snapshot ID is non-negative (ADR-0007); `-1` means "no snapshot"
+/// in table metadata and is written as `null` in the report.
+fn check_snapshot_id(table: &str, what: &str, id: Option<i64>) -> Result<(), ExtractError> {
+    match id {
+        Some(id) if id < 0 => Err(invalid(
+            REPORT,
+            format!("table {table:?}: {what} {id} is not a snapshot ID"),
+        )),
+        _ => Ok(()),
+    }
+}
+
 impl DltRun {
     fn check_report(report: &Report) -> Result<(), ExtractError> {
-        if report.format != REPORT_FORMAT || report.format_version != REPORT_VERSION {
+        if report.format != REPORT_FORMAT || !REPORT_VERSIONS.contains(&report.format_version) {
             return Err(ExtractError::new(
                 ErrorCode::SchemaVersion,
                 Some(REPORT),
                 format!(
-                    "format {:?} version {}; this extractor reads {REPORT_FORMAT:?} version {REPORT_VERSION}",
+                    "format {:?} version {}; this extractor reads {REPORT_FORMAT:?} versions {REPORT_VERSIONS:?}",
                     report.format, report.format_version
                 ),
             ));
@@ -190,9 +220,139 @@ impl DltRun {
                     format!("table {:?} is listed twice", table.name),
                 ));
             }
+            match (report.format_version, &table.snapshots) {
+                (1, None) => {}
+                (1, Some(_)) => {
+                    return Err(invalid(
+                        REPORT,
+                        format!("table {:?}: snapshots in a version 1 report", table.name),
+                    ));
+                }
+                (_, None) => {
+                    return Err(invalid(
+                        REPORT,
+                        format!("table {:?}: no snapshots", table.name),
+                    ));
+                }
+                (_, Some(snapshots)) => check_snapshots(&table.name, table.rows, snapshots)?,
+            }
         }
         Ok(())
     }
+}
+
+/// Iceberg's snapshot operations.
+const OPERATIONS: [&str; 4] = ["append", "replace", "overwrite", "delete"];
+
+/// A table's snapshots in a version 2 report (ADR-0015 decision 3): the rule,
+/// a confidence that follows from the chain, a chain whose links hold, and an
+/// `exact` snapshot that added the load's rows.
+fn check_snapshots(table: &str, rows: u64, s: &TableSnapshots) -> Result<(), ExtractError> {
+    let bad = |message: &str| inconsistent(REPORT, format!("table {table:?}: {message}"));
+    if s.rule != SNAPSHOT_RULE {
+        return Err(invalid(
+            REPORT,
+            format!(
+                "table {table:?}: snapshot rule {:?}, expected {SNAPSHOT_RULE:?}",
+                s.rule
+            ),
+        ));
+    }
+    let expected = match (s.chain_complete, s.new.len()) {
+        (false, _) | (true, 2..) => "ambiguous",
+        (true, 1) => "exact",
+        (true, 0) => "none",
+    };
+    if s.confidence != expected {
+        return Err(bad(&format!(
+            "confidence {:?}, but the chain gives {expected:?}",
+            s.confidence
+        )));
+    }
+    if let Some(uuid) = &s.table_uuid {
+        check_uuid("tables[].snapshots.table_uuid", uuid)?;
+    }
+    if s.after.is_some() && s.table_uuid.is_none() {
+        return Err(bad("a current snapshot without a table UUID"));
+    }
+    check_snapshot_id(table, "before", s.before)?;
+    check_snapshot_id(table, "after", s.after)?;
+    let mut seen = BTreeSet::new();
+    for (i, snapshot) in s.new.iter().enumerate() {
+        check_snapshot_id(table, "snapshot_id", Some(snapshot.snapshot_id))?;
+        check_snapshot_id(table, "parent_snapshot_id", snapshot.parent_snapshot_id)?;
+        check_time(
+            "tables[].snapshots.new[].committed_at",
+            &snapshot.committed_at,
+        )?;
+        if !seen.insert(snapshot.snapshot_id) {
+            return Err(bad("a snapshot is listed twice"));
+        }
+        if i > 0 && snapshot.parent_snapshot_id != Some(s.new[i - 1].snapshot_id) {
+            return Err(bad("the new snapshots do not form a chain"));
+        }
+        if let Some(op) = &snapshot.operation
+            && !OPERATIONS.contains(&op.as_str())
+        {
+            return Err(invalid(
+                REPORT,
+                format!("table {table:?}: snapshot operation {op:?}"),
+            ));
+        }
+    }
+    if let [only] = s.new.as_slice()
+        && s.chain_complete
+        && only.added_records.is_some_and(|added| added != rows)
+    {
+        return Err(bad(
+            "the load's snapshot added another number of rows than the load",
+        ));
+    }
+    match (s.new.first(), s.new.last()) {
+        (Some(first), Some(last)) => {
+            if Some(last.snapshot_id) != s.after {
+                return Err(bad("the newest new snapshot is not the current one"));
+            }
+            if s.chain_complete && first.parent_snapshot_id != s.before {
+                return Err(bad(
+                    "the oldest new snapshot does not follow the earlier current one",
+                ));
+            }
+        }
+        _ => {
+            if s.chain_complete && s.after != s.before {
+                return Err(bad("no new snapshot, but the current snapshot changed"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A table's checked snapshots as they go into the `runs` relation: the
+/// report's fields, unchanged.
+fn snapshots_value(s: &TableSnapshots) -> Value {
+    let new: Vec<Value> = s
+        .new
+        .iter()
+        .map(|n| {
+            json!({
+                "snapshot_id": n.snapshot_id,
+                "parent_snapshot_id": n.parent_snapshot_id,
+                "committed_at": n.committed_at,
+                "operation": n.operation,
+                "added_records": n.added_records,
+            })
+        })
+        .collect();
+    json!({
+        "rule": s.rule,
+        "table_uuid": s.table_uuid,
+        "before": s.before,
+        "after": s.after,
+        "chain_complete": s.chain_complete,
+        "confidence": s.confidence,
+        "new": new,
+    })
 }
 
 impl ArtifactSource for DltRun {
@@ -234,7 +394,7 @@ impl ArtifactSource for DltRun {
         let report_prov = Provenance {
             artifact: REPORT.into(),
             sha256: report_file.sha256.clone(),
-            schema_version: Some(format!("{REPORT_FORMAT}/v{REPORT_VERSION}")),
+            schema_version: Some(format!("{REPORT_FORMAT}/v{}", report.format_version)),
             tool: Some("dlt".into()),
             tool_version: Some(report.dlt_version.clone()),
             read_at,
@@ -288,12 +448,18 @@ impl ArtifactSource for DltRun {
                     ),
                 ));
             }
-            loaded.push(json!({
+            let mut entry = json!({
                 "name": table.name,
                 "rows": table.rows,
                 "source_file": table.source_file,
                 "source_sha256": table.source_sha256,
-            }));
+            });
+            // Version 2: the checked snapshots, as the linker's input (ADR-0015
+            // decision 7); version 1 gives the same bytes as before.
+            if let Some(s) = &table.snapshots {
+                entry["snapshots"] = snapshots_value(s);
+            }
+            loaded.push(entry);
         }
 
         // The pipeline writes every data table of its schema, whichever of

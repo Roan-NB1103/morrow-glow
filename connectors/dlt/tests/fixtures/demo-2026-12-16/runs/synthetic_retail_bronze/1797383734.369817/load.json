@@ -1,0 +1,165 @@
+{
+  "batch": {
+    "date": "2026-03-28",
+    "manifest_sha256": "f14ef6d2e1fd5c039451cd356d1dc4718f6bf4d041810ea35badbe7bbb94f9ac"
+  },
+  "destination": {
+    "catalog": "playground",
+    "dataset": "bronze",
+    "table_format": "iceberg",
+    "type": "filesystem"
+  },
+  "dlt_version": "1.33.0",
+  "finished_at": "2026-12-16T01:15:36.389329Z",
+  "format": "morrow-glow/dlt-load-report",
+  "format_version": 2,
+  "load_id": "1797383734.369817",
+  "pipeline": "synthetic_retail_bronze",
+  "schema": {
+    "file": "synthetic_retail.schema.json",
+    "name": "synthetic_retail",
+    "version_hash": "f0YpnRLdL+bi2zgLCP3CDiFOXVGwRXE3XT+4PcI3rhA="
+  },
+  "started_at": "2026-12-16T01:15:34.648562Z",
+  "status": "loaded",
+  "tables": [
+    {
+      "name": "raw_stores",
+      "rows": 3,
+      "snapshots": {
+        "after": 4441214759428418437,
+        "before": null,
+        "chain_complete": true,
+        "confidence": "exact",
+        "new": [
+          {
+            "added_records": 3,
+            "committed_at": "2026-12-16T01:15:36.256000Z",
+            "operation": "append",
+            "parent_snapshot_id": null,
+            "snapshot_id": 4441214759428418437
+          }
+        ],
+        "rule": "dlt-load-report/v1",
+        "table_uuid": "353d44ba-5f3b-4fc5-b8c6-d2a083eb0ad5"
+      },
+      "source_file": "stores/2026-03-28.jsonl",
+      "source_sha256": "653c99e6c4013d0ddcacbf740ac7b103b4f013925e85d5a6235bc8d435ae3664"
+    },
+    {
+      "name": "raw_products",
+      "rows": 8,
+      "snapshots": {
+        "after": 7004963941519797961,
+        "before": null,
+        "chain_complete": true,
+        "confidence": "exact",
+        "new": [
+          {
+            "added_records": 8,
+            "committed_at": "2026-12-16T01:15:36.259000Z",
+            "operation": "append",
+            "parent_snapshot_id": null,
+            "snapshot_id": 7004963941519797961
+          }
+        ],
+        "rule": "dlt-load-report/v1",
+        "table_uuid": "d608a00f-ac0f-4d49-bb91-4fc12ce05286"
+      },
+      "source_file": "products/2026-03-28.jsonl",
+      "source_sha256": "e97a72b29ed3d5c825532ec3129a7f52d05ca36e8b773f05dfd9d28e8259ea3f"
+    },
+    {
+      "name": "raw_customers",
+      "rows": 15,
+      "snapshots": {
+        "after": 4863778022717616428,
+        "before": null,
+        "chain_complete": true,
+        "confidence": "exact",
+        "new": [
+          {
+            "added_records": 15,
+            "committed_at": "2026-12-16T01:15:36.241000Z",
+            "operation": "append",
+            "parent_snapshot_id": null,
+            "snapshot_id": 4863778022717616428
+          }
+        ],
+        "rule": "dlt-load-report/v1",
+        "table_uuid": "3542f88e-d945-4763-85fc-8f4e940a465e"
+      },
+      "source_file": "customers/2026-03-28.jsonl",
+      "source_sha256": "9d719156b358162478da9f101e4fb5e4947b91d7090378a1c72023b001804bf4"
+    },
+    {
+      "name": "raw_orders",
+      "rows": 12,
+      "snapshots": {
+        "after": 232856223886548781,
+        "before": null,
+        "chain_complete": true,
+        "confidence": "exact",
+        "new": [
+          {
+            "added_records": 12,
+            "committed_at": "2026-12-16T01:15:36.245000Z",
+            "operation": "append",
+            "parent_snapshot_id": null,
+            "snapshot_id": 232856223886548781
+          }
+        ],
+        "rule": "dlt-load-report/v1",
+        "table_uuid": "6c6eabdc-c26a-4a65-82d7-b0a4bb3e45f0"
+      },
+      "source_file": "orders/2026-03-28.jsonl",
+      "source_sha256": "e21ca4b18931e4643bad9e4c64f3758fd8f8d4bf6f126d1bec3e2c262d7646ad"
+    },
+    {
+      "name": "raw_order_items",
+      "rows": 27,
+      "snapshots": {
+        "after": 1579124125333768328,
+        "before": null,
+        "chain_complete": true,
+        "confidence": "exact",
+        "new": [
+          {
+            "added_records": 27,
+            "committed_at": "2026-12-16T01:15:36.247000Z",
+            "operation": "append",
+            "parent_snapshot_id": null,
+            "snapshot_id": 1579124125333768328
+          }
+        ],
+        "rule": "dlt-load-report/v1",
+        "table_uuid": "2d02c324-74e8-4746-91d4-381bcabf20ea"
+      },
+      "source_file": "order_items/2026-03-28.jsonl",
+      "source_sha256": "40867daab80e5b477280e6180e0c0d4364e2c3b1dc096622221eaea3327dec7a"
+    },
+    {
+      "name": "raw_payments",
+      "rows": 12,
+      "snapshots": {
+        "after": 7364739814706997668,
+        "before": null,
+        "chain_complete": true,
+        "confidence": "exact",
+        "new": [
+          {
+            "added_records": 12,
+            "committed_at": "2026-12-16T01:15:36.253000Z",
+            "operation": "append",
+            "parent_snapshot_id": null,
+            "snapshot_id": 7364739814706997668
+          }
+        ],
+        "rule": "dlt-load-report/v1",
+        "table_uuid": "6a1cd174-2e82-4c23-bd57-25803acd1a4e"
+      },
+      "source_file": "payments/2026-03-28.jsonl",
+      "source_sha256": "150cf7704a4bccc73493bf27d9d5a118a71f5bf5ff2c08025b50a2aaf6d31bdd"
+    }
+  ]
+}
