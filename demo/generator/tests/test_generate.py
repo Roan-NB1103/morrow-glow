@@ -32,9 +32,22 @@ sys.path.insert(0, str(GENERATOR_DIR))
 import generate as g  # noqa: E402
 
 SMALL = HERE / "small.toml"
+SMALL_CDC = HERE / "small-cdc.toml"
 DEFAULT = GENERATOR_DIR / "generator.toml"
 GOLDEN = HERE / "golden-small.json"
+GOLDEN_CDC = HERE / "golden-small-cdc.json"
 SCHEMA = GENERATOR_DIR / "generator.schema.json"
+# [cdc] values for the default configuration in the tests (not in generator.toml yet).
+DEFAULT_CDC = {
+    "customer_delete_per_mille": 50,
+    "product_delete_per_mille": 50,
+    "late_delete_per_mille": 200,
+    "reinsert_delete_day": 10,
+    "reinsert_day": 13,
+    "same_second_day": 12,
+    "late_delete_day": 20,
+    "product_delete_day": 16,
+}
 
 
 def tree(out: Path) -> dict[str, str]:
@@ -65,11 +78,14 @@ def run_cli(*args: str) -> tuple[int, str, str]:
 class GeneratedSmall(unittest.TestCase):
     """Checks on one generation of the small configuration."""
 
+    CONFIG = SMALL
+    GOLDEN_FILE = GOLDEN
+
     @classmethod
     def setUpClass(cls) -> None:
         cls._tmp = tempfile.TemporaryDirectory()
         cls.out = Path(cls._tmp.name) / "data"
-        cls.config = g.load_config(SMALL)
+        cls.config = g.load_config(cls.CONFIG)
         g.generate(cls.config, cls.out)
         cls.last_manifest = json.loads(
             (cls.out / g.MANIFEST_DIR / f"{cls.config.date_of(cls.config.days).isoformat()}.json").read_text()
@@ -82,8 +98,8 @@ class GeneratedSmall(unittest.TestCase):
     def test_golden_checksums(self) -> None:
         actual = tree(self.out)
         if os.environ.get("UPDATE_GOLDEN") == "1":
-            GOLDEN.write_text(json.dumps(actual, indent=2, sort_keys=True) + "\n")
-        expected = json.loads(GOLDEN.read_text())
+            self.GOLDEN_FILE.write_text(json.dumps(actual, indent=2, sort_keys=True) + "\n")
+        expected = json.loads(self.GOLDEN_FILE.read_text())
         self.assertEqual(expected, actual, "output changed; see the module docstring")
 
     def test_verify_passes(self) -> None:
@@ -101,6 +117,9 @@ class GeneratedSmall(unittest.TestCase):
 
     def test_no_real_contact_data(self) -> None:
         for _, row in read_rows(self.out, "customers"):
+            if row.get(g.CHANGE_OP) == "delete":
+                self.assertIsNone(row["email"])
+                continue
             self.assertTrue(row["email"].endswith("@example.com"), row["email"])
 
     def test_ground_truth_matches_rows(self) -> None:
@@ -243,6 +262,214 @@ class GeneratedSmall(unittest.TestCase):
                 self.assertEqual(sorted(keys), keys, path)
                 for r in rows:
                     self.assertRegex(r["updated_at"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+
+CDC_FIXTURE_KEYS = {g.CDC_REINSERT_CUSTOMER, g.CDC_SAME_SECOND_CUSTOMER, g.CDC_LATE_DELETE_CUSTOMER, g.CDC_DELETE_PRODUCT}
+
+
+def changes(out: Path) -> list[tuple[str, str, dict[str, Any]]]:
+    """(batch date, table, row) of every customer and product change, in change_seq order."""
+    found = [(batch, table, row) for table in g.CDC_TABLES for batch, row in read_rows(out, table)]
+    return sorted(found, key=lambda item: item[2][g.CHANGE_SEQ])
+
+
+class GeneratedSmallCdc(GeneratedSmall):
+    """The small configuration with [cdc]: every check above, and the CDC cases (ADR-0016)."""
+
+    CONFIG = SMALL_CDC
+    GOLDEN_FILE = GOLDEN_CDC
+
+    def truth(self) -> dict[str, Any]:
+        return self.last_manifest["truth_through_batch"]["cdc"]
+
+    def test_existing_rows_are_unchanged(self) -> None:
+        """Without the CDC events and columns, the output equals the one without [cdc]."""
+        plain_config = g.load_config(SMALL)
+        self.assertIsNone(plain_config.cdc)
+        with tempfile.TemporaryDirectory() as tmp:
+            plain = Path(tmp)
+            g.generate(plain_config, plain)
+            ours, theirs = tree(self.out), tree(plain)
+            other = {p: h for p, h in ours.items() if p.split("/")[0] not in (*g.CDC_TABLES, g.MANIFEST_DIR)}
+            self.assertEqual(other, {p: h for p, h in theirs.items() if p.split("/")[0] not in (*g.CDC_TABLES, g.MANIFEST_DIR)})
+            self.assertGreater(len(other), 30)
+            for table in g.CDC_TABLES:
+                kept = [
+                    (batch, {k: v for k, v in row.items() if k not in (g.CHANGE_OP, g.CHANGE_SEQ)})
+                    for batch, row in read_rows(self.out, table)
+                    if row[g.CHANGE_OP] != "delete" and row[g.PRIMARY_KEYS[table]] not in CDC_FIXTURE_KEYS
+                ]
+                with self.subTest(table=table):
+                    self.assertEqual(read_rows(plain, table), kept)
+            for path in sorted((plain / g.MANIFEST_DIR).glob("*.json")):
+                manifest = json.loads(path.read_text())
+                self.assertNotIn("cdc", manifest)
+                self.assertNotIn("cdc", manifest["truth_through_batch"])
+            for _, row in read_rows(plain, "customers") + read_rows(plain, "products"):
+                self.assertNotIn(g.CHANGE_OP, row)
+
+    def test_manifests_declare_the_change_columns(self) -> None:
+        for path in sorted((self.out / g.MANIFEST_DIR).glob("*.json")):
+            manifest = json.loads(path.read_text())
+            self.assertEqual(
+                {"tables": ["customers", "products"], "op_column": "change_op", "seq_column": "change_seq"},
+                manifest["cdc"],
+            )
+
+    def test_change_columns(self) -> None:
+        """Every change has an operation and a sequence number; the sequence follows source time."""
+        found = changes(self.out)
+        for table in g.CDC_TABLES:
+            shapes = {tuple(row) for _, t, row in found if t == table}
+            self.assertEqual({(*g.ROW_COLUMNS[table], g.CHANGE_OP, g.CHANGE_SEQ)}, shapes, table)
+        seqs = [row[g.CHANGE_SEQ] for _, _, row in found]
+        self.assertEqual(len(seqs), len(set(seqs)))
+        self.assertTrue(all(isinstance(s, int) and not isinstance(s, bool) and s > 0 for s in seqs))
+        times = [row["updated_at"] for _, _, row in found]
+        self.assertEqual(sorted(times), times)
+        self.assertEqual({"insert", "update", "delete"}, {row[g.CHANGE_OP] for _, _, row in found})
+
+    def test_change_op_follows_each_keys_history(self) -> None:
+        state: dict[tuple[str, str], str] = {}
+        for _, table, row in changes(self.out):
+            key = (table, row[g.PRIMARY_KEYS[table]])
+            previous = state.get(key)
+            op = row[g.CHANGE_OP]
+            with self.subTest(key=key, seq=row[g.CHANGE_SEQ]):
+                if previous in (None, "delete"):
+                    self.assertEqual("insert", op)
+                else:
+                    self.assertIn(op, ("update", "delete"))
+                empty = {c for c, v in row.items() if v is None}
+                if op == "delete":
+                    self.assertEqual(set(g.ROW_COLUMNS[table]) - {g.PRIMARY_KEYS[table], "updated_at"}, empty)
+                else:
+                    self.assertEqual(set(), empty)
+            state[key] = op
+
+    def test_nothing_refers_to_an_entity_after_its_delete(self) -> None:
+        """A delete comes after the entity's last activity: no later row of any table refers to it."""
+        order_customer = {r["order_id"]: r["customer_id"] for _, r in read_rows(self.out, "orders")}
+        item_product = {r["order_item_id"]: r["product_id"] for _, r in read_rows(self.out, "order_items")}
+        refs: dict[tuple[str, str], list[str]] = defaultdict(list)
+        for _, r in read_rows(self.out, "orders"):
+            refs[("customers", r["customer_id"])].append(r["updated_at"])
+        for _, r in read_rows(self.out, "order_items"):
+            refs[("customers", order_customer[r["order_id"]])].append(r["updated_at"])
+            refs[("products", r["product_id"])].append(r["updated_at"])
+        for _, r in read_rows(self.out, "payments"):
+            refs[("customers", order_customer[r["order_id"]])].append(r["updated_at"])
+        for _, r in read_rows(self.out, "returns"):
+            refs[("customers", order_customer[r["order_id"]])].append(r["updated_at"])
+            refs[("products", item_product[r["order_item_id"]])].append(r["updated_at"])
+        deletes = 0
+        for _, table, row in changes(self.out):
+            if row[g.CHANGE_OP] != "delete":
+                continue
+            deletes += 1
+            key = (table, row[g.PRIMARY_KEYS[table]])
+            self.assertLess(max(refs.get(key, []), default=""), row["updated_at"], key)
+        self.assertGreater(deletes, 3)
+        fixtures_referred = sorted(k for _, k in refs if k in CDC_FIXTURE_KEYS)
+        self.assertEqual([], fixtures_referred)
+
+    def test_random_deletes_occur(self) -> None:
+        random = [k for k in self.truth()["deleted_keys"]["customers"] if k not in CDC_FIXTURE_KEYS]
+        self.assertGreater(len(random), 1)
+        self.assertNotIn(g.SCD2_CUSTOMER, random)
+
+    def test_reinsert_fixture(self) -> None:
+        cfg = self.config.cdc
+        assert cfg is not None
+        fixture = self.truth()["fixtures"]["reinsert"]
+        rows = [(b, r) for b, t, r in changes(self.out) if r.get("customer_id") == g.CDC_REINSERT_CUSTOMER]
+        self.assertEqual(["insert", "delete", "insert"], [r[g.CHANGE_OP] for _, r in rows])
+        self.assertEqual(fixture["change_seqs"], [r[g.CHANGE_SEQ] for _, r in rows])
+        times = [fixture["inserted_at"], fixture["deleted_at"], fixture["reinserted_at"]]
+        self.assertEqual(times, [r["updated_at"] for _, r in rows])
+        days = [1, cfg.reinsert_delete_day, cfg.reinsert_day]
+        self.assertEqual([self.config.date_of(d).isoformat() for d in days], [b for b, _ in rows])
+        self.assertEqual(f"{self.config.date_of(cfg.reinsert_delete_day).isoformat()}T10:00:00Z", fixture["deleted_at"])
+        self.assertEqual([fixture["old_segment"], fixture["new_segment"]], [rows[0][1]["segment"], rows[2][1]["segment"]])
+        self.assertNotEqual(fixture["old_segment"], fixture["new_segment"])
+
+    def test_same_second_fixture(self) -> None:
+        cfg = self.config.cdc
+        assert cfg is not None
+        fixture = self.truth()["fixtures"]["same_second"]
+        rows = [r for _, _, r in changes(self.out) if r.get("customer_id") == g.CDC_SAME_SECOND_CUSTOMER]
+        self.assertEqual(["insert", "update", "update"], [r[g.CHANGE_OP] for r in rows])
+        first, second = rows[1], rows[2]
+        changed_at = f"{self.config.date_of(cfg.same_second_day).isoformat()}T14:00:00Z"
+        self.assertEqual([changed_at, changed_at], [first["updated_at"], second["updated_at"]])
+        self.assertEqual(fixture["change_seqs"], [first[g.CHANGE_SEQ], second[g.CHANGE_SEQ]])
+        self.assertLess(first[g.CHANGE_SEQ], second[g.CHANGE_SEQ])
+        # The first change sets the segment, the second the city; only change_seq orders them.
+        self.assertNotEqual(rows[0]["segment"], first["segment"])
+        self.assertEqual(rows[0]["city"], first["city"])
+        self.assertEqual(first["segment"], second["segment"])
+        self.assertNotEqual(first["city"], second["city"])
+        self.assertEqual((fixture["segment"], fixture["city"]), (second["segment"], second["city"]))
+        lines = (self.out / "customers" / f"{self.config.date_of(cfg.same_second_day).isoformat()}.jsonl").read_text()
+        ids = [json.loads(line)[g.CHANGE_SEQ] for line in lines.splitlines() if g.CDC_SAME_SECOND_CUSTOMER in line]
+        self.assertEqual(fixture["change_seqs"], ids)
+
+    def test_late_delete_fixture(self) -> None:
+        cfg = self.config.cdc
+        assert cfg is not None
+        fixture = self.truth()["fixtures"]["late_delete"]
+        (batch, row) = next((b, r) for b, _, r in changes(self.out) if r.get("customer_id") == g.CDC_LATE_DELETE_CUSTOMER and r[g.CHANGE_OP] == "delete")
+        self.assertEqual(self.config.date_of(cfg.late_delete_day + g.LATE_DELETE_DELAY).isoformat(), batch)
+        self.assertEqual(fixture["arrival_batch_date"], batch)
+        self.assertEqual(fixture["source_batch_date"], row["updated_at"][:10])
+        self.assertEqual(fixture["deleted_at"], row["updated_at"])
+        self.assertEqual(fixture["change_seq"], row[g.CHANGE_SEQ])
+        # Changes made after the delete but delivered before it have higher sequence numbers.
+        delivered_first = [r for b, _, r in changes(self.out) if b < batch and r["updated_at"] > row["updated_at"]]
+        self.assertTrue(delivered_first)
+        self.assertTrue(all(r[g.CHANGE_SEQ] > row[g.CHANGE_SEQ] for r in delivered_first))
+
+    def test_product_delete_fixture(self) -> None:
+        cfg = self.config.cdc
+        assert cfg is not None
+        fixture = self.truth()["fixtures"]["product_delete"]
+        rows = [(b, r) for b, _, r in changes(self.out) if r.get("product_id") == g.CDC_DELETE_PRODUCT]
+        self.assertEqual(["insert", "delete"], [r[g.CHANGE_OP] for _, r in rows])
+        self.assertEqual(self.config.date_of(cfg.product_delete_day).isoformat(), rows[1][0])
+        self.assertEqual((fixture["deleted_at"], fixture["change_seq"]), (rows[1][1]["updated_at"], rows[1][1][g.CHANGE_SEQ]))
+
+    def test_fixture_truth_appears_once_every_event_has_arrived(self) -> None:
+        cfg = self.config.cdc
+        assert cfg is not None
+        complete = {
+            "reinsert": cfg.reinsert_day,
+            "same_second": cfg.same_second_day,
+            "late_delete": cfg.late_delete_day + g.LATE_DELETE_DELAY,
+            "product_delete": cfg.product_delete_day,
+        }
+        for day in range(1, self.config.days + 1):
+            path = self.out / g.MANIFEST_DIR / f"{self.config.date_of(day).isoformat()}.json"
+            present = set(json.loads(path.read_text())["truth_through_batch"]["cdc"]["fixtures"])
+            self.assertEqual({n for n, d in complete.items() if d <= day}, present, day)
+
+    def test_cdc_truth_matches_rows(self) -> None:
+        """Recompute every batch's CDC ground truth from the files up to that batch."""
+        found = changes(self.out)
+        for day in range(1, self.config.days + 1):
+            date = self.config.date_of(day).isoformat()
+            arrived = [(b, t, r) for b, t, r in found if b <= date]
+            counts = {t: {"insert": 0, "update": 0, "delete": 0} for t in g.CDC_TABLES}
+            latest: dict[tuple[str, str], str] = {}
+            for _, table, row in arrived:  # in change_seq order
+                counts[table][row[g.CHANGE_OP]] += 1
+                latest[(table, row[g.PRIMARY_KEYS[table]])] = row[g.CHANGE_OP]
+            deleted = {t: sorted(k for (tt, k), op in latest.items() if tt == t and op == "delete") for t in g.CDC_TABLES}
+            late = sum(1 for b, _, r in arrived if r[g.CHANGE_OP] == "delete" and r["updated_at"][:10] < b)
+            truth = json.loads((self.out / g.MANIFEST_DIR / f"{date}.json").read_text())["truth_through_batch"]["cdc"]
+            with self.subTest(day=day):
+                self.assertEqual(counts, truth["changes"])
+                self.assertEqual(deleted, truth["deleted_keys"])
+                self.assertEqual(late, truth["late_deletes"])
 
 
 class Determinism(unittest.TestCase):
@@ -402,8 +629,14 @@ class Configuration(unittest.TestCase):
         for f in g.TOP_FIELDS:
             if f.kind == "int":
                 self.assertEqual((f.minimum, f.maximum), (props[f.name]["minimum"], props[f.name]["maximum"]))
-        self.assertEqual(set(props), {f.name for f in g.TOP_FIELDS} | {"fixtures"})
+        for f in (*g.FIXTURE_FIELDS, *g.CDC_FIELDS):
+            nested = props["fixtures" if f in g.FIXTURE_FIELDS else "cdc"]["properties"][f.name]
+            self.assertEqual((f.minimum, f.maximum), (nested["minimum"], nested["maximum"]), f.name)
+        self.assertEqual(set(props), {f.name for f in g.TOP_FIELDS} | {"fixtures", "cdc"})
         self.assertFalse(schema["additionalProperties"])
+        self.assertNotIn("cdc", schema["required"])
+        self.assertFalse(props["cdc"]["additionalProperties"])
+        self.assertEqual([f.name for f in g.CDC_FIELDS], props["cdc"]["required"])
 
     def test_config_hash_is_stable(self) -> None:
         self.assertEqual(g.load_config(SMALL).sha256(), g.load_config(SMALL).sha256())

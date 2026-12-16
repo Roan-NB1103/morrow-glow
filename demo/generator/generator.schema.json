@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Synthetic retail data generator configuration",
-  "description": "Configuration of demo/generator/generate.py. The generator also checks that fixture days are not later than `days`, which this schema does not express.",
+  "description": "Configuration of demo/generator/generate.py. The generator also checks that fixture and cdc days are not later than `days`, that cdc.reinsert_day is later than cdc.reinsert_delete_day, and that the late delete of cdc.late_delete_day arrives by `days`; this schema does not express those rules.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -134,6 +134,71 @@
           "minimum": 1,
           "maximum": 366,
           "description": "Day on which the price of product P0001 rises by 10 %; at most `days`."
+        }
+      }
+    },
+    "cdc": {
+      "type": "object",
+      "description": "Optional change data capture (ADR-0016): change columns on customers and products, delete events and their fixtures. Without this table the output has neither.",
+      "additionalProperties": false,
+      "required": [
+        "customer_delete_per_mille",
+        "product_delete_per_mille",
+        "late_delete_per_mille",
+        "reinsert_delete_day",
+        "reinsert_day",
+        "same_second_day",
+        "late_delete_day",
+        "product_delete_day"
+      ],
+      "properties": {
+        "customer_delete_per_mille": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "Customers deleted after their last activity, per 1000; a delete that would fall after the last day is not made."
+        },
+        "product_delete_per_mille": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "Products deleted after their last sale or return, per 1000; a delete that would fall after the last day is not made."
+        },
+        "late_delete_per_mille": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "Random deletes that reach a batch 1-2 days after the day they happened, per 1000."
+        },
+        "reinsert_delete_day": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 366,
+          "description": "Day on which fixture customer CF00001 is deleted (10:00 UTC)."
+        },
+        "reinsert_day": {
+          "type": "integer",
+          "minimum": 3,
+          "maximum": 366,
+          "description": "Day on which customer CF00001 is inserted again (11:00 UTC); later than reinsert_delete_day."
+        },
+        "same_second_day": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 366,
+          "description": "Day on which fixture customer CF00002 changes segment, then city, in the same second (14:00:00 UTC)."
+        },
+        "late_delete_day": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 364,
+          "description": "Day on which fixture customer CF00003 is deleted (10:00 UTC); the delete reaches the batch 2 days later, which must be at most `days`."
+        },
+        "product_delete_day": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 366,
+          "description": "Day on which fixture product PF001 is deleted (10:00 UTC)."
         }
       }
     }
