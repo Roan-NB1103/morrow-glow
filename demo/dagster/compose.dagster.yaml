@@ -17,7 +17,10 @@
 #   failures and retries"). It reaches the code location over gRPC, has no
 #   secret, no dbt project and no published port.
 # - dagster-data: the instance's SQLite files and run logs, shared by the three.
-#   dagster-data-init makes it the containers' user's before they start.
+# - dbt-runs: the target directory of each dbt invocation (manifest, run
+#   results, dbt's log, compiled SQL), in the code location only, instead of
+#   its /tmp (ADR-0014, decision 6). scripts/dagster.sh keeps the newest 50.
+#   dagster-data-init makes both volumes the containers' user's before they start.
 # - Packages (scripts/install-packages.sh), DuckDB's library and extensions
 #   (demo/dbt/scripts/install-runtime.sh) are checked against recorded hashes
 #   on the host and mounted read-only: nothing is downloaded at run time.
@@ -42,10 +45,10 @@ x-environment: &environment
 
 services:
   dagster-data-init:
-    # One-shot job: gives the dagster-data volume to the containers' user. The
-    # only root process of this file, with the one capability it needs and no
-    # network. Once the volume is the user's, it changes nothing (root has no
-    # CAP_FOWNER here, so it could not).
+    # One-shot job: gives the dagster-data and dbt-runs volumes to the
+    # containers' user. The only root process of this file, with the one
+    # capability it needs and no network. Once a volume is the user's, it
+    # changes nothing (root has no CAP_FOWNER here, so it could not).
     image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
     profiles: [dagster]
     user: "0:0"
@@ -53,10 +56,13 @@ services:
       - /bin/sh
       - -c
       - >-
-        [ "$$(stat -c %u:%g:%a /var/lib/dagster)" = 10021:10021:700 ] ||
-        { chmod 0700 /var/lib/dagster && chown 10021:10021 /var/lib/dagster; }
+        for d in /var/lib/dagster /var/lib/mg-dbt-runs; do
+        [ "$$(stat -c %u:%g:%a "$$d")" = 10021:10021:700 ] ||
+        { chmod 0700 "$$d" && chown 10021:10021 "$$d"; } || exit 1;
+        done
     volumes:
       - dagster-data:/var/lib/dagster
+      - dbt-runs:/var/lib/mg-dbt-runs
     network_mode: none
     restart: "no"
     cap_drop: [ALL]
@@ -71,6 +77,9 @@ services:
     environment:
       <<: *environment
       MG_POLARIS_PRINCIPAL: mg_writer
+      # dagster-dbt puts each dbt invocation's target directory under this
+      # path; dbt parse at start-up keeps the project's own target/ (ADR-0014).
+      DBT_TARGET_PATH: /var/lib/mg-dbt-runs
       # Both of dbt v2's documented opt-outs; only the first works in 2.0.15 (F6).
       DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS: "false"
       DO_NOT_TRACK: "1"
@@ -95,6 +104,7 @@ services:
       - ${MG_DBT_RUNTIME:?}/duckdb:/opt/morrow-glow/duckdb:ro
       - ${MG_DBT_RUNTIME:?}/extensions:/tmp/.duckdb/extensions:ro
       - dagster-data:/var/lib/dagster
+      - dbt-runs:/var/lib/mg-dbt-runs
     networks: [internal]
     depends_on:
       dagster-data-init:
@@ -187,3 +197,4 @@ services:
 
 volumes:
   dagster-data: {}
+  dbt-runs: {}
