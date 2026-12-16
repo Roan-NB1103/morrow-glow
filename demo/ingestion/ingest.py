@@ -52,6 +52,14 @@ schema as JSON (<schema>.schema.json), for the metadata extractor
 (connectors/dlt). The directory appears complete or not at all. A load that
 fails or is killed leaves no report.
 
+Commit records (ADR-0016 decision 7): the Iceberg table <dataset>.mg_load_commits
+holds, per load and Bronze table, the snapshot that committed the load's rows
+and its commit time, for Silver's record time. Each record is read from the
+table's own metadata: the one append snapshot whose added data files hold the
+load's rows. `load` and `sync` write the records of each load right after it,
+and first fill those of any earlier load that has none (a crash between a data
+commit and its record). `status` lists the loads that have none.
+
 Exit codes: 0 ok, 1 a problem (invalid configuration, a batch that fails its
 checks), 2 could not run (for example the catalog is unreachable).
 The checks and the configuration need only the standard library; `load`,
@@ -768,6 +776,209 @@ def new_snapshots(
     }
 
 
+# --------------------------------------------------------------------------------------
+# Commit records: when each load's rows reached each Bronze table (ADR-0016 decision 7)
+# --------------------------------------------------------------------------------------
+
+COMMIT_TABLE = "mg_load_commits"
+COMMIT_RULE = "iceberg-added-files/v1"
+# (name, Iceberg type, required) in field-ID order.
+COMMIT_COLUMNS = (
+    ("load_id", "string", True),
+    ("table_name", "string", True),
+    ("table_uuid", "string", True),
+    ("snapshot_id", "long", True),
+    ("parent_snapshot_id", "long", False),
+    ("committed_at", "timestamptz", True),
+    ("operation", "string", True),
+    ("rows", "long", True),
+    ("rule", "string", True),
+    ("recorded_at", "timestamptz", True),
+)
+
+
+def commit_schema() -> Any:
+    """The Iceberg schema of the commit-record table."""
+    from pyiceberg.schema import Schema
+    from pyiceberg.types import LongType, NestedField, StringType, TimestamptzType
+
+    types = {"string": StringType(), "long": LongType(), "timestamptz": TimestamptzType()}
+    fields = (NestedField(i, name, types[kind], required=req) for i, (name, kind, req) in enumerate(COMMIT_COLUMNS, start=1))
+    return Schema(*fields)
+
+
+def _from_ms(ms: int) -> dt.datetime:
+    return dt.datetime(1970, 1, 1, tzinfo=dt.UTC) + dt.timedelta(milliseconds=ms)
+
+
+def derive_commits(
+    table_name: str,
+    table_uuid: str,
+    missing: set[str],
+    files: Sequence[tuple[str, int]],
+    load_ids_in: Callable[[str], Counter[str]],
+    snapshots: dict[int, SnapshotInfo],
+    recorded_at: dt.datetime,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """The commit records of the loads in missing, from one table's data files.
+
+    files are (path, ID of the snapshot that added the file) for the table's live
+    data files; load_ids_in(path) counts a file's rows per load ID. A load gets a
+    record only if exactly one snapshot added its rows, that snapshot is an
+    append still in the table's metadata, holds no other load's rows, and added
+    as many rows as carry the load ID. Otherwise a problem says why.
+    """
+    rows_by_load: dict[str, Counter[int]] = {}
+    loads_by_snapshot: dict[int, set[str]] = {}
+    for path, snapshot_id in files:
+        for load_id, rows in load_ids_in(path).items():
+            loads_by_snapshot.setdefault(snapshot_id, set()).add(load_id)
+            if load_id in missing:
+                rows_by_load.setdefault(load_id, Counter())[snapshot_id] += rows
+    records: list[dict[str, Any]] = []
+    problems: list[str] = []
+    for load_id in sorted(missing):
+        where = f"{table_name}: load {load_id}"
+        found = rows_by_load.get(load_id, Counter())
+        if len(found) != 1:
+            problems.append(f"{where}: its rows were added by {len(found)} snapshots, not by exactly one")
+            continue
+        ((snapshot_id, rows),) = found.items()
+        info = snapshots.get(snapshot_id)
+        others = loads_by_snapshot[snapshot_id] - {load_id}
+        if info is None:
+            problems.append(f"{where}: snapshot {snapshot_id} is no longer in the table's metadata")
+        elif info.operation != "append":
+            problems.append(f"{where}: snapshot {snapshot_id} is a {info.operation}, not an append")
+        elif others:
+            problems.append(f"{where}: snapshot {snapshot_id} also added rows of {len(others)} other load(s)")
+        elif info.added_records is not None and info.added_records != rows:
+            problems.append(f"{where}: snapshot {snapshot_id} added {info.added_records} rows, {rows} with this load ID")
+        else:
+            records.append(
+                {
+                    "load_id": load_id,
+                    "table_name": table_name,
+                    "table_uuid": table_uuid,
+                    "snapshot_id": snapshot_id,
+                    "parent_snapshot_id": info.parent_id,
+                    "committed_at": _from_ms(info.timestamp_ms),
+                    "operation": info.operation,
+                    "rows": rows,
+                    "rule": COMMIT_RULE,
+                    "recorded_at": recorded_at,
+                }
+            )
+    return records, problems
+
+
+def _recorded(catalog: Any, dataset: str) -> tuple[Any | None, dict[tuple[str, str], set[str]], dict[tuple[str, str], set[int]]]:
+    """The commit-record table (None before its first record), and per (table, UUID) its recorded loads and snapshots."""
+    commits = _load_table(catalog, dataset, COMMIT_TABLE)
+    loads: dict[tuple[str, str], set[str]] = {}
+    snapshots: dict[tuple[str, str], set[int]] = {}
+    if commits is not None:
+        columns = ("table_name", "table_uuid", "load_id", "snapshot_id")
+        for row in commits.scan(selected_fields=columns).to_arrow().to_pylist():
+            key = (row["table_name"], row["table_uuid"])
+            loads.setdefault(key, set()).add(row["load_id"])
+            snapshots.setdefault(key, set()).add(row["snapshot_id"])
+    return commits, loads, snapshots
+
+
+def _bronze_load_ids(table: Any) -> set[str]:
+    return set(table.scan(selected_fields=("_dlt_load_id",)).to_arrow().column("_dlt_load_id").to_pylist())
+
+
+def _data_files(table: Any, skip: set[int]) -> list[tuple[str, int]]:
+    """The table's live data files and the snapshot that added each, except those added by a snapshot in skip."""
+    entries = table.inspect.entries().select(["status", "snapshot_id", "data_file"]).to_pylist()
+    return [
+        (e["data_file"]["file_path"], e["snapshot_id"])
+        for e in entries
+        if e["status"] != 2 and e["data_file"]["content"] == 0 and e["snapshot_id"] not in skip
+    ]
+
+
+def _load_ids_reader(table: Any) -> Callable[[str], Counter[str]]:
+    import pyarrow.parquet as pq
+
+    def load_ids_in(path: str) -> Counter[str]:
+        with table.io.new_input(path).open() as fh:
+            return Counter(pq.read_table(fh, columns=["_dlt_load_id"]).column(0).to_pylist())
+
+    return load_ids_in
+
+
+def record_commits(
+    config: dict[str, dict[str, Any]], props: dict[str, str], loads: dict[str, set[str]] | None = None
+) -> list[str]:
+    """Write a commit record for each Bronze load that has none. Returns "<table> <load id>" per record.
+
+    loads limits the check to these load IDs per source table (right after a
+    load); None checks every load of every Bronze table. Records that can be read
+    exactly are written even if others cannot; then IngestError names the loads
+    left without one, and why.
+    """
+    bronze = config["bronze"]
+    dataset = bronze["dataset"]
+    catalog = open_catalog(config, props)
+    commits, recorded_loads, recorded_snapshots = _recorded(catalog, dataset)
+    recorded_at = dt.datetime.now(dt.UTC)
+    records: list[dict[str, Any]] = []
+    problems: list[str] = []
+    for table in bronze["tables"]:
+        if loads is not None and not loads.get(table):
+            continue
+        name = f"{bronze['table_prefix']}{table}"
+        iceberg_table = _load_table(catalog, dataset, name)
+        if iceberg_table is None:
+            if loads is not None:
+                problems.append(f"{name}: not in the catalog after its load")
+            continue
+        uuid = str(iceberg_table.metadata.table_uuid)
+        present = loads[table] if loads is not None else _bronze_load_ids(iceberg_table)
+        missing = set(present) - recorded_loads.get((name, uuid), set())
+        if not missing:
+            continue
+        files = _data_files(iceberg_table, recorded_snapshots.get((name, uuid), set()))
+        snapshots = {s.snapshot_id: snapshot_info(s) for s in iceberg_table.metadata.snapshots}
+        found, why = derive_commits(name, uuid, missing, files, _load_ids_reader(iceberg_table), snapshots, recorded_at)
+        records += found
+        problems += why
+    if records:
+        import pyarrow as pa
+
+        if commits is None:
+            commits = catalog.create_table_if_not_exists((dataset, COMMIT_TABLE), schema=commit_schema())
+        commits.append(pa.Table.from_pylist(records, schema=commits.schema().as_arrow()))
+    written = [f"{dataset}.{r['table_name']} {r['load_id']}" for r in records]
+    if problems:
+        details = "\n  ".join(problems)
+        raise IngestError(
+            f"Bronze loads without a commit record ({len(written)} other record(s) written; README.md, "
+            f'"Commit records"):\n  {details}'
+        )
+    return written
+
+
+def commit_gaps(config: dict[str, dict[str, Any]], props: dict[str, str]) -> list[str]:
+    """The loads in Bronze that have no commit record, as "<table> <load id>" (read only)."""
+    bronze = config["bronze"]
+    dataset = bronze["dataset"]
+    catalog = open_catalog(config, props)
+    _, recorded_loads, _ = _recorded(catalog, dataset)
+    gaps: list[str] = []
+    for table in bronze["tables"]:
+        name = f"{bronze['table_prefix']}{table}"
+        iceberg_table = _load_table(catalog, dataset, name)
+        if iceberg_table is None:
+            continue
+        recorded = recorded_loads.get((name, str(iceberg_table.metadata.table_uuid)), set())
+        gaps += [f"{dataset}.{name} {load_id}" for load_id in sorted(_bronze_load_ids(iceberg_table) - recorded)]
+    return gaps
+
+
 def check_runs_dir(runs_dir: Path) -> None:
     """Refuse before loading anything if the run reports could not be written."""
     if not runs_dir.is_dir():
@@ -939,6 +1150,9 @@ def load_one(
             summary["run_reports"] = [f"{pipeline}/{load_id}" for load_id in summary["load_ids"]]
         for f in plan.pending:
             ledger.setdefault(f.table, Counter())[(f.rel, f.sha256)] += f.rows
+        # ADR-0016 decision 7. A crash before this leaves the load without records;
+        # the next load or sync fills them.
+        summary["commit_records"] = record_commits(config, props, {f.table: set(summary["load_ids"]) for f in plan.pending})
     return summary
 
 
@@ -951,7 +1165,8 @@ def load_batch(
     batch = check_batch(landing, date, config["landing"]["require_synthetic"])
     props = catalog_properties(config, secrets_dir)
     ledger, _ = read_ledger(config, props)
-    return {**load_one(config, props, batch, ledger, runs_dir), **dlt_report()}
+    filled = record_commits(config, props)
+    return {**load_one(config, props, batch, ledger, runs_dir), "commit_records_filled": filled, **dlt_report()}
 
 
 def sync(
@@ -970,7 +1185,13 @@ def sync(
     ledger, _ = read_ledger(config, props)
     loaded: list[dict[str, Any]] = []
     already: list[str] = []
+    filled: list[str] = []
     problem = None
+    try:
+        filled = record_commits(config, props)
+    except IngestError as exc:
+        problem = str(exc)
+        dates = []
     for date in dates:
         try:
             batch = check_batch(landing, date, config["landing"]["require_synthetic"])
@@ -982,7 +1203,7 @@ def sync(
             loaded.append(result)
         else:
             already.append(date)
-    summary = {"loaded": loaded, "already_loaded": already, "stopped": problem, **dlt_report()}
+    summary = {"loaded": loaded, "already_loaded": already, "commit_records_filled": filled, "stopped": problem, **dlt_report()}
     return summary, problem
 
 
@@ -1012,7 +1233,14 @@ def status(config: dict[str, dict[str, Any]], landing: Path, secrets_dir: Path) 
         for table, held in ledger.items()
     }
     ok = all(b["state"] in (LOADED, PENDING) for b in batches) and not unknown
-    return {"batches": batches, "unknown_source_files": unknown, "tables": tables}, ok
+    # A load without a commit record is filled by the next load or sync, as a pending batch is loaded.
+    report = {
+        "batches": batches,
+        "unknown_source_files": unknown,
+        "tables": tables,
+        "loads_without_commit_record": commit_gaps(config, props),
+    }
+    return report, ok
 
 
 # --------------------------------------------------------------------------------------
