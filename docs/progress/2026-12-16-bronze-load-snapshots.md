@@ -1,7 +1,7 @@
 # W7: Bronze snapshots in the dlt run reports (ADR-0015 decision 3)
 
 - Date: 2026-12-16
-- PR: draft, branch `claude/m2-bronze-load-snapshots`, from `main`, independent of the other open PRs
+- PR: [#63](https://github.com/Roan-NB1103/morrow-glow/pull/63) (draft), branch `claude/m2-bronze-load-snapshots`, from `main`, independent of the other open PRs
 - Milestone: M2 (approved), roadmap W7, deliverable "basic execution lineage/provenance" (second part: the Bronze records)
 - Decision record: ADR-0015, in [#60](https://github.com/Roan-NB1103/morrow-glow/pull/60) (Proposed; the founder took its decisions in the agent session; the ADR file reaches `main` with #60). This PR implements decision 3 and validation item 6, and the input side of decision 7.
 
