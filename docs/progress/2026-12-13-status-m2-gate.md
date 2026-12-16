@@ -107,3 +107,5 @@ The founder then approved the breaking change that #62 names (version key from t
 The founder then merged #54 and #55 (2026-12-15). #59 conflicted with `main` in `demo/dagster/README.md`; the agent merged `main` into it and resolved the conflict (a36e8ee). `docs/status.md` lists #54 and #55 as merged.
 
 The agent then resumed basic execution lineage/provenance (2026-12-16) and opened #63: the dlt run reports record each Bronze table's snapshots (ADR-0015 decision 3 and validation item 6), checked end to end against the catalog. `docs/status.md` lists it under the M2 row and in the review item.
+
+The agent then opened #64: `extract dbt` keeps each node's `timing` phases, so that ADR-0015 decision 4 can take the `execute` window. The rest of basic execution lineage/provenance, the linker (decision 7), needs the collector's snapshot history (decision 6), which waits on the founder's decision on ADR-0008; `docs/status.md` says so in the M2 row.
