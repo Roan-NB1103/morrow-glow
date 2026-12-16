@@ -141,13 +141,13 @@ Then, as `mg_reader`, it checks that:
 - the provenance columns match the manifests;
 - the source columns are only `string` or `long`;
 - `raw_orders` holds every late-arriving order of the ground truth;
-- `raw_customers` and `raw_products` have the change-event columns (`string`, `long`, `string`, `string`), equal in every row to `change_op`, `change_seq`, `updated_at` and the batch date, with the ground truth's number of inserts, updates and deletes; each `_mg_seq` appears once over both tables; the late delete of the ground truth keeps its source time and arrives in its later batch; the other tables have no change-event column.
+- `raw_customers` and `raw_products` have the change-event columns (`string`, `long`, `string`, `string`), equal in every row to `change_op`, `change_seq`, `updated_at` and the batch date, with the ground truth's number of inserts, updates and deletes; each `_mg_seq` appears once over both tables; the late delete of the ground truth keeps its source time and arrives in its later batch; the other tables have no change-event column. First run with these checks, 2026-12-16: 0 failures in 106 checks over the whole test.
 
 It also prints, per table, the number of data files in the bucket that no snapshot references: files written by the appends that the crashes stopped before their commit.
 
 It copies the run reports out with `export-runs.sh` and checks that there is exactly one complete report per completed load (9), none for the killed or refused loads, and no half-written one in the volume; each report's load ID, batch, rows, schema and tables agree with the command's output and dlt's schema.
 
-It also checks that no secret value appears in any output, in the run reports or in the stack's logs. With root, `tcpdump` and `nsenter`, it captures the ingest container's outbound packets. A control connection to 192.0.2.1 must show up, and there must be no other lookup or connection. Last run 2026-12-16, on `small-cdc.toml`: 0 failures (106 checks); DNS lookups only of `polaris`, `rustfs` and the test proxy `catalog-gate`; 7 data files left by the stopped appends.
+It also checks that no secret value appears in any output, in the run reports or in the stack's logs. With root, `tcpdump` and `nsenter`, it captures the ingest container's outbound packets. A control connection to 192.0.2.1 must show up, and there must be no other lookup or connection. Last run 2026-12-13: 0 failures (92 checks); DNS lookups only of `polaris`, `rustfs` and the test proxy `catalog-gate`; 7 data files left by the stopped appends, one per table.
 
 ## Known limitations
 
