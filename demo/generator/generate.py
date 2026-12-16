@@ -99,7 +99,17 @@ CDC_TABLES = ("customers", "products")
 CHANGE_OP = "change_op"
 CHANGE_SEQ = "change_seq"
 ROW_COLUMNS = {
-    "customers": ("customer_id", "first_name", "last_name", "email", "segment", "city", "signup_date", "created_at", "updated_at"),
+    "customers": (
+        "customer_id",
+        "first_name",
+        "last_name",
+        "email",
+        "segment",
+        "city",
+        "signup_date",
+        "created_at",
+        "updated_at",
+    ),
     "products": ("product_id", "product_name", "category", "unit_price", "currency", "updated_at"),
 }
 # Fixture entities of the CDC cases. They never order and are never sold, so
@@ -253,7 +263,13 @@ CDC_FIELDS = (
         0,
         1000,
     ),
-    Field("late_delete_per_mille", "int", "Random deletes that reach a batch 1-2 days after the day they happened, per 1000.", 0, 1000),
+    Field(
+        "late_delete_per_mille",
+        "int",
+        "Random deletes that reach a batch 1-2 days after the day of the delete, per 1000.",
+        0,
+        1000,
+    ),
     Field("reinsert_delete_day", "int", f"Day on which fixture customer {CDC_REINSERT_CUSTOMER} is deleted (10:00 UTC).", 2, 366),
     Field(
         "reinsert_day",
@@ -265,7 +281,8 @@ CDC_FIELDS = (
     Field(
         "same_second_day",
         "int",
-        f"Day on which fixture customer {CDC_SAME_SECOND_CUSTOMER} changes segment, then city, in the same second (14:00:00 UTC).",
+        f"Day on which fixture customer {CDC_SAME_SECOND_CUSTOMER} changes segment, then city, "
+        "in the same second (14:00:00 UTC).",
         2,
         366,
     ),
@@ -1065,7 +1082,9 @@ def apply_cdc(config: Config, sim: Simulation) -> tuple[list[list[Emission]], li
 
     product = _fixture_product(sim, CDC_DELETE_PRODUCT)
     add(product.updated_at, "products", product.product_id, product.row(), 1)
-    product_delete = add(at(cdc.product_delete_day, CDC_DELETE_SECOND), "products", product.product_id, None, cdc.product_delete_day)
+    product_delete = add(
+        at(cdc.product_delete_day, CDC_DELETE_SECOND), "products", product.product_id, None, cdc.product_delete_day
+    )
 
     # Random deletes, each from the entity's own stream, an hour to two days
     # after its last activity and never before the first day. A delete that

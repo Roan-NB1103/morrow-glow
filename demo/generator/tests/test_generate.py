@@ -418,7 +418,11 @@ class GeneratedSmallCdc(GeneratedSmall):
         cfg = self.config.cdc
         assert cfg is not None
         fixture = self.truth()["fixtures"]["late_delete"]
-        (batch, row) = next((b, r) for b, _, r in changes(self.out) if r.get("customer_id") == g.CDC_LATE_DELETE_CUSTOMER and r[g.CHANGE_OP] == "delete")
+        batch, row = next(
+            (b, r)
+            for b, _, r in changes(self.out)
+            if r.get("customer_id") == g.CDC_LATE_DELETE_CUSTOMER and r[g.CHANGE_OP] == "delete"
+        )
         self.assertEqual(self.config.date_of(cfg.late_delete_day + g.LATE_DELETE_DELAY).isoformat(), batch)
         self.assertEqual(fixture["arrival_batch_date"], batch)
         self.assertEqual(fixture["source_batch_date"], row["updated_at"][:10])
@@ -527,6 +531,54 @@ class Determinism(unittest.TestCase):
         manifest = json.loads((self.tmp / "default" / g.MANIFEST_DIR / "2026-02-01.json").read_text())
         self.assertEqual({"scd2", "price_change"}, set(manifest["truth_through_batch"]["fixtures"]))
 
+    def test_cdc_batches_written_day_by_day_equal_one_run(self) -> None:
+        """Deletes look at the whole period, yet incremental generation still gives the same files."""
+        config = g.load_config(SMALL_CDC)
+        for day in range(1, config.days + 1):
+            g.generate(config, self.tmp / "steps", through=day)
+            self.assertEqual([], g.verify(self.tmp / "steps"))
+        g.generate(config, self.tmp / "once")
+        self.assertEqual(tree(self.tmp / "once"), tree(self.tmp / "steps"))
+
+    def test_default_config_with_cdc(self) -> None:
+        """The demo's configuration with [cdc]: random deletes, some of them late, and the fixtures."""
+        config = g.parse_config({**tomllib.loads(DEFAULT.read_text()), "cdc": DEFAULT_CDC})
+        g.generate(config, self.tmp / "default")
+        self.assertEqual([], g.verify(self.tmp / "default"))
+        manifest = json.loads((self.tmp / "default" / g.MANIFEST_DIR / "2026-02-01.json").read_text())
+        cdc = manifest["truth_through_batch"]["cdc"]
+        self.assertEqual({"reinsert", "same_second", "late_delete", "product_delete"}, set(cdc["fixtures"]))
+        random = [k for k in cdc["deleted_keys"]["customers"] if not k.startswith("CF")]
+        self.assertGreater(len(random), 5)
+        self.assertGreater(cdc["late_deletes"], 1, "no random late delete")
+        plain = g.load_config(DEFAULT)
+        g.generate(plain, self.tmp / "plain")
+        ours, theirs = tree(self.tmp / "default"), tree(self.tmp / "plain")
+        for path, digest in theirs.items():
+            if path.split("/")[0] not in ("customers", "products", g.MANIFEST_DIR):
+                self.assertEqual(digest, ours[path], path)
+
+    def test_products_are_deleted_after_their_last_sale(self) -> None:
+        """With many products, some sell early or never; random product deletes then occur."""
+        data = tomllib.loads(SMALL_CDC.read_text())
+        config = g.parse_config({**data, "products": 300})
+        g.generate(config, self.tmp / "products")
+        last = json.loads((self.tmp / "products" / g.MANIFEST_DIR / "2026-04-05.json").read_text())
+        deleted = last["truth_through_batch"]["cdc"]["deleted_keys"]["products"]
+        random = [k for k in deleted if k != g.CDC_DELETE_PRODUCT]
+        self.assertGreater(len(random), 10)
+        self.assertNotIn(g.PRICE_PRODUCT, deleted)
+        self.assertNotIn(g.FIXTURE_PRODUCT, deleted)
+        sold_after: list[str] = []
+        delete_at = {}
+        for _, row in read_rows(self.tmp / "products", "products"):
+            if row[g.CHANGE_OP] == "delete":
+                delete_at[row["product_id"]] = row["updated_at"]
+        for _, item in read_rows(self.tmp / "products", "order_items"):
+            if item["product_id"] in delete_at and item["updated_at"] >= delete_at[item["product_id"]]:
+                sold_after.append(item["order_item_id"])
+        self.assertEqual([], sold_after)
+
 
 class Verify(unittest.TestCase):
     def setUp(self) -> None:
@@ -574,7 +626,7 @@ class Configuration(unittest.TestCase):
             g.parse_config(data)
 
     def test_valid_files(self) -> None:
-        for path in (SMALL, DEFAULT):
+        for path in (SMALL, SMALL_CDC, DEFAULT):
             code, out, _ = run_cli("check-config", "--config", str(path))
             self.assertEqual(0, code, path)
             self.assertIn("ok", out)
@@ -609,6 +661,36 @@ class Configuration(unittest.TestCase):
         data = self.base()
         data["fixtures"]["scd2_change_day"] = data["days"] + 1
         self.assertRejected(data, "not be later than days")
+
+    def cdc(self, **changes: Any) -> dict[str, Any]:
+        data = tomllib.loads(SMALL_CDC.read_text())
+        data["cdc"].update(changes)
+        return data
+
+    def test_cdc_is_optional_and_hash_neutral(self) -> None:
+        plain = g.load_config(SMALL)
+        self.assertIsNone(plain.cdc)
+        self.assertNotIn("cdc", plain.canonical())
+        with_cdc = g.load_config(SMALL_CDC)
+        self.assertIsNotNone(with_cdc.cdc)
+        self.assertNotEqual(plain.sha256(), with_cdc.sha256())
+        # small.toml's hash is in its manifests, so test_golden_checksums also
+        # fails if adding the option had changed the hash of a configuration without it.
+
+    def test_cdc_rules(self) -> None:
+        self.assertRejected({**self.base(), "cdc": 1}, "must be a table")
+        self.assertRejected(self.cdc(extra=1), "unknown key")
+        data = self.cdc()
+        del data["cdc"]["reinsert_day"]
+        self.assertRejected(data, "missing key: reinsert_day")
+        self.assertRejected(self.cdc(customer_delete_per_mille=1001), "between")
+        self.assertRejected(self.cdc(late_delete_per_mille=True), "integer")
+        self.assertRejected(self.cdc(reinsert_delete_day=1), "between")
+        self.assertRejected(self.cdc(product_delete_day=10), "not be later than days")
+        self.assertRejected(self.cdc(reinsert_day=3), "later than cdc.reinsert_delete_day")
+        self.assertRejected(self.cdc(reinsert_day=2, reinsert_delete_day=2), "between|later than")
+        self.assertRejected(self.cdc(late_delete_day=8), "at most days - 2")
+        g.parse_config(self.cdc(late_delete_day=7))
 
     def test_date_overflow(self) -> None:
         self.assertRejected({**self.base(), "start_date": "9999-12-25"}, "too late")

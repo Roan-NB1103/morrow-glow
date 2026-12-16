@@ -168,7 +168,7 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 1000,
-          "description": "Random deletes that reach a batch 1-2 days after the day they happened, per 1000."
+          "description": "Random deletes that reach a batch 1-2 days after the day of the delete, per 1000."
         },
         "reinsert_delete_day": {
           "type": "integer",
