@@ -1,7 +1,7 @@
 # CDC stage 1, PR 2 (part 1): change-event columns in Bronze (ADR-0016)
 
 - Date: 2026-12-16
-- PR: draft, branch `claude/m2-cdc-bronze`, **stacked on [#65](https://github.com/Roan-NB1103/morrow-glow/pull/65)** (base `claude/m2-cdc-generator`): its tests and the end-to-end test need the generator's `[cdc]` output. Once #65 is in `main`, the base becomes `main`.
+- PR: [#66](https://github.com/Roan-NB1103/morrow-glow/pull/66) (draft), branch `claude/m2-cdc-bronze`, **stacked on [#65](https://github.com/Roan-NB1103/morrow-glow/pull/65)** (base `claude/m2-cdc-generator`): its tests and the end-to-end test need the generator's `[cdc]` output. Once #65 is in `main`, the base becomes `main`.
 - Milestone: M2 (approved), the change data capture deliverable added before M3 by ADR-0016 decision 6
 - Decision record: ADR-0016, in [#62](https://github.com/Roan-NB1103/morrow-glow/pull/62) (Proposed; every decision taken by the founder in the agent session on 2026-12-14 and 2026-12-15). This PR is the first part of item 2 of its stage-1 validation plan.
 
