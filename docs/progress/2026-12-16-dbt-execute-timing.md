@@ -1,7 +1,7 @@
 # W7: dbt timing phases in the extractor's records (ADR-0015 decision 4, input)
 
 - Date: 2026-12-16
-- PR: draft, branch `claude/m2-dbt-execute-timing`, from `main`, independent of the other open PRs
+- PR: [#64](https://github.com/Roan-NB1103/morrow-glow/pull/64) (draft), branch `claude/m2-dbt-execute-timing`, from `main`, independent of the other open PRs
 - Milestone: M2 (approved), roadmap W7, deliverable "basic execution lineage/provenance" (third part: the dbt side of the linker's input)
 - Decision record: ADR-0015, in [#60](https://github.com/Roan-NB1103/morrow-glow/pull/60) (Proposed; decisions taken by the founder in the agent session). Decision 4 links a Silver or Gold snapshot to the model execution whose `execute` window in `run_results.json` contains its commit time; decision 7 takes that window from the extractors' records.
 
