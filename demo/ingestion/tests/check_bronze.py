@@ -17,6 +17,7 @@ LANDING = Path("/data/landing")
 SECRETS = Path("/run/secrets")
 SOURCE_TABLES = ("stores", "products", "customers", "orders", "order_items", "payments", "returns")
 SOURCE_TYPES = {"string", "long"}  # JSON strings and integers, kept as they arrived
+COMMIT_TABLE = "mg_load_commits"  # ingest.COMMIT_TABLE; checked in detail by check_commits.py
 # Change-event columns of the change-log tables (ADR-0016) and their Iceberg types.
 CHANGE_COLUMNS = {"_mg_op": "string", "_mg_seq": "long", "_mg_source_ts": "string", "_mg_tx_id": "string"}
 
@@ -90,9 +91,12 @@ def main() -> int:
     change_logs = set(last.get("cdc", {}).get("tables", []))
     cdc_truth = last["truth_through_batch"].get("cdc", {})
     seqs: list[int] = []
-    expected_tables = {f"raw_{t}" for t in SOURCE_TABLES if truth[t]["rows"] > 0}
+    expected_tables = {f"raw_{t}" for t in SOURCE_TABLES if truth[t]["rows"] > 0} | {COMMIT_TABLE}
     listed = {name for _, name in catalog.list_tables("bronze")}
     report(listed == expected_tables, f"namespace bronze holds exactly {sorted(expected_tables)} (found {sorted(listed)})")
+    # The commit records (ADR-0016 decision 7) that Silver reads: readable by mg_reader too.
+    commit_rows = catalog.load_table(("bronze", COMMIT_TABLE)).scan().to_arrow().num_rows
+    report(commit_rows > 0, f"{COMMIT_TABLE}: {commit_rows} commit records readable as mg_reader")
 
     unreferenced = 0
     for table in SOURCE_TABLES:
