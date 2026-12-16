@@ -138,6 +138,8 @@ pub struct RunResult {
 
 #[derive(Debug, Deserialize)]
 pub struct Timing {
+    /// The phase: `compile` or `execute`.
+    pub name: String,
     #[serde(default)]
     pub started_at: Option<String>,
     #[serde(default)]
