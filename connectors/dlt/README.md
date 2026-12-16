@@ -45,7 +45,7 @@ The whole extraction fails on the first problem; no partial output. The error ha
 
 ## Verified
 
-On 2026-12-13, against the run directories of two real loads of the demo (dlt 1.33.0, `tests/fixtures/demo-2026-12-13/README.md`): the first day (6 tables loaded, 6 data tables) and the first day with returns (5 tables loaded, 7 data tables in a newer schema). `tests/demo.rs` checks each record against the fixture files, that the second load gives the pipeline's 7 Bronze tables and each load one job run (validation item 3), the provenance, that no path or credential leaks, and that the output is byte-for-byte the recorded `*.expected.jsonl`. `tests/refusals.rs` checks each refusal above.
+On 2026-12-13, against the run directories of two real loads of the demo (dlt 1.33.0, `tests/fixtures/demo-2026-12-13/README.md`): the first day (6 tables loaded, 6 data tables) and the first day with returns (5 tables loaded, 7 data tables in a newer schema). `tests/demo.rs` checks each record against the fixture files, that the second load gives the pipeline's 7 Bronze tables and each load one job run (validation item 3), the provenance, that no path or credential leaks, and that the output is byte-for-byte the recorded `*.expected.jsonl`. On 2026-12-16, the same checks against version 2 reports of the same two days (`tests/fixtures/demo-2026-12-16/README.md`), and that each table's snapshots reach the `runs` relation unchanged: one `exact` new snapshot per table that adds the table's rows, with no earlier snapshot only for the tables the load created. `tests/refusals.rs` checks each refusal above.
 
 ## Not done yet (planned)
 
