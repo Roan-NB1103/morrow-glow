@@ -83,6 +83,8 @@ TABLES: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
             ("current_unit_price", "DECIMAL(18,2)"),
             ("currency", "VARCHAR"),
             ("updated_at", "TIMESTAMP WITH TIME ZONE"),
+            ("is_deleted", "BOOLEAN"),
+            ("deleted_at", "TIMESTAMP WITH TIME ZONE"),
         ],
     ),
     "dim_customer_scd2": (
@@ -208,49 +210,57 @@ def expected_tables(source: dict[str, list[Row]]) -> dict[str, dict[str, Row]]:
     returns = latest_per_key("returns", source["returns"])
     out: dict[str, dict[str, Row]] = {}
 
-    # dim_customer_scd2: versions in the order the platform learned them (capture
-    # segment, then the change sequence with change events or updated_at
-    # without, then arrival). A version learned later corrects the history from
-    # its updated_at on: a version that a later one starts at or before is
-    # superseded and gets an empty window. Each version in effect runs to the
-    # start of the next one in effect; the last one learned is current.
-    # Tombstones are not versions here (ADR-0016 stage 1, item 4 closes the
-    # window at the delete).
-    history: dict[str, list[tuple[str, Row]]] = defaultdict(list)
+    # dim_customer_scd2, by the rules of Databricks AUTO CDC (SCD Type 2): a
+    # customer's changes, deletes included, in one sequence (source time, then
+    # the change sequence, a row without one first, then provenance). A change
+    # opens a version when it is the first, follows a delete, or changes a
+    # tracked column (segment, city, signup_date); a version ends at the next
+    # opening change or at a delete; the version without an end is current.
+    tracked = ("segment", "city", "signup_date")
+    changes: dict[str, list[tuple[str, Row]]] = defaultdict(list)
     for key, row in versions("customer_versions", source["customers"]).items():
-        if row["_mg_op"] != "delete":
-            history[row["customer_id"]].append((key, row))
+        changes[row["customer_id"]].append((key, row))
     scd2: dict[str, Row] = {}
-    for customer_versions in history.values():
-        customer_versions.sort(
+    history: dict[str, list[str]] = defaultdict(list)
+    for customer_id, customer_changes in changes.items():
+        customer_changes.sort(
             key=lambda item: (
-                item[1]["_mg_capture_segment"],
-                item[1]["_mg_seq"] or 0,
                 item[1]["updated_at"],
+                -1 if item[1]["_mg_seq"] is None else item[1]["_mg_seq"],
                 item[1]["_mg_source_file"],
                 item[1]["_mg_source_line"],
             )
         )
-        starts = [row["updated_at"] for _key, row in customer_versions]
-        superseded = [any(later <= start for later in starts[i + 1 :]) for i, start in enumerate(starts)]
-        in_effect = [i for i, gone in enumerate(superseded) if not gone]
-        next_start = {i: starts[j] for i, j in zip(in_effect, in_effect[1:], strict=False)}
-        for i, (key, row) in enumerate(customer_versions):
+        opened: list[tuple[str, Row]] = []
+        ends: dict[str, str] = {}
+        previous: Row | None = None
+        for key, row in customer_changes:
+            deleted = row["_mg_op"] == "delete"
+            if deleted:
+                if opened and opened[-1][0] not in ends:
+                    ends[opened[-1][0]] = row["updated_at"]
+            elif previous is None or previous["_mg_op"] == "delete" or any(row[c] != previous[c] for c in tracked):
+                if opened and opened[-1][0] not in ends:
+                    ends[opened[-1][0]] = row["updated_at"]
+                opened.append((key, row))
+            previous = row
+        for number, (key, row) in enumerate(opened, start=1):
             scd2[key] = {
                 "customer_version_id": key,
-                "customer_id": row["customer_id"],
-                "version_number": i + 1,
+                "customer_id": customer_id,
+                "version_number": number,
                 "segment": row["segment"],
                 "city": row["city"],
                 "signup_date": row["signup_date"],
                 "valid_from": row["updated_at"],
-                "valid_to": row["updated_at"] if superseded[i] else next_start.get(i),
-                "is_current": i == len(customer_versions) - 1,
+                "valid_to": ends.get(key),
+                "is_current": key not in ends,
             }
+            history[customer_id].append(key)
     out["dim_customer_scd2"] = scd2
 
     def version_at(customer_id: str | None, moment: str) -> str | None:
-        for key, _row in history.get(customer_id or "", []):
+        for key in history.get(customer_id or "", []):
             if scd2[key]["valid_from"] <= moment and (scd2[key]["valid_to"] is None or moment < scd2[key]["valid_to"]):
                 return key
         return None
@@ -264,6 +274,8 @@ def expected_tables(source: dict[str, list[Row]]) -> dict[str, dict[str, Row]]:
             "current_unit_price": r["unit_price"],
             "currency": r["currency"],
             "updated_at": r["updated_at"],
+            "is_deleted": r["is_deleted"],
+            "deleted_at": r["deleted_at"],
         }
         for k, r in products.items()
     }
@@ -416,7 +428,9 @@ def check(args: argparse.Namespace) -> int:
         expected_counts = {
             "fct_order_items": truth["tables"]["order_items"]["distinct_keys"],
             "fct_payments": truth["tables"]["payments"]["distinct_keys"],
-            "current customer versions": truth["tables"]["customers"]["distinct_keys"],
+            # A deleted customer has no current version (its last window ends at the delete).
+            "current customer versions": truth["tables"]["customers"]["distinct_keys"]
+            - len(truth.get("cdc", {}).get("deleted_keys", {}).get("customers", [])),
         }
         report.check(
             counts == expected_counts,

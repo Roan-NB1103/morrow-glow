@@ -100,8 +100,8 @@ CHANGE_LOGS = ("customers", "products")
 STATE = ["is_deleted", "deleted_at", "_mg_seq"]
 # Columns compared with the commit records: the load and its record time.
 RECORD = ["_dlt_load_id", "_mg_committed_at"]
-# The capture mode and segment of each row (README.md, "Capture modes").
-CAPTURE = ["_mg_capture", "_mg_capture_segment"]
+# The capture mode of each row (README.md, "Capture modes").
+CAPTURE = ["_mg_capture"]
 # versions table: (Silver table of the entity, version key, columns before provenance, attributes in the version key)
 VERSIONS: dict[str, tuple[str, str, list[str], list[str]]] = {
     "customer_versions": (
@@ -185,7 +185,7 @@ def expected_type(table: str, column: str) -> str:
         return "DECIMAL(18,2)"
     if column in dates or column == "_mg_batch_date":
         return "DATE"
-    if column in {"line_number", "quantity", "_mg_source_line", "_mg_seq", "_mg_capture_segment"}:
+    if column in {"line_number", "quantity", "_mg_source_line", "_mg_seq"}:
         return "BIGINT"
     return "VARCHAR"
 
@@ -231,17 +231,19 @@ def landing_rows(landing: Path, batches: list[str]) -> dict[str, list[dict[str, 
     return rows
 
 
-def change_rank(row: dict[str, Any]) -> tuple[int, str, str, int]:
-    """Order of a key's changes, latest last: by change_seq where the source has
-    change events (ADR-0016), else by updated_at; ties by provenance."""
-    return (row.get("change_seq") or 0, row["updated_at"], row["_mg_source_file"], row["_mg_source_line"])
+def change_rank(row: dict[str, Any]) -> tuple[str, int, str, int]:
+    """Order of a key's changes, latest last: one sequence whatever the capture
+    mode, as Databricks AUTO CDC's SEQUENCE BY STRUCT(...): the source time
+    updated_at, then change_seq (a row without one first), then provenance."""
+    seq = row.get("change_seq")
+    return (row["updated_at"], -1 if seq is None else seq, row["_mg_source_file"], row["_mg_source_line"])
 
 
 def current_state(table: str, rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """The current state of each key: the latest change decides whether a key is
     deleted; the latest change that is not a delete gives its attributes. Rows of
-    a timestamp source are never deletes, so this is the latest row. One capture
-    segment: every batch of a generator configuration has the same modes."""
+    a timestamp source are never deletes, so this is the latest row. Every batch
+    of a generator configuration has the same modes."""
     key, columns = TABLES[table][0], TABLES[table][1]
     latest: dict[str, dict[str, Any]] = {}
     state: dict[str, dict[str, Any]] = {}
@@ -263,7 +265,6 @@ def current_state(table: str, rows: list[dict[str, Any]]) -> dict[str, dict[str,
                 "deleted_at": change["updated_at"] if deleted else None,
                 "_mg_seq": change.get("change_seq"),
                 "_mg_capture": capture_of(change),
-                "_mg_capture_segment": 1,
             }
         )
     return out
@@ -305,7 +306,7 @@ def versions(table: str, rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]
         out[vid] = (
             {version_key: vid}
             | {c: row.get(c) for c in columns + PROVENANCE}
-            | {"_mg_op": row.get("change_op"), "_mg_seq": seq, "_mg_capture": capture_of(row), "_mg_capture_segment": 1}
+            | {"_mg_op": row.get("change_op"), "_mg_seq": seq, "_mg_capture": capture_of(row)}
         )
     return out
 

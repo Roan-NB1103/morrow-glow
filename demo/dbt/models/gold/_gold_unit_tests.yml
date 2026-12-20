@@ -38,13 +38,12 @@ unit_tests:
         format: sql
         rows: |
           -- Out of order on purpose: the latest version of C900001 first. A
-          -- timestamp source: _mg_op and _mg_seq are empty; one capture
-          -- segment and one load, so updated_at decides.
+          -- timestamp source: _mg_op and _mg_seq are empty; one load, so
+          -- updated_at decides.
           select
               *,
               null::varchar as _mg_op,
               null::bigint as _mg_seq,
-              1::bigint as _mg_capture_segment,
               '1.0' as _dlt_load_id,
               'customers/2026-03-05.jsonl' as _mg_source_file,
               1::bigint as _mg_source_line
@@ -66,14 +65,15 @@ unit_tests:
 
   - name: scd2_versions_ordered_by_change_sequence
     description: >-
-      With change events (ADR-0016) versions are numbered by _mg_seq, not by
-      time or by the key's text: C900003 changes twice in the same second, and
-      the later change (sequence 10, whose key "C900003#10" sorts before
-      "C900003#9" as text) is the current version while the earlier one (9)
-      has an empty window. A delete is a tombstone in
-      customer_versions, not a version here: C900004's re-insert is its second
-      version. (Closing the window at the delete time is ADR-0016 stage 1,
-      item 4; dbt-oss 2.0.15 does not compare valid_to, see above.)
+      With change events (ADR-0016) two changes in the same second are
+      ordered by _mg_seq, not by the key's text: C900003 changes twice at
+      14:00, and the later change (sequence 10, whose key "C900003#10" sorts
+      before "C900003#9" as text) is the current version while the earlier
+      one (9) has an empty window. A delete is not a version: it closes
+      C900004's first window at the delete time, and the re-insert opens its
+      second version. C900005's update at sequence 21 changes no tracked
+      column, so it opens no version (Databricks AUTO CDC, SCD Type 2).
+      dbt-oss 2.0.15 does not compare valid_to, see above.
     model: dim_customer_scd2
     overrides:
       macros:
@@ -83,10 +83,9 @@ unit_tests:
         format: sql
         rows: |
           -- Out of order on purpose; as text, "C900003#10" sorts before "C900003#3" and "C900003#9".
-          -- One capture segment and one load: _mg_seq decides.
+          -- One load: the source time, then _mg_seq decides.
           select
               *,
-              1::bigint as _mg_capture_segment,
               '1.0' as _dlt_load_id,
               'customers/2026-03-05.jsonl' as _mg_source_file,
               1::bigint as _mg_source_line
@@ -96,7 +95,10 @@ unit_tests:
               ('C900003#9', 'C900003', 'gold', 'Tovaria', date '2026-03-01', timestamptz '2026-03-01 08:00:00+00', timestamptz '2026-03-05 14:00:00+00', 'update', 9::bigint),
               ('C900004#12', 'C900004', 'plus', 'Melbrook', date '2026-02-20', timestamptz '2026-02-20 12:00:00+00', timestamptz '2026-02-20 12:00:00+00', 'insert', 12::bigint),
               ('C900004#7', 'C900004', null, null, null, null, timestamptz '2026-02-15 12:00:00+00', 'delete', 7::bigint),
-              ('C900004#5', 'C900004', 'plus', 'Melbrook', date '2026-02-10', timestamptz '2026-02-10 12:00:00+00', timestamptz '2026-02-10 12:00:00+00', 'insert', 5::bigint)
+              ('C900004#5', 'C900004', 'plus', 'Melbrook', date '2026-02-10', timestamptz '2026-02-10 12:00:00+00', timestamptz '2026-02-10 12:00:00+00', 'insert', 5::bigint),
+              ('C900005#22', 'C900005', 'gold', 'Melbrook', date '2026-02-01', timestamptz '2026-02-01 12:00:00+00', timestamptz '2026-02-12 12:00:00+00', 'update', 22::bigint),
+              ('C900005#21', 'C900005', 'standard', 'Melbrook', date '2026-02-01', timestamptz '2026-02-01 12:00:00+00', timestamptz '2026-02-11 12:00:00+00', 'update', 21::bigint),
+              ('C900005#20', 'C900005', 'standard', 'Melbrook', date '2026-02-01', timestamptz '2026-02-01 12:00:00+00', timestamptz '2026-02-01 12:00:00+00', 'insert', 20::bigint)
           ) as v(customer_version_id, customer_id, segment, city, signup_date, created_at, updated_at, _mg_op, _mg_seq)
     expect:
       format: sql
@@ -105,8 +107,10 @@ unit_tests:
             ('C900003#3', 'C900003', 1::bigint, 'standard', 'Tovaria', date '2026-03-01', timestamptz '2026-03-01 08:00:00+00', timestamptz '2026-03-05 14:00:00+00', false),
             ('C900003#9', 'C900003', 2::bigint, 'gold', 'Tovaria', date '2026-03-01', timestamptz '2026-03-05 14:00:00+00', timestamptz '2026-03-05 14:00:00+00', false),
             ('C900003#10', 'C900003', 3::bigint, 'gold', 'Fybawick', date '2026-03-01', timestamptz '2026-03-05 14:00:00+00', null::timestamptz, true),
-            ('C900004#5', 'C900004', 1::bigint, 'plus', 'Melbrook', date '2026-02-10', timestamptz '2026-02-10 12:00:00+00', timestamptz '2026-02-20 12:00:00+00', false),
-            ('C900004#12', 'C900004', 2::bigint, 'plus', 'Melbrook', date '2026-02-20', timestamptz '2026-02-20 12:00:00+00', null::timestamptz, true)
+            ('C900004#5', 'C900004', 1::bigint, 'plus', 'Melbrook', date '2026-02-10', timestamptz '2026-02-10 12:00:00+00', timestamptz '2026-02-15 12:00:00+00', false),
+            ('C900004#12', 'C900004', 2::bigint, 'plus', 'Melbrook', date '2026-02-20', timestamptz '2026-02-20 12:00:00+00', null::timestamptz, true),
+            ('C900005#20', 'C900005', 1::bigint, 'standard', 'Melbrook', date '2026-02-01', timestamptz '2026-02-01 12:00:00+00', timestamptz '2026-02-12 12:00:00+00', false),
+            ('C900005#22', 'C900005', 2::bigint, 'gold', 'Melbrook', date '2026-02-01', timestamptz '2026-02-12 12:00:00+00', null::timestamptz, true)
         ) as v(customer_version_id, customer_id, version_number, segment, city, signup_date, valid_from, valid_to, is_current)
 
   - name: scd2_order_resolves_version_valid_at_order_time

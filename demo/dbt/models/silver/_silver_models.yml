@@ -84,14 +84,6 @@ models:
           - accepted_values:
               arguments:
                 values: [timestamp, change_log]
-      - name: _mg_capture_segment
-        data_type: bigint
-        description: >-
-          Capture segment of the latest change: the run of loads of one capture mode it
-          belongs to, numbered from 1 in load order. A later segment is newer
-          (README.md, "Capture modes").
-        data_tests:
-          - not_null
 
   - name: products
     description: >-
@@ -169,14 +161,6 @@ models:
           - accepted_values:
               arguments:
                 values: [timestamp, change_log]
-      - name: _mg_capture_segment
-        data_type: bigint
-        description: >-
-          Capture segment of the latest change: the run of loads of one capture mode it
-          belongs to, numbered from 1 in load order. A later segment is newer
-          (README.md, "Capture modes").
-        data_tests:
-          - not_null
 
   - name: customers
     description: >-
@@ -261,14 +245,6 @@ models:
           - accepted_values:
               arguments:
                 values: [timestamp, change_log]
-      - name: _mg_capture_segment
-        data_type: bigint
-        description: >-
-          Capture segment of the latest change: the run of loads of one capture mode it
-          belongs to, numbered from 1 in load order. A later segment is newer
-          (README.md, "Capture modes").
-        data_tests:
-          - not_null
 
   - name: orders
     description: One row per order with its latest status.
@@ -365,14 +341,6 @@ models:
           - accepted_values:
               arguments:
                 values: [timestamp, change_log]
-      - name: _mg_capture_segment
-        data_type: bigint
-        description: >-
-          Capture segment of the latest change: the run of loads of one capture mode it
-          belongs to, numbered from 1 in load order. A later segment is newer
-          (README.md, "Capture modes").
-        data_tests:
-          - not_null
 
   - name: order_items
     description: One row per order line, with the unit price at order time.
@@ -457,14 +425,6 @@ models:
           - accepted_values:
               arguments:
                 values: [timestamp, change_log]
-      - name: _mg_capture_segment
-        data_type: bigint
-        description: >-
-          Capture segment of the latest change: the run of loads of one capture mode it
-          belongs to, numbered from 1 in load order. A later segment is newer
-          (README.md, "Capture modes").
-        data_tests:
-          - not_null
 
   - name: payments
     description: One row per payment event (a payment at checkout, or a refund after a cancellation or a return).
@@ -554,14 +514,6 @@ models:
           - accepted_values:
               arguments:
                 values: [timestamp, change_log]
-      - name: _mg_capture_segment
-        data_type: bigint
-        description: >-
-          Capture segment of the latest change: the run of loads of one capture mode it
-          belongs to, numbered from 1 in load order. A later segment is newer
-          (README.md, "Capture modes").
-        data_tests:
-          - not_null
 
   - name: returns
     description: One row per returned order line.
@@ -643,14 +595,6 @@ models:
           - accepted_values:
               arguments:
                 values: [timestamp, change_log]
-      - name: _mg_capture_segment
-        data_type: bigint
-        description: >-
-          Capture segment of the latest change: the run of loads of one capture mode it
-          belongs to, numbered from 1 in load order. A later segment is newer
-          (README.md, "Capture modes").
-        data_tests:
-          - not_null
 
   - name: customer_versions
     description: >-
@@ -660,7 +604,7 @@ models:
       customer (the source emits a customer again in full on each change), so
       two rows with the same updated_at and different attributes are two
       versions. Each version carries its source time, its record time and its
-      capture mode and segment. Feeds the Gold dimension dim_customer_scd2.
+      capture mode. Feeds the Gold dimension dim_customer_scd2.
       Names and e-mail addresses are left out.
     columns:
       - name: customer_version_id
@@ -723,8 +667,8 @@ models:
       - name: _mg_seq
         data_type: bigint
         description: >-
-          Sequence number of the change at the source: orders the customer's
-          versions within a change-log segment, also two in the same second.
+          Sequence number of the change at the source: after the source time,
+          orders the customer's versions, also two in the same second.
           Empty for a timestamp row.
       - name: _mg_committed_at
         data_type: timestamptz
@@ -743,14 +687,6 @@ models:
           - accepted_values:
               arguments:
                 values: [timestamp, change_log]
-      - name: _mg_capture_segment
-        data_type: bigint
-        description: >-
-          Capture segment of this version: the run of loads of one capture mode it
-          belongs to, numbered from 1 in load order. A later segment is newer
-          (README.md, "Capture modes").
-        data_tests:
-          - not_null
 
   - name: product_versions
     description: >-
@@ -758,7 +694,7 @@ models:
       change, deletes included as tombstones; from a timestamp source, every
       distinct (updated_at, product_name, category, unit_price, currency) of a
       product. Each version carries its source time, its record time and its
-      capture mode and segment.
+      capture mode.
     columns:
       - name: product_version_id
         data_type: varchar
@@ -822,8 +758,8 @@ models:
       - name: _mg_seq
         data_type: bigint
         description: >-
-          Sequence number of the change at the source: orders the product's
-          versions within a change-log segment, also two in the same second.
+          Sequence number of the change at the source: after the source time,
+          orders the product's versions, also two in the same second.
           Empty for a timestamp row.
       - name: _mg_committed_at
         data_type: timestamptz
@@ -842,11 +778,3 @@ models:
           - accepted_values:
               arguments:
                 values: [timestamp, change_log]
-      - name: _mg_capture_segment
-        data_type: bigint
-        description: >-
-          Capture segment of this version: the run of loads of one capture mode it
-          belongs to, numbered from 1 in load order. A later segment is newer
-          (README.md, "Capture modes").
-        data_tests:
-          - not_null

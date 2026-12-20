@@ -5,31 +5,34 @@
   from [capture] in demo/ingestion/bronze.toml): "timestamp" (the whole source
   row as of its updated_at; deletes are not visible) or "change_log" (one
   change event with _mg_op and _mg_seq, deletes included). Rows loaded before
-  _mg_capture existed get the mode from their change-event columns. A table
-  can switch modes between loads; the loads of one mode in a row form a
-  capture segment, numbered from 1 in load order (_mg_capture_segment).
+  _mg_capture existed get the mode from their change-event columns.
 
   recorded_rows(table): every Bronze row of the table that has a commit
   record, with its record time _mg_committed_at (bronze.mg_load_commits,
-  joined on the load ID and the table name), its capture mode and segment, and
-  the change-event columns, empty where the table has none. A row without a
+  joined on the load ID and the table name), its capture mode and the
+  change-event columns, empty where the table has none. A row without a
   commit record is left out; the data test bronze_changes_have_commit_records
   fails until the ingestion fills it. A Bronze table that does not exist yet
   (no batch had rows for it) reads as no rows, with the columns declared in
   _bronze_sources.yml, so the Silver table is created empty.
 
-  change_order(): the order of a key's changes, latest first. A later capture
-  segment is newer than an earlier one: a mode switch is a cut, and sequence
-  numbers or times are not compared across it. Within a change-log segment,
-  _mg_seq decides (ADR-0016: never time alone); within a timestamp segment,
-  updated_at, and for the same updated_at the arrival order (load, file,
-  line), which the source does not guarantee: the data test
+  change_order(): the order of a key's changes, latest first: one sequence
+  for every row of a table, whatever its capture mode, as the sequencing
+  column of Databricks AUTO CDC (SEQUENCE BY STRUCT(...): the first field
+  decides, the next ones break ties). The fields are the source time
+  updated_at (UTC, checked for every row by the ingestion; a change log
+  numbers its changes in the order of their source time), then _mg_seq (two
+  changes of a change log in the same instant), then the arrival order (load,
+  file, line). A change that arrives late with an earlier source time is
+  older: it goes into the history and does not change the current state. Two
+  rows of a timestamp source with the same key and updated_at are ordered by
+  arrival, which the source does not guarantee: the data test
   silver_timestamp_ties lists those cases.
 
   current_state(key, columns, rows): one row per key from its whole history:
   the latest change decides whether the key is deleted, and the latest change
-  that is not a delete gives its attributes. In a timestamp segment no row is
-  a delete, so is_deleted stays false.
+  that is not a delete gives its attributes (SCD Type 1 with soft deletes). A
+  timestamp row is never a delete.
 
   latest_per_key(key, rows): one row per key (the versions tables' version
   key), the latest arrival. On an incremental run the rows that Silver holds
@@ -87,8 +90,7 @@
     _mg_op,
     _mg_seq,
     _mg_committed_at,
-    _mg_capture,
-    _mg_capture_segment
+    _mg_capture
 {%- endmacro %}
 
 {#- The commit time of each load of one Bronze table (no rows before the first record). -#}
@@ -120,38 +122,16 @@
             coalesce(_mg_capture, case when _mg_seq is null then 'timestamp' else 'change_log' end) as _mg_capture
         )
         from _mg_bronze
-    ),
-
-    {#- One mode per load and table (the data test silver_one_capture_mode_per_load). #}
-    _mg_loads as (
-        select _dlt_load_id as load_id, min(_mg_capture) as capture
-        from _mg_captured
-        group by _dlt_load_id
-    ),
-
-    _mg_segments as (
-        select
-            load_id,
-            cast(sum(switched) over (order by {{ load_id('load_id') }} rows unbounded preceding) as bigint) as capture_segment
-        from (
-            select
-                load_id,
-                case when capture is distinct from lag(capture) over (order by {{ load_id('load_id') }}) then 1 else 0 end
-                    as switched
-            from _mg_loads
-        )
     )
 
-    select captured.*, commits.committed_at as _mg_committed_at, segments.capture_segment as _mg_capture_segment
+    select captured.*, commits.committed_at as _mg_committed_at
     from _mg_captured as captured
     inner join ({{ commit_times(table) }}) as commits on commits.load_id = captured._dlt_load_id
-    inner join _mg_segments as segments on segments.load_id = captured._dlt_load_id
 {%- endmacro %}
 
 {% macro change_order() -%}
-    _mg_capture_segment desc,
-    _mg_seq desc nulls last,
     updated_at desc,
+    _mg_seq desc nulls last,
     {{ load_id() }} desc,
     _mg_source_file desc,
     _mg_source_line desc
@@ -227,8 +207,7 @@ select
     case when change._mg_op = 'delete' then change.updated_at end as deleted_at,
     change._mg_seq,
     change._mg_committed_at,
-    change._mg_capture,
-    change._mg_capture_segment
+    change._mg_capture
 from latest_change as change
 left join latest_state as state on state.{{ key }} = change.{{ key }}
 {%- endmacro %}

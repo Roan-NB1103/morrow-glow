@@ -369,8 +369,8 @@ for phase in 1 2; do
   # Ties are listed where a timestamp batch has one: phase 1 for small, both phases' history after it.
   if [ "$direction" = timestamp_to_change_log ] || [ "$phase" = 2 ]; then ties=1; else ties=0; fi
   if grep -qiE 'warn[a-z]* +test +silver_timestamp_ties' "$work/scenario-build-$phase.out"; then warned=1; else warned=0; fi
-  # Gold too: after the switch a version learned later corrects the history from
-  # its source time on (models/gold/dim_customer_scd2.sql), so no SCD2 test fails.
+  # Gold too: a late change across the switch is inserted into the history
+  # (AUTO CDC, SCD Type 2; models/gold/dim_customer_scd2.sql), so no SCD2 test fails.
   if [ "$(outcome "$work/scenario-build-$phase.out" error)" = 0 ] && [ "$warned" = "$ties" ]; then
     ok "capture scenario, phase $phase: dbt builds ($(summary "$work/scenario-build-$phase.out")); ties listed: $ties"
   else
@@ -443,8 +443,8 @@ dc run --rm --no-deps -v "$work/docs:/docs:ro" dbt-reader show --output json --l
   (select count(*) from '$meta/dbt.models.parquet' where schema_name = 'gold' and description not like 'Grain:%') as gold_without_grain,
   (select count(*) from '$meta/dbt.node_columns.parquet' where node_unique_id like 'model.%' and data_type_declared is null) as columns_without_type" \
   >"$work/docs-meta.out" 2>&1
-if [ "$(grep '^\[' "$work/docs-meta.out")" = '[{"models":15,"sources":8,"tests":176,"models_without_description":0,"gold_without_grain":0,"columns_without_type":0}]' ]; then
-  ok "the docs describe all 15 models, 8 sources and 176 tests; every model has a description, every Gold model its grain, every column its type"
+if [ "$(grep '^\[' "$work/docs-meta.out")" = '[{"models":15,"sources":8,"tests":168,"models_without_description":0,"gold_without_grain":0,"columns_without_type":0}]' ]; then
+  ok "the docs describe all 15 models, 8 sources and 168 tests; every model has a description, every Gold model its grain, every column its type"
 else
   not_ok "the docs describe every model, source and test"
   show "$work/docs-meta.out"

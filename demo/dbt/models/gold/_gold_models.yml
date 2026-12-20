@@ -73,8 +73,11 @@ models:
 
   - name: dim_product
     description: >-
-      Grain: one row per product, current attributes (SCD Type 1). The price
-      at order time is fct_order_items.unit_price.
+      Grain: one row per product, current attributes (SCD Type 1). A deleted
+      product keeps its row and last known attributes, marked by is_deleted
+      (soft delete, as Fivetran's _fivetran_deleted; ADR-0016), so order lines
+      of a deleted product still join it. The price at order time is
+      fct_order_items.unit_price.
     columns:
       - name: product_id
         data_type: varchar
@@ -96,15 +99,25 @@ models:
       - name: updated_at
         data_type: timestamptz
         description: Time of the source version (UTC).
+      - name: is_deleted
+        data_type: boolean
+        description: True when the product's latest change is a delete (silver.products).
+        data_tests:
+          - not_null
+      - name: deleted_at
+        data_type: timestamptz
+        description: Source time of that delete (UTC); empty for a live product.
 
   - name: dim_customer_scd2
     description: >-
-      Grain: one row per customer version (SCD Type 2). Valid from valid_from
-      (inclusive) to valid_to (exclusive); the current version has no
-      valid_to. A version superseded in the same second has an empty window.
-      Deletes (tombstones in silver.customer_versions) are not versions here
-      yet (ADR-0016 stage 1, item 4). Names and e-mail addresses are not in
-      Gold.
+      Grain: one row per customer version (SCD Type 2, by the rules of
+      Databricks AUTO CDC). Valid from valid_from (inclusive) to valid_to
+      (exclusive); the current version has no valid_to. A change opens a
+      version when a tracked column (segment, city, signup_date) changes; a
+      late change is inserted into the history at its place in Silver's
+      sequence; a delete closes the window, and a deleted customer has no
+      current version. A version superseded in the same second has an empty
+      window. Names and e-mail addresses are not in Gold.
     columns:
       - name: customer_version_id
         data_type: varchar
@@ -119,7 +132,7 @@ models:
           - not_null
       - name: version_number
         data_type: bigint
-        description: 1 for the customer's first version, then 2, 3, ... in the order of _mg_seq (with change events) or updated_at.
+        description: 1 for the customer's first version, then 2, 3, ... in Silver's sequence (source time, then _mg_seq, then arrival).
         data_tests:
           - not_null
       - name: segment
@@ -135,15 +148,15 @@ models:
         data_type: date
       - name: valid_from
         data_type: timestamptz
-        description: Start of the version's validity, its updated_at at the source (UTC).
+        description: Start of the version's validity, the source time (updated_at, UTC) of the change that opened it.
         data_tests:
           - not_null
       - name: valid_to
         data_type: timestamptz
-        description: End of the validity (exclusive), the next version's valid_from; empty for the current version.
+        description: End of the validity (exclusive), the next version's valid_from or the time of a delete; empty for the current version.
       - name: is_current
         data_type: boolean
-        description: True for the customer's latest version.
+        description: True for the version without an end; a deleted customer has none.
         data_tests:
           - not_null
 

@@ -1,26 +1,32 @@
--- SCD2: no window ends before it starts. A version that a later one superseded
--- has an empty window (valid_from = valid_to; ADR-0016, "As-of rules", and
--- models/gold/dim_customer_scd2.sql). The versions in effect, in version
--- order, have no gap and no overlap: each window ends where the next one
--- starts, and the last one has no end. Returns the versions that break this.
-with windows as (
+-- SCD2 (Databricks AUTO CDC, SCD Type 2; models/gold/dim_customer_scd2.sql):
+-- no window ends before it starts, and in version order each window ends
+-- where the next one starts. The exceptions are deletes: a window may end at
+-- a delete of the customer (silver.customer_versions), and the next version,
+-- if any, starts at a later re-insert. Only the current version has no end.
+-- A version superseded in the same instant has an empty window (valid_from =
+-- valid_to; ADR-0016, "As-of rules"). Returns the versions that break this.
+with ordered as (
     select
         *,
-        valid_to is null or valid_to > valid_from as in_effect
+        lead(valid_from) over (partition by customer_id order by version_number) as next_valid_from
     from {{ ref('dim_customer_scd2') }}
 ),
 
-ordered as (
-    select
-        *,
-        lead(valid_from) over (
-            partition by customer_id, in_effect
-            order by version_number
-        ) as next_valid_from
-    from windows
+deletes as (
+    select distinct customer_id, updated_at as deleted_at
+    from {{ ref('customer_versions') }}
+    where _mg_op = 'delete'
 )
 
-select customer_version_id, valid_from, valid_to, next_valid_from
+select ordered.customer_version_id, ordered.valid_from, ordered.valid_to, ordered.next_valid_from
 from ordered
-where valid_from > valid_to
-    or (in_effect and valid_to is distinct from next_valid_from)
+left join deletes
+    on deletes.customer_id = ordered.customer_id
+    and deletes.deleted_at = ordered.valid_to
+where ordered.valid_from > ordered.valid_to
+    or (ordered.valid_to is null and ordered.next_valid_from is not null)
+    or (
+        ordered.valid_to is not null
+        and ordered.valid_to is distinct from ordered.next_valid_from
+        and (deletes.deleted_at is null or ordered.next_valid_from < ordered.valid_to)
+    )
