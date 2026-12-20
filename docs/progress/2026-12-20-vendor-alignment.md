@@ -1,7 +1,7 @@
 # Design records compared with vendor practice (ADR-0001 to ADR-0015)
 
 - Date: 2026-12-20
-- PR: draft, branch `claude/m2-vendor-alignment` from `main` (independent of the open CDC PRs)
+- PR: [#69](https://github.com/Roan-NB1103/morrow-glow/pull/69) (draft), branch `claude/m2-vendor-alignment` from `main` (independent of the open CDC PRs)
 - Milestone: M2 (approved)
 - Instruction: the founder, in the agent session on 2026-12-20: first align every design and module with established practice of vendor products; the project's own ideas and problems come after; where vendors differ, the agent chooses and reports, instead of waiting for decisions.
 
