@@ -2,6 +2,10 @@
 -- unless its latest change is a delete (silver.customers.is_deleted): then it
 -- has none, its last window ending at the delete (Databricks AUTO CDC, SCD
 -- Type 2). Returns the customers that break this.
+-- Dagster shows this test as a check of dim_customer_scd2 (meta.dagster.ref,
+-- dagster-dbt's rule for a singular test without exactly one parent; it checks
+-- dim_customer_scd2 against silver.customers).
+{{ config(meta={'dagster': {'ref': {'name': 'dim_customer_scd2'}}}) }}
 select
     coalesce(versions.customer_id, customers.customer_id) as customer_id,
     versions.current_versions,
