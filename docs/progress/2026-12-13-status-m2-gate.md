@@ -129,3 +129,9 @@ On 2026-12-20 the founder took these decisions in the agent session, and `docs/s
 The agent then reworked #68 (Silver and Gold, aligned with Databricks AUTO CDC, with a full load at a change of capture mode) and opened #69 (ADR-0001 to ADR-0015 compared with vendor practice).
 
 The founder put #67 into `main` the same day, so #68 no longer depends on another open PR. They also decided that a commit record which cannot be derived needs only test cases and a known issue for now. The agent opened #70 for that. Next: CDC item 5 (the as-of tests).
+
+## Revision 2026-12-20: CDC item 5 and the milestone gate
+
+The agent then opened the two PRs of CDC item 5, both stacked on #68 and independent of each other: #71, the as-of queries and their end-to-end checks (half-open windows, `valid_at`, `valid_at_period_end`, "known at" by the commit time), and #DEMOON, `[cdc]` on in the shipped `generator.toml` and `bronze.toml`, so that the demo itself runs the change logs. With these, every M2 deliverable has a PR except the linker (waits on ADR-0008) and preview stage 1 (blocked): **milestone gate** again. `docs/status.md` lists both for review after #68.
+
+While checking the demo with change logs on, the agent found that the Dagster integration test fails on `main` since #58 (the `dlt-runs` volume came without its init step in that test) and opened #72, a fix to the test script only; no workflow runs that test yet, so the founder decides whether one should. With #72's fix, the test then showed that nine of #68's SQL tests would not be Dagster asset checks (several parents or none). #68 now follows dbt's and dagster-dbt's documented rules: generic tests per table, `meta.dagster.ref` for tests with several parents, a declared dependency for the test that reads no table, and source tests as checks; every one of its 200 tests is an asset check. The agent also brought #49 up to date with `main`.
