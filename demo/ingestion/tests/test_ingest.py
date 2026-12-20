@@ -388,6 +388,24 @@ class LandingBatches(unittest.TestCase):
         with self.assertRaisesRegex(ing.IngestError, "declares stores as change_log, but the batch's manifest has no change"):
             self.check_batch(date, capture=capture)
 
+    def test_the_declaration_applies_to_the_files_still_to_load(self) -> None:
+        # stores switch to change_log after this batch was loaded as timestamp rows:
+        # read_batch keeps the manifest's mode, and only files still to load are checked.
+        date = self.dates[0]
+        capture = {**self.capture, "stores": ing.Capture(ing.CHANGE_LOG, "store_id")}
+        batch = ing.read_batch(self.landing, date)
+        stores = next(f for f in batch.files if f.table == "stores")
+        self.assertFalse(stores.cdc)
+        self.assertEqual(ing.check_capture(batch, [], capture), ())
+        with self.assertRaisesRegex(ing.IngestError, "declares stores as change_log"):
+            ing.check_capture(batch, [stores], capture)
+        with self.assertRaisesRegex(ing.IngestError, "declares stores as change_log"):
+            self.check_batch(date, capture=capture)
+        # check_capture re-reads the file: a file changed after read_batch is refused.
+        stores.path.write_bytes(stores.path.read_bytes() + b"\n")
+        with self.assertRaisesRegex(ing.IngestError, "SHA-256 differs"):
+            ing.check_capture(batch, [stores], self.capture)
+
     def replace_orders(self, date: str, lines: list[str]) -> None:
         content = "".join(line + "\n" for line in lines).encode("utf-8")
         (self.landing / "orders" / f"{date}.jsonl").write_bytes(content)
@@ -971,6 +989,31 @@ class IncrementalLoad(unittest.TestCase):
                 self.assertEqual((code, out), (1, ""))
                 self.assertIn("not a directory", err)
         self.assertEqual(self.dlt_calls, [])
+
+    def test_a_mode_switch_applies_to_the_batches_still_to_load(self) -> None:
+        # Five batches loaded with orders declared timestamp, then bronze.toml declares
+        # them change_log: the loaded batches are not judged again; the next one,
+        # still without change events, is refused, and status names it.
+        manifests = self.landing / ing.MANIFEST_DIR
+        later = {d: (manifests / f"{d}.json").read_bytes() for d in self.dates[5:]}
+        for date in later:
+            (manifests / f"{date}.json").unlink()
+        self.assertEqual(self.cli("sync")[0], 0)
+        for date, content in later.items():
+            (manifests / f"{date}.json").write_bytes(content)
+        switched = Path(self._work.name) / "switched.toml"
+        text = CONFIG.read_text(encoding="utf-8")
+        old = 'orders = { mode = "timestamp", key = "order_id" }'
+        self.assertEqual(text.count(old), 1)
+        switched.write_text(text.replace(old, 'orders = { mode = "change_log", key = "order_id" }'), encoding="utf-8")
+        env = {"MG_SECRETS_DIR": str(self.secrets)}
+        code, out, _ = run_cli("--config", str(switched), "sync", "--landing", str(self.landing), env=env)
+        summary = json.loads(out)
+        self.assertEqual((code, summary["loaded"], summary["already_loaded"]), (1, [], self.dates[:5]))
+        self.assertIn(f"orders/{self.dates[5]}.jsonl: bronze.toml declares orders as change_log", summary["stopped"])
+        code, out, _ = run_cli("--config", str(switched), "status", "--landing", str(self.landing), env=env)
+        states = [b["state"] for b in json.loads(out)["batches"]]
+        self.assertEqual((code, states), (1, [ing.LOADED] * 5 + [ing.INVALID] * (len(self.dates) - 5)))
 
     def test_status(self) -> None:
         self.assertEqual(self.cli("load", "--batch", self.dates[0])[0], 0)
