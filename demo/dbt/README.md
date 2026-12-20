@@ -31,6 +31,7 @@ demo/dbt/scripts/dbt.sh --reader show --output json --limit 1000 --inline "$(pyt
 | `profiles.yml.in` | Profile template; `scripts/entry.sh` fills in the secrets when the container starts |
 | `macros/silver.sql` | The shared parts of the Silver models: each Bronze row's capture mode and record time, the order of a key's changes, the current state and the version keys (see "Capture modes") |
 | `macros/gold.sql` | `local_date`: the date of a UTC timestamp in an IANA time zone |
+| `macros/as_of.sql` | As-of reads: the versions' windows, the state at an instant, at the end of a period and as known at a record time (see "As-of queries") |
 | `macros/generate_schema_name.sql` | The configured schema is the Iceberg namespace (`silver`, `gold`), with the variable `mg_schema_suffix` appended for a rebuild (see "Rebuilding from Bronze") |
 | `models/silver/_bronze_sources.yml` | The seven Bronze tables and their columns, and the ingestion's commit records `mg_load_commits` |
 | `models/silver/_silver_models.yml` | Every Silver column with its type, descriptions and tests |
@@ -44,7 +45,7 @@ demo/dbt/scripts/dbt.sh --reader show --output json --limit 1000 --inline "$(pyt
 | `runtime/` | `requirements.txt` (dbt-oss with hashes), DuckDB library and extension checksums, ADBC driver manifest |
 | `compose.dbt.yaml` | The dbt client services `dbt` (mg_writer) and `dbt-reader` (mg_reader) |
 | `scripts/` | `install-runtime.sh`, `dbt.sh`, `docs.sh`, `rebuild.sh` with `compare_dumps.py` (see "Rebuilding from Bronze"), and the container entry point `entry.sh` |
-| `tests/` | `integration.sh` (end to end), `check_silver.py`, `check_gold.py` and `check_metrics.py` (its comparisons with the landing files and the golden results), `capture_scenario.py` (hand-written batches that switch a table's capture mode, and their expected rows), `check_packages.py` (only vendored packages), `fixtures/mg_vendor_probe/` (a synthetic package for the vendoring test) |
+| `tests/` | `integration.sh` (end to end), `check_silver.py`, `check_gold.py`, `check_metrics.py` and `check_asof.py` (its comparisons with the landing files and the golden results), `capture_scenario.py` (hand-written batches that switch a table's capture mode, and their expected rows), `check_packages.py` (only vendored packages), `fixtures/mg_vendor_probe/` (a synthetic package for the vendoring test) |
 
 ## Silver
 
@@ -164,6 +165,42 @@ What they catch (measured 2026-12-12 by changing a model and running `dbt build`
 - measured 2026-12-20 ([progress file](../../docs/progress/2026-12-20-cdc-silver.md)): versions ordered by the version key's text instead of `_mg_seq` and `updated_at`: `scd2_versions_ordered_by_change_sequence` fails (its same-second keys `C900003#9` and `C900003#10` sort the other way as text).
 
 The same idea for Silver, as a SQL test, because the generator writes its changes in sequence order and its data alone would not show a wrong order: `data-tests/silver_current_state_rules.sql` runs the current-state rules (`current_state` in `macros/silver.sql`) on hand-written changes and returns every row that differs from the expected one. Measured 2026-12-20 by changing the macro: without `_mg_seq` in the order of changes, 1 row differs (the same-second case); with a delete's empty attributes taken as the last known ones, 2 rows differ (the two deleted customers). That measurement was made on the earlier order of changes (capture segments, then `_mg_seq`) and not repeated for the order of AUTO CDC. Its capture cases: a timestamp row followed by a change event with an earlier source time (the event is history; the timestamp row stays the current state), a change-log delete followed by a timestamp row with the insert's source time (still deleted), and a timestamp tie (the later arrival wins).
+
+## As-of queries
+
+Two questions about the past are answered from Silver and Gold (ADR-0016, "As-of rules"): the source's state at a time T (source time), and what the platform knew at a time R (record time, `_mg_committed_at`).
+
+Where the windows are:
+
+- **Silver's versions tables** (`customer_versions`, `product_versions`) are change feeds: one row per change, deletes as tombstones, each with its source time and record time, like Delta Lake's change data feed. They store no window; `version_windows` computes it when read, so the same table also answers "as known at R" (keep the rows recorded by R, then compute the windows).
+- **Gold's `dim_customer_scd2`** stores its windows, like the SCD Type 2 targets of Databricks AUTO CDC (`__START_AT`, `__END_AT`) and dbt snapshots (`dbt_valid_from`, `dbt_valid_to`). It has one time axis, the source time (see "Known limitations").
+
+Both use half-open windows `[valid_from, valid_to)`, so the same predicates apply to both. The macros in `macros/as_of.sql`:
+
+| Macro | What it gives |
+|---|---|
+| `version_windows(relation, key, recorded_by=none)` | Every version with `valid_from` (its source time), `valid_to` (the source time of the key's next change in Silver's sequence, empty for the latest) and `is_tombstone`. With `recorded_by`, only the versions recorded by then |
+| `valid_at(at, prefix)` | The version valid at the instant `at`: `valid_from <= at` and (`valid_to` empty or `at < valid_to`). A version superseded in the same instant has an empty window and never matches |
+| `valid_at_period_end(end, prefix)` | The version in effect at the end of a period whose exclusive end is `end`: `valid_from < end` and (`valid_to` empty or `valid_to >= end`). A change exactly at `end` belongs to the next period |
+| `day_end(local_day, tz)` | The exclusive end of a local day in an IANA time zone: the next local midnight there, as a UTC instant |
+
+On `version_windows`, add `not is_tombstone`: at a delete time, and during a deletion, the entity has no version. In Gold a deleted customer simply has no window then. Two examples, each one query for `scripts/dbt.sh --reader show --inline "..."` (as `mg_reader`; dbt renders the macros):
+
+```sql
+-- Customers at the end of 2026-01-05 in Tokyo, as known now
+select w.customer_id, w.segment, w.city
+from ({{ version_windows(ref('customer_versions'), 'customer_id') }}) as w
+where {{ valid_at_period_end(day_end("'2026-01-05'", 'Asia/Tokyo'), 'w.') }} and not w.is_tombstone
+
+-- The same, as the platform knew it at 2026-01-06 09:00 UTC
+select w.customer_id, w.segment, w.city
+from ({{ version_windows(ref('customer_versions'), 'customer_id', recorded_by="timestamptz '2026-01-06 09:00:00+00'") }}) as w
+where {{ valid_at_period_end(day_end("'2026-01-05'", 'Asia/Tokyo'), 'w.') }} and not w.is_tombstone
+```
+
+`tests/check_asof.py` checks these reads in `tests/integration.sh` (see "Tests"): every version's window; the state of every key at the source time of each of its changes and one second before, in Silver and in `dim_customer_scd2`; at the end of a period that ends exactly at a change; at the end of every day in UTC and in Asia/Tokyo, whose day boundaries differ; and as known at the record time of the two earlier builds, which must equal the current state that Silver held after each. The expected states are computed from the landing files, not from the models. With `small-cdc` it also checks ADR-0016's fixtures: a delete then a re-insert (the old version 1 second before the delete, none at the delete and during the deletion, the new version at the re-insert, in Silver and Gold), two changes in the same second (at that second the state after both, 1 second before neither; the earlier change has an empty window), a delete that arrives two batches late (live as known at an earlier build that ran before the delete arrived, deleted as known now) and a product delete (a version 1 second before, none at the delete).
+
+Not covered yet: the state at a sequence number (ADR-0016, "At a sequence number S"), and "as known at R" in Gold, which has one time axis (it can be computed from Silver's versions as above).
 
 ## Metric golden query
 
