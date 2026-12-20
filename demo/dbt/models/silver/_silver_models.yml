@@ -53,7 +53,10 @@ models:
           - not_null
 
   - name: products
-    description: One row per product with its current list price.
+    description: >-
+      One row per product in its current state, with the current list price.
+      A deleted product keeps its last known attributes (soft delete,
+      ADR-0016).
     columns:
       - name: product_id
         data_type: varchar
@@ -78,26 +81,49 @@ models:
         data_type: varchar
       - name: updated_at
         data_type: timestamptz
-        description: Time of this version at the source (UTC).
+        description: Source time of the latest change (UTC); for a deleted row, the delete.
         data_tests:
           - not_null
       - name: _mg_batch_date
         data_type: date
-        description: Landing batch of this row (provenance).
+        description: Landing batch of the latest change (provenance).
       - name: _mg_source_file
         data_type: varchar
-        description: Landing file of this row, relative to the landing directory (provenance).
+        description: Landing file of the latest change, relative to the landing directory (provenance).
       - name: _mg_source_line
         data_type: bigint
         description: 1-based line in that file (provenance).
       - name: _dlt_load_id
         data_type: varchar
-        description: dlt load that wrote the row to Bronze (provenance; also the incremental watermark).
+        description: dlt load that wrote the latest change to Bronze (provenance; also the incremental watermark).
+        data_tests:
+          - not_null
+      - name: is_deleted
+        data_type: boolean
+        description: >-
+          True when the product's latest change is a delete (soft delete,
+          ADR-0016). The other columns keep the last known values.
+        data_tests:
+          - not_null
+      - name: deleted_at
+        data_type: timestamptz
+        description: Source time of the delete (UTC); empty unless is_deleted.
+      - name: _mg_seq
+        data_type: bigint
+        description: Sequence number of the latest change; empty for a source without change events.
+      - name: _mg_committed_at
+        data_type: timestamptz
+        description: >-
+          Record time of the latest change: the commit time of the Bronze load
+          that brought it (bronze.mg_load_commits).
         data_tests:
           - not_null
 
   - name: customers
-    description: One row per customer in the latest version (segment and city change over time).
+    description: >-
+      One row per customer in its current state (segment and city change over
+      time). A deleted customer keeps its last known attributes (soft delete,
+      ADR-0016).
     columns:
       - name: customer_id
         data_type: varchar
@@ -129,21 +155,41 @@ models:
         data_type: timestamptz
       - name: updated_at
         data_type: timestamptz
-        description: Time of this version at the source (UTC).
+        description: Source time of the latest change (UTC); for a deleted row, the delete.
         data_tests:
           - not_null
       - name: _mg_batch_date
         data_type: date
-        description: Landing batch of this row (provenance).
+        description: Landing batch of the latest change (provenance).
       - name: _mg_source_file
         data_type: varchar
-        description: Landing file of this row, relative to the landing directory (provenance).
+        description: Landing file of the latest change, relative to the landing directory (provenance).
       - name: _mg_source_line
         data_type: bigint
         description: 1-based line in that file (provenance).
       - name: _dlt_load_id
         data_type: varchar
-        description: dlt load that wrote the row to Bronze (provenance; also the incremental watermark).
+        description: dlt load that wrote the latest change to Bronze (provenance; also the incremental watermark).
+        data_tests:
+          - not_null
+      - name: is_deleted
+        data_type: boolean
+        description: >-
+          True when the customer's latest change is a delete (soft delete,
+          ADR-0016). The other columns keep the last known values.
+        data_tests:
+          - not_null
+      - name: deleted_at
+        data_type: timestamptz
+        description: Source time of the delete (UTC); empty unless is_deleted.
+      - name: _mg_seq
+        data_type: bigint
+        description: Sequence number of the latest change; empty for a source without change events.
+      - name: _mg_committed_at
+        data_type: timestamptz
+        description: >-
+          Record time of the latest change: the commit time of the Bronze load
+          that brought it (bronze.mg_load_commits).
         data_tests:
           - not_null
 
@@ -375,13 +421,19 @@ models:
 
   - name: customer_versions
     description: >-
-      Every version of every customer, one row per customer and updated_at
-      (the source emits a customer again in full on each change). Feeds the
-      Gold dimension dim_customer_scd2. Names and e-mail addresses are left out.
+      Every version of every customer, one row per change: with change events
+      (ADR-0016) every change, deletes included as tombstones; without them,
+      one row per customer and updated_at (the source emits a customer again
+      in full on each change). Each version carries its source time and its
+      record time. Feeds the Gold dimension dim_customer_scd2. Names and
+      e-mail addresses are left out.
     columns:
       - name: customer_version_id
         data_type: varchar
-        description: Version key, the customer key and the source's updated_at text joined by "@".
+        description: >-
+          Version key: the customer key and the change's _mg_seq joined by "#"
+          with change events, else the customer key and the source's
+          updated_at text joined by "@".
         data_tests:
           - unique
           - not_null
@@ -391,8 +443,11 @@ models:
           - not_null
       - name: segment
         data_type: varchar
+        description: Empty in a tombstone, like the other attributes.
         data_tests:
-          - not_null
+          - not_null:
+              config:
+                where: "_mg_op is distinct from 'delete'"
           - accepted_values:
               arguments:
                 values: [standard, plus, gold]
@@ -419,5 +474,107 @@ models:
       - name: _dlt_load_id
         data_type: varchar
         description: dlt load that wrote the row to Bronze (provenance; also the incremental watermark).
+        data_tests:
+          - not_null
+      - name: _mg_op
+        data_type: varchar
+        description: >-
+          insert, update or delete (a tombstone); empty for a source without
+          change events.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [insert, update, delete]
+      - name: _mg_seq
+        data_type: bigint
+        description: >-
+          Sequence number of the change at the source: orders the customer's
+          versions, also two in the same second. Empty for a source without
+          change events.
+      - name: _mg_committed_at
+        data_type: timestamptz
+        description: >-
+          Record time: the commit time of the Bronze load that brought the
+          change (bronze.mg_load_commits).
+        data_tests:
+          - not_null
+
+  - name: product_versions
+    description: >-
+      Every version of every product, one row per change: with change events
+      (ADR-0016) every change, deletes included as tombstones; without them,
+      one row per product and updated_at. Each version carries its source time
+      and its record time.
+    columns:
+      - name: product_version_id
+        data_type: varchar
+        description: >-
+          Version key: the product key and the change's _mg_seq joined by "#"
+          with change events, else the product key and the source's updated_at
+          text joined by "@".
+        data_tests:
+          - unique
+          - not_null
+      - name: product_id
+        data_type: varchar
+        data_tests:
+          - not_null
+      - name: product_name
+        data_type: varchar
+      - name: category
+        data_type: varchar
+        description: Empty in a tombstone, like the other attributes.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [home, kitchen, outdoor, stationery]
+      - name: unit_price
+        data_type: decimal(18,2)
+        description: List price in USD from this version on.
+        data_tests:
+          - not_null:
+              config:
+                where: "_mg_op is distinct from 'delete'"
+      - name: currency
+        data_type: varchar
+      - name: updated_at
+        data_type: timestamptz
+        description: Source time of the change (UTC).
+        data_tests:
+          - not_null
+      - name: _mg_batch_date
+        data_type: date
+        description: Landing batch of this row (provenance).
+      - name: _mg_source_file
+        data_type: varchar
+        description: Landing file of this row, relative to the landing directory (provenance).
+      - name: _mg_source_line
+        data_type: bigint
+        description: 1-based line in that file (provenance).
+      - name: _dlt_load_id
+        data_type: varchar
+        description: dlt load that wrote the row to Bronze (provenance; also the incremental watermark).
+        data_tests:
+          - not_null
+      - name: _mg_op
+        data_type: varchar
+        description: >-
+          insert, update or delete (a tombstone); empty for a source without
+          change events.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [insert, update, delete]
+      - name: _mg_seq
+        data_type: bigint
+        description: >-
+          Sequence number of the change at the source: orders the product's
+          versions, also two in the same second. Empty for a source without
+          change events.
+      - name: _mg_committed_at
+        data_type: timestamptz
+        description: >-
+          Record time: the commit time of the Bronze load that brought the
+          change (bronze.mg_load_commits).
         data_tests:
           - not_null

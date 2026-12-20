@@ -7,6 +7,10 @@ sources:
       landing line, source columns kept as JSON strings and integers, plus
       provenance columns. A table appears with the first batch that has rows
       for it (no returns in the first days, for example). Synthetic data (D005).
+      The change-event columns _mg_op, _mg_seq, _mg_source_ts and _mg_tx_id
+      (ADR-0016) are only in tables loaded from change-log batches (customers
+      and products with the generator's [cdc]); Silver reads them as empty
+      where they are missing (README.md, "Change events").
     database: lake
     schema: bronze
     tables:
@@ -62,6 +66,14 @@ sources:
             data_type: varchar
           - name: _dlt_id
             data_type: varchar
+          - name: _mg_op
+            data_type: varchar
+          - name: _mg_seq
+            data_type: bigint
+          - name: _mg_source_ts
+            data_type: varchar
+          - name: _mg_tx_id
+            data_type: varchar
       - name: raw_customers
         columns:
           - name: customer_id
@@ -93,6 +105,14 @@ sources:
           - name: _dlt_load_id
             data_type: varchar
           - name: _dlt_id
+            data_type: varchar
+          - name: _mg_op
+            data_type: varchar
+          - name: _mg_seq
+            data_type: bigint
+          - name: _mg_source_ts
+            data_type: varchar
+          - name: _mg_tx_id
             data_type: varchar
       - name: raw_orders
         columns:
@@ -214,3 +234,30 @@ sources:
             data_type: varchar
           - name: _dlt_id
             data_type: varchar
+      - name: mg_load_commits
+        description: >
+          Commit records written by the ingestion (demo/ingestion/README.md,
+          "Commit records"; ADR-0016 decision 7): one row per dlt load and Bronze
+          table, with the commit time of the Iceberg snapshot that added the
+          load's rows. Silver takes the record time of each change from it.
+        columns:
+          - name: load_id
+            data_type: varchar
+          - name: table_name
+            data_type: varchar
+          - name: table_uuid
+            data_type: varchar
+          - name: snapshot_id
+            data_type: bigint
+          - name: parent_snapshot_id
+            data_type: bigint
+          - name: committed_at
+            data_type: timestamptz
+          - name: operation
+            data_type: varchar
+          - name: rows
+            data_type: bigint
+          - name: rule
+            data_type: varchar
+          - name: recorded_at
+            data_type: timestamptz

@@ -101,7 +101,10 @@ models:
     description: >-
       Grain: one row per customer version (SCD Type 2). Valid from valid_from
       (inclusive) to valid_to (exclusive); the current version has no
-      valid_to. Names and e-mail addresses are not in Gold.
+      valid_to. A version superseded in the same second has an empty window.
+      Deletes (tombstones in silver.customer_versions) are not versions here
+      yet (ADR-0016 stage 1, item 4). Names and e-mail addresses are not in
+      Gold.
     columns:
       - name: customer_version_id
         data_type: varchar
@@ -116,7 +119,7 @@ models:
           - not_null
       - name: version_number
         data_type: bigint
-        description: 1 for the customer's first version, then 2, 3, ...
+        description: 1 for the customer's first version, then 2, 3, ... in the order of _mg_seq (with change events) or updated_at.
         data_tests:
           - not_null
       - name: segment
