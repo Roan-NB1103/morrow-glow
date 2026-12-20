@@ -400,7 +400,7 @@ for phase in 1 2 3; do
   writer build >"$work/scenario-build-$phase.out" 2>&1
   # Ties among whole rows: phase 1 has one for small; the timestamp batch of phase 3 has one for small-cdc.
   if [ "$direction" = timestamp_to_change_log ] || [ "$phase" = 3 ]; then ties=1; else ties=0; fi
-  if grep -qiE 'warn[a-z]* +test +silver_timestamp_ties' "$work/scenario-build-$phase.out"; then warned=1; else warned=0; fi
+  if grep -qiE 'warn[a-z]* +test +timestamp_ties_customers_raw_customers' "$work/scenario-build-$phase.out"; then warned=1; else warned=0; fi
   # Gold too: a late change across the switch is inserted into the history
   # (AUTO CDC, SCD Type 2; models/gold/dim_customer_scd2.sql), so no SCD2 test fails.
   if [ "$(outcome "$work/scenario-build-$phase.out" error)" = 0 ] && [ "$warned" = "$ties" ]; then

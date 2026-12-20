@@ -11,6 +11,12 @@ version: 2
 models:
   - name: stores
     description: One row per store. S01 is the online store; physical stores have an IANA time zone.
+    data_tests:
+      - capture_columns_match_mode
+      - deleted_rows_have_deleted_at
+      - has_commit_records:
+          arguments:
+            bronze: raw_stores
     columns:
       - name: store_id
         data_type: varchar
@@ -18,6 +24,12 @@ models:
         data_tests:
           - unique
           - not_null
+          - one_capture_mode_per_load:
+              arguments:
+                bronze: raw_stores
+          - timestamp_ties:
+              arguments:
+                bronze: raw_stores
       - name: store_name
         data_type: varchar
       - name: store_type
@@ -91,6 +103,12 @@ models:
       One row per product in its current state, with the current list price.
       A deleted product keeps its last known attributes (soft delete,
       ADR-0016).
+    data_tests:
+      - capture_columns_match_mode
+      - deleted_rows_have_deleted_at
+      - has_commit_records:
+          arguments:
+            bronze: raw_products
     columns:
       - name: product_id
         data_type: varchar
@@ -98,6 +116,12 @@ models:
         data_tests:
           - unique
           - not_null
+          - one_capture_mode_per_load:
+              arguments:
+                bronze: raw_products
+          - timestamp_ties:
+              arguments:
+                bronze: raw_products
       - name: product_name
         data_type: varchar
       - name: category
@@ -169,6 +193,12 @@ models:
       One row per customer in its current state (segment and city change over
       time). A deleted customer keeps its last known attributes (soft delete,
       ADR-0016).
+    data_tests:
+      - capture_columns_match_mode
+      - deleted_rows_have_deleted_at
+      - has_commit_records:
+          arguments:
+            bronze: raw_customers
     columns:
       - name: customer_id
         data_type: varchar
@@ -176,6 +206,12 @@ models:
         data_tests:
           - unique
           - not_null
+          - one_capture_mode_per_load:
+              arguments:
+                bronze: raw_customers
+          - timestamp_ties:
+              arguments:
+                bronze: raw_customers
       - name: first_name
         data_type: varchar
         description: Synthetic name made of syllables.
@@ -251,6 +287,12 @@ models:
 
   - name: orders
     description: One row per order with its latest status.
+    data_tests:
+      - capture_columns_match_mode
+      - deleted_rows_have_deleted_at
+      - has_commit_records:
+          arguments:
+            bronze: raw_orders
     columns:
       - name: order_id
         data_type: varchar
@@ -258,6 +300,12 @@ models:
         data_tests:
           - unique
           - not_null
+          - one_capture_mode_per_load:
+              arguments:
+                bronze: raw_orders
+          - timestamp_ties:
+              arguments:
+                bronze: raw_orders
       - name: customer_id
         data_type: varchar
         data_tests:
@@ -348,6 +396,12 @@ models:
 
   - name: order_items
     description: One row per order line, with the unit price at order time.
+    data_tests:
+      - capture_columns_match_mode
+      - deleted_rows_have_deleted_at
+      - has_commit_records:
+          arguments:
+            bronze: raw_order_items
     columns:
       - name: order_item_id
         data_type: varchar
@@ -355,6 +409,12 @@ models:
         data_tests:
           - unique
           - not_null
+          - one_capture_mode_per_load:
+              arguments:
+                bronze: raw_order_items
+          - timestamp_ties:
+              arguments:
+                bronze: raw_order_items
       - name: order_id
         data_type: varchar
         data_tests:
@@ -433,6 +493,12 @@ models:
 
   - name: payments
     description: One row per payment event (a payment at checkout, or a refund after a cancellation or a return).
+    data_tests:
+      - capture_columns_match_mode
+      - deleted_rows_have_deleted_at
+      - has_commit_records:
+          arguments:
+            bronze: raw_payments
     columns:
       - name: payment_id
         data_type: varchar
@@ -440,6 +506,12 @@ models:
         data_tests:
           - unique
           - not_null
+          - one_capture_mode_per_load:
+              arguments:
+                bronze: raw_payments
+          - timestamp_ties:
+              arguments:
+                bronze: raw_payments
       - name: order_id
         data_type: varchar
         data_tests:
@@ -523,6 +595,12 @@ models:
 
   - name: returns
     description: One row per returned order line.
+    data_tests:
+      - capture_columns_match_mode
+      - deleted_rows_have_deleted_at
+      - has_commit_records:
+          arguments:
+            bronze: raw_returns
     columns:
       - name: return_id
         data_type: varchar
@@ -530,6 +608,12 @@ models:
         data_tests:
           - unique
           - not_null
+          - one_capture_mode_per_load:
+              arguments:
+                bronze: raw_returns
+          - timestamp_ties:
+              arguments:
+                bronze: raw_returns
       - name: order_item_id
         data_type: varchar
         data_tests:
@@ -613,6 +697,10 @@ models:
       versions. Each version carries its source time, its record time and its
       capture mode. Feeds the Gold dimension dim_customer_scd2.
       Names and e-mail addresses are left out.
+    data_tests:
+      - capture_columns_match_mode:
+          arguments:
+            versions: true
     columns:
       - name: customer_version_id
         data_type: varchar
@@ -703,6 +791,10 @@ models:
       distinct (updated_at, product_name, category, unit_price, currency) of a
       product. Each version carries its source time, its record time and its
       capture mode.
+    data_tests:
+      - capture_columns_match_mode:
+          arguments:
+            versions: true
     columns:
       - name: product_version_id
         data_type: varchar

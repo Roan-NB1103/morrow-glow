@@ -506,7 +506,7 @@ def read_dump(path: Path) -> dict[str, dict[str, dict[str, Any]]]:
 
 def ties(bronze: dict[str, dict[str, Any]]) -> list[tuple[str, str]]:
     """Ties among whole rows (timestamp rows and full loads): same key and updated_at, different contents.
-    Computed from the Bronze rows, independently of the data test silver_timestamp_ties."""
+    Computed from the Bronze rows, independently of the data test timestamp_ties."""
     seen: dict[tuple[str, str], set[tuple[Any, ...]]] = {}
     for row in bronze.values():
         if row["_mg_capture"] in ("timestamp", "full_load"):

@@ -14,3 +14,9 @@ attributes:
   # dbt-oss is installed without console scripts (scripts/dbt).
   dbt_executable: "{{ env.MG_DBT_EXECUTABLE }}"
   cli_args: [build]
+  # The tests on Bronze source tables (commit records, one capture mode per
+  # load, timestamp ties; demo/dbt/models/silver/_bronze_sources.yml) are asset
+  # checks of those external assets, not only observations (dagster-dbt's
+  # default).
+  translation_settings:
+    enable_source_tests_as_checks: true
