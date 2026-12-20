@@ -1,7 +1,7 @@
-# Bronze ingestion of the synthetic retail batches (README.md), for the
-# generator configuration demo/generator/tests/small-cdc.toml: the same as
-# bronze.toml except that customers and products are change logs. Used by
-# tests/integration.sh and demo/dbt/tests/integration.sh.
+# Bronze ingestion of the synthetic retail batches (README.md), for generator
+# configurations without [cdc] (demo/generator/tests/small.toml): the same as
+# bronze.toml except that every table, customers and products included, is a
+# timestamp source. Used by the unit tests and demo/dbt/tests/integration.sh.
 # Schema: bronze.schema.json (python3 demo/ingestion/ingest.py schema).
 # Secrets are named here by reference only; their values are files in
 # MG_SECRETS_DIR (/run/secrets in the container), never in this file.
@@ -43,8 +43,8 @@ secret_key_ref = "rustfs_secret_key"
 # was loaded under (_mg_capture), so a table can switch modes between loads.
 [capture]
 stores = { mode = "timestamp", key = "store_id" }
-products = { mode = "change_log", key = "product_id" }
-customers = { mode = "change_log", key = "customer_id" }
+products = { mode = "timestamp", key = "product_id" }
+customers = { mode = "timestamp", key = "customer_id" }
 orders = { mode = "timestamp", key = "order_id" }
 order_items = { mode = "timestamp", key = "order_item_id" }
 payments = { mode = "timestamp", key = "payment_id" }

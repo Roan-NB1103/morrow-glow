@@ -5,7 +5,7 @@
 - Standard library only, Python 3.11 or later.
 - Deterministic: the same configuration gives byte-identical files.
 - Tests: 66 unit tests. On 2026-12-16 they passed locally on Python 3.11, 3.12, 3.13 and 3.14 with the same golden checksums. They do not run in CI yet: the workflow is staged in `.github/workflows-pending/demo.yml` for the founder to move. The pre-commit hook runs them.
-- Optional change data capture (`[cdc]`, ADR-0016 stage 1): change columns and delete events on customers and products. It is off in `generator.toml`, and nothing downstream reads it yet ("Change data capture" below).
+- Change data capture (`[cdc]`, ADR-0016 stage 1): change columns and delete events on customers and products, with four fixtures. It is on in `generator.toml`; a configuration without it writes customers and products as plain rows ("Change data capture" below).
 
 What reads these files (dlt ingestion into Bronze, W5) is **planned, not implemented**.
 
@@ -109,7 +109,7 @@ With `[cdc]`, every row of `customers` and `products` has two more columns:
 | `change_op` | `insert` for the first change of a key and for the first change after a delete, `delete` for a delete, `update` otherwise |
 | `change_seq` | one sequence over both tables, in the order of the changes' source time (`updated_at`); two changes in the same second keep the order in which they were made. Unique and increasing, with gaps where a change reaches a batch after the last day, as in a database log |
 
-A delete event has the key, `updated_at` (the time of the delete) and the change columns; its other columns are empty (`null`). Mapping these columns to the platform's `_mg_op`, `_mg_seq` and `_mg_source_ts` in Bronze is planned for stage 1, PR 2, and not implemented.
+A delete event has the key, `updated_at` (the time of the delete) and the change columns; its other columns are empty (`null`). The Bronze ingestion maps them to the platform's `_mg_op`, `_mg_seq` and `_mg_source_ts` ([ingestion README](../ingestion/README.md), "Bronze contract").
 
 Deletes:
 
@@ -135,7 +135,7 @@ With `[cdc]` each manifest also has `"cdc": {"tables": [...], "op_column": "chan
 
 `tests/small-cdc.toml` is `tests/small.toml` with a `[cdc]` table; its golden checksums are in `tests/golden-small-cdc.json`. The tests check, among other things, that the output without the change events and columns equals the output of `small.toml`.
 
-Where it stands (ADR-0016 stage 1): the Bronze ingestion keeps these batches as change logs (item 2), and Silver applies them, with soft deletes and every version ([dbt README](../dbt/README.md), "Change events"; item 3). Gold does not yet close a deleted customer's last window or show a product's delete (item 4), and `generator.toml` does not enable `[cdc]`: the last stage-1 PR turns it on. Until item 4, a `[cdc]` output loaded into the demo leaves a deleted customer current in `dim_customer_scd2`.
+Where it stands (ADR-0016 stage 1): `generator.toml` has `[cdc]`, with the fixtures on days 10 to 20 of its 28 days (the late delete arrives on day 22). The Bronze ingestion keeps these batches as change logs (its `bronze.toml` declares customers and products `change_log`; item 2), Silver applies them with soft deletes and every version (item 3), and Gold closes a deleted customer's last window and shows a product's delete (item 4) ([dbt README](../dbt/README.md), "Change events"). The as-of reads are checked end to end on `tests/small.toml` and `tests/small-cdc.toml` ([dbt README](../dbt/README.md), "Tests").
 
 ## Configuration
 
