@@ -137,6 +137,22 @@ What changed: `demo/ingestion/ingest.py` (the `full_load` entry and its checks, 
 
 **Evidence** (`demo/dbt/tests/integration.sh`, linux/amd64, root, installed runtime reused): `small` 236 checks and `small-cdc` 252 checks, all passed. The hand-written expectations of both directions matched on the first run. In each: the batch in the new mode before the full load is refused with `a change of capture mode starts with a full load` and Bronze unchanged; the full load (phase 2) and the batch in the new mode (phase 3) load; dbt builds after phases 1 to 3 with no failing test (warnings: the ties, 1 for `small` in every phase, 0, 0 and 1 for `small-cdc`); C900107, which the full load lacks, is deleted at 2026-04-07T00:00:00Z in `silver.customers`, has a tombstone in `silver.customer_versions` and a closed window in `gold.dim_customer_scd2`; C900102 with `small-cdc`, deleted before the full load, keeps its own delete; phase 4 is refused with the declaration's message; the rebuild from Bronze equals the live tables (rebuild tests: 172, 1 warning); the docs still list 168 tests. Ingestion unit tests: 107 passed (4 skipped without PyIceberg). Static: `ruff check` and `ruff format --check` on the scenario and `ingest.py`, `mypy --strict` (the scenario clean; `ingest.py` only the 11 import-not-found errors it had before), `shellcheck` on `integration.sh`.
 
+## Every data test is one Dagster asset check (2026-12-20)
+
+Found while checking the demo with change logs on (item 5): the Dagster test, run with #72's fix (the test was broken on `main` before), stopped with `error: test test.mg_retail.bronze_changes_have_commit_records has no single model to attach to`. dagster-dbt 0.29.33 makes a singular test an asset check only when it has exactly one parent or names its asset in `meta.dagster.ref`; otherwise the test still runs but is only an observation, so its failure shows on no asset (dagster-dbt's dbt reference, "Singular tests"; `get_asset_check_key_for_test` in 0.29.33). Nine of this PR's SQL tests had several parents or none; on `main` every SQL test has one.
+
+| Vendor practice | Applied here |
+|---|---|
+| dbt: a check repeated for each table is a generic test, applied to each table in its YAML | `data-tests/generic/`: `capture_columns_match_mode` (every Silver table; `versions: true` for the versions tables), `deleted_rows_have_deleted_at` (every current-state table, not only customers and products), and, with the Bronze table as argument, `has_commit_records`, `one_capture_mode_per_load` and `timestamp_ties` (warning) on the current-state table that reads it |
+| Dagster: a generic test is a check of the node it is attached to | Each of these is a check of its Silver table. A Bronze check sits on the Silver table that reads the Bronze table, because Silver is where its rows are left out; on the source it would be no check: dbt-oss 2.0.15, like dbt-core, gives a source test no attached node, and these tests have two parents (the table and `mg_load_commits`) |
+| Dagster: a singular test with several parents names its asset in `meta.dagster.ref` | `scd2_one_current_version_per_customer` and `scd2_windows_are_contiguous` on `dim_customer_scd2`; `silver_change_sequence_unique` on `customer_versions` |
+| Dagster finds a model's checks among the tests that depend on it (the manifest's child map), so a test without a parent is no check, `meta.dagster.ref` or not; dbt declares a dependency that the SQL does not show with a `-- depends_on: {{ ref(...) }}` comment | `silver_current_state_rules` reads no table (its changes are written in the test, as `customers`); `-- depends_on: {{ ref('customers') }}` makes `customers` its one parent, so it runs after `customers` and is a check of it |
+| Dagster: source tests are checks with `enable_source_tests_as_checks` (default off: observations only) | On, in `demo/dagster/src/mg_dagster/defs/dbt/defs.yaml`, for `bronze_commit_records_one_per_load`, a check of `bronze/mg_load_commits` |
+
+The Dagster test's checker (`demo/dagster/tests/check_assets.py`) derives the expected graph with the same rules, `meta.dagster.ref` included; it stops on a test without a parent or without a model to attach to, and names the checks that differ. The test names change (`silver_timestamp_ties` is now `timestamp_ties_<table>_raw_<table>__<key>`); `tests/integration.sh` looks for the customers one in the capture scenario.
+
+EVID68
+
 ## Waiting on the founder
 
 - Still to confirm from #65: the product delete fixture.
