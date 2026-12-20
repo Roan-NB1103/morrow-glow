@@ -340,9 +340,10 @@ fi
 #     small-cdc. Phase 1 is in the configured mode; phase 2 in the other one,
 #     with bronze.toml switched; phase 3 does not match the declaration and is
 #     refused. After phases 1 and 2 dbt builds, and the rows of the scenario's
-#     keys are compared with expected rows written by hand. The landing files
-#     no longer match what tests/check_silver.py derives from them (it knows
-#     one mode per table), so those checks ran above, before the scenario.
+#     keys in Silver and Gold are compared with expected rows written by hand.
+#     The landing files no longer match what tests/check_silver.py derives from
+#     them (it knows one mode per table), so those checks ran above, before the
+#     scenario.
 scenario() { python3 "$dir/tests/capture_scenario.py" "$@"; }
 report="$work/capture-scenario-$generator_config.md"
 printf '# Capture scenario: %s (generator configuration %s)\n\n' "$direction" "$generator_config" >"$report"
@@ -368,24 +369,13 @@ for phase in 1 2; do
   # Ties are listed where a timestamp batch has one: phase 1 for small, both phases' history after it.
   if [ "$direction" = timestamp_to_change_log ] || [ "$phase" = 2 ]; then ties=1; else ties=0; fi
   if grep -qiE 'warn[a-z]* +test +silver_timestamp_ties' "$work/scenario-build-$phase.out"; then warned=1; else warned=0; fi
-  if [ "$phase" = 1 ]; then
-    if [ "$(outcome "$work/scenario-build-$phase.out" error)" = 0 ] && [ "$warned" = "$ties" ]; then
-      ok "capture scenario, phase 1: dbt builds ($(summary "$work/scenario-build-$phase.out")); ties listed: $ties"
-    else
-      not_ok "capture scenario, phase 1: dbt builds; ties listed: $ties"
-      show "$work/scenario-build-$phase.out"
-    fi
+  # Gold too: after the switch a version learned later corrects the history from
+  # its source time on (models/gold/dim_customer_scd2.sql), so no SCD2 test fails.
+  if [ "$(outcome "$work/scenario-build-$phase.out" error)" = 0 ] && [ "$warned" = "$ties" ]; then
+    ok "capture scenario, phase $phase: dbt builds ($(summary "$work/scenario-build-$phase.out")); ties listed: $ties"
   else
-    # Known and left to ADR-0016 stage 1, item 4 (as-of rules): C900103's change
-    # after the switch has an earlier source time than its version before it, so
-    # its Gold window ends before it starts, and only this test fails.
-    if [ "$(outcome "$work/scenario-build-$phase.out" error)" = 1 ] &&
-      grep -qE 'Failed test +scd2_windows_are_contiguous' "$work/scenario-build-$phase.out" && [ "$warned" = "$ties" ]; then
-      ok "capture scenario, phase 2: dbt builds Silver; the one failing test is scd2_windows_are_contiguous, for the change with an earlier source time after the switch (open: ADR-0016 item 4) ($(summary "$work/scenario-build-$phase.out"))"
-    else
-      not_ok "capture scenario, phase 2: dbt builds Silver; only scd2_windows_are_contiguous fails"
-      show "$work/scenario-build-$phase.out"
-    fi
+    not_ok "capture scenario, phase $phase: dbt builds; ties listed: $ties"
+    show "$work/scenario-build-$phase.out"
   fi
   if reader show --output json --limit 100000 --inline "$(scenario dump-sql)" >"$work/scenario-$phase.dump" 2>&1; then
     scenario check --direction "$direction" --phase "$phase" --dump "$work/scenario-$phase.dump" --report "$report" \

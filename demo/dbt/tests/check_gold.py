@@ -208,8 +208,12 @@ def expected_tables(source: dict[str, list[Row]]) -> dict[str, dict[str, Row]]:
     returns = latest_per_key("returns", source["returns"])
     out: dict[str, dict[str, Row]] = {}
 
-    # dim_customer_scd2: windows from one version's updated_at to the next one's,
-    # in the order of the change sequence (with change events) or of updated_at.
+    # dim_customer_scd2: versions in the order the platform learned them (capture
+    # segment, then the change sequence with change events or updated_at
+    # without, then arrival). A version learned later corrects the history from
+    # its updated_at on: a version that a later one starts at or before is
+    # superseded and gets an empty window. Each version in effect runs to the
+    # start of the next one in effect; the last one learned is current.
     # Tombstones are not versions here (ADR-0016 stage 1, item 4 closes the
     # window at the delete).
     history: dict[str, list[tuple[str, Row]]] = defaultdict(list)
@@ -218,27 +222,30 @@ def expected_tables(source: dict[str, list[Row]]) -> dict[str, dict[str, Row]]:
             history[row["customer_id"]].append((key, row))
     scd2: dict[str, Row] = {}
     for customer_versions in history.values():
-        # One capture segment; ties at the same updated_at (a timestamp source) by arrival.
         customer_versions.sort(
             key=lambda item: (
+                item[1]["_mg_capture_segment"],
                 item[1]["_mg_seq"] or 0,
                 item[1]["updated_at"],
                 item[1]["_mg_source_file"],
                 item[1]["_mg_source_line"],
             )
         )
-        for number, (key, row) in enumerate(customer_versions, start=1):
-            following = customer_versions[number][1]["updated_at"] if number < len(customer_versions) else None
+        starts = [row["updated_at"] for _key, row in customer_versions]
+        superseded = [any(later <= start for later in starts[i + 1 :]) for i, start in enumerate(starts)]
+        in_effect = [i for i, gone in enumerate(superseded) if not gone]
+        next_start = {i: starts[j] for i, j in zip(in_effect, in_effect[1:], strict=False)}
+        for i, (key, row) in enumerate(customer_versions):
             scd2[key] = {
                 "customer_version_id": key,
                 "customer_id": row["customer_id"],
-                "version_number": number,
+                "version_number": i + 1,
                 "segment": row["segment"],
                 "city": row["city"],
                 "signup_date": row["signup_date"],
                 "valid_from": row["updated_at"],
-                "valid_to": following,
-                "is_current": following is None,
+                "valid_to": row["updated_at"] if superseded[i] else next_start.get(i),
+                "is_current": i == len(customer_versions) - 1,
             }
     out["dim_customer_scd2"] = scd2
 

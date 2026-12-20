@@ -84,7 +84,9 @@ The founder's review of the first version: Silver was verified only on the gener
 
 **Evidence:** `demo/dbt/tests/integration.sh`, `small` and `small-cdc`: 195 and 211 checks, all passed, on 0b2e819 and again after the report's Gold table gained the customer segment. Both include the scenario's three phases and the rebuild comparison: every Silver and Gold table rebuilt from Bronze equals the incrementally built one, mode switch included (small: 16 tables, `dim_customer_scd2` 49 rows; small-cdc: 16 tables, 54 rows). Ingestion unit tests: 102 passed. Ingestion end to end (`demo/ingestion/tests/integration.sh` with `tests/bronze-small-cdc.toml`): 119 checks passed on 0a4de12 and again on 10b278e, with the change that applies the declaration only to files still to load. `pre-commit run --all-files`: 15 hooks passed; `ruff`, `mypy --strict` on the five checkers and scripts, `shellcheck`: clean.
 
-**Found by running it, and left open:** after a switch, a change can carry a source time earlier than the version before it (C900103: extract at 04-06 10:00, then a change-log event at 04-05 00:00). Silver orders it after the switch, as designed; Gold's window for the earlier version then ends before it starts, and `scd2_windows_are_contiguous` fails for that customer. Which window each version gets is the as-of rule of ADR-0016 stage 1, item 4. The test is not weakened; the end-to-end test expects exactly this failure until that decision.
+**Found by running it:** after a switch, a change can carry a source time earlier than the version before it (C900103: extract at 04-06 10:00, then a change-log event at 04-05 00:00). Silver orders it after the switch, as designed; Gold ordered versions the same way and took each window's end from the next version, so the earlier version's window ended before it started and `scd2_windows_are_contiguous` failed. The same happens in the ordinary cut-over where the change log starts before the last extract and replays its changes (C900106, added to the scenario).
+
+**Gold as-of rule (proposal, 2026-12-20):** a version learned later corrects the history from its `updated_at` on. A version that a later-learned one starts at or before is superseded and keeps its row with an empty window (`valid_from = valid_to`), as two changes in the same second already did. The versions in effect then follow each other without gap or overlap, and the current version is the latest one learned, as in `silver.customers`. `dim_customer_scd2`, the data test `scd2_windows_are_contiguous` (no window ends before it starts; the versions in effect are contiguous) and the oracle in `tests/check_gold.py` implement it; the scenario's expected Gold windows are written by hand for both directions and both phases, and dbt now builds with no failing test after the switch. The test was made stricter, not weaker: it now also checks the versions in effect only.
 
 **Proposals that need the founder's decision** (implemented so that they can be seen running; nothing is decided by merging):
 
@@ -93,8 +95,9 @@ The founder's review of the first version: Silver was verified only on the gener
 3. The timestamp version key `key@updated_at#md5(attributes)` (MD5 as a content key, not for security).
 4. The declaration applies to files still to load; batches already in Bronze are not judged again.
 5. The rebuild procedure: rebuild into suffixed namespaces, compare, then an administrator replaces the live tables.
+6. The Gold as-of rule above: a later-learned version corrects the history from its source time on; a superseded version keeps an empty window.
 
-Not done here and planned: a full-snapshot mode and reading a source that is already an Iceberg table; Silver reading only the keys and segments a batch touches; Gold's delete and as-of rules (item 4).
+Not done here and planned: a full-snapshot mode and reading a source that is already an Iceberg table; Silver reading only the keys and segments a batch touches; Gold's delete rule (item 4).
 
 ## Waiting on the founder
 

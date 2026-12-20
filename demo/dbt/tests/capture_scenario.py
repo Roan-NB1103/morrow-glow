@@ -17,7 +17,9 @@ declaration, which the ingestion must refuse. The cases:
   - two change events in the same second, the later one on the earlier line;
   - a delete, and a key that a later timestamp extract shows again;
   - a change across the mode switch whose source time is earlier than the
-    last row of the previous mode.
+    last row of the previous mode;
+  - an overlap at the switch: the change log starts before the last extract
+    and replays its change (C900106).
 
   capture_scenario.py write --landing DIR --direction D --phase N
       Write the batch of phase N (its customers file and manifest).
@@ -28,9 +30,10 @@ declaration, which the ingestion must refuse. The cases:
       Print the SQL that dumps the scenario's rows of bronze.raw_customers,
       silver.customers, silver.customer_versions and gold.dim_customer_scd2.
   capture_scenario.py check --direction D --phase N --dump FILE [--report FILE]
-      Compare the dump after phase N with the expected rows written below (not
-      computed from the models' rules), print TAP-style lines, and write a
-      readable report in Markdown. Exits 1 if any check fails.
+      Compare the dump after phase N with the expected rows of Silver and Gold
+      written below (not computed from the models' rules), print TAP-style
+      lines, and write a readable report in Markdown. Exits 1 if any check
+      fails.
 """
 
 from __future__ import annotations
@@ -45,7 +48,7 @@ from typing import Any
 
 DIRECTIONS = ("timestamp_to_change_log", "change_log_to_timestamp")
 DATES = {1: "2026-04-06", 2: "2026-04-07", 3: "2026-04-08"}
-KEYS = ("C900101", "C900102", "C900103", "C900104", "C900105")
+KEYS = ("C900101", "C900102", "C900103", "C900104", "C900105", "C900106")
 TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 
@@ -81,6 +84,8 @@ BATCHES: dict[str, dict[int, list[dict[str, Any]]]] = {
             customer("C900102", "plus", "Arkton", "2026-04-06T09:30:00Z"),  # exact duplicate
             customer("C900103", "gold", "Arkton", "2026-04-06T10:00:00Z"),
             customer("C900103", "standard", "Arkton", "2026-04-01T10:00:00Z"),  # older, arrives later
+            customer("C900106", "standard", "Dunmore", "2026-04-01T10:00:00Z"),  # extract of 04-01
+            customer("C900106", "gold", "Dunmore", "2026-04-06T10:00:00Z"),  # extract of 04-06
         ],
         2: [
             customer("C900104", "plus", "Brimley", "2026-04-07T10:00:00Z", "update", 1005),  # later seq, earlier line
@@ -88,6 +93,9 @@ BATCHES: dict[str, dict[int, list[dict[str, Any]]]] = {
             customer("C900101", "standard", "Corvale", "2026-04-07T08:00:00Z", "update", 1001),
             customer("C900103", "plus", "Arkton", "2026-04-05T00:00:00Z", "update", 1002),  # earlier than its 04-06 row
             delete("C900102", "2026-04-07T09:00:00Z", 1003),
+            # the log starts before the last extract: it replays 04-05, then the 04-06 change
+            customer("C900106", "plus", "Dunmore", "2026-04-05T00:00:00Z", "update", 1006),
+            customer("C900106", "gold", "Dunmore", "2026-04-06T10:00:00Z", "update", 1007),
         ],
         3: [customer("C900105", "standard", "Arkton", "2026-04-08T09:00:00Z")],  # no change events: refused
     },
@@ -97,6 +105,9 @@ BATCHES: dict[str, dict[int, list[dict[str, Any]]]] = {
             customer("C900102", "plus", "Arkton", "2026-04-06T09:30:00Z", "insert", 1002),
             delete("C900102", "2026-04-06T09:45:00Z", 1003),
             customer("C900103", "gold", "Arkton", "2026-04-06T10:00:00Z", "insert", 1004),
+            customer("C900106", "standard", "Dunmore", "2026-04-01T10:00:00Z", "insert", 1005),
+            customer("C900106", "plus", "Dunmore", "2026-04-05T00:00:00Z", "update", 1007),
+            customer("C900106", "gold", "Dunmore", "2026-04-06T10:00:00Z", "update", 1008),
         ],
         2: [
             customer("C900101", "standard", "Brimley", "2026-04-07T09:00:00Z"),
@@ -105,6 +116,7 @@ BATCHES: dict[str, dict[int, list[dict[str, Any]]]] = {
             customer("C900103", "plus", "Arkton", "2026-04-05T00:00:00Z"),  # earlier than its log version
             customer("C900104", "standard", "Brimley", "2026-04-07T11:00:00Z"),
             customer("C900104", "standard", "Brimley", "2026-04-07T11:00:00Z"),  # exact duplicate
+            customer("C900106", "gold", "Dunmore", "2026-04-06T10:00:00Z"),  # the extract shows the log's last change
         ],
         3: [customer("C900105", "standard", "Arkton", "2026-04-08T09:00:00Z", "insert", 1006)],  # change events: refused
     },
@@ -127,6 +139,7 @@ EXPECTED_STATE: dict[str, dict[int, dict[str, State]]] = {
             "C900102": ("plus", "Arkton", False, "2026-04-06T09:30:00Z", "timestamp", 1, None),
             # the newer source time wins over the later arrival
             "C900103": ("gold", "Arkton", False, "2026-04-06T10:00:00Z", "timestamp", 1, None),
+            "C900106": ("gold", "Dunmore", False, "2026-04-06T10:00:00Z", "timestamp", 1, None),
         },
         2: {
             "C900101": ("standard", "Corvale", False, "2026-04-07T08:00:00Z", "change_log", 2, 1001),
@@ -136,6 +149,7 @@ EXPECTED_STATE: dict[str, dict[int, dict[str, State]]] = {
             "C900103": ("plus", "Arkton", False, "2026-04-05T00:00:00Z", "change_log", 2, 1002),
             # same second: the higher sequence number
             "C900104": ("plus", "Brimley", False, "2026-04-07T10:00:00Z", "change_log", 2, 1005),
+            "C900106": ("gold", "Dunmore", False, "2026-04-06T10:00:00Z", "change_log", 2, 1007),
         },
     },
     "change_log_to_timestamp": {
@@ -143,6 +157,7 @@ EXPECTED_STATE: dict[str, dict[int, dict[str, State]]] = {
             "C900101": ("standard", "Arkton", False, "2026-04-06T09:00:00Z", "change_log", 1, 1001),
             "C900102": ("plus", "Arkton", True, "2026-04-06T09:45:00Z", "change_log", 1, 1003),
             "C900103": ("gold", "Arkton", False, "2026-04-06T10:00:00Z", "change_log", 1, 1004),
+            "C900106": ("gold", "Dunmore", False, "2026-04-06T10:00:00Z", "change_log", 1, 1008),
         },
         2: {
             # the tie: the later arrival (Corvale)
@@ -152,6 +167,7 @@ EXPECTED_STATE: dict[str, dict[int, dict[str, State]]] = {
             # the extract after the switch decides, although its source time is earlier
             "C900103": ("plus", "Arkton", False, "2026-04-05T00:00:00Z", "timestamp", 2, None),
             "C900104": ("standard", "Brimley", False, "2026-04-07T11:00:00Z", "timestamp", 2, None),
+            "C900106": ("gold", "Dunmore", False, "2026-04-06T10:00:00Z", "timestamp", 2, None),
         },
     },
 }
@@ -164,6 +180,7 @@ EXPECTED_VERSIONS: dict[str, dict[int, dict[str, list[Version]]]] = {
             "C900101": [("2026-04-06T09:00:00Z", "Arkton", "-"), ("2026-04-06T09:00:00Z", "Brimley", "-")],
             "C900102": [("2026-04-06T09:30:00Z", "Arkton", "-")],
             "C900103": [("2026-04-01T10:00:00Z", "Arkton", "-"), ("2026-04-06T10:00:00Z", "Arkton", "-")],
+            "C900106": [("2026-04-01T10:00:00Z", "Dunmore", "-"), ("2026-04-06T10:00:00Z", "Dunmore", "-")],
         },
         2: {
             "C900101": [
@@ -178,6 +195,12 @@ EXPECTED_VERSIONS: dict[str, dict[int, dict[str, list[Version]]]] = {
                 ("2026-04-06T10:00:00Z", "Arkton", "-"),
             ],
             "C900104": [("2026-04-07T10:00:00Z", "Brimley", "insert"), ("2026-04-07T10:00:00Z", "Brimley", "update")],
+            "C900106": [
+                ("2026-04-01T10:00:00Z", "Dunmore", "-"),
+                ("2026-04-05T00:00:00Z", "Dunmore", "update"),
+                ("2026-04-06T10:00:00Z", "Dunmore", "-"),
+                ("2026-04-06T10:00:00Z", "Dunmore", "update"),
+            ],
         },
     },
     "change_log_to_timestamp": {
@@ -185,6 +208,11 @@ EXPECTED_VERSIONS: dict[str, dict[int, dict[str, list[Version]]]] = {
             "C900101": [("2026-04-06T09:00:00Z", "Arkton", "insert")],
             "C900102": [("2026-04-06T09:30:00Z", "Arkton", "insert"), ("2026-04-06T09:45:00Z", "-", "delete")],
             "C900103": [("2026-04-06T10:00:00Z", "Arkton", "insert")],
+            "C900106": [
+                ("2026-04-01T10:00:00Z", "Dunmore", "insert"),
+                ("2026-04-05T00:00:00Z", "Dunmore", "update"),
+                ("2026-04-06T10:00:00Z", "Dunmore", "update"),
+            ],
         },
         2: {
             "C900101": [
@@ -199,6 +227,97 @@ EXPECTED_VERSIONS: dict[str, dict[int, dict[str, list[Version]]]] = {
             ],
             "C900103": [("2026-04-05T00:00:00Z", "Arkton", "-"), ("2026-04-06T10:00:00Z", "Arkton", "insert")],
             "C900104": [("2026-04-07T11:00:00Z", "Brimley", "-")],
+            "C900106": [
+                ("2026-04-01T10:00:00Z", "Dunmore", "insert"),
+                ("2026-04-05T00:00:00Z", "Dunmore", "update"),
+                ("2026-04-06T10:00:00Z", "Dunmore", "-"),
+                ("2026-04-06T10:00:00Z", "Dunmore", "update"),
+            ],
+        },
+    },
+}
+
+# Expected gold.dim_customer_scd2 after each phase, per key in version order:
+# (segment, city, valid_from, valid_to, is_current). Written by hand from the
+# proposed as-of rule (README.md, "Gold"): versions in the order they were
+# learned; a version learned later corrects the history from its updated_at on,
+# so a version that a later one starts at or before gets an empty window
+# (valid_from = valid_to). Tombstones are not versions: closing the last window
+# at a delete is ADR-0016 stage 1, item 4, so C900102 stays current in phase 2
+# of the first direction.
+Window = tuple[str, str, str, str | None, bool]
+T0401, T0405, T0406 = "2026-04-01T10:00:00Z", "2026-04-05T00:00:00Z", "2026-04-06T10:00:00Z"
+EXPECTED_SCD2: dict[str, dict[int, dict[str, list[Window]]]] = {
+    "timestamp_to_change_log": {
+        1: {
+            # the tie: the earlier line is superseded in the same second
+            "C900101": [
+                ("standard", "Arkton", "2026-04-06T09:00:00Z", "2026-04-06T09:00:00Z", False),
+                ("standard", "Brimley", "2026-04-06T09:00:00Z", None, True),
+            ],
+            "C900102": [("plus", "Arkton", "2026-04-06T09:30:00Z", None, True)],
+            # within one extract segment, by updated_at: the late arrival is the older version
+            "C900103": [("standard", "Arkton", T0401, T0406, False), ("gold", "Arkton", T0406, None, True)],
+            "C900106": [("standard", "Dunmore", T0401, T0406, False), ("gold", "Dunmore", T0406, None, True)],
+        },
+        2: {
+            "C900101": [
+                ("standard", "Arkton", "2026-04-06T09:00:00Z", "2026-04-06T09:00:00Z", False),
+                ("standard", "Brimley", "2026-04-06T09:00:00Z", "2026-04-07T08:00:00Z", False),
+                ("standard", "Corvale", "2026-04-07T08:00:00Z", None, True),
+            ],
+            "C900102": [("plus", "Arkton", "2026-04-06T09:30:00Z", None, True)],
+            # the log's 04-05 change corrects the history from 04-05: gold of 04-06 is superseded
+            "C900103": [
+                ("standard", "Arkton", T0401, T0405, False),
+                ("gold", "Arkton", T0406, T0406, False),
+                ("plus", "Arkton", T0405, None, True),
+            ],
+            "C900104": [
+                ("standard", "Brimley", "2026-04-07T10:00:00Z", "2026-04-07T10:00:00Z", False),
+                ("plus", "Brimley", "2026-04-07T10:00:00Z", None, True),
+            ],
+            # the overlap: the log replays 04-05 and 04-06; the extract's gold is superseded by the replay
+            "C900106": [
+                ("standard", "Dunmore", T0401, T0405, False),
+                ("gold", "Dunmore", T0406, T0406, False),
+                ("plus", "Dunmore", T0405, T0406, False),
+                ("gold", "Dunmore", T0406, None, True),
+            ],
+        },
+    },
+    "change_log_to_timestamp": {
+        1: {
+            "C900101": [("standard", "Arkton", "2026-04-06T09:00:00Z", None, True)],
+            "C900102": [("plus", "Arkton", "2026-04-06T09:30:00Z", None, True)],
+            "C900103": [("gold", "Arkton", T0406, None, True)],
+            "C900106": [
+                ("standard", "Dunmore", T0401, T0405, False),
+                ("plus", "Dunmore", T0405, T0406, False),
+                ("gold", "Dunmore", T0406, None, True),
+            ],
+        },
+        2: {
+            "C900101": [
+                ("standard", "Arkton", "2026-04-06T09:00:00Z", "2026-04-07T09:00:00Z", False),
+                ("standard", "Brimley", "2026-04-07T09:00:00Z", "2026-04-07T09:00:00Z", False),
+                ("standard", "Corvale", "2026-04-07T09:00:00Z", None, True),
+            ],
+            # the extract shows it again at the same time as the log's insert: the log's version is superseded
+            "C900102": [
+                ("plus", "Arkton", "2026-04-06T09:30:00Z", "2026-04-06T09:30:00Z", False),
+                ("plus", "Arkton", "2026-04-06T09:30:00Z", None, True),
+            ],
+            # the extract's 04-05 state corrects the history from 04-05: the log's gold is superseded
+            "C900103": [("gold", "Arkton", T0406, T0406, False), ("plus", "Arkton", T0405, None, True)],
+            "C900104": [("standard", "Brimley", "2026-04-07T11:00:00Z", None, True)],
+            # the overlap: the extract shows the log's last change; the log's gold is superseded by it
+            "C900106": [
+                ("standard", "Dunmore", T0401, T0405, False),
+                ("plus", "Dunmore", T0405, T0406, False),
+                ("gold", "Dunmore", T0406, T0406, False),
+                ("gold", "Dunmore", T0406, None, True),
+            ],
         },
     },
 }
@@ -336,6 +455,23 @@ def check(args: argparse.Namespace) -> int:
         report(
             got == sorted(versions), f"{label}: silver.customer_versions {key} has the versions {sorted(versions)}", f"got {got}"
         )
+    expected_scd2 = EXPECTED_SCD2[direction][phase]
+    got_scd2: dict[str, list[tuple[int, Window]]] = {}
+    for r in dump["scd2"].values():
+        window = (r["segment"], r["city"], r["valid_from"], r["valid_to"], r["is_current"])
+        got_scd2.setdefault(r["customer_id"], []).append((r["version_number"], window))
+    for key, windows in expected_scd2.items():
+        got_windows = [w for _n, w in sorted(got_scd2.get(key, []))]
+        report(
+            got_windows == windows,
+            f"{label}: gold.dim_customer_scd2 {key} has the windows {windows}",
+            f"got {got_windows}",
+        )
+    report(
+        set(got_scd2) == set(expected_scd2),
+        f"{label}: gold.dim_customer_scd2 holds exactly {sorted(expected_scd2)} of the scenario's keys",
+        f"got {sorted(got_scd2)}",
+    )
     found_ties = ties(dump["bronze"])
     print(f"# ties among timestamp rows in Bronze (same key and updated_at, different contents): {found_ties or 'none'}")
 
@@ -414,12 +550,22 @@ def write_report(
             ],
         ),
         "",
-        "gold.dim_customer_scd2 (Gold waits for the as-of rules; shown for the discussion):",
+        "gold.dim_customer_scd2, in version order (the order the versions were learned). Proposed as-of rule: a "
+        "version learned later corrects the history from its updated_at on; a superseded version keeps an empty window.",
         "",
         table(
-            ["customer", "version", "segment", "city", "valid_from", "valid_to", "is_current"],
+            ["customer", "version", "segment", "city", "valid_from", "valid_to", "is_current", "window"],
             [
-                [r["customer_id"], r["version_number"], r["segment"], r["city"], r["valid_from"], r["valid_to"], r["is_current"]]
+                [
+                    r["customer_id"],
+                    r["version_number"],
+                    r["segment"],
+                    r["city"],
+                    r["valid_from"],
+                    r["valid_to"],
+                    r["is_current"],
+                    "superseded (empty)" if r["valid_to"] == r["valid_from"] else "in effect",
+                ]
                 for _k, r in sorted(dump["scd2"].items(), key=lambda kv: (kv[1]["customer_id"], kv[1]["version_number"]))
             ],
         ),
