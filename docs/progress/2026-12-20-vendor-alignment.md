@@ -36,6 +36,7 @@ Sources were read on 2026-12-20, except where a verdict carries †: there the c
 - **ADR-0015's timing rule** for Silver and Gold provenance, until dlt or DuckDB can write a run ID into a snapshot summary. Asking upstream for that is public communication and waits for the founder.
 - **ADR-0013's incremental-only models**, until DuckDB's `iceberg` extension can replace a table's contents atomically.
 - **ADR-0009's checker**, which has no vendor counterpart.
+- **ADR-0016 decision 7's commit records** (on `main`), derived from the data files that each snapshot added, for the same reason as ADR-0015's timing rule: the vendor pattern is the load's ID in the snapshot summary, which dlt 1.33.0 cannot write. The rest of ADR-0016 was aligned in #68 (Databricks AUTO CDC, a full load at a mode switch).
 
 ## Evidence
 
