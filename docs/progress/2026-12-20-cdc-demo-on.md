@@ -1,7 +1,7 @@
 # Change data capture on in the demo's configuration
 
 - Date: 2026-12-20
-- PR: #PR (draft), branch `claude/m2-cdc-demo-on`, **stacked on #68** (`claude/m2-cdc-silver`, f4ffb7e): the demo's change logs need Silver and Gold of #68. Independent of #71 (the as-of reads); either can go first.
+- PR: [#73](https://github.com/Roan-NB1103/morrow-glow/pull/73) (draft), branch `claude/m2-cdc-demo-on`, **stacked on #68** (`claude/m2-cdc-silver`, f4ffb7e): the demo's change logs need Silver and Gold of #68. Independent of #71 (the as-of reads); either can go first.
 - Milestone: M2 (approved), change data capture stage 1 (added before M3 by ADR-0016 decision 6), item 5 of ADR-0016's validation plan, second part, the last of stage 1. The roadmap's acceptance for stage 1: "Deletes, re-inserts and same-second changes reproduce every past state from Bronze; existing rows and revenue goldens unchanged."
 - Goal it serves: the demo shows the product as it is meant to run, with a source that deletes rows and a change log that keeps every change, not only the simpler extract mode.
 
