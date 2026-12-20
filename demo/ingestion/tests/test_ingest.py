@@ -450,6 +450,74 @@ class LandingBatches(unittest.TestCase):
                 self.assertEqual((f.capture, f.key), (expected.mode, expected.key))
                 self.assertEqual({row["_mg_capture"] for row in ing.rows_of(f, batch.date)}, {expected.mode})
 
+    # Full loads: every row of a table as of a time (the manifest's "full_load")
+
+    def full_load(self, date: str, tables: list[str], as_of: str) -> None:
+        """List tables of the batch under the manifest's full_load (and no longer under its cdc)."""
+
+        def change(manifest: dict[str, Any]) -> None:
+            manifest["full_load"] = {"tables": tables, "as_of": as_of}
+            if "cdc" in manifest:
+                rest = [t for t in manifest["cdc"]["tables"] if t not in tables]
+                if rest:
+                    manifest["cdc"]["tables"] = rest
+                else:
+                    manifest.pop("cdc")
+
+        self.edit_manifest(date, change)
+
+    def test_a_full_load_is_accepted_under_either_mode(self) -> None:
+        date = self.dates[0]
+        as_of = f"{date}T23:59:59Z"
+        stores_rows = self.landing / "stores" / f"{date}.jsonl"
+        if self.CHANGE_LOG_TABLES:
+            return  # the change-log tables' rows carry change columns; the timestamp case below covers the checks
+        self.full_load(date, ["stores"], as_of)
+        for mode in (ing.TIMESTAMP, ing.CHANGE_LOG):
+            with self.subTest(mode=mode):
+                batch = self.check_batch(date, capture={**self.capture, "stores": ing.Capture(mode, "store_id")})
+                stores = next(f for f in batch.files if f.table == "stores")
+                self.assertEqual((stores.capture, stores.as_of, stores.key), (ing.FULL_LOAD, as_of, "store_id"))
+                rows = list(ing.rows_of(stores, batch.date))
+                self.assertEqual(len(rows), len(stores_rows.read_bytes().splitlines()))
+                self.assertEqual({(r["_mg_capture"], r["_mg_full_load_at"]) for r in rows}, {(ing.FULL_LOAD, as_of)})
+                self.assertEqual({k for r in rows for k in r} & set(ing.CHANGE_COLUMNS), set())
+        others = [f for f in self.check_batch(date).files if f.table != "stores"]
+        self.assertTrue(others)
+        for f in others:
+            self.assertNotIn("_mg_full_load_at", next(ing.rows_of(f, date)))
+
+    def test_a_full_load_is_checked(self) -> None:
+        date = self.dates[0]
+        cases: list[tuple[Any, str]] = [
+            ({"tables": ["stores"]}, "full_load must be an object with exactly tables and as_of"),
+            ({"tables": [], "as_of": f"{date}T23:59:59Z"}, "full_load.tables must be a non-empty list"),
+            ({"tables": ["stores", "stores"], "as_of": f"{date}T23:59:59Z"}, "full_load.tables must be a non-empty list"),
+            ({"tables": ["nope"], "as_of": f"{date}T23:59:59Z"}, "full_load.tables must be a non-empty list"),
+            ({"tables": ["stores"], "as_of": f"{date} 23:59:59"}, "full_load.as_of must be a UTC time"),
+        ]
+        for spec, message in cases:
+            with self.subTest(spec=spec):
+                self.edit_manifest(date, lambda m, v=spec: m.update(full_load=v))
+                with self.assertRaisesRegex(ing.IngestError, re.escape(message)):
+                    self.check_batch(date)
+        # A table of the full load without a file in the batch.
+        self.edit_manifest(date, lambda m: m.update(full_load={"tables": ["returns"], "as_of": f"{date}T23:59:59Z"}))
+        if not any(f.table == "returns" for f in ing.read_batch(self.landing, self.dates[1]).files):
+            with self.assertRaisesRegex(ing.IngestError, "full_load lists table.s. returns without a file"):
+                self.check_batch(date)
+        # A row changed after the full load's time cannot be in it.
+        self.edit_manifest(date, lambda m: m.update(full_load={"tables": ["stores"], "as_of": "2000-01-01T00:00:00Z"}))
+        later = rf"stores/{date}\.jsonl:1: updated_at .* is later than the full load's time"
+        with self.assertRaisesRegex(ing.IngestError, later):
+            self.check_batch(date)
+        # A table cannot be both a change log and a full load in one batch.
+        if self.CHANGE_LOG_TABLES:
+            table = sorted(self.CHANGE_LOG_TABLES)[0]
+            self.edit_manifest(date, lambda m: m.update(full_load={"tables": [table], "as_of": f"{date}T23:59:59Z"}))
+            with self.assertRaisesRegex(ing.IngestError, f"table.s. {table} listed under both cdc and full_load"):
+                self.check_batch(date)
+
 
 class ChangeEventBatches(LandingBatches):
     """The same checks with [cdc] (ADR-0016), and the change-event columns of customers and products."""
@@ -783,6 +851,8 @@ class IncrementalLoad(unittest.TestCase):
         self.tables = self.config["bronze"]["tables"]
         # Bronze, as the ledger that read_ledger would return; run_dlt "loads" by recording calls.
         self.ledger: ing.Ledger = {}
+        # The capture mode of each table's latest load, as read_ledger reads it from Bronze.
+        self.modes: dict[str, str] = {}
         self.dlt_calls: list[tuple[str, list[str]]] = []
         self.runs_dirs: list[Path | None] = []
         self.fail_on: str | None = None
@@ -802,9 +872,9 @@ class IncrementalLoad(unittest.TestCase):
     def tearDown(self) -> None:
         self._work.cleanup()
 
-    def fake_read_ledger(self, _config: Any, _props: Any) -> tuple[ing.Ledger, dict[str, int | None]]:
+    def fake_read_ledger(self, _config: Any, _props: Any) -> tuple[ing.Ledger, dict[str, int | None], dict[str, str]]:
         # A copy, as a fresh read from the catalog would be.
-        return {t: Counter(c) for t, c in self.ledger.items()}, {t: None for t in self.tables}
+        return {t: Counter(c) for t, c in self.ledger.items()}, {t: None for t in self.tables}, dict(self.modes)
 
     def fake_run_dlt(self, _config: Any, _props: Any, batch: ing.Batch, files: Any, runs_dir: Path | None = None) -> list[str]:
         date = batch.date
@@ -814,6 +884,7 @@ class IncrementalLoad(unittest.TestCase):
         self.runs_dirs.append(runs_dir)
         for f in files:
             self.ledger.setdefault(f.table, Counter())[(f.rel, f.sha256)] += f.rows
+            self.modes[f.table] = f.capture
         return [f"load-{date}"]
 
     def bronze_loads(self) -> set[tuple[str, str]]:
@@ -1014,6 +1085,73 @@ class IncrementalLoad(unittest.TestCase):
         code, out, _ = run_cli("--config", str(switched), "status", "--landing", str(self.landing), env=env)
         states = [b["state"] for b in json.loads(out)["batches"]]
         self.assertEqual((code, states), (1, [ing.LOADED] * 5 + [ing.INVALID] * (len(self.dates) - 5)))
+
+    def edit_manifest(self, date: str, change: Any) -> None:
+        path = self.landing / ing.MANIFEST_DIR / f"{date}.json"
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        change(manifest)
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    def orders_as_change_log(self, date: str) -> None:
+        """Rewrite the batch's orders as change events (inserts, numbered from 1)."""
+        path = self.landing / "orders" / f"{date}.jsonl"
+        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        content = "".join(json.dumps({**r, "change_op": "insert", "change_seq": n}) + "\n" for n, r in enumerate(rows, 1))
+        path.write_bytes(content.encode("utf-8"))
+
+        def change(manifest: dict[str, Any]) -> None:
+            entry = next(e for e in manifest["files"] if e["table"] == "orders")
+            entry["sha256"] = hashlib.sha256(content.encode("utf-8")).hexdigest()
+            manifest["cdc"] = {"tables": ["orders"], "op_column": "change_op", "seq_column": "change_seq"}
+
+        self.edit_manifest(date, change)
+
+    def test_a_mode_switch_starts_with_a_full_load(self) -> None:
+        # Days 1 to 5 loaded with orders as timestamp rows; then bronze.toml declares
+        # them change_log and day 6 brings orders as change events: refused, because
+        # the latest load of orders in Bronze is timestamp. Day 6 as a full load of
+        # orders is accepted, and day 7's change events after it.
+        manifests = self.landing / ing.MANIFEST_DIR
+        later = {d: (manifests / f"{d}.json").read_bytes() for d in self.dates[5:]}
+        for date in later:
+            (manifests / f"{date}.json").unlink()
+        self.assertEqual(self.cli("sync")[0], 0)
+        self.assertEqual(self.modes["orders"], ing.TIMESTAMP)
+        (manifests / f"{self.dates[5]}.json").write_bytes(later[self.dates[5]])
+        orders_day6 = self.landing / "orders" / f"{self.dates[5]}.jsonl"
+        original = orders_day6.read_bytes()
+        self.orders_as_change_log(self.dates[5])
+        switched = Path(self._work.name) / "switched.toml"
+        text = CONFIG.read_text(encoding="utf-8")
+        old = 'orders = { mode = "timestamp", key = "order_id" }'
+        switched.write_text(text.replace(old, 'orders = { mode = "change_log", key = "order_id" }'), encoding="utf-8")
+        env = {"MG_SECRETS_DIR": str(self.secrets)}
+
+        def run(*args: str) -> tuple[int, dict[str, Any]]:
+            code, out, _ = run_cli("--config", str(switched), *args, "--landing", str(self.landing), env=env)
+            return code, json.loads(out)
+
+        code, summary = run("sync")
+        self.assertEqual((code, summary["loaded"]), (1, []))
+        self.assertIn(
+            f"orders/{self.dates[5]}.jsonl: bronze.toml declares orders as change_log, but its latest load in Bronze is "
+            "timestamp; a change of capture mode starts with a full load",
+            summary["stopped"],
+        )
+        code, report = run("status")
+        self.assertEqual((code, report["batches"][5]["state"]), (1, ing.INVALID))
+        # Day 6 again, as a full load of orders (timestamp rows), then day 7 as change events.
+        (manifests / f"{self.dates[5]}.json").write_bytes(later[self.dates[5]])
+        orders_day6.write_bytes(original)
+        full = {"tables": ["orders"], "as_of": f"{self.dates[5]}T23:59:59Z"}
+        self.edit_manifest(self.dates[5], lambda m: m.update(full_load=full))
+        (manifests / f"{self.dates[6]}.json").write_bytes(later[self.dates[6]])
+        self.orders_as_change_log(self.dates[6])
+        code, report = run("status")
+        self.assertEqual((code, [b["state"] for b in report["batches"]]), (0, [ing.LOADED] * 5 + [ing.PENDING] * 2))
+        code, summary = run("sync")
+        self.assertEqual((code, [r["batch"] for r in summary["loaded"]]), (0, self.dates[5:7]))
+        self.assertEqual(self.modes["orders"], ing.CHANGE_LOG)
 
     def test_status(self) -> None:
         self.assertEqual(self.cli("load", "--batch", self.dates[0])[0], 0)

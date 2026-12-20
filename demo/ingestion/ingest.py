@@ -22,7 +22,11 @@ Bronze keeps every source row as it arrived:
   * rows of change-log tables are change events (ADR-0016: Bronze is an
     append-only change log, deletes included) and also get _mg_op, _mg_seq,
     _mg_source_ts and _mg_tx_id, from the source columns change_op, change_seq
-    and updated_at and the batch date. The source columns stay as they are.
+    and updated_at and the batch date. The source columns stay as they are;
+  * rows of a full load (the manifest's "full_load": every row of the table as
+    of a time, as AWS DMS's full load or Airbyte's refresh) get _mg_capture
+    "full_load" and _mg_full_load_at, that time. Silver reads a key that the
+    full load does not have as deleted at that time.
 
 Before anything is loaded, every file of the batch is checked against its
 manifest (SHA-256 and row count), and the manifest must be labeled synthetic.
@@ -34,8 +38,13 @@ and a UTC updated_at; in a change-log table also an operation (insert, update
 or delete) and a sequence number that no other change of the batch has.
 bronze.toml declares how the source delivers now: load, sync and status apply
 it to the files that Bronze does not hold yet, and files already in Bronze
-keep the mode recorded with their rows, so a table can switch modes. batches
-applies it to every batch, as for an empty Bronze.
+keep the mode recorded with their rows, so a table can switch modes. A switch
+starts with a full load: a file whose table's latest load in Bronze is in the
+other mode is refused unless it is a full load (Airbyte's refresh after a sync
+mode change, Debezium's initial snapshot). A full load is accepted under
+either mode; each of its rows is checked for a key and a UTC updated_at no
+later than the full load's time. batches applies the declaration to every
+batch, as for an empty Bronze.
 
 Commands:
   batches [--landing DIR]    List the batches whose manifest and files check out
@@ -93,6 +102,7 @@ import tomllib
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -113,6 +123,10 @@ CHANGE_OPS = ("insert", "update", "delete")
 TIMESTAMP, CHANGE_LOG = "timestamp", "change_log"
 CAPTURE_MODES = (TIMESTAMP, CHANGE_LOG)
 CAPTURE_COLUMN = "_mg_capture"
+# A full load: every row of a table as of a time (the manifest's "full_load"),
+# recorded with that time. It starts a change of capture mode.
+FULL_LOAD = "full_load"
+FULL_LOAD_COLUMN = "_mg_full_load_at"
 # The landing format's change columns (the manifest's "cdc" must name these) and
 # the source time of each change, also of a delete.
 CHANGE_OP_COLUMN = "change_op"
@@ -356,13 +370,19 @@ class BatchFile:
     rel: str
     rows: int
     sha256: str
-    capture: str = TIMESTAMP  # change_log if the manifest lists the table under "cdc"
+    capture: str = TIMESTAMP  # change_log under the manifest's "cdc", full_load under its "full_load"
     key: str = ""  # the table's declared key column; empty: rows not checked yet (check_capture)
+    as_of: str = ""  # a full load's time (the manifest's full_load.as_of)
 
     @property
     def cdc(self) -> bool:
         """Rows are change events: the manifest lists the table under "cdc"."""
         return self.capture == CHANGE_LOG
+
+    @property
+    def full_load(self) -> bool:
+        """Every row of the table as of as_of: the manifest lists the table under "full_load"."""
+        return self.capture == FULL_LOAD
 
 
 @dataclass(frozen=True)
@@ -398,6 +418,10 @@ def read_batch(landing: Path, date: str, require_synthetic: bool = True) -> Batc
     if require_synthetic and manifest.get("synthetic") is not True:
         raise IngestError(f"{manifest_path}: not labeled synthetic; refusing to load it into the demo")
     cdc_tables = change_log_tables(manifest, manifest_path)
+    full_tables, as_of = full_load_tables(manifest, manifest_path)
+    if cdc_tables & full_tables:
+        both = ", ".join(sorted(cdc_tables & full_tables))
+        raise IngestError(f"{manifest_path}: table(s) {both} listed under both cdc and full_load")
     files = []
     for entry in manifest.get("files", []):
         rel = str(entry.get("path", ""))
@@ -408,8 +432,17 @@ def read_batch(landing: Path, date: str, require_synthetic: bool = True) -> Batc
         content = read_listed(path, entry.get("sha256"))
         if content.count(b"\n") != entry.get("rows") or (content and not content.endswith(b"\n")):
             raise IngestError(f"{path}: row count differs from the manifest; refusing the batch")
+        if table in full_tables:
+            if not entry["rows"]:
+                # Silver reads the full load's time from its rows; an empty table would delete every key.
+                raise IngestError(f"{path}: a full load needs at least one row; refusing the batch")
+            files.append(BatchFile(table, path, rel, int(entry["rows"]), str(entry["sha256"]), FULL_LOAD, as_of=as_of))
+            continue
         mode = CHANGE_LOG if table in cdc_tables else TIMESTAMP
         files.append(BatchFile(table, path, rel, int(entry["rows"]), str(entry["sha256"]), mode))
+    missing = sorted(full_tables - {f.table for f in files})
+    if missing:
+        raise IngestError(f"{manifest_path}: full_load lists table(s) {', '.join(missing)} without a file in the batch")
     return Batch(date, hashlib.sha256(raw).hexdigest(), tuple(files))
 
 
@@ -435,6 +468,12 @@ def check_capture(batch: Batch, files: Sequence[BatchFile], capture: dict[str, C
             # Not loaded: only the manifest's checks apply.
             checked.append(f)
             continue
+        if f.full_load:
+            # Whole rows, under either declared mode.
+            content = read_listed(f.path, f.sha256)
+            check_rows(f.path, content, batch.date, Capture(TIMESTAMP, declared.key), seqs, not_after=f.as_of)
+            checked.append(replace(f, key=declared.key))
+            continue
         if declared.mode == CHANGE_LOG and not f.cdc:
             raise IngestError(
                 f"{f.path}: bronze.toml declares {f.table} as change_log, but the batch's manifest has no change events "
@@ -448,6 +487,45 @@ def check_capture(batch: Batch, files: Sequence[BatchFile], capture: dict[str, C
         check_rows(f.path, read_listed(f.path, f.sha256), batch.date, declared, seqs)
         checked.append(replace(f, key=declared.key))
     return tuple(checked)
+
+
+def check_switch(files: Sequence[BatchFile], capture: dict[str, Capture], modes: dict[str, str]) -> None:
+    """A change of capture mode starts with a full load. modes: the capture mode of
+    each table's latest load in Bronze (read_ledger). Raises IngestError."""
+    for f in files:
+        declared, latest = capture.get(f.table), modes.get(f.table)
+        if f.full_load or declared is None or latest in (None, FULL_LOAD, declared.mode):
+            continue
+        raise IngestError(
+            f"{f.path}: bronze.toml declares {f.table} as {declared.mode}, but its latest load in Bronze is {latest}; "
+            f"a change of capture mode starts with a full load of the table (list {f.table} under the manifest's "
+            "full_load, as Airbyte's refresh or Debezium's initial snapshot); refusing the batch"
+        )
+
+
+def full_load_tables(manifest: dict[str, Any], where: Path) -> tuple[frozenset[str], str]:
+    """The tables of which the batch holds every row, and as of when, from the
+    manifest's "full_load" (none without it)."""
+    if "full_load" not in manifest:
+        return frozenset(), ""
+    full = manifest["full_load"]
+    if not isinstance(full, dict) or set(full) != {"tables", "as_of"}:
+        raise IngestError(f"{where}: full_load must be an object with exactly tables and as_of")
+    tables, as_of = full["tables"], full["as_of"]
+    if (
+        not isinstance(tables, list)
+        or not tables
+        or not all(isinstance(t, str) and t in SOURCE_TABLES for t in tables)
+        or len(set(tables)) != len(tables)
+    ):
+        raise IngestError(f"{where}: full_load.tables must be a non-empty list of source tables, each listed once")
+    if not isinstance(as_of, str) or not re.fullmatch(UTC_TIMESTAMP, as_of) or not _is_time(as_of):
+        raise IngestError(f"{where}: full_load.as_of must be a UTC time (YYYY-MM-DDTHH:MM:SS[.ffffff]Z)")
+    return frozenset(tables), as_of
+
+
+def _utc_time(value: str) -> dt.datetime:
+    return dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 def check_batch(landing: Path, date: str, require_synthetic: bool = True, *, capture: dict[str, Capture]) -> Batch:
@@ -504,9 +582,10 @@ def check_key(row: dict[str, Any], key: str, where: str) -> None:
         raise IngestError(f"{where}: key column {key} must be a non-empty string or an integer")
 
 
-def check_rows(path: Path, content: bytes, batch_date: str, capture: Capture, seqs: set[int]) -> None:
+def check_rows(path: Path, content: bytes, batch_date: str, capture: Capture, seqs: set[int], not_after: str = "") -> None:
     """Check every row of a file against its table's capture mode and key; seqs
-    collects the batch's sequence numbers."""
+    collects the batch's sequence numbers. not_after: a full load's time, which
+    no row's updated_at may pass."""
     try:
         lines = content.decode("utf-8").splitlines()
     except UnicodeDecodeError:
@@ -524,6 +603,8 @@ def check_rows(path: Path, content: bytes, batch_date: str, capture: Capture, se
             at = row.get(SOURCE_TIME_COLUMN)
             if not isinstance(at, str) or not re.fullmatch(UTC_TIMESTAMP, at) or not _is_time(at):
                 raise IngestError(f"{where}: {SOURCE_TIME_COLUMN} must be a UTC time (YYYY-MM-DDTHH:MM:SS[.ffffff]Z)")
+            if not_after and _utc_time(at) > _utc_time(not_after):
+                raise IngestError(f"{where}: {SOURCE_TIME_COLUMN} {at} is later than the full load's time {not_after}")
             continue
         seq = change_event(row, batch_date, where)["_mg_seq"]
         if seq in seqs:
@@ -563,6 +644,8 @@ def rows_of(batch_file: BatchFile, batch_date: str) -> Iterator[dict[str, Any]]:
             row["_mg_source_line"] = number
             row["_mg_source_sha256"] = batch_file.sha256
             row[CAPTURE_COLUMN] = batch_file.capture
+            if batch_file.full_load:
+                row[FULL_LOAD_COLUMN] = batch_file.as_of
             row.update(event)
             yield row
 
@@ -1225,8 +1308,25 @@ def plan_batch(batch: Batch, ledger: Ledger, tables: Sequence[str]) -> BatchPlan
     return BatchPlan(batch, tuple(pending), tuple(loaded), tuple(conflicts))
 
 
-def read_ledger(config: dict[str, dict[str, Any]], props: dict[str, str]) -> tuple[Ledger, dict[str, int | None]]:
-    """Rows per (source file, SHA-256) in each Bronze table, and each table's current snapshot ID."""
+def latest_mode(data: Any, columns: set[str]) -> str | None:
+    """The capture mode of a Bronze table's latest load (the highest dlt load ID):
+    _mg_capture, or for rows loaded before it existed, change_log if they have a
+    sequence number. None for an empty table."""
+    load_ids = data.column("_dlt_load_id").to_pylist()
+    if not load_ids:
+        return None
+    latest = max(load_ids, key=Decimal)
+    index = load_ids.index(latest)
+    if CAPTURE_COLUMN in columns and data.column(CAPTURE_COLUMN)[index].as_py():
+        return str(data.column(CAPTURE_COLUMN)[index].as_py())
+    if "_mg_seq" in columns and data.column("_mg_seq")[index].as_py() is not None:
+        return CHANGE_LOG
+    return TIMESTAMP
+
+
+def read_ledger(config: dict[str, dict[str, Any]], props: dict[str, str]) -> tuple[Ledger, dict[str, int | None], dict[str, str]]:
+    """Rows per (source file, SHA-256) in each Bronze table, each table's current
+    snapshot ID, and the capture mode of each table's latest load (latest_mode)."""
     from pyiceberg.catalog import load_catalog
     from pyiceberg.exceptions import NoSuchNamespaceError, NoSuchTableError
 
@@ -1234,6 +1334,7 @@ def read_ledger(config: dict[str, dict[str, Any]], props: dict[str, str]) -> tup
     catalog = load_catalog(config["catalog"]["warehouse"], **props)
     ledger: Ledger = {}
     snapshots: dict[str, int | None] = {}
+    modes: dict[str, str] = {}
     for table in bronze["tables"]:
         name = f"{bronze['table_prefix']}{table}"
         try:
@@ -1246,11 +1347,16 @@ def read_ledger(config: dict[str, dict[str, Any]], props: dict[str, str]) -> tup
         columns = {f.name for f in iceberg_table.schema().fields}
         if not {"_mg_source_file", "_mg_source_sha256"} <= columns:
             raise IngestError(f"{bronze['dataset']}.{name}: no provenance columns; not a Bronze table of this pipeline")
-        data = iceberg_table.scan(selected_fields=("_mg_source_file", "_mg_source_sha256")).to_arrow()
+        fields: tuple[str, ...] = ("_mg_source_file", "_mg_source_sha256", "_dlt_load_id")
+        fields += tuple(c for c in (CAPTURE_COLUMN, "_mg_seq") if c in columns)
+        data = iceberg_table.scan(selected_fields=fields).to_arrow()
         files = data.column("_mg_source_file").to_pylist()
         digests = data.column("_mg_source_sha256").to_pylist()
         ledger[table] = Counter(zip(files, digests, strict=True))
-    return ledger, snapshots
+        mode = latest_mode(data, columns)
+        if mode is not None:
+            modes[table] = mode
+    return ledger, snapshots, modes
 
 
 def manifest_dates(landing: Path) -> list[str]:
@@ -1272,14 +1378,19 @@ def load_one(
     batch: Batch,
     ledger: Ledger,
     runs_dir: Path | None = None,
+    modes: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Load the files of a batch (read_batch) that Bronze does not hold yet, after
-    checking them against the declared capture modes; update the ledger."""
+    checking them against the declared capture modes and, with modes (the mode of
+    each table's latest load, read_ledger), the switch rule; update the ledger and
+    modes."""
     plan = plan_batch(batch, ledger, config["bronze"]["tables"])
     if plan.conflicts:
         details = "\n  ".join(plan.conflicts)
         raise IngestError(f"batch {batch.date}: Bronze does not match the manifest; nothing loaded:\n  {details}")
     plan = replace(plan, pending=check_capture(batch, plan.pending, config["capture"]))
+    if modes is not None:
+        check_switch(plan.pending, config["capture"], modes)
     summary: dict[str, Any] = {
         "batch": batch.date,
         "manifest_sha256": batch.manifest_sha256,
@@ -1294,6 +1405,8 @@ def load_one(
             summary["run_reports"] = [f"{pipeline}/{load_id}" for load_id in summary["load_ids"]]
         for f in plan.pending:
             ledger.setdefault(f.table, Counter())[(f.rel, f.sha256)] += f.rows
+            if modes is not None:
+                modes[f.table] = f.capture
         # ADR-0016 decision 7. A crash before this leaves the load without records;
         # the next load or sync fills them.
         summary["commit_records"] = record_commits(config, props, {f.table: set(summary["load_ids"]) for f in plan.pending})
@@ -1308,9 +1421,9 @@ def load_batch(
         check_runs_dir(runs_dir)
     batch = read_batch(landing, date, config["landing"]["require_synthetic"])
     props = catalog_properties(config, secrets_dir)
-    ledger, _ = read_ledger(config, props)
+    ledger, _, modes = read_ledger(config, props)
     filled = record_commits(config, props)
-    return {**load_one(config, props, batch, ledger, runs_dir), "commit_records_filled": filled, **dlt_report()}
+    return {**load_one(config, props, batch, ledger, runs_dir, modes), "commit_records_filled": filled, **dlt_report()}
 
 
 def sync(
@@ -1326,7 +1439,7 @@ def sync(
         check_runs_dir(runs_dir)
     dates = manifest_dates(landing)
     props = catalog_properties(config, secrets_dir)
-    ledger, _ = read_ledger(config, props)
+    ledger, _, modes = read_ledger(config, props)
     loaded: list[dict[str, Any]] = []
     already: list[str] = []
     filled: list[str] = []
@@ -1339,7 +1452,7 @@ def sync(
     for date in dates:
         try:
             batch = read_batch(landing, date, config["landing"]["require_synthetic"])
-            result = load_one(config, props, batch, ledger, runs_dir)
+            result = load_one(config, props, batch, ledger, runs_dir, modes)
         except IngestError as exc:
             problem = str(exc)
             break
@@ -1354,7 +1467,7 @@ def sync(
 def status(config: dict[str, dict[str, Any]], landing: Path, secrets_dir: Path) -> tuple[dict[str, Any], bool]:
     """Each batch's state against Bronze, Bronze rows from unknown files, and each table's snapshot."""
     props = catalog_properties(config, secrets_dir)
-    ledger, snapshots = read_ledger(config, props)
+    ledger, snapshots, modes = read_ledger(config, props)
     batches: list[dict[str, Any]] = []
     known: set[tuple[str, str]] = set()
     for date in manifest_dates(landing):
@@ -1364,6 +1477,9 @@ def status(config: dict[str, dict[str, Any]], landing: Path, secrets_dir: Path) 
             plan = plan_batch(batch, ledger, config["bronze"]["tables"])
             if not plan.conflicts:
                 check_capture(batch, plan.pending, config["capture"])
+                # As sync would load them, oldest first: a full load before a batch in the new mode.
+                check_switch(plan.pending, config["capture"], modes)
+                modes.update({f.table: f.capture for f in plan.pending})
         except IngestError as exc:
             batches.append({"batch": date, "state": INVALID, "problems": [str(exc)]})
             continue
