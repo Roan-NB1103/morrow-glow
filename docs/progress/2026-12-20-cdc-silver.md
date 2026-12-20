@@ -1,0 +1,75 @@
+# CDC stage 1, item 3: Silver applies the change logs (ADR-0016)
+
+- Date: 2026-12-20
+- PR: draft, branch `claude/m2-cdc-silver`, **stacked on #67** (`claude/m2-cdc-record-time`, a73621a): Silver reads the commit records that #67 adds, so #67 is merged first
+- Milestone: M2 (approved), the change data capture deliverable added before M3 by ADR-0016 decision 6
+- Decision record: ADR-0016 (Proposed). The founder chose option A for Silver's input shapes in the agent session on 2026-12-20; this PR records it as decision 8, and with it the generator's optional `[cdc]` table (#65's first plan change)
+
+## Acceptance test
+
+From ADR-0016's plan item 3, as this PR words it:
+
+1. Silver's `customers` and `products` hold one row per key in its current state; a key whose latest change is a delete keeps its last known attributes, with `is_deleted` and `deleted_at` (the delete's source time).
+2. `customer_versions` and the new `product_versions` hold one row per change, deletes as tombstones, ordered by `_mg_seq`, each with its source time (`updated_at`) and record time (`_mg_committed_at`, from `bronze.mg_load_commits`).
+3. A Bronze table without change columns gives the same Silver columns, by the earlier rules (decision 8).
+4. `tests/check_silver.py` and the dbt data tests pass, including a build with nothing new that changes nothing, with `small.toml` and with `small-cdc.toml`.
+
+## Design decisions
+
+1. **Both input shapes, without looking at the table first.** Silver adds the four change columns to every read of a change-log table as empty typed columns (`union all by name` against `select ... where false`). A table loaded with `[cdc]` has them; one loaded without gets nulls, and the rules without change events apply. No adapter call is needed to inspect the table's columns. A table that mixes both fails the data test `silver_change_events_all_or_none`.
+2. **One order for both shapes.** A key's changes are ordered by `_mg_seq desc nulls last`, then by the earlier order (`updated_at`, load ID, file, line). With change events the sequence number decides; without them it is empty everywhere and the result is the same as before.
+3. **The current state is recomputed from Bronze.** A run takes the keys that have a change in a load it reads and recomputes each from its whole Bronze history: the latest change decides whether the key is deleted, and the latest change that is not a delete gives its attributes. Not chosen: competing with the row Silver already holds, as the other tables do: a deleted row would then also have to remember which change its attributes came from.
+4. **Record time `_mg_committed_at`.** The name keeps it apart from `recorded_at` in the commit records (when the ingestion wrote the record). Silver joins the records on `_dlt_load_id` and the table name with an inner join: a row whose load has no record is left out, nothing is guessed, and `bronze_changes_have_commit_records` fails until the ingestion fills it. Because `load` and `sync` fill missing records before they load anything, a load without a record is never older than the watermark of a later run. `bronze_commit_records_one_per_load` fails if a load has two records (a table created again keeps the records of its first UUID).
+5. **Version key.** With change events, the entity key and `_mg_seq` joined by `#` (`CF00002#39`), the breaking change approved on 2026-12-15. Without them, the earlier key with `@` and the `updated_at` text. The two forms cannot collide.
+6. **New columns at the end.** `is_deleted`, `deleted_at`, `_mg_seq` and `_mg_committed_at` come after the provenance columns, where `append_new_columns` adds them to an existing table, so an upgraded lake and a new one have the same column order.
+7. **Gold, as far as Silver's new rows need.** `dim_customer_scd2` skips tombstones and orders versions by `_mg_seq`. A version superseded in the same second gets an empty window (`valid_from = valid_to`), as ADR-0016's as-of rules say; the contiguity test now accepts it and compares neighbours in version order (by `valid_from` the two same-second versions had no defined order). Closing a deleted customer's window, and the delete in `dim_product`, stay in item 4.
+8. **The end-to-end test could not pass on `main`.** Since the ingestion writes a run report per load (7b11ff8), `ingest sync` with `--no-deps` stops at the unwritable `dlt-runs` volume, because the job that hands it to the ingest user (`dlt-runs-init`) is not started. This PR runs that job first and removes the volume afterwards, as the ingestion's own test does.
+9. **Hand-written changes where the generator cannot show a mistake.** The generator writes its changes in sequence order, so its data cannot tell an order by `_mg_seq` from one by time and line. The SQL test `silver_current_state_rules` runs the current-state macro on hand-written changes whose landing lines contradict their sequence numbers, and the Gold unit test's same-second keys (`C900003#9`, `C900003#10`) sort the other way as text. Each was checked against a deliberately broken model (Evidence, "Negative controls").
+10. **A golden file per configuration.** `tests/check_metrics.py` matches a golden file to the landing files by its configuration's checksum, so `small-cdc` has its own `golden/small-cdc.json`, with the same values as `small.json`. The pre-commit hook verifies every file in `golden/`.
+
+## Evidence
+
+All on linux/amd64, Docker Engine 29.9.3, as root, with an installed runtime reused (`MG_DBT_RUNTIME`).
+
+**End-to-end test** (`demo/dbt/tests/integration.sh`, a throwaway project per run):
+
+| Configuration | Checks | Result | Time |
+|---|---|---|---|
+| `small` (the default) | 158 | all passed | 118 s |
+| `small-cdc` | 174 | all passed | 129 s |
+
+Both on 31b3e3b. Each run: the first build 156 of 156 nodes with the four unit tests passed; the build after all nine days 156 of 156; a build with nothing new changes no row and `--full-refresh` is ignored; the golden query returns the configuration's golden file (total_revenue 4938.55, 80 orders, 11 rows); the docs list 15 models, 8 sources and 137 tests. `small-cdc` adds the change-log checks after each step: the current state, every version with its tombstones, every change's record time against its commit record, and at the end the ground truth's operations and deleted keys and the four fixtures (re-insert, same second, late delete, product delete). An earlier `small-cdc` run (6196858) found two mistakes in the test itself, both fixed in 31b3e3b: the ground truth counts operations that never happened as 0, and the golden file has to be the configuration's own.
+
+**Development stack** (a separate Compose project on the `small-cdc` landing files, built step by step):
+
+- These runs came before `silver_current_state_rules` was added, hence 155 nodes instead of 156. Days 1 to 5 loaded, then `dbt build`: 155 of 155 nodes, the four unit tests passed, every data test passed. Silver: `CF00001` deleted on day 3 and live again on day 5; `CF00002`'s two same-second changes (sequences 39 and 40) with 40 current. Gold: `CF00002` has three versions, the second with the empty window [14:00, 14:00); `CF00001`'s first version ends at its re-insert (the tombstone is skipped).
+- Day 7 loaded before day 6 (the late delete arrives first, its batch date later), then days 6, 8 and 9: `dbt run` 15 of 15, `dbt build` 155 of 155. The deleted keys equal the ground truth (`C000004`, `C000005`, `C000011`, `C000016`, `CF00003`; `PF001`); 24 customers, 52 customer changes, 9 products, 11 product changes, 24 current Gold customers.
+- `check_silver.py` and `check_gold.py` with `--truth --types` on all days: every check ok, including the record time of each change against the commit record of its load and table (customers 9 loads, products 3 loads) and the fixtures of ADR-0016.
+- Docs: 15 models, 8 sources, 137 tests (`scripts/docs.sh`, then the docs' parquet metadata).
+
+**Negative controls** (a copy of the project, one change at a time, then restored and compared byte for byte):
+
+| Change | Test | Result |
+|---|---|---|
+| `_mg_seq` removed from the order of changes (`change_order`) | `silver_current_state_rules` | fails, 1 row (the same-second case) |
+| The delete filter removed from the last known attributes (`latest_state`) | `silver_current_state_rules` | fails, 2 rows (the two deleted customers) |
+| `dim_customer_scd2` ordered by the version key's text | `scd2_versions_ordered_by_change_sequence` | fails |
+| The latest `raw_customers` commit record hidden in `commit_times` | `bronze_changes_have_commit_records` | fails, 1 row; passes again once restored |
+| Version key always from `updated_at` | `check_silver.py` | not run: it needs a rebuilt lake; the version comparison would see `CF00002`'s two same-second changes as one key |
+
+Each test passed on the unchanged project before the change.
+
+**Static checks:** `ruff format --check` and `ruff check` (`demo/ruff.toml`), `mypy --strict` on the three checkers, `check_metrics.py verify` (all three golden files current), `bash -n` on `integration.sh`; `pre-commit run --all-files`: 15 hooks passed.
+
+## Known limitations
+
+- Until item 4, a deleted customer's last version stays current in `dim_customer_scd2`, and `dim_product` does not show a delete.
+- The record time is in Silver only (ADR-0016's known limitation): Gold's SCD2 dimension has one time axis, the source time.
+- `_mg_source_ts` and `_mg_tx_id` are not carried into Silver: the first equals `updated_at`, the second is the batch date for the generator (stage 2's transaction ID can be added then).
+- Each run recomputes the touched keys from their whole Bronze history: one more read of the two small change-log tables per run.
+- Rollback (not measured): reverting this PR restores the earlier models. The new columns stay in existing Silver tables (`append_new_columns` never drops a column) and `product_versions` stays until a person drops it. Whether the earlier models' enforced contracts accept a table with the extra columns was not tested, so the rollback known to work is `reset.sh`, which removes the Playground's data (demo data only) before a rebuild.
+
+## Waiting on the founder
+
+- Merge #67 first, then review this PR (its base then becomes `main`).
+- Still to confirm from #65: the product delete fixture.
