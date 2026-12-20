@@ -67,10 +67,56 @@ The Polaris containers read their credentials from the secret files through [`po
 |---|---|---|
 | Container health checks | PostgreSQL: `pg_isready`. RustFS: `GET /health` on its S3 port. Polaris: `GET /q/health` on its management port. While a service starts, probes run every second (up to 60 s; Polaris 120 s) and failures do not count; afterwards every 5 s, and three failures in a row (about 25 s) mark it `unhealthy`. The one-shot jobs have no health check: they must exit with code 0 | Smoke test: every service except the jobs defines a health check; the three services frozen with `SIGSTOP` are marked unhealthy within 60 s and healthy again after `SIGCONT` |
 | `scripts/health.sh [--wait SECONDS]` | Prints `SERVICE STATE HEALTH` for every service in `compose.yaml`; a job (label `morrow-glow.role=job`) shows `exited completed` when it exited with code 0. Exit 0 only if every service is running and healthy and every job completed, 1 otherwise (missing, stopped, starting, unhealthy, a job failed or not finished) | Smoke test: exit 0 when healthy with the three jobs `completed`, 1 with the three services named when frozen, 1 when the services are missing, 0 after recovery with `--wait` |
-| `scripts/reset.sh` | Without `--yes`: lists the project's containers, volumes and networks and changes nothing. With `--yes`: `down --volumes --remove-orphans`, then checks that nothing labelled with the project is left. `--secrets` also deletes the secrets file. Only this Compose project is touched, and it works without the secrets file. The Polaris catalog lives in the PostgreSQL volume and goes with it | Smoke test: the dry run keeps data; `--yes` removes containers and volumes, the restarted stack is empty (no object; only the catalog `playground` that `lakehouse-bootstrap` creates again) and the kept PostgreSQL password and Polaris root secret still work; `--secrets` removes the file |
+| `scripts/reset.sh` | Without `--yes`: lists the project's containers, volumes and networks and changes nothing. With `--yes`: `down --volumes --remove-orphans`, then removes what is still labelled with the project (containers, volumes and networks that overlay files such as the Dagster profile added, which `down` does not know), then checks that nothing is left. `--secrets` also deletes the secrets file. Only this Compose project is touched, and it works without the secrets file. The Polaris catalog lives in the PostgreSQL volume and goes with it | Smoke test: the dry run keeps data and lists an overlay's volume too; `--yes` removes containers and volumes, the overlay's included, the restarted stack is empty (no object; only the catalog `playground` that `lakehouse-bootstrap` creates again) and the kept PostgreSQL password and Polaris root secret still work; `--secrets` removes the file |
 | Restart with data | `compose.sh down` then `up -d --wait`: containers are recreated, volumes kept | Smoke test: a Polaris catalog survives, the root secret still works, and the bootstrap job reports the realm as already bootstrapped; `lakehouse-bootstrap` creates nothing; `demo.events` loads with the same metadata file, a property committed before the restart is still there, and the metadata file is still in RustFS |
 
 `compose.sh up -d --wait` already waits for the health checks; `health.sh` is for checking a running stack later.
+
+## Backup and restore
+
+The Playground's state is the Polaris catalog in PostgreSQL, the objects in RustFS and the secrets file. `scripts/backup.sh` writes all three into one archive, encrypted with [age](https://github.com/FiloSottile/age) 1.4.0 to a public key; `scripts/restore.sh` loads such an archive into an empty project ([ADR-0010](../../docs/adr/0010-backup-and-restore.md), tool chain B: `pg_dump`, rclone, age).
+
+```sh
+# Once: a key pair. Move the private key (identity) OFF this machine; backups need only the public key.
+deployments/compose/scripts/backup.sh keygen /media/offline/morrow-glow-backup-identity.txt
+# Back up the running Playground to a directory outside the repository.
+deployments/compose/scripts/backup.sh create ~/morrow-glow-backups
+# Check that an archive restores, in a throwaway project; the running Playground is not touched.
+deployments/compose/scripts/restore.sh --verify --identity /media/offline/morrow-glow-backup-identity.txt ~/morrow-glow-backups/ARCHIVE.tar.age
+# After a loss: the project must be empty, then restore.
+deployments/compose/scripts/reset.sh --yes --secrets
+deployments/compose/scripts/restore.sh --identity /media/offline/morrow-glow-backup-identity.txt ~/morrow-glow-backups/ARCHIVE.tar.age
+```
+
+| Command | What it does | Verified |
+|---|---|---|
+| `backup.sh keygen IDENTITY_FILE` | `age-keygen` in a container without network makes a post-quantum hybrid key pair (ML-KEM-768 + X25519, the age 1.4.0 default). The identity goes to `IDENTITY_FILE` (mode `0600`; refused if the file exists or is inside the repository), the public key (recipient) to `secrets/backup-recipient.txt` (`--recipient FILE` to choose) | Test: `0600`, the recipient file holds one public key and no private key, nothing is overwritten, no identity inside the repository |
+| `backup.sh create OUT_DIR` | Copies the secrets file, dumps the Polaris database (`pg_dump -Fc` in the PostgreSQL container), then copies every RustFS bucket (rclone 1.76.1 on the project's internal network), in that order (ADR-0010 rule 2), into a private staging directory under `TMPDIR`. Refuses a secrets file that a restore would refuse (see below). Packs it with a manifest of every file's size and SHA-256 (`backup/archive.py`) and encrypts the tar to the recipient. The archive is written under a temporary name, then renamed to `morrow-glow-PROJECT-UTCTIME.tar.age`, mode `0600`. The staging directory is removed at exit | Test: one archive, `0600`, no staging file left; no secret value and no catalog, Iceberg or Parquet string in the archive (all of them are in the decrypted tar); a commit between the dump and the copy (ordering test) |
+| `restore.sh --identity FILE ARCHIVE` | Refuses a project that has containers, volumes, networks or a secrets file (exit 2, nothing changed). Decrypts the whole archive and checks every file against the manifest before anything is created: only regular files, only at the names the manifest lists, each once, with its size and SHA-256; the secrets file may hold only `MG_NAME=VALUE` lines with letters and digits as values, and comments. Then writes the secrets file (`0600`), starts PostgreSQL and RustFS, runs `polaris-db-setup`, restores the catalog dump as the database's owner `polaris`, not a superuser (`pg_restore --no-owner --no-privileges --exit-on-error`, leaving out the schema entry that `polaris-db-setup` created), copies the objects back and checks them (`rclone check --one-way`), and starts Polaris. It then deletes from RustFS the objects that no table of the restored catalog references: the files of tables created after the catalog dump, and metadata files of the same or a later version than a table's current one (the archive keeps them). Otherwise dlt, which registers a table from the last metadata file at its location when the catalog lacks it, would bring such a table back on the next sync and load its rows twice. Then it starts the rest of the stack. Last, `mg_writer` and `mg_reader` must get tokens, and every table must load as `mg_reader` and name a metadata file that was restored | Test: after `reset.sh --yes --secrets`, the restored catalog names, for every table, the metadata file of the catalog dump; the files of the table created during the backup are not put back; the ingestion finds the same rows and snapshots; both principals sign in; a later sync loads the remaining days to the original's row counts |
+| `restore.sh --verify ...` | The same restore into a throwaway project (its own name, secrets directory and S3 port), then `down --volumes` (ADR-0010 rule 5) | Test: exit 0, nothing left behind, the original untouched. A wrong identity, one changed byte and a public key given as identity are refused before anything is created. Unit tests: crafted archives (paths, links, duplicates, sizes, hashes, other lines in the secrets file) are refused |
+
+[`tests/backup-restore.sh`](tests/backup-restore.sh) runs these checks against a Playground with Bronze loaded by the dlt ingestion; `.github/workflows-pending/backup-restore.yml` runs it in CI once the founder moves it to `.github/workflows/`. The first run downloads age from GitHub, checks the tarball and both binaries against [`backup/age.sha256`](backup/age.sha256) and builds the local image `morrow-glow-age:1.4.0` from them ([`backup/Dockerfile.age`](backup/Dockerfile.age)); age and rclone run without capabilities, with a read-only root file system, as the invoking user; age has no network.
+
+Host guidance (ADR-0010, threat model TM-C9):
+
+- Use full-disk encryption and keep the OS updated.
+- Treat membership of the `docker` group as administrator rights: whoever controls Docker can read the volumes and the secrets.
+- Keep the secrets file `0600` (`init-secrets.sh` sets it).
+- Keep the identity apart from this machine (a password manager or an offline medium). Whoever holds the identity and an archive can read all the data and the secrets in it.
+- Copy archives off this machine, at least one out of its reach (offline, or under a retention lock). An archive on a disk that stays connected can be encrypted by ransomware along with everything else.
+- Run `restore.sh --verify` on a backup you rely on.
+
+Limitations of the backup:
+
+- A full copy every time: no incremental backup and no deduplication.
+- Plaintext is staged under `TMPDIR`: a backup needs free space for one full copy, a restore for two (the decrypted tar and the unpacked files). Point `TMPDIR` at an encrypted disk.
+- Not in the archive: the demo pipeline's run history (Dagster storage, dbt run directories), the landing files and the installed ingestion packages. Definitions live in git (ADR-0010 rule 1); the landing files come from the seeded generator.
+- No table maintenance deletes files yet. Once snapshot expiry or compaction exist, they must be paused during a backup (ADR-0010 rule 2).
+- Only objects are copied, not bucket settings; `lakehouse-bootstrap` creates the warehouse bucket again.
+- The credentials are restored as they were; no command issues new ones.
+- Tested on Linux (amd64) with Docker Engine 29.9.3 and Compose 5.7.1; age is pinned for linux-amd64 and linux-arm64 Docker hosts. Not tested with Docker Desktop, where the staging directory must be shared with the Docker VM.
+- The commands write a local file. Off-device targets and retention locks are the user's choice; none is tested here.
+- Archives are not signed. age keeps them secret, but anyone who has the public key can make an archive that your identity decrypts. Restore only archives you made. The checks above limit what a crafted archive can do to the host and to the secrets file, and the catalog is restored without superuser rights, but a crafted archive's catalog and objects would still become the Playground's data.
 
 ## Project domains
 
@@ -133,7 +179,7 @@ Keep `secrets/compose.env` private: it is plain text on disk (directory `0700`, 
 
 - **RustFS has outbound network access.** A port can be published only from a non-internal network, so RustFS also joins the `published` network, which can reach the outside. With the update check off, no outbound traffic was observed (see "No update check"); the telemetry inventory (W2) records the measurement.
 - **The PostgreSQL password is set when its volume is first created.** Generating new secrets later breaks the login until `reset.sh --yes` (which deletes all data); `reset.sh --yes --secrets` does both in the right order. No rotation command exists yet.
-- **A reset cannot be undone.** There is no backup command yet (planned for M2, ADR-0010); the dry run shows what would be deleted.
+- **A reset cannot be undone** except from a backup ("Backup and restore"); the dry run shows what would be deleted.
 - **Polaris uses RustFS's own credentials.** It needs S3 credentials to write table metadata; it gets the RustFS root access key, so it can read and write every bucket. So does `lakehouse-bootstrap`, which creates the bucket. A RustFS user limited to the warehouse bucket is planned (threat model TM-E6). Credential vending is off per catalog (`stsUnavailable`), and a catalog on GCS or Azure is refused.
 - **A create that asks for vended credentials still creates the table.** Polaris 1.9.1 answers 400 ("Credential vending was requested … but no credentials are available") to a create with `X-Iceberg-Access-Delegation: vended-credentials`, but the table and its first metadata file exist afterwards. No credentials are handed out; clients must send no delegation header (or an empty one). A load with the header is refused without side effects.
 - **No schema migration.** `lakehouse-bootstrap` creates missing tables and never changes existing ones; a changed table file takes effect only after a reset.

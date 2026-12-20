@@ -24,7 +24,22 @@ if command -v uv >/dev/null 2>&1; then
   uv pip install --quiet --target "$target" --python-platform "$arch-manylinux_2_28" --python-version 3.13 \
     --require-hashes --only-binary :all: --no-deps -r "$dir/requirements.txt"
 else
-  python3 -m pip install --quiet --target "$target" --platform "manylinux_2_28_$arch" --python-version 3.13 \
+  # pip's --platform matches exact tags only: list every tag that uv's
+  # "$arch-manylinux_2_28" target accepts (glibc 2.5 to 2.28 on x86_64, 2.17 to
+  # 2.28 on aarch64, and the legacy names), or wheels such as cffi's
+  # manylinux_2_17 ones are not found.
+  case $arch in
+    x86_64) oldest=5 legacy="manylinux2014_x86_64 manylinux2010_x86_64 manylinux1_x86_64" ;;
+    *) oldest=17 legacy="manylinux2014_$arch" ;;
+  esac
+  set --
+  for p in $legacy; do set -- "$@" --platform "$p"; done
+  v=28
+  while [ "$v" -ge "$oldest" ]; do
+    set -- "$@" --platform "manylinux_2_${v}_$arch"
+    v=$((v - 1))
+  done
+  python3 -m pip install --quiet --target "$target" "$@" --python-version 3.13 \
     --implementation cp --only-binary=:all: --require-hashes --no-deps -r "$dir/requirements.txt"
 fi
 chmod -R a+rX "$target"

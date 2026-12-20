@@ -4,7 +4,8 @@
 
 - Standard library only, Python 3.11 or later.
 - Deterministic: the same configuration gives byte-identical files.
-- Tests: 37 unit tests. On 2026-12-11 they passed locally on Python 3.11, 3.12, 3.13 and 3.14 with the same golden checksums. They do not run in CI yet: the workflow is staged in `.github/workflows-pending/demo.yml` for the founder to move.
+- Tests: 66 unit tests. On 2026-12-16 they passed locally on Python 3.11, 3.12, 3.13 and 3.14 with the same golden checksums. They do not run in CI yet: the workflow is staged in `.github/workflows-pending/demo.yml` for the founder to move. The pre-commit hook runs them.
+- Optional change data capture (`[cdc]`, ADR-0016 stage 1): change columns and delete events on customers and products. It is off in `generator.toml`, and nothing downstream reads it yet ("Change data capture" below).
 
 What reads these files (dlt ingestion into Bronze, W5) is **planned, not implemented**.
 
@@ -57,6 +58,7 @@ Conventions:
 - Money is a decimal string with two digits (`"12.50"`) in `USD`.
 - Every row has `updated_at`, the moment of the change at the source.
 - A row that changes is emitted again in full, with a later `updated_at`.
+- With `[cdc]`, rows of `customers` and `products` also carry `change_op` and `change_seq`, and those tables get delete events ("Change data capture").
 
 ### Cases the pipeline must handle
 
@@ -76,7 +78,8 @@ Each manifest has `truth_through_batch`, counted from the rows written up to and
 - rows, duplicate rows, distinct rows and distinct keys per table;
 - late arrivals and the latest status of each order;
 - totals of payments, refunds and their difference (distinct payment IDs only);
-- the fixtures whose day has come.
+- the fixtures whose day has come;
+- with `[cdc]`, a `cdc` section (below).
 
 Tests downstream compare their results with these numbers instead of with numbers computed by the code under test. The unit tests recompute them independently from the files.
 
@@ -85,7 +88,7 @@ Tests downstream compare their results with these numbers instead of with number
 - The generator has its own random number generator, SplitMix64. It does not use Python's `random` module, which only guarantees `random()` across versions.
 - Each entity and decision gets its own stream, seeded from SHA-256 of the seed and a label. A change in one table does not shift the values of another.
 - It uses integer arithmetic only, no floating point. It reads no clock, locale or environment.
-- Batch *j* depends only on days 1 to *j*. Writing day by day with `--through-day` gives the same files as one run.
+- Without `[cdc]`, batch *j* depends only on days 1 to *j*. With `[cdc]`, deletes are placed after each entity's last activity in the whole period, so an earlier batch can depend on later days. In both cases, writing day by day with `--through-day` gives the same files as one run.
 
 Re-running is idempotent:
 
@@ -94,6 +97,45 @@ Re-running is idempotent:
 - new files are written atomically, and each batch's manifest only after its data files.
 
 `GENERATOR_VERSION` is bumped whenever the output for an unchanged configuration changes. The golden checksums in `tests/golden-small.json` catch an unintended change.
+
+## Change data capture (optional)
+
+ADR-0016 (Proposed, decisions taken on 2026-12-14 and 2026-12-15) makes Bronze an append-only change log: every change of a source row, including deletes, is kept, and Silver and Gold apply them. Stage 1 extends this generator. A `[cdc]` table in the configuration turns it on; without it the output is byte-identical to the output before the option existed (`tests/golden-small.json` did not change).
+
+With `[cdc]`, every row of `customers` and `products` has two more columns:
+
+| Column | Meaning |
+|---|---|
+| `change_op` | `insert` for the first change of a key and for the first change after a delete, `delete` for a delete, `update` otherwise |
+| `change_seq` | one sequence over both tables, in the order of the changes' source time (`updated_at`); two changes in the same second keep the order in which they were made. Unique and increasing, with gaps where a change reaches a batch after the last day, as in a database log |
+
+A delete event has the key, `updated_at` (the time of the delete) and the change columns; its other columns are empty (`null`). Mapping these columns to the platform's `_mg_op`, `_mg_seq` and `_mg_source_ts` in Bronze is planned for stage 1, PR 2, and not implemented.
+
+Deletes:
+
+- **Random deletes**, from each entity's own random stream, at `customer_delete_per_mille` and `product_delete_per_mille`. A delete is placed an hour to two days after the entity's last activity in the whole period: its own changes and every row that refers to it (a customer's orders, order lines, payments and returns; a product's order lines and returns). No row refers to an entity after its delete, so the orders, order lines, payments and returns are byte-identical to the output without `[cdc]`, and every existing customer and product row is unchanged apart from the two columns. A delete that would fall after the last day is not made. Customer `C000001` (SCD2 fixture) and products `P0001` and `P0002` are never deleted.
+- **Late deletes:** `late_delete_per_mille` of the random deletes reach a batch one or two days after the day of the delete.
+- Products sell almost every day in the demo's configuration, so random product deletes hardly ever fall inside the period (none did at 20, 50 or 100 per 1000); the product fixture below covers them.
+
+Fixtures (the entities `CF…` and `PF001` never order and are never sold):
+
+| Fixture | How it appears | Ground truth |
+|---|---|---|
+| Delete, then re-insert | Customer `CF00001` exists from 09:00 UTC on day 1, is deleted at 10:00 UTC on `reinsert_delete_day` and inserted again at 11:00 UTC on `reinsert_day`, in another segment | `cdc.fixtures.reinsert` |
+| Two changes in the same second | Customer `CF00002` changes segment, then city, both at 14:00:00 UTC on `same_second_day`; only `change_seq` orders them | `cdc.fixtures.same_second` |
+| Late delete | Customer `CF00003` is deleted at 10:00 UTC on `late_delete_day`; the delete reaches the batch two days later, so changes made after it can arrive first | `cdc.fixtures.late_delete` |
+| Product delete | Product `PF001` is deleted at 10:00 UTC on `product_delete_day` | `cdc.fixtures.product_delete` |
+
+With `[cdc]` each manifest also has `"cdc": {"tables": [...], "op_column": "change_op", "seq_column": "change_seq"}`, and `truth_through_batch.cdc` has, counted from the rows up to that batch:
+
+- changes per table and operation;
+- the keys whose latest change that has arrived (highest `change_seq`) is a delete;
+- the number of deletes that reached a batch after the day of the delete;
+- each fixture, from the batch in which all its events have arrived.
+
+`tests/small-cdc.toml` is `tests/small.toml` with a `[cdc]` table; its golden checksums are in `tests/golden-small-cdc.json`. The tests check, among other things, that the output without the change events and columns equals the output of `small.toml`.
+
+Not yet (ADR-0016 stage 1, later PRs): the Bronze ingestion, Silver and Gold do not read these batches, and `generator.toml` does not enable `[cdc]`. Until they do, do not load a `[cdc]` output into the demo: Silver would take a delete event as a customer's or product's latest state. The last stage-1 PR turns it on in `generator.toml`.
 
 ## Configuration
 

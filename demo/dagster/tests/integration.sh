@@ -13,7 +13,8 @@
 #   4. a run launched with scripts/dagster.sh materializes every model, every
 #      check passes, and Silver and Gold equal the landing files and the
 #      generator's ground truth (demo/dbt/tests/check_silver.py and
-#      check_gold.py, read as mg_reader);
+#      check_gold.py, read as mg_reader); dbt's files of the run are in the
+#      dbt-runs volume, not in the code location's /tmp;
 #   5. two runs launched at once wait in the queue and run one after the
 #      other, and change no row;
 #   6. a fault (Polaris refuses the writer's commits to Gold) fails a run
@@ -27,8 +28,13 @@
 #   9. the read-only webserver refuses mutations in every request form it
 #      parses; its UI loads nothing from another origin;
 #  10. the containers look up no name and open no connection outside the
-#      stack, and no secret value appears in any output, log or file;
-#  11. the run history survives stopping and starting Dagster's containers.
+#      stack, and no secret value appears in any output, log or file (the
+#      dbt-runs volume included);
+#  11. the run history and dbt's run directories survive stopping and
+#      starting Dagster's containers;
+#  12. scripts/dagster.sh export-runs copies only manifest.json and
+#      run_results.json of each run directory; prune-runs and launch keep the
+#      newest 50 run directories and leave every other entry alone.
 #
 # Needs on the host: docker with compose, python3 3.11+, uv (or pip), curl,
 # gzip and sha256sum. With root, tcpdump and nsenter it also captures the
@@ -176,19 +182,26 @@ else
   not_ok "the webserver is published on loopback only (published: $published)"
 fi
 if dc exec -T dagster-webserver sh -c '! ls -A /run/secrets 2>/dev/null | grep -q . && [ ! -e /opt/morrow-glow/dbt ] &&
-  [ ! -e /opt/morrow-glow/dagster/src ]' && dc exec -T dagster-code test -r /run/secrets/polaris_writer_secret; then
-  ok "the webserver has no secret, no dbt project and no definitions; only the code location has the writer's secret"
+  [ ! -e /opt/morrow-glow/dagster/src ] && [ ! -e /var/lib/mg-dbt-runs ]' &&
+  dc exec -T dagster-code test -r /run/secrets/polaris_writer_secret; then
+  ok "the webserver has no secret, no dbt project, no definitions and no dbt run directories; only the code location has the writer's secret"
 else
-  not_ok "the webserver has no secret, no dbt project and no definitions"
+  not_ok "the webserver has no secret, no dbt project, no definitions and no dbt run directories"
 fi
 daemon=$(dc ps -q dagster-daemon)
 if dc exec -T dagster-daemon sh -c '! ls -A /run/secrets 2>/dev/null | grep -q . && [ ! -e /opt/morrow-glow/dbt ] &&
-  [ ! -e /opt/morrow-glow/dagster/src ]' &&
+  [ ! -e /opt/morrow-glow/dagster/src ] && [ ! -e /var/lib/mg-dbt-runs ]' &&
   [ "$(docker inspect -f '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{end}}' "$daemon")" = "${project}_internal " ] &&
   [ -z "$(docker inspect -f '{{range $port, $bindings := .NetworkSettings.Ports}}{{if $bindings}}{{$port}}{{end}}{{end}}' "$daemon")" ]; then
-  ok "the daemon has no secret, no dbt project and no definitions, is on the internal network only and publishes no port"
+  ok "the daemon has no secret, no dbt project, no definitions and no dbt run directories, is on the internal network only and publishes no port"
 else
-  not_ok "the daemon has no secret, no dbt project and no definitions, is on the internal network only and publishes no port"
+  not_ok "the daemon has no secret, no dbt project, no definitions and no dbt run directories, is on the internal network only and publishes no port"
+fi
+mode=$(dc exec -T dagster-code stat -c %u:%g:%a /var/lib/mg-dbt-runs 2>&1)
+if [ "$mode" = 10021:10021:700 ]; then
+  ok "the code location's dbt-runs volume belongs to its user, mode 0700"
+else
+  not_ok "the code location's dbt-runs volume belongs to its user, mode 0700 (found: $mode)"
 fi
 
 # Outbound traffic of the code location and the webserver from here on, of
@@ -227,6 +240,9 @@ tap "$work/compare.out"
 
 # 6. A run of every asset, launched from the code location's container.
 first_run=none
+first_dir=none
+tmp_kb() { dc exec -T dagster-code du -sk /tmp | cut -f1; }
+tmp_before=$(tmp_kb)
 if run_id=$("$dir/scripts/dagster.sh" launch 2>"$work/launch-1.err"); then
   first_run=$run_id
   assets wait "$url" "$run_id" 600 >"$work/run-1.status"
@@ -235,6 +251,39 @@ if run_id=$("$dir/scripts/dagster.sh" launch 2>"$work/launch-1.err"); then
 else
   not_ok "scripts/dagster.sh launch submits a run"
   show "$work/launch-1.err"
+fi
+
+# dagster-dbt names the run's target directory <op>-<run id[:7]>-<random[:7]>
+# under DBT_TARGET_PATH: in the dbt-runs volume, not in /tmp (ADR-0014,
+# decision 6). /tmp grew by 5.5 MB a run before.
+prefix=$(printf %.7s "$first_run")
+in_tmp=$(dc exec -T dagster-code find /tmp -name "*-$prefix-*" 2>&1)
+tmp_growth=$(($(tmp_kb) - tmp_before))
+if [ -z "$in_tmp" ] && [ "$tmp_growth" -lt 1024 ]; then
+  ok "the run left no dbt directory in the code location's /tmp ($tmp_growth KB more in /tmp)"
+else
+  not_ok "the run left no dbt directory in the code location's /tmp ($tmp_growth KB more; found: $in_tmp)"
+fi
+first_dir=$(dc exec -T dagster-code find /var/lib/mg-dbt-runs -mindepth 1 -maxdepth 1 -type d -name "*-$prefix-*" -printf '%f\n' 2>&1)
+if [ "$(printf '%s\n' "$first_dir" | grep -c .)" -eq 1 ] &&
+  dc exec -T dagster-code test -f "/var/lib/mg-dbt-runs/$first_dir/manifest.json" &&
+  dc exec -T dagster-code test -f "/var/lib/mg-dbt-runs/$first_dir/run_results.json"; then
+  ok "the run's dbt directory $first_dir is in the dbt-runs volume, with manifest.json and run_results.json"
+else
+  not_ok "the run's dbt directory is in the dbt-runs volume, with manifest.json and run_results.json (found: $first_dir)"
+  first_dir=none
+fi
+# scripts/dbt_runs.py recognizes the name that dagster-dbt gave it.
+"$dir/scripts/dagster.sh" prune-runs --dry-run >"$work/prune-1.json" 2>&1
+if python3 -I - "$work/prune-1.json" <<'EOF'; then
+import json, sys
+r = json.load(open(sys.argv[1]))
+assert r == {"kept": 1, "removed": [], "ignored": [], "dry_run": True}, r
+EOF
+  ok "scripts/dagster.sh prune-runs --dry-run counts the run's directory and nothing else"
+else
+  not_ok "scripts/dagster.sh prune-runs --dry-run counts the run's directory and nothing else"
+  show "$work/prune-1.json"
 fi
 
 # Silver and Gold, read as mg_reader, against the landing files and the ground truth.
@@ -472,8 +521,9 @@ fi
 
 # 13. No secret value in any output, the logs of every container of the stack
 #     (Dagster's three included), the code location's files (dbt's target/
-#     and logs, dagster-dbt's state) or the instance's files (run storage,
-#     event logs, compute logs).
+#     and logs, dagster-dbt's state), the instance's files (run storage,
+#     event logs, compute logs) or dbt's run directories (the dbt-runs volume:
+#     manifests, run results, dbt's logs, compiled SQL).
 dc --profile dbt --profile ingest --profile dagster logs --no-color >"$work/stack.log" 2>&1
 # The search reads the Dagster containers' logs: proof the log holds them.
 for service in dagster-code dagster-daemon dagster-webserver; do
@@ -486,6 +536,9 @@ code_files=$(find "$work/code-files/dagster" -type f | wc -l)
 docker run --rm --network none --user 10021:10021 -v "${project}_dagster-data:/data:ro" --entrypoint tar "$image" \
   -C /data -cf - . 2>/dev/null | (mkdir "$work/instance" && tar -C "$work/instance" -xf -)
 instance_files=$(find "$work/instance" -type f | wc -l)
+docker run --rm --network none --user 10021:10021 -v "${project}_dbt-runs:/data:ro" --entrypoint tar "$image" \
+  -C /data -cf - . 2>/dev/null | (mkdir "$work/dbt-runs" && tar -C "$work/dbt-runs" -xf -)
+dbt_run_files=$(find "$work/dbt-runs" -type f | wc -l)
 # The profile written from the secret files must hold them: proof the search works.
 if grep -qF "$(sed -n 's/^MG_POLARIS_WRITER_SECRET=//p' "$MG_COMPOSE_SECRETS_DIR/compose.env")" \
   "$work/code-files/profile/profiles.yml"; then
@@ -499,18 +552,19 @@ for name in MG_POSTGRES_PASSWORD MG_RUSTFS_ACCESS_KEY MG_RUSTFS_SECRET_KEY MG_PO
   value=$(sed -n "s/^$name=//p" "$MG_COMPOSE_SECRETS_DIR/compose.env")
   [ -n "$value" ] || { not_ok "secret $name was generated"; continue; }
   if grep -raqF "$value" "$work"/*.out "$work"/*.err "$work"/*.json "$work"/*.dump "$work/stack.log" \
-    "$work/code-files" "$work/instance" 2>/dev/null; then
+    "$work/code-files" "$work/instance" "$work/dbt-runs" 2>/dev/null; then
     leaks=$((leaks + 1))
   fi
 done
-if [ "$leaks" -eq 0 ] && [ "$instance_files" -gt 0 ] && [ "$code_files" -gt 0 ]; then
-  ok "no secret value in any output, log, the code location's $code_files files outside its profile or the instance's $instance_files files"
+if [ "$leaks" -eq 0 ] && [ "$instance_files" -gt 0 ] && [ "$code_files" -gt 0 ] && [ "$dbt_run_files" -gt 0 ]; then
+  ok "no secret value in any output, log, the code location's $code_files files outside its profile, the instance's $instance_files files or the $dbt_run_files files of dbt's run directories"
 else
-  not_ok "$leaks secret value(s) in output, logs or files (files read: code location $code_files, instance $instance_files)"
+  not_ok "$leaks secret value(s) in output, logs or files (files read: code location $code_files, instance $instance_files, dbt runs $dbt_run_files)"
 fi
 
-# 14. The run history is in the dagster-data volume: it survives stopping and
-#     starting Dagster's containers (scripts/dagster.sh stop, up).
+# 14. The run history is in the dagster-data volume and dbt's run directories
+#     in the dbt-runs volume: both survive stopping and starting Dagster's
+#     containers (scripts/dagster.sh stop, up).
 if "$dir/scripts/dagster.sh" stop >"$work/restart.log" 2>&1 && "$dir/scripts/dagster.sh" up >>"$work/restart.log" 2>&1 &&
   assets wait "$url" "$first_run" 5 | grep -q '"status": "SUCCESS"' &&
   assets wait "$url" "$stuck_run" 5 | grep -q '"status": "FAILURE"' &&
@@ -519,6 +573,94 @@ if "$dir/scripts/dagster.sh" stop >"$work/restart.log" 2>&1 && "$dir/scripts/dag
 else
   not_ok "the run history survives stopping and starting Dagster's containers"
   show "$work/restart.log" "$work/after-restart.out" 2>/dev/null
+fi
+if [ "$first_dir" != none ] && dc exec -T dagster-code test -f "/var/lib/mg-dbt-runs/$first_dir/run_results.json"; then
+  ok "the first run's dbt directory is still in the dbt-runs volume after stop and up"
+else
+  not_ok "the first run's dbt directory is still in the dbt-runs volume after stop and up"
+fi
+
+# 15. dbt's run directories: export and retention (scripts/dagster.sh).
+# volume CMD: a shell command in the code location's container, in the volume.
+volume() { dc exec -T dagster-code sh -c "cd /var/lib/mg-dbt-runs && $1"; }
+real_dirs=$(volume 'ls -1' | sort)
+real_count=$(printf '%s\n' "$real_dirs" | grep -c .)
+# Export: exactly the two files the extractor reads, of every run directory
+# that has them, byte for byte, and nothing else (no other file, no empty
+# directory for a run directory that has neither).
+volume 'find . -mindepth 2 -maxdepth 2 -type f \( -name manifest.json -o -name run_results.json \) | sort | xargs sha256sum' \
+  >"$work/volume-files.sha256" 2>&1
+sed 's/^[0-9a-f]*  //' "$work/volume-files.sha256" >"$work/volume-files.list"
+without=$(printf '%s\n' "$real_dirs" | while read -r d; do grep -q "^\./$d/" "$work/volume-files.list" || echo "$d"; done)
+echo "# run directories with neither manifest.json nor run_results.json: ${without:-none}"
+if "$dir/scripts/dagster.sh" export-runs "$work/exported" >"$work/export.log" 2>&1 &&
+  (cd "$work/exported" && find . -mindepth 1 \( -type f -o -type d -empty -o ! -type d \) | sort) >"$work/exported.list" &&
+  diff "$work/volume-files.list" "$work/exported.list" >>"$work/export.log" 2>&1 &&
+  (cd "$work/exported" && sha256sum -c --quiet "$work/volume-files.sha256") >>"$work/export.log" 2>&1; then
+  ok "scripts/dagster.sh export-runs copies the $(wc -l <"$work/volume-files.list") manifest.json and run_results.json files of the $real_count run directories, byte for byte, and nothing else"
+else
+  not_ok "scripts/dagster.sh export-runs copies manifest.json and run_results.json of every run directory and nothing else"
+  show "$work/export.log"
+fi
+if "$dir/scripts/dagster.sh" export-runs "$work/exported" >"$work/export-again.log" 2>&1; then
+  not_ok "scripts/dagster.sh export-runs refuses a directory that is not empty"
+else
+  ok "scripts/dagster.sh export-runs refuses a directory that is not empty (exit $?)"
+fi
+# Retention: 55 older run directories, and entries that are not run
+# directories (a file, another directory, a link with a run directory's name).
+# shellcheck disable=SC2016 # expanded by the container's shell
+volume 'i=0; while [ $i -lt 55 ]; do
+    d=$(printf "old_run-%07x-%07x" $i $i); mkdir "$d" && echo "{}" >"$d/manifest.json" &&
+    touch -d "$(printf "2020-01-01 00:00:%02d" $i)" "$d"; i=$((i + 1)); done &&
+  echo note >notes.txt && mkdir keep-me && ln -s /tmp link_run-0000000-0000000' >"$work/fake.log" 2>&1
+prune_check() {
+  python3 -I - "$@" <<'EOF'
+import json, sys
+path, kept, removed_prefix, removed_count, dry_run = sys.argv[1:6]
+r = json.load(open(path))
+assert r["kept"] == int(kept), r["kept"]
+assert len(r["removed"]) == int(removed_count), r["removed"]
+assert all(n.startswith(removed_prefix) for n in r["removed"]), r["removed"]
+assert r["ignored"] == ["keep-me", "link_run-0000000-0000000", "notes.txt"], r["ignored"]
+assert r["dry_run"] is (dry_run == "true"), r["dry_run"]
+EOF
+}
+# launch removes all but the newest 50 before its run: the real ones and the
+# newest fakes stay; the oldest fakes go.
+over=$((real_count + 55 - 50))
+if run_id=$("$dir/scripts/dagster.sh" launch 2>"$work/launch-6.err") &&
+  sed -n '/^{/,/^}/p' "$work/launch-6.err" >"$work/prune-launch.json" &&
+  prune_check "$work/prune-launch.json" 50 old_run- "$over" false 2>"$work/prune-check.err" &&
+  assets wait "$url" "$run_id" 600 | grep -q '"status": "SUCCESS"'; then
+  ok "scripts/dagster.sh launch first keeps the newest 50 run directories: removes the $over oldest, all of them old"
+else
+  not_ok "scripts/dagster.sh launch first keeps the newest 50 run directories"
+  show "$work/fake.log" "$work/launch-6.err" "$work/prune-check.err"
+fi
+after=$(volume 'ls -1' | sort)
+missing=$(printf '%s\n' "$real_dirs" | while read -r d; do printf '%s\n' "$after" | grep -qxF -- "$d" || echo "$d"; done)
+if [ -z "$missing" ] && volume 'test -f notes.txt && test -d keep-me && test -L link_run-0000000-0000000' &&
+  dc exec -T dagster-code test -d /tmp/dagster; then
+  ok "every real run directory, the file, the other directory, the link and the link's target are still there"
+else
+  not_ok "every real run directory and every other entry is still there (missing: $missing)"
+fi
+# prune-runs: 51 run directories now (50 and the launched run); --dry-run
+# removes nothing, then the oldest remaining fake goes.
+run_dirs() {
+  volume "find . -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex './[A-Za-z0-9_]+-[0-9a-f]{7}-[0-9a-f]{7}' | wc -l"
+}
+if "$dir/scripts/dagster.sh" prune-runs --dry-run >"$work/prune-dry.json" 2>&1 &&
+  prune_check "$work/prune-dry.json" 50 old_run- 1 true 2>"$work/prune-check.err" &&
+  [ "$(run_dirs)" -eq 51 ] &&
+  "$dir/scripts/dagster.sh" prune-runs >"$work/prune.json" 2>&1 &&
+  prune_check "$work/prune.json" 50 old_run- 1 false 2>>"$work/prune-check.err" &&
+  [ "$(run_dirs)" -eq 50 ]; then
+  ok "scripts/dagster.sh prune-runs: --dry-run removes nothing, then the oldest run directory over 50 is removed"
+else
+  not_ok "scripts/dagster.sh prune-runs keeps the newest 50 run directories ($(run_dirs) left)"
+  show "$work/prune-dry.json" "$work/prune.json" "$work/prune-check.err" 2>/dev/null
 fi
 
 if [ "$failures" -eq 0 ]; then echo "# all checks passed"; else echo "# $failures check(s) failed"; exit 1; fi

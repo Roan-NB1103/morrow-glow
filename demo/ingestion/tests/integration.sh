@@ -1,14 +1,18 @@
 #!/bin/sh
 # End-to-end test of the Bronze ingestion (README.md, "Tests"): a throwaway
-# Playground stack and the small generator configuration's batches, delivered in
+# Playground stack and the batches of the small generator configuration with
+# change data capture (small-cdc.toml, ADR-0016), delivered in
 # two steps (days 1 to 5, then 6 to 9) and loaded incrementally through
 # `ingest.py sync` as mg_writer. Two loads are killed in the middle (a crash),
 # through a proxy in front of the catalog (tests/catalog_gate.py): one before a
 # table commit reaches the catalog, one after the catalog applied a commit whose
 # answer never reached the client. The next sync must complete them without
-# loading anything twice. Repeats must load nothing; tampered, changed and
+# loading anything twice. The commit record of each load (ADR-0016 decision 7)
+# must be written after it, and those that a crash left out filled by the next
+# sync. Repeats must load nothing; tampered, changed and
 # unauthorized loads must be refused. Then the Bronze tables are checked as
-# mg_reader against the landing files and the generator's ground truth.
+# mg_reader against the landing files and the generator's ground truth, the
+# change-event columns of customers and products included.
 #
 # Needs on the host: docker with compose, python3 3.11+, and uv or pip.
 # With root, tcpdump and nsenter it also captures the ingest container's
@@ -48,8 +52,10 @@ trap cleanup EXIT INT TERM
 
 echo "# ingestion test project $project"
 
-# 1. Packages from hashes, and the landing batches from the small configuration:
-#    first only days 1 to 5, as if the later days had not arrived yet.
+# 1. Packages from hashes, and the landing batches from the small configuration
+#    with [cdc]: first only days 1 to 5, as if the later days had not arrived yet.
+#    Its customers and products are change logs (inserts, updates, deletes); every
+#    other table is the same as without [cdc].
 if [ -n "${MG_INGEST_SITE:-}" ]; then
   export MG_INGEST_SITE
 else
@@ -62,7 +68,7 @@ else
     exit 1
   fi
 fi
-small="$repo/demo/generator/tests/small.toml"
+small="$repo/demo/generator/tests/small-cdc.toml"
 python3 "$repo/demo/generator/generate.py" generate --config "$small" --out "$MG_LANDING_DIR" --through-day 5 >/dev/null
 chmod -R a+rX "$work"
 early=$(python3 "$dir/ingest.py" batches --landing "$MG_LANDING_DIR" | cut -d' ' -f1)
@@ -164,6 +170,10 @@ crash_status crash-1 "$first"
 [ "$crash_state" = "('pending', $((first_tables - 2)), True)" ] && [ "$crash_status_rc" = 0 ] &&
   ok "after the crash: status shows 2 of day 1's $first_tables tables loaded whole, the rest pending, no conflict" ||
   not_ok "after the crash: status shows 2 of day 1's tables loaded, the rest pending (got $crash_state, exit $crash_status_rc)"
+gaps_1=$(pyq "$work/crash-1-status.out" 'd["loads_without_commit_record"]')
+[ "$(pyq "$work/crash-1-status.out" 'len(d["loads_without_commit_record"])')" = 2 ] &&
+  ok "after the crash: status lists the killed load's 2 tables without a commit record" ||
+  not_ok "after the crash: status lists the killed load's 2 tables without a commit record (got $gaps_1)"
 
 # 5. Incremental load: sync completes day 1 and loads days 2 to 5; a second sync
 #    and a repeated load of one batch load nothing, and Bronze keeps the same snapshots.
@@ -171,9 +181,15 @@ run_ingest sync >"$work/sync-1.out" 2>"$work/sync-1.err" &&
   [ "$(pyq "$work/sync-1.out" '" ".join(b["batch"] for b in d["loaded"])')" = "$(echo $early)" ] &&
   ok "sync completes day 1 and loads days 2 to 5, oldest first" ||
   { not_ok "sync completes day 1 and loads days 2 to 5, oldest first"; sed 's/^/#   /' "$work/sync-1.err"; }
+[ "$(pyq "$work/sync-1.out" 'd["commit_records_filled"]')" = "$gaps_1" ] &&
+  [ "$(pyq "$work/sync-1.out" 'sum(len(b["commit_records"]) == len(b["loaded"]) for b in d["loaded"])')" = 5 ] &&
+  ok "sync first fills the 2 commit records that the crash left out, then records each load's tables" ||
+  not_ok "sync fills the commit records that the crash left out (got $(pyq "$work/sync-1.out" 'd["commit_records_filled"]'))"
 run_ingest status >"$work/status-1.out" 2>"$work/status-1.err" &&
   [ "$(pyq "$work/status-1.out" '" ".join(sorted({b["state"] for b in d["batches"]}))')" = loaded ] &&
-  ok "status: every delivered batch is loaded" || not_ok "status: every delivered batch is loaded"
+  [ "$(pyq "$work/status-1.out" 'd["loads_without_commit_record"]')" = "[]" ] &&
+  ok "status: every delivered batch is loaded, and every load has its commit records" ||
+  not_ok "status: every delivered batch is loaded, and every load has its commit records"
 run_ingest sync >"$work/sync-2.out" 2>"$work/sync-2.err" &&
   [ "$(pyq "$work/sync-2.out" 'len(d["loaded"]), len(d["already_loaded"])')" = "(0, 5)" ] &&
   ok "a second sync loads nothing (5 batches already loaded)" || not_ok "a second sync loads nothing"
@@ -259,12 +275,19 @@ crash_status crash-2 "$sixth"
 [ "$crash_state" = "('pending', $((sixth_tables - 2)), False)" ] && [ "$crash_status_rc" = 0 ] &&
   ok "after the crash: status shows the applied append as loaded (2 of day 6's $sixth_tables tables), no conflict" ||
   not_ok "after the crash: status shows 2 of day 6's tables loaded (got $crash_state, exit $crash_status_rc)"
+gaps_2=$(pyq "$work/crash-2-status.out" 'd["loads_without_commit_record"]')
+[ "$(pyq "$work/crash-2-status.out" 'len(d["loads_without_commit_record"])')" = 2 ] &&
+  ok "after the crash: status lists the 2 applied appends of the killed load without a commit record" ||
+  not_ok "after the crash: status lists the 2 applied appends without a commit record (got $gaps_2)"
 
 # 9. sync loads exactly the new days.
 run_ingest sync >"$work/sync-3.out" 2>"$work/sync-3.err" &&
   [ "$(pyq "$work/sync-3.out" '" ".join(b["batch"] for b in d["loaded"])')" = "$(echo $late)" ] &&
   [ "$(pyq "$work/sync-3.out" 'len(d["already_loaded"])')" = 5 ] &&
   ok "sync loads days 6 to 9 only" || { not_ok "sync loads days 6 to 9 only"; sed 's/^/#   /' "$work/sync-3.err"; }
+[ "$(pyq "$work/sync-3.out" 'd["commit_records_filled"]')" = "$gaps_2" ] &&
+  ok "sync first fills the 2 commit records that the second crash left out" ||
+  not_ok "sync fills the commit records of the second crash (got $(pyq "$work/sync-3.out" 'd["commit_records_filled"]'))"
 # 9b. Run reports (ADR-0014): every load that completed left exactly one report
 #     directory, named by its load ID, with its tables, rows and dlt's schema; the
 #     killed loads and the refused ones left none; nothing half-written remains.
@@ -319,6 +342,37 @@ else
   sed 's/^/#   /' "$work/runs-check.out"
 fi
 
+# 9c. Snapshots in the run reports (ADR-0015 validation item 6): each table's one
+#     new snapshot equals the catalog's record of it and follows the snapshot that
+#     was current before the load; cross-checked with _dlt_load_id (test only).
+docker exec "$ingest" python -s /opt/morrow-glow/ingestion/tests/check_snapshots.py \
+  >"$work/snapshots.out" 2>"$work/snapshots.err"
+snapshots_rc=$?
+grep '^not ok' "$work/snapshots.out" | sed 's/^/#   /' || true
+checked=$(grep -c '^ok' "$work/snapshots.out")
+bad=$(grep -c '^not ok' "$work/snapshots.out")
+if [ "$snapshots_rc" = 0 ] && [ "$bad" = 0 ] && [ "$checked" -gt 1 ]; then
+  ok "run reports' snapshots equal the catalog's history ($checked checks; $(grep -m1 '^# ' "$work/snapshots.out" | sed 's/^# //'))"
+else
+  not_ok "run reports' snapshots equal the catalog's history ($bad failed, exit $snapshots_rc)"
+  sed 's/^/#   /' "$work/snapshots.err"
+fi
+
+# 9d. Commit records (ADR-0016 decision 7): one per load and table, equal to the
+#     catalog's history and to the run reports, those of the killed loads included.
+docker exec "$ingest" python -s /opt/morrow-glow/ingestion/tests/check_commits.py \
+  >"$work/commits.out" 2>"$work/commits.err"
+commits_rc=$?
+grep '^not ok' "$work/commits.out" | sed 's/^/#   /' || true
+checked=$(grep -c '^ok' "$work/commits.out")
+bad=$(grep -c '^not ok' "$work/commits.out")
+if [ "$commits_rc" = 0 ] && [ "$bad" = 0 ] && [ "$checked" -gt 1 ]; then
+  ok "commit records equal the catalog's history and the run reports ($checked checks; $(grep -m1 '^# ' "$work/commits.out" | sed 's/^# //'))"
+else
+  not_ok "commit records equal the catalog's history and the run reports ($bad failed, exit $commits_rc)"
+  sed 's/^/#   /' "$work/commits.err"
+fi
+
 telemetry_off=yes
 json_simple=yes
 for f in "$work"/sync-*.out "$work/load-again.out"; do
@@ -361,7 +415,7 @@ else
 fi
 
 # 11. Bronze as mg_reader: exactly once, equal to the source lines, ground truth,
-#    late arrivals included.
+#    late arrivals and the change-event columns included.
 dc run --rm --no-deps bronze-check | tee "$work/check.out"
 grep -q '^ok' "$work/check.out" || not_ok "Bronze check ran"
 failures=$((failures + $(grep -c '^not ok' "$work/check.out")))

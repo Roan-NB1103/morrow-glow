@@ -217,3 +217,112 @@ fn an_environment_that_is_not_a_key_part() {
     fs::remove_dir_all(&base).unwrap();
     assert_eq!(e.code, ErrorCode::InvalidValue);
 }
+
+// --- Timing phases (ADR-0015 decision 4 takes the `execute` window) ----------
+
+const NODE: &str = "model.mg_retail.customers";
+
+/// Replace the timing of `NODE`'s result in the copy's `run_results.json`.
+fn set_timing(dir: &Path, timing: serde_json::Value) {
+    let path = dir.join("run_results.json");
+    let mut run: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let result = run["results"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|r| r["unique_id"] == NODE)
+        .unwrap();
+    result["timing"] = timing;
+    fs::write(&path, serde_json::to_string_pretty(&run).unwrap()).unwrap();
+}
+
+fn phase(name: &str, started: &str, completed: &str) -> serde_json::Value {
+    serde_json::json!({"name": name, "started_at": started, "completed_at": completed})
+}
+
+#[test]
+fn timing_phases_that_do_not_hold() {
+    let t0 = "2026-12-13T12:44:50.185159528Z";
+    let t1 = "2026-12-13T12:44:53.120578751Z";
+    let cases: [(&str, serde_json::Value, ErrorCode); 7] = [
+        (
+            "unknown-phase",
+            serde_json::json!([phase("render", t0, t1)]),
+            ErrorCode::InvalidValue,
+        ),
+        (
+            "phase-twice",
+            serde_json::json!([phase("execute", t0, t1), phase("execute", t0, t1)]),
+            ErrorCode::InvalidValue,
+        ),
+        (
+            "no-name",
+            serde_json::json!([{"started_at": t0, "completed_at": t1}]),
+            ErrorCode::InvalidJson,
+        ),
+        (
+            "time-form",
+            serde_json::json!([phase("execute", "2026-12-13 12:44:50Z", t1)]),
+            ErrorCode::InvalidValue,
+        ),
+        (
+            "ten-fraction-digits",
+            serde_json::json!([phase("execute", "2026-12-13T12:44:50.1234567890Z", t1)]),
+            ErrorCode::InvalidValue,
+        ),
+        (
+            "offset",
+            serde_json::json!([phase("execute", "2026-12-13T12:44:50.1+00:00", t1)]),
+            ErrorCode::InvalidValue,
+        ),
+        (
+            "ends-before-it-starts",
+            serde_json::json!([phase("execute", t1, t0)]),
+            ErrorCode::Inconsistent,
+        ),
+    ];
+    for (test, timing, code) in cases {
+        let r = refused(test, |d| set_timing(d, timing));
+        assert_eq!(r, (code, Some("run_results.json".into())), "{test}");
+    }
+}
+
+/// dbt Core writes 6 fraction digits and dbt-oss 9; a run's earliest start
+/// and latest end are found by value, not by text (".12Z" sorts before ".1Z").
+#[test]
+fn timing_is_compared_by_value_and_kept_per_phase() {
+    let timing = serde_json::json!([
+        phase(
+            "compile",
+            "2026-12-13T12:44:50.1Z",
+            "2026-12-13T12:44:51.12Z"
+        ),
+        phase(
+            "execute",
+            "2026-12-13T12:44:50.12Z",
+            "2026-12-13T12:44:51.1Z"
+        ),
+    ]);
+    let copy = timing.clone();
+    let base = setup("timing-by-value", |d| set_timing(d, copy));
+    let records = DbtArtifacts::new(&base.join("target"), catalogs(), "playground")
+        .unwrap()
+        .extract(Timestamp::parse("2026-12-13T13:00:00Z").unwrap())
+        .unwrap();
+    fs::remove_dir_all(&base).unwrap();
+    let runs: serde_json::Value = String::from_utf8(records.to_json_lines())
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+        .find(|r| {
+            r["type"] == "runs"
+                && r["to"]["key"]
+                    == "dbt-model:v1:playground/mg_retail/model%2Emg_retail%2Ecustomers"
+        })
+        .unwrap();
+    let a = &runs["attributes"];
+    assert_eq!(a["started_at"], "2026-12-13T12:44:50.1Z");
+    assert_eq!(a["completed_at"], "2026-12-13T12:44:51.12Z");
+    assert_eq!(a["timing"], timing);
+}

@@ -2,11 +2,13 @@
 # Reset the Playground: remove its containers, network and data volumes.
 # Usage: scripts/reset.sh [--yes] [--secrets]
 #   (no option)  dry run: list what would be removed and change nothing
-#   --yes        remove it; ALL PostgreSQL and RustFS data of this project is deleted
+#   --yes        remove it; ALL PostgreSQL, RustFS and Dagster data of this project is deleted
 #   --secrets    also delete the generated secrets file, so that init-secrets.sh
 #                creates new credentials (the data volumes always go with it,
 #                because PostgreSQL keeps the password it was first created with)
-# Only this Compose project is touched (COMPOSE_PROJECT_NAME or `name:` in compose.yaml).
+# Only this Compose project is touched (COMPOSE_PROJECT_NAME or `name:` in compose.yaml),
+# including what overlay files such as demo/dagster/compose.dagster.yaml added
+# to it: everything carrying the project's label.
 # Works without the secrets file. Exit 0 on success or after a dry run, 1 if
 # anything is left over, 2 on a usage error.
 set -eu
@@ -17,7 +19,7 @@ for arg in "$@"; do
   case $arg in
     --yes) yes=1 ;;
     --secrets) secrets=1 ;;
-    -h|--help) sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 0 ;;
     *) echo "error: unknown argument $arg" >&2; exit 2 ;;
   esac
 done
@@ -48,11 +50,18 @@ fi
 if [ "$yes" -eq 0 ]; then
   echo "Dry run for project $project. With --yes this removes:"
   printf '%s\n' "$found" | sed 's/^/  /'
-  echo "Volumes hold all PostgreSQL and RustFS data. Nothing was changed."
+  echo "Volumes hold all PostgreSQL, RustFS and Dagster data. Nothing was changed."
   exit 0
 fi
 
 dc down --volumes --remove-orphans
+# `down` knows only compose.yaml: a volume or network that an overlay file
+# created (dagster-data of the Dagster profile) stays. Remove what is left of
+# this project by its label, containers first. A failure here shows up in the
+# check below.
+for c in $(docker ps -aq --filter "$label"); do docker rm -f "$c" >/dev/null || true; done
+for v in $(docker volume ls -q --filter "$label"); do docker volume rm "$v" >/dev/null || true; done
+for n in $(docker network ls -q --filter "$label"); do docker network rm "$n" >/dev/null || true; done
 [ "$secrets" -eq 1 ] && rm -f "$env_file"
 left=$(inventory)
 if [ -n "$left" ]; then

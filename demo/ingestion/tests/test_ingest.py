@@ -36,9 +36,18 @@ sys.path.insert(0, str(REPO / "demo" / "generator"))
 import generate as gen  # noqa: E402
 import ingest as ing  # noqa: E402
 
+try:  # Only for CommitRecordsInACatalog; the other tests need the standard library only.
+    import pyarrow as pa
+    from pyiceberg.catalog.sql import SqlCatalog  # needs SQLAlchemy
+
+    HAVE_PYICEBERG = True
+except ImportError:
+    HAVE_PYICEBERG = False
+
 CONFIG = INGESTION_DIR / "bronze.toml"
 SCHEMA = INGESTION_DIR / "bronze.schema.json"
 SMALL = REPO / "demo" / "generator" / "tests" / "small.toml"
+SMALL_CDC = REPO / "demo" / "generator" / "tests" / "small-cdc.toml"
 
 
 def run_cli(*args: str, env: dict[str, str] | None = None) -> tuple[int, str, str]:
@@ -160,6 +169,9 @@ class Packaging(unittest.TestCase):
 class LandingBatches(unittest.TestCase):
     """check_batch and list_batches on a generated copy of the small configuration."""
 
+    GENERATOR_CONFIG = SMALL
+    CHANGE_LOG_TABLES: frozenset[str] = frozenset()
+
     _tmp: tempfile.TemporaryDirectory[str]
     source: Path
     config: gen.Config
@@ -169,7 +181,7 @@ class LandingBatches(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls._tmp = tempfile.TemporaryDirectory()
         cls.source = Path(cls._tmp.name) / "landing"
-        cls.config = gen.load_config(SMALL)
+        cls.config = gen.load_config(cls.GENERATOR_CONFIG)
         gen.generate(cls.config, cls.source)
         cls.dates = [cls.config.date_of(d).isoformat() for d in range(1, cls.config.days + 1)]
 
@@ -211,6 +223,7 @@ class LandingBatches(unittest.TestCase):
         for f in first.files:
             self.assertEqual(f.rel, f"{f.table}/{first.date}.jsonl")
             self.assertEqual(f.rows, len(f.path.read_bytes().splitlines()))
+        self.assertEqual({f.table for b in batches for f in b.files if f.cdc}, set(self.CHANGE_LOG_TABLES))
 
     def test_changed_file_is_refused(self) -> None:
         date = self.dates[-1]
@@ -300,7 +313,7 @@ class LandingBatches(unittest.TestCase):
     def test_reserved_column_names_are_refused(self) -> None:
         batch = ing.check_batch(self.landing, self.dates[0])
         orders = next(f for f in batch.files if f.table == "orders")
-        for content in ('{"_mg_source_line": 1}\n', '{"_dlt_id": "x"}\n'):
+        for content in ('{"_mg_source_line": 1}\n', '{"_mg_op": "insert"}\n', '{"_mg_later": 1}\n', '{"_dlt_id": "x"}\n'):
             with self.subTest(content=content):
                 orders.path.write_text(content, encoding="utf-8")
                 with self.assertRaisesRegex(ing.IngestError, "reserved column name"):
@@ -308,6 +321,183 @@ class LandingBatches(unittest.TestCase):
         orders.path.write_text("[1, 2]\n", encoding="utf-8")
         with self.assertRaisesRegex(ing.IngestError, "not a JSON object"):
             list(ing.rows_of(orders, batch.date))
+
+    def test_tables_listed_under_cdc_must_carry_change_columns(self) -> None:
+        date = self.dates[0]
+        cdc = {"tables": ["orders"], "op_column": "change_op", "seq_column": "change_seq"}
+        self.edit_manifest(date, lambda m: m.update(cdc=cdc))
+        with self.assertRaisesRegex(ing.IngestError, rf"orders/{date}\.jsonl:1: change_op must be one of"):
+            ing.check_batch(self.landing, date)
+
+
+class ChangeEventBatches(LandingBatches):
+    """The same checks with [cdc] (ADR-0016), and the change-event columns of customers and products."""
+
+    GENERATOR_CONFIG = SMALL_CDC
+    CHANGE_LOG_TABLES = frozenset({"customers", "products"})
+    SPEC: dict[str, Any] = {"tables": ["customers", "products"], "op_column": "change_op", "seq_column": "change_seq"}
+
+    def lines(self, date: str, table: str) -> list[str]:
+        return (self.landing / table / f"{date}.jsonl").read_text(encoding="utf-8").splitlines()
+
+    def write_file(self, date: str, table: str, content: bytes) -> None:
+        """Replace a landing file and update its manifest entry, so that only the row checks can refuse it."""
+        rel = f"{table}/{date}.jsonl"
+        (self.landing / rel).write_bytes(content)
+
+        def change(manifest: dict[str, Any]) -> None:
+            entry = next(e for e in manifest["files"] if e["path"] == rel)
+            entry.update(sha256=hashlib.sha256(content).hexdigest(), rows=content.count(b"\n"))
+
+        self.edit_manifest(date, change)
+
+    def write_lines(self, date: str, table: str, lines: list[str]) -> None:
+        self.write_file(date, table, "".join(line + "\n" for line in lines).encode("utf-8"))
+
+    def test_manifest_declares_the_change_log_tables(self) -> None:
+        for date in self.dates:
+            manifest = json.loads(self.manifest_path(date).read_text(encoding="utf-8"))
+            self.assertEqual(manifest["cdc"], self.SPEC)
+
+    def test_change_rows_carry_change_columns(self) -> None:
+        batches, problems = ing.list_batches(self.landing)
+        self.assertEqual(problems, [])
+        ops: Counter[tuple[str, str]] = Counter()
+        seqs: list[int] = []
+        for batch in batches:
+            for f in batch.files:
+                source = [json.loads(line) for line in f.path.read_text(encoding="utf-8").splitlines()]
+                for row, line in zip(ing.rows_of(f, batch.date), source, strict=True):
+                    where = f"{f.rel}:{row['_mg_source_line']}"
+                    # The source columns stay as they arrived, change_op and change_seq included.
+                    self.assertEqual({k: v for k, v in row.items() if not k.startswith("_mg_")}, line, where)
+                    if not f.cdc:
+                        self.assertFalse(set(ing.CHANGE_COLUMNS) & row.keys(), where)
+                        continue
+                    self.assertEqual(list(row)[-4:], list(ing.CHANGE_COLUMNS), where)
+                    expected = {
+                        "_mg_op": line["change_op"],
+                        "_mg_seq": line["change_seq"],
+                        "_mg_source_ts": line["updated_at"],
+                        "_mg_tx_id": batch.date,
+                    }
+                    self.assertEqual({c: row[c] for c in ing.CHANGE_COLUMNS}, expected, where)
+                    ops[(f.table, row["_mg_op"])] += 1
+                    seqs.append(row["_mg_seq"])
+        truth = json.loads(self.manifest_path(self.dates[-1]).read_text(encoding="utf-8"))["truth_through_batch"]["cdc"]
+        self.assertEqual(dict(ops), {(t, op): n for t, by_op in truth["changes"].items() for op, n in by_op.items() if n})
+        self.assertGreater(ops[("customers", "delete")], 0)
+        self.assertGreater(ops[("products", "delete")], 0)
+        # One sequence over both tables and all batches, each number once. Numbers
+        # can be missing: they belong to changes that arrive after the last batch.
+        self.assertEqual(len(set(seqs)), len(seqs))
+        self.assertEqual(min(seqs), 1)
+
+    def test_a_late_delete_keeps_its_source_time(self) -> None:
+        manifest = json.loads(self.manifest_path(self.dates[-1]).read_text(encoding="utf-8"))
+        late = manifest["truth_through_batch"]["cdc"]["fixtures"]["late_delete"]
+        batch = ing.check_batch(self.landing, late["arrival_batch_date"])
+        customers = next(f for f in batch.files if f.table == "customers")
+        row = next(r for r in ing.rows_of(customers, batch.date) if r["customer_id"] == late["customer_id"])
+        self.assertEqual(row["_mg_op"], "delete")
+        self.assertEqual(row["_mg_seq"], late["change_seq"])
+        self.assertEqual(row["_mg_source_ts"], late["deleted_at"])
+        self.assertEqual(row["_mg_tx_id"], late["arrival_batch_date"])
+        self.assertLess(row["_mg_source_ts"][:10], row["_mg_tx_id"])
+
+    def test_invalid_change_events_are_refused(self) -> None:
+        date = self.dates[0]
+        good = self.lines(date, "customers")
+        first = json.loads(good[0])
+        taken = json.loads(self.lines(date, "products")[0])["change_seq"]
+        invalid_op = "change_op must be one of"
+        invalid_seq = "change_seq must be an integer"
+        invalid_time = "updated_at must be a UTC time"
+        cases: list[tuple[dict[str, Any], str]] = [
+            ({"change_op": "upsert"}, invalid_op),
+            ({"change_op": "DELETE"}, invalid_op),
+            ({"change_op": None}, invalid_op),
+            ({"change_op": ["insert"]}, invalid_op),
+            ({"change_seq": "7"}, invalid_seq),
+            ({"change_seq": True}, invalid_seq),
+            ({"change_seq": 1.0}, invalid_seq),
+            ({"change_seq": 0}, invalid_seq),
+            ({"change_seq": -1}, invalid_seq),
+            ({"change_seq": 2**63}, invalid_seq),
+            ({"change_seq": None}, invalid_seq),
+            ({"updated_at": "2026-03-28 09:00:00"}, invalid_time),
+            ({"updated_at": "2026-03-28T09:00:00+09:00"}, invalid_time),
+            ({"updated_at": "2026-02-30T09:00:00Z"}, invalid_time),
+            ({"updated_at": 1774688400}, invalid_time),
+            ({"updated_at": None}, invalid_time),
+            ({"change_seq": taken}, f"change_seq {taken} is used by another change of the batch"),
+        ]
+        for change, message in cases:
+            with self.subTest(change=change):
+                self.write_lines(date, "customers", [json.dumps({**first, **change}), *good[1:]])
+                with self.assertRaisesRegex(ing.IngestError, rf"customers/{date}\.jsonl:1: {re.escape(message)}"):
+                    ing.check_batch(self.landing, date)
+                batches, problems = ing.list_batches(self.landing)
+                self.assertNotIn(date, [b.date for b in batches])
+                self.assertEqual(len(problems), 1)
+        for column in ("change_op", "change_seq", "updated_at"):
+            with self.subTest(missing=column):
+                row = {k: v for k, v in first.items() if k != column}
+                self.write_lines(date, "customers", [json.dumps(row), *good[1:]])
+                with self.assertRaisesRegex(ing.IngestError, rf"customers/{date}\.jsonl:1: {column} must"):
+                    ing.check_batch(self.landing, date)
+        # Twice in one file.
+        second = json.loads(good[1])
+        self.write_lines(date, "customers", [good[0], json.dumps({**second, "change_seq": first["change_seq"]}), *good[2:]])
+        with self.assertRaisesRegex(ing.IngestError, rf"customers/{date}\.jsonl:2: change_seq {first['change_seq']} is used"):
+            ing.check_batch(self.landing, date)
+        for content, message in ((b"{\n", "not JSON"), (b"[1]\n", "not a JSON object"), (b"\xff\n", "not UTF-8")):
+            with self.subTest(content=content):
+                self.write_file(date, "customers", content)
+                with self.assertRaisesRegex(ing.IngestError, message):
+                    ing.check_batch(self.landing, date)
+
+    def test_rows_of_checks_change_events_again(self) -> None:
+        date = self.dates[0]
+        batch = ing.check_batch(self.landing, date)
+        customers = next(f for f in batch.files if f.table == "customers")
+        self.assertTrue(customers.cdc)
+        first = json.loads(self.lines(date, "customers")[0])
+        customers.path.write_text(json.dumps({**first, "change_op": "upsert"}) + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(ing.IngestError, "change_op must be one of"):
+            list(ing.rows_of(customers, batch.date))
+
+    def test_manifest_cdc_must_have_its_exact_shape(self) -> None:
+        date = self.dates[0]
+        spec = self.SPEC
+        cases: list[tuple[Any, str]] = [
+            ([], "cdc must be an object"),
+            (None, "cdc must be an object"),
+            ({k: v for k, v in spec.items() if k != "seq_column"}, "cdc must be an object"),
+            ({**spec, "time_column": "updated_at"}, "cdc must be an object"),
+            ({**spec, "op_column": "op"}, "op_column and seq_column must be"),
+            ({**spec, "seq_column": "lsn"}, "op_column and seq_column must be"),
+            ({**spec, "tables": []}, "cdc.tables must be"),
+            ({**spec, "tables": "customers"}, "cdc.tables must be"),
+            ({**spec, "tables": ["accounts"]}, "cdc.tables must be"),
+            ({**spec, "tables": ["customers", "customers"]}, "cdc.tables must be"),
+            ({**spec, "tables": [["customers"]]}, "cdc.tables must be"),
+        ]
+        for value, message in cases:
+            with self.subTest(cdc=value):
+                self.edit_manifest(date, lambda m, v=value: m.update(cdc=v))
+                with self.assertRaisesRegex(ing.IngestError, message):
+                    ing.check_batch(self.landing, date)
+
+    def test_without_cdc_in_the_manifest_nothing_is_added(self) -> None:
+        date = self.dates[0]
+        self.edit_manifest(date, lambda m: m.pop("cdc"))
+        batch = ing.check_batch(self.landing, date)
+        self.assertFalse([f.rel for f in batch.files if f.cdc])
+        customers = next(f for f in batch.files if f.table == "customers")
+        for row in ing.rows_of(customers, date):
+            self.assertIn("change_op", row)
+            self.assertFalse(set(ing.CHANGE_COLUMNS) & row.keys())
 
 
 class Secrets(unittest.TestCase):
@@ -462,9 +652,15 @@ class IncrementalLoad(unittest.TestCase):
         self.dlt_calls: list[tuple[str, list[str]]] = []
         self.runs_dirs: list[Path | None] = []
         self.fail_on: str | None = None
+        # Commit records (ADR-0016 decision 7): the calls, and the loads that have one.
+        self.commit_calls: list[dict[str, set[str]] | None] = []
+        self.recorded: set[tuple[str, str]] = set()
+        self.commit_problem: str | None = None
         for name, fake in (
             ("read_ledger", self.fake_read_ledger),
             ("run_dlt", self.fake_run_dlt),
+            ("record_commits", self.fake_record_commits),
+            ("commit_gaps", self.fake_commit_gaps),
             ("dlt_report", lambda: {"telemetry": {}, "json_library": "test"}),
         ):
             self.enterContext(mock.patch.object(ing, name, fake))
@@ -485,6 +681,21 @@ class IncrementalLoad(unittest.TestCase):
         for f in files:
             self.ledger.setdefault(f.table, Counter())[(f.rel, f.sha256)] += f.rows
         return [f"load-{date}"]
+
+    def bronze_loads(self) -> set[tuple[str, str]]:
+        return {(table, f"load-{rel.split('/')[1][:10]}") for table, held in self.ledger.items() for (rel, _sha) in held}
+
+    def fake_record_commits(self, _config: Any, _props: Any, loads: dict[str, set[str]] | None = None) -> list[str]:
+        self.commit_calls.append(copy.deepcopy(loads))
+        if self.commit_problem:
+            raise ing.IngestError(self.commit_problem)
+        wanted = {(t, i) for t, ids in loads.items() for i in ids} if loads is not None else self.bronze_loads()
+        new = sorted(wanted - self.recorded)
+        self.recorded |= set(new)
+        return [f"bronze.raw_{t} {i}" for t, i in new]
+
+    def fake_commit_gaps(self, _config: Any, _props: Any) -> list[str]:
+        return [f"bronze.raw_{t} {i}" for t, i in sorted(self.bronze_loads() - self.recorded)]
 
     def batch(self, date: str) -> ing.Batch:
         return ing.check_batch(self.landing, date)
@@ -661,6 +872,273 @@ class IncrementalLoad(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(json.loads(out)["unknown_source_files"], ["orders/2020-01-01.jsonl"])
 
+    # Commit records (ADR-0016 decision 7)
+
+    def test_sync_fills_first_then_records_each_load(self) -> None:
+        code, out, _ = self.cli("sync")
+        self.assertEqual(code, 0)
+        summary = json.loads(out)
+        self.assertEqual(summary["commit_records_filled"], [])
+        self.assertIsNone(self.commit_calls[0])
+        self.assertEqual(len(self.commit_calls), 1 + len(self.dates))
+        for call, loaded, date in zip(self.commit_calls[1:], summary["loaded"], self.dates, strict=True):
+            tables = {f.table for f in self.batch(date).files}
+            self.assertEqual(call, {t: {f"load-{date}"} for t in tables})
+            self.assertEqual(loaded["commit_records"], [f"bronze.raw_{t} load-{date}" for t in sorted(tables)])
+        self.assertEqual(json.loads(self.cli("status")[1])["loads_without_commit_record"], [])
+
+    def test_a_load_left_without_records_is_filled_by_the_next_sync(self) -> None:
+        # A crash between the data commits and their records: day 1 is in Bronze, without records.
+        self.ledger = full_ledger([self.batch(self.dates[0])])
+        code, out, _ = self.cli("status")
+        self.assertEqual(code, 0)
+        tables = sorted(f.table for f in self.batch(self.dates[0]).files)
+        expected = [f"bronze.raw_{t} load-{self.dates[0]}" for t in tables]
+        self.assertEqual(json.loads(out)["loads_without_commit_record"], expected)
+        code, out, _ = self.cli("sync")
+        self.assertEqual(code, 0)
+        summary = json.loads(out)
+        self.assertEqual(summary["commit_records_filled"], expected)
+        self.assertEqual(summary["already_loaded"], [self.dates[0]])
+        self.assertEqual(json.loads(self.cli("status")[1])["loads_without_commit_record"], [])
+
+    def test_load_fills_first_too(self) -> None:
+        self.ledger = full_ledger([self.batch(self.dates[0])])
+        code, out, _ = self.cli("load", "--batch", self.dates[1])
+        self.assertEqual(code, 0)
+        summary = json.loads(out)
+        self.assertEqual(len(summary["commit_records_filled"]), len(self.batch(self.dates[0]).files))
+        self.assertEqual(len(summary["commit_records"]), len(self.batch(self.dates[1]).files))
+        self.assertIsNone(self.commit_calls[0])
+
+    def test_a_commit_that_cannot_be_recorded_stops_before_loading(self) -> None:
+        self.commit_problem = "Bronze loads without a commit record: raw_orders: load x: ..."
+        code, out, err = self.cli("sync")
+        self.assertEqual(code, 1)
+        self.assertEqual(self.dlt_calls, [])
+        self.assertIn("raw_orders: load x", json.loads(out)["stopped"])
+        self.assertIn("without a commit record", err)
+        self.assertEqual(self.cli("load", "--batch", self.dates[0])[0], 1)
+        self.assertEqual(self.dlt_calls, [])
+
+    def test_a_failed_record_after_a_load_stops_the_sync_and_keeps_the_data(self) -> None:
+        def fail_after_first_load(config: Any, props: Any, loads: dict[str, set[str]] | None = None) -> list[str]:
+            if loads is not None:
+                self.commit_problem = "raw_stores: load load-x: its rows were added by 2 snapshots"
+            return self.fake_record_commits(config, props, loads)
+
+        with mock.patch.object(ing, "record_commits", fail_after_first_load):
+            code, out, _ = self.cli("sync")
+        self.assertEqual(code, 1)
+        self.assertEqual([d for d, _ in self.dlt_calls], [self.dates[0]])
+        self.assertIn(self.dates[0], {k.split("/")[1][:10] for held in self.ledger.values() for k, _ in held})
+        self.assertIn("2 snapshots", json.loads(out)["stopped"])
+
+
+def snapshot(
+    sid: int, parent: int | None, ms: int, operation: str | None = "append", added: int | None = None
+) -> ing.SnapshotInfo:
+    return ing.SnapshotInfo(snapshot_id=sid, parent_id=parent, timestamp_ms=ms, operation=operation, added_records=added)
+
+
+class CommitRecords(unittest.TestCase):
+    """derive_commits: a load's commit record from the data files that hold its rows (no catalog)."""
+
+    NOW = dt.datetime(2026, 12, 16, 9, 0, tzinfo=dt.UTC)
+    # Three loads, one snapshot each; snapshot 3 wrote two files.
+    FILES = [("f1", 1), ("f2", 2), ("f3a", 3), ("f3b", 3)]
+    LOADS = {"f1": Counter({"L1": 4}), "f2": Counter({"L2": 2}), "f3a": Counter({"L3": 1}), "f3b": Counter({"L3": 5})}
+    SNAPSHOTS = {
+        1: snapshot(1, None, 1797409275849, added=4),
+        2: snapshot(2, 1, 1797409275870, added=2),
+        3: snapshot(3, 2, 1797409275887),
+    }
+
+    def derive(
+        self, missing: set[str], files: list[tuple[str, int]] | None = None, snapshots: dict[int, ing.SnapshotInfo] | None = None
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        return ing.derive_commits(
+            "raw_orders",
+            "uuid-1",
+            missing,
+            self.FILES if files is None else files,
+            lambda path: self.LOADS[path],
+            self.SNAPSHOTS if snapshots is None else snapshots,
+            self.NOW,
+        )
+
+    def test_one_record_per_load_from_the_snapshot_that_added_its_rows(self) -> None:
+        records, problems = self.derive({"L2", "L3"})
+        self.assertEqual(problems, [])
+        self.assertEqual(
+            records,
+            [
+                {
+                    "load_id": "L2",
+                    "table_name": "raw_orders",
+                    "table_uuid": "uuid-1",
+                    "snapshot_id": 2,
+                    "parent_snapshot_id": 1,
+                    "committed_at": dt.datetime(2026, 12, 16, 8, 21, 15, 870000, tzinfo=dt.UTC),
+                    "operation": "append",
+                    "rows": 2,
+                    "rule": "iceberg-added-files/v1",
+                    "recorded_at": self.NOW,
+                },
+                {
+                    "load_id": "L3",
+                    "table_name": "raw_orders",
+                    "table_uuid": "uuid-1",
+                    "snapshot_id": 3,
+                    "parent_snapshot_id": 2,
+                    "committed_at": dt.datetime(2026, 12, 16, 8, 21, 15, 887000, tzinfo=dt.UTC),
+                    "operation": "append",
+                    "rows": 6,
+                    "rule": "iceberg-added-files/v1",
+                    "recorded_at": self.NOW,
+                },
+            ],
+        )
+        self.assertEqual([c[0] for c in ing.COMMIT_COLUMNS], list(records[0]))
+
+    def test_nothing_missing_nothing_derived(self) -> None:
+        self.assertEqual(self.derive(set()), ([], []))
+
+    def test_loads_that_cannot_be_told_exactly_get_no_record(self) -> None:
+        cases: list[tuple[str, list[tuple[str, int]], dict[int, ing.SnapshotInfo], str]] = [
+            ("not in any file", self.FILES, self.SNAPSHOTS, "added by 0 snapshots"),
+            ("two snapshots", [*self.FILES, ("f4", 4)], {**self.SNAPSHOTS, 4: snapshot(4, 3, 1)}, "added by 2 snapshots"),
+            (
+                "expired snapshot",
+                self.FILES,
+                {k: v for k, v in self.SNAPSHOTS.items() if k != 2},
+                "no longer in the table's metadata",
+            ),
+            (
+                "not an append",
+                self.FILES,
+                {**self.SNAPSHOTS, 2: snapshot(2, 1, 1, "overwrite")},
+                "has operation overwrite, not append",
+            ),
+            (
+                "added rows differ",
+                self.FILES,
+                {**self.SNAPSHOTS, 2: snapshot(2, 1, 1, added=3)},
+                "added 3 rows, 2 with this load ID",
+            ),
+        ]
+        loads = dict(self.LOADS, f4=Counter({"L2": 1}))
+        for name, files, snapshots, message in cases:
+            with self.subTest(name):
+                missing = {"L9"} if name == "not in any file" else {"L2"}
+                records, problems = ing.derive_commits(
+                    "raw_orders", "uuid-1", missing, files, lambda path, m=loads: m[path], snapshots, self.NOW
+                )
+                self.assertEqual(records, [])
+                self.assertEqual(len(problems), 1)
+                self.assertIn(message, problems[0])
+                self.assertTrue(problems[0].startswith("raw_orders: load "))
+
+    def test_a_snapshot_with_rows_of_two_loads_records_neither(self) -> None:
+        loads = dict(self.LOADS, f2=Counter({"L2": 1, "L4": 1}))
+        records, problems = ing.derive_commits(
+            "raw_orders", "uuid-1", {"L2", "L4", "L1"}, self.FILES, lambda p: loads[p], self.SNAPSHOTS, self.NOW
+        )
+        self.assertEqual([r["load_id"] for r in records], ["L1"])
+        self.assertEqual(len(problems), 2)
+        self.assertTrue(all("also added rows of 1 other load(s)" in p for p in problems))
+
+    def test_commit_time_keeps_milliseconds(self) -> None:
+        self.assertEqual(ing._from_ms(1797409275849), dt.datetime(2026, 12, 16, 8, 21, 15, 849000, tzinfo=dt.UTC))
+        self.assertEqual(ing._from_ms(0), dt.datetime(1970, 1, 1, tzinfo=dt.UTC))
+
+
+@unittest.skipUnless(HAVE_PYICEBERG, "needs PyIceberg with SQLAlchemy and PyArrow (scripts/install-packages.sh)")
+class CommitRecordsInACatalog(unittest.TestCase):
+    """record_commits and commit_gaps against real Iceberg tables in a local SQLite catalog."""
+
+    def setUp(self) -> None:
+        self._work = tempfile.TemporaryDirectory()
+        warehouse = Path(self._work.name)
+        self.catalog = SqlCatalog("test", uri=f"sqlite:///{warehouse}/catalog.db", warehouse=warehouse.as_uri())
+        self.catalog.create_namespace("bronze")
+        self.config = ing.load_config(CONFIG)
+        self.enterContext(mock.patch.object(ing, "open_catalog", lambda _config, _props: self.catalog))
+
+    def tearDown(self) -> None:
+        self._work.cleanup()
+
+    def append(self, table: str, load_id: str, rows: int) -> int:
+        """Append rows as dlt would (a load ID per row); return the new snapshot's ID."""
+        data = pa.table(
+            {
+                "id": pa.array(range(rows), pa.int64()),
+                "_mg_source_file": pa.array([f"{table}/x.jsonl"] * rows),
+                "_dlt_load_id": pa.array([load_id] * rows),
+            }
+        )
+        name = ("bronze", f"raw_{table}")
+        iceberg_table = self.catalog.create_table_if_not_exists(name, schema=data.schema)
+        iceberg_table.append(data)
+        return int(self.catalog.load_table(name).current_snapshot().snapshot_id)
+
+    def records(self) -> list[dict[str, Any]]:
+        table = self.catalog.load_table(("bronze", ing.COMMIT_TABLE))
+        return sorted(table.scan().to_arrow().to_pylist(), key=lambda r: (r["table_name"], r["load_id"]))
+
+    def test_records_match_the_snapshots_and_are_written_once(self) -> None:
+        before = dt.datetime.now(dt.UTC)
+        ids = {("orders", "100.1"): self.append("orders", "100.1", 3), ("orders", "100.2"): self.append("orders", "100.2", 2)}
+        ids[("stores", "100.1")] = self.append("stores", "100.1", 1)
+        self.assertEqual(
+            ing.commit_gaps(self.config, {}), ["bronze.raw_stores 100.1", "bronze.raw_orders 100.1", "bronze.raw_orders 100.2"]
+        )
+        written = ing.record_commits(self.config, {})
+        self.assertEqual(written, ["bronze.raw_stores 100.1", "bronze.raw_orders 100.1", "bronze.raw_orders 100.2"])
+        records = self.records()
+        self.assertEqual(len(records), 3)
+        for record in records:
+            table = self.catalog.load_table(("bronze", record["table_name"]))
+            snap = table.snapshot_by_id(record["snapshot_id"])
+            self.assertEqual(record["snapshot_id"], ids[(record["table_name"][4:], record["load_id"])])
+            self.assertEqual(record["table_uuid"], str(table.metadata.table_uuid))
+            self.assertEqual(record["parent_snapshot_id"], snap.parent_snapshot_id)
+            self.assertEqual(record["committed_at"], ing._from_ms(snap.timestamp_ms))
+            self.assertEqual((record["operation"], record["rule"]), ("append", "iceberg-added-files/v1"))
+            self.assertEqual(record["rows"], int(snap.summary.additional_properties["added-records"]))
+            self.assertGreaterEqual(record["recorded_at"], before)
+        self.assertEqual(ing.record_commits(self.config, {}), [])
+        self.assertEqual(ing.commit_gaps(self.config, {}), [])
+        commits = self.catalog.load_table(("bronze", ing.COMMIT_TABLE))
+        self.assertEqual(commits.schema(), ing.commit_schema())
+        self.assertEqual(commits.metadata.format_version, 2)
+        self.assertEqual(len(commits.metadata.snapshots), 1)
+
+    def test_a_load_left_without_a_record_is_filled_later(self) -> None:
+        self.append("orders", "100.1", 3)
+        self.assertEqual(ing.record_commits(self.config, {}, {"orders": {"100.1"}}), ["bronze.raw_orders 100.1"])
+        self.append("orders", "100.2", 2)  # as if the process died before its record
+        self.append("orders", "100.3", 4)
+        self.assertEqual(ing.commit_gaps(self.config, {}), ["bronze.raw_orders 100.2", "bronze.raw_orders 100.3"])
+        self.assertEqual(ing.record_commits(self.config, {}, {"orders": {"100.3"}}), ["bronze.raw_orders 100.3"])
+        self.assertEqual(ing.record_commits(self.config, {}), ["bronze.raw_orders 100.2"])
+        self.assertEqual([r["load_id"] for r in self.records()], ["100.1", "100.2", "100.3"])
+        self.assertEqual([r["rows"] for r in self.records()], [3, 2, 4])
+
+    def test_a_load_in_two_snapshots_gets_no_record_and_the_others_do(self) -> None:
+        self.append("orders", "100.1", 3)
+        self.append("orders", "100.1", 1)  # the same load ID twice: which commit is it?
+        self.append("stores", "100.1", 1)
+        with self.assertRaisesRegex(ing.IngestError, r"1 other record\(s\) written(.|\n)*raw_orders: load 100.1: .*2 snapshots"):
+            ing.record_commits(self.config, {})
+        self.assertEqual([(r["table_name"], r["load_id"]) for r in self.records()], [("raw_stores", "100.1")])
+        self.assertEqual(ing.commit_gaps(self.config, {}), ["bronze.raw_orders 100.1"])
+
+    def test_a_table_missing_after_its_load_is_a_problem(self) -> None:
+        with self.assertRaisesRegex(ing.IngestError, "raw_orders: not in the catalog after its load"):
+            ing.record_commits(self.config, {}, {"orders": {"100.1"}})
+        self.assertEqual(ing.record_commits(self.config, {}), [])  # nothing in Bronze, nothing to record
+
 
 class DltWorkingDirectory(unittest.TestCase):
     """run_dlt with dlt replaced: each run gets its own, new, empty dlt working directory."""
@@ -711,6 +1189,134 @@ T0 = dt.datetime(2026, 12, 13, 20, 0, 0, 123456, tzinfo=dt.UTC)
 T1 = dt.datetime(2026, 12, 13, 20, 0, 9, 5, tzinfo=dt.UTC)
 
 
+class NoSuchTableError(Exception):
+    pass
+
+
+class NoSuchNamespaceError(Exception):
+    pass
+
+
+def fake_pyiceberg_modules() -> dict[str, types.ModuleType]:
+    """pyiceberg.exceptions replaced (PyIceberg is installed only in the ingestion's image)."""
+    exceptions = types.ModuleType("pyiceberg.exceptions")
+    exceptions.NoSuchTableError = NoSuchTableError  # type: ignore[attr-defined]
+    exceptions.NoSuchNamespaceError = NoSuchNamespaceError  # type: ignore[attr-defined]
+    return {"pyiceberg": types.ModuleType("pyiceberg"), "pyiceberg.exceptions": exceptions}
+
+
+def fake_snapshot(snapshot_id: int, parent: int | None, timestamp_ms: int, added: str | None = "3") -> Any:
+    props = {} if added is None else {"added-records": added}
+    summary = types.SimpleNamespace(operation=types.SimpleNamespace(value="append"), additional_properties=props)
+    return types.SimpleNamespace(snapshot_id=snapshot_id, parent_snapshot_id=parent, timestamp_ms=timestamp_ms, summary=summary)
+
+
+class FakeTable:
+    def __init__(self, uuid: str) -> None:
+        self.metadata = types.SimpleNamespace(table_uuid=uuid, snapshots=[])
+        self.current: int | None = None
+
+    def commit(self, snapshot_id: int, timestamp_ms: int) -> None:
+        self.metadata.snapshots.append(fake_snapshot(snapshot_id, self.current, timestamp_ms))
+        self.current = snapshot_id
+
+    def current_snapshot(self) -> Any:
+        return next((s for s in self.metadata.snapshots if s.snapshot_id == self.current), None)
+
+
+class FakeCatalog:
+    """Tables by (namespace, name); a missing one raises NoSuchTableError, as PyIceberg's REST catalog does."""
+
+    def __init__(self) -> None:
+        self.tables: dict[tuple[str, str], FakeTable] = {}
+
+    def load_table(self, identifier: tuple[str, str]) -> FakeTable:
+        if identifier not in self.tables:
+            raise NoSuchTableError(identifier)
+        return self.tables[identifier]
+
+
+def info(snapshot_id: int, parent: int | None, timestamp_ms: int = 1_765_656_000_123) -> ing.SnapshotInfo:
+    return ing.SnapshotInfo(snapshot_id, parent, timestamp_ms, "append", 3)
+
+
+class SnapshotRecords(unittest.TestCase):
+    """ADR-0015 decision 3: the snapshots that one load committed to one table."""
+
+    @staticmethod
+    def chain(*infos: ing.SnapshotInfo) -> Any:
+        known = {i.snapshot_id: i for i in infos}
+        return known.get
+
+    def test_one_new_snapshot_is_exact(self) -> None:
+        got = ing.new_snapshots(("u", 1), ("u", 2), self.chain(info(2, 1)))
+        self.assertEqual((got["confidence"], got["chain_complete"], got["before"], got["after"]), ("exact", True, 1, 2))
+        self.assertEqual(got["rule"], "dlt-load-report/v1")
+        self.assertEqual(got["table_uuid"], "u")
+        self.assertEqual(
+            got["new"],
+            [
+                {
+                    "snapshot_id": 2,
+                    "parent_snapshot_id": 1,
+                    "committed_at": "2025-12-13T20:00:00.123000Z",
+                    "operation": "append",
+                    "added_records": 3,
+                }
+            ],
+        )
+
+    def test_a_table_created_by_the_load(self) -> None:
+        got = ing.new_snapshots((None, None), ("u", 5), self.chain(info(5, None)))
+        self.assertEqual((got["confidence"], got["chain_complete"], [n["snapshot_id"] for n in got["new"]]), ("exact", True, [5]))
+
+    def test_a_second_commit_between_the_reads_is_ambiguous(self) -> None:
+        got = ing.new_snapshots(("u", 1), ("u", 3), self.chain(info(2, 1), info(3, 2)))
+        self.assertEqual((got["confidence"], got["chain_complete"]), ("ambiguous", True))
+        self.assertEqual([n["snapshot_id"] for n in got["new"]], [2, 3])
+
+    def test_no_new_snapshot(self) -> None:
+        got = ing.new_snapshots(("u", 4), ("u", 4), self.chain())
+        self.assertEqual((got["confidence"], got["chain_complete"], got["new"]), ("none", True, []))
+        missing = ing.new_snapshots((None, None), (None, None), self.chain())
+        self.assertEqual((missing["confidence"], missing["table_uuid"], missing["new"]), ("none", None, []))
+
+    def test_a_replaced_table_is_ambiguous(self) -> None:
+        got = ing.new_snapshots(("old", 1), ("new", 7), self.chain(info(7, None)))
+        self.assertEqual((got["confidence"], got["chain_complete"]), ("ambiguous", False))
+
+    def test_a_chain_that_does_not_reach_the_earlier_snapshot(self) -> None:
+        expired = ing.new_snapshots(("u", 1), ("u", 3), self.chain(info(3, 2)))
+        self.assertEqual((expired["confidence"], expired["chain_complete"], len(expired["new"])), ("ambiguous", False, 1))
+        unrelated = ing.new_snapshots(("u", 1), ("u", 3), self.chain(info(3, None)))
+        self.assertEqual((unrelated["confidence"], unrelated["chain_complete"]), ("ambiguous", False))
+
+    def test_the_chain_is_bounded(self) -> None:
+        infos = [info(n, n - 1) for n in range(2, 12)]
+        got = ing.new_snapshots(("u", 1), ("u", 11), self.chain(*infos), limit=4)
+        self.assertEqual((got["confidence"], got["chain_complete"]), ("ambiguous", False))
+        self.assertEqual([n["snapshot_id"] for n in got["new"]], [8, 9, 10, 11])
+
+    def test_a_snapshot_without_a_summary_or_count(self) -> None:
+        bare = types.SimpleNamespace(snapshot_id=9, parent_snapshot_id=None, timestamp_ms=1, summary=None)
+        self.assertEqual(ing.snapshot_info(bare), ing.SnapshotInfo(9, None, 1, None, None))
+        self.assertEqual(ing.snapshot_info(fake_snapshot(9, 8, 1, added=None)).added_records, None)
+
+    def test_load_snapshots_reads_the_table_again(self) -> None:
+        catalog = FakeCatalog()
+        table = catalog.tables[("bronze", "raw_stores")] = FakeTable("u-1")
+        table.commit(10, 1_765_656_000_000)
+        with mock.patch.dict(sys.modules, fake_pyiceberg_modules()):
+            before = ing.table_state(catalog, "bronze", "raw_stores")
+            absent = ing.table_state(catalog, "bronze", "raw_orders")
+            table.commit(11, 1_765_656_001_000)
+            got = ing.load_snapshots(catalog, "bronze", "raw_stores", before)
+            gone = ing.load_snapshots(catalog, "bronze", "raw_orders", absent)
+        self.assertEqual((before, absent), (("u-1", 10), (None, None)))
+        self.assertEqual((got["confidence"], [n["snapshot_id"] for n in got["new"]]), ("exact", [11]))
+        self.assertEqual(gone["confidence"], "none")
+
+
 class RunReports(unittest.TestCase):
     """The run report of a load (ADR-0014) and how it is written."""
 
@@ -728,6 +1334,11 @@ class RunReports(unittest.TestCase):
             ),
         )
 
+        self.snapshots = {
+            "raw_stores": ing.new_snapshots(("u-s", 10), ("u-s", 11), {11: info(11, 10)}.get),
+            "raw_orders": ing.new_snapshots((None, None), ("u-o", 21), {21: info(21, None)}.get),
+        }
+
     def tearDown(self) -> None:
         self._work.cleanup()
 
@@ -743,12 +1354,13 @@ class RunReports(unittest.TestCase):
             dlt_version="1.33.0",
             schema_name="synthetic_retail",
             schema_version_hash="hash=",
+            snapshots=self.snapshots,
         )
 
     def test_report_names_tables_rows_and_sources_only(self) -> None:
         report = self.report()
         self.assertEqual(report["format"], "morrow-glow/dlt-load-report")
-        self.assertEqual(report["format_version"], 1)
+        self.assertEqual(report["format_version"], 2)
         self.assertEqual(
             (report["pipeline"], report["load_id"], report["status"]), ("synthetic_retail_bronze", "1765656000.123456", "loaded")
         )
@@ -765,10 +1377,36 @@ class RunReports(unittest.TestCase):
         self.assertEqual(
             report["tables"],
             [
-                {"name": "raw_stores", "rows": 3, "source_file": "stores/2026-01-02.jsonl", "source_sha256": "b" * 64},
-                {"name": "raw_orders", "rows": 7, "source_file": "orders/2026-01-02.jsonl", "source_sha256": "c" * 64},
+                {
+                    "name": "raw_stores",
+                    "rows": 3,
+                    "source_file": "stores/2026-01-02.jsonl",
+                    "source_sha256": "b" * 64,
+                    "snapshots": self.snapshots["raw_stores"],
+                },
+                {
+                    "name": "raw_orders",
+                    "rows": 7,
+                    "source_file": "orders/2026-01-02.jsonl",
+                    "source_sha256": "c" * 64,
+                    "snapshots": self.snapshots["raw_orders"],
+                },
             ],
         )
+        with self.assertRaisesRegex(ValueError, "snapshots for"):
+            ing.run_report(
+                self.config,
+                self.batch,
+                self.batch.files,
+                load_id="1.1",
+                status="loaded",
+                started_at=T0,
+                finished_at=T1,
+                dlt_version="x",
+                schema_name="s",
+                schema_version_hash="h",
+                snapshots={"raw_stores": self.snapshots["raw_stores"]},
+            )
         text = json.dumps(report)
         for absent in ("/landing", "polaris:8181", "rustfs", "mg_writer", "secret", "s3://"):
             self.assertNotIn(absent, text)
@@ -785,6 +1423,7 @@ class RunReports(unittest.TestCase):
                 dlt_version="x",
                 schema_name="s",
                 schema_version_hash="h",
+                snapshots={},
             )
 
     def test_written_whole_and_never_replaced(self) -> None:
@@ -830,20 +1469,44 @@ class RunReports(unittest.TestCase):
         schema.name = "synthetic_retail"
         schema.to_pretty_json.return_value = '{\n  "name": "synthetic_retail"\n}'
 
+        catalog = FakeCatalog()
+        stores = catalog.tables[("bronze", "raw_stores")] = FakeTable("u-s")
+        stores.commit(10, 1_765_655_000_000)
+
+        def load(*_: Any, **__: Any) -> Any:
+            # The load commits one snapshot to each table; raw_orders is created by it.
+            stores.commit(11, 1_765_656_000_250)
+            orders = catalog.tables[("bronze", "raw_orders")] = FakeTable("u-o")
+            orders.commit(21, 1_765_656_000_500)
+            result = mock.MagicMock(loads_ids=["1765656000.5"], started_at=T0, finished_at=T1)
+            result.load_packages = [mock.MagicMock(state="loaded")]
+            return result
+
         def pipeline(**_: Any) -> Any:
-            info = mock.MagicMock(loads_ids=["1765656000.5"], started_at=T0, finished_at=T1)
-            info.load_packages = [mock.MagicMock(state="loaded")]
-            return mock.MagicMock(run=mock.MagicMock(return_value=info), default_schema=schema)
+            return mock.MagicMock(run=mock.MagicMock(side_effect=load), default_schema=schema)
 
         fake_dlt, modules = fake_dlt_module(pipeline)
         props = {"s3.access-key-id": "x", "s3.secret-access-key": "x"}
-        with mock.patch.dict(sys.modules, modules), mock.patch.object(ing, "import_dlt", lambda: fake_dlt):
+        with (
+            mock.patch.dict(sys.modules, {**modules, **fake_pyiceberg_modules()}),
+            mock.patch.object(ing, "import_dlt", lambda: fake_dlt),
+            mock.patch.object(ing, "open_catalog", lambda *_: catalog),
+        ):
             load_ids = ing.run_dlt(self.config, props, self.batch, self.batch.files, self.runs)
         self.assertEqual(load_ids, ["1765656000.5"])
         run = self.runs / "synthetic_retail_bronze" / "1765656000.5"
         report = json.loads((run / "load.json").read_text())
         self.assertEqual((report["load_id"], report["dlt_version"], report["status"]), ("1765656000.5", "1.33.0", "loaded"))
         self.assertEqual([t["name"] for t in report["tables"]], ["raw_stores", "raw_orders"])
+        snaps = {t["name"]: t["snapshots"] for t in report["tables"]}
+        self.assertEqual(
+            (snaps["raw_stores"]["before"], snaps["raw_stores"]["after"], snaps["raw_stores"]["confidence"]), (10, 11, "exact")
+        )
+        self.assertEqual(
+            (snaps["raw_orders"]["before"], snaps["raw_orders"]["after"], snaps["raw_orders"]["confidence"]),
+            (None, 21, "exact"),
+        )
+        self.assertEqual(snaps["raw_orders"]["new"][0]["committed_at"], "2025-12-13T20:00:00.500000Z")
         self.assertEqual((run / "synthetic_retail.schema.json").read_text(), '{\n  "name": "synthetic_retail"\n}\n')
 
     def test_run_dlt_refuses_to_guess_with_several_load_packages(self) -> None:
@@ -855,8 +1518,9 @@ class RunReports(unittest.TestCase):
         fake_dlt, modules = fake_dlt_module(pipeline)
         props = {"s3.access-key-id": "x", "s3.secret-access-key": "x"}
         with (
-            mock.patch.dict(sys.modules, modules),
+            mock.patch.dict(sys.modules, {**modules, **fake_pyiceberg_modules()}),
             mock.patch.object(ing, "import_dlt", lambda: fake_dlt),
+            mock.patch.object(ing, "open_catalog", lambda *_: FakeCatalog()),
             self.assertRaisesRegex(ing.IngestError, "2 load packages; no run report"),
         ):
             ing.run_dlt(self.config, props, self.batch, self.batch.files, self.runs)

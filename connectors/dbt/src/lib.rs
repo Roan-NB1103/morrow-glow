@@ -7,7 +7,8 @@
 //! - `materializes` (models, seeds, snapshots) and `refers_to` (sources)
 //!   relations to their tables, by locator, `unresolved`;
 //! - a `job-run` resource for the invocation and a `runs` relation to each
-//!   node that it ran or tested, with statuses, timings and test results.
+//!   node that it ran or tested, with statuses, timings (each phase as dbt
+//!   records it, for ADR-0015's `execute` window) and test results.
 //!
 //! dbt's `message` texts are not copied: error and test-failure messages can
 //! contain data values.
@@ -17,7 +18,7 @@ mod catalogs;
 
 pub use catalogs::CatalogMap;
 
-use artifacts::{MANIFEST_SCHEMA, Manifest, Node, RUN_RESULTS_SCHEMA, RunResults};
+use artifacts::{MANIFEST_SCHEMA, Manifest, Node, RUN_RESULTS_SCHEMA, RunResult, RunResults};
 use morrow_glow_connector_sdk::{
     ArtifactDir, ArtifactSource, Attributes, ErrorCode, ExtractError, MAX_ARTIFACT_BYTES,
     Provenance, Records, Relation, RelationKind, Resource, TableLocator, Target, Timestamp,
@@ -73,6 +74,108 @@ fn component(value: &str, artifact: Option<&str>, what: &str) -> Result<Componen
 
 fn invalid(artifact: &str, message: String) -> ExtractError {
     ExtractError::new(ErrorCode::Inconsistent, Some(artifact), message)
+}
+
+/// dbt's phases in `timing`.
+const PHASES: [&str; 2] = ["compile", "execute"];
+
+/// A time as `run_results.json` writes it, `YYYY-MM-DDTHH:MM:SS[.fraction]Z`
+/// with up to 9 fraction digits, as (seconds, nanoseconds) for comparing:
+/// dbt Core writes 6 digits and dbt-oss 9, so the text alone does not sort.
+fn parse_time(field: &str, value: &str) -> Result<(i64, u32), ExtractError> {
+    let bad = || {
+        ExtractError::new(
+            ErrorCode::InvalidValue,
+            Some(RUN_RESULTS),
+            format!("{field} {value:?} is not YYYY-MM-DDTHH:MM:SS[.fraction]Z"),
+        )
+    };
+    let body = value.strip_suffix('Z').ok_or_else(bad)?;
+    let (whole, fraction) = body.split_once('.').unwrap_or((body, ""));
+    if body.contains('.')
+        && (fraction.is_empty()
+            || fraction.len() > 9
+            || !fraction.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return Err(bad());
+    }
+    let seconds = Timestamp::parse(&format!("{whole}Z"))
+        .ok_or_else(bad)?
+        .unix_seconds();
+    let nanos = format!("{fraction:0<9}")
+        .parse::<u32>()
+        .map_err(|_| bad())?;
+    Ok((seconds, nanos))
+}
+
+/// One result's timing: each phase as dbt records it (in dbt's order), and
+/// the earliest start and latest end over the phases.
+struct ResultTiming {
+    phases: Vec<Value>,
+    started: Option<String>,
+    completed: Option<String>,
+}
+
+/// Phases are `compile` and `execute`, each at most once, and none ends
+/// before it starts.
+fn timing(r: &RunResult) -> Result<ResultTiming, ExtractError> {
+    let mut phases = Vec::new();
+    let mut seen = Vec::new();
+    let mut started: Option<((i64, u32), &str)> = None;
+    let mut completed: Option<((i64, u32), &str)> = None;
+    for t in &r.timing {
+        if !PHASES.contains(&t.name.as_str()) || seen.contains(&t.name.as_str()) {
+            return Err(ExtractError::new(
+                ErrorCode::InvalidValue,
+                Some(RUN_RESULTS),
+                format!("result for {:?}: timing phase {:?}", r.unique_id, t.name),
+            ));
+        }
+        seen.push(t.name.as_str());
+        let start = match &t.started_at {
+            Some(s) => Some((parse_time("timing[].started_at", s)?, s.as_str())),
+            None => None,
+        };
+        let end = match &t.completed_at {
+            Some(c) => Some((parse_time("timing[].completed_at", c)?, c.as_str())),
+            None => None,
+        };
+        if let (Some((s, _)), Some((c, _))) = (start, end)
+            && c < s
+        {
+            return Err(invalid(
+                RUN_RESULTS,
+                format!(
+                    "result for {:?}: phase {:?} ends before it starts",
+                    r.unique_id, t.name
+                ),
+            ));
+        }
+        if let Some(s) = start
+            && started.is_none_or(|e| s.0 < e.0)
+        {
+            started = Some(s);
+        }
+        if let Some(c) = end
+            && completed.is_none_or(|e| c.0 > e.0)
+        {
+            completed = Some(c);
+        }
+        let mut phase = serde_json::Map::new();
+        phase.insert("name".into(), json!(t.name));
+        if let Some(s) = &t.started_at {
+            phase.insert("started_at".into(), json!(s));
+        }
+        if let Some(c) = &t.completed_at {
+            phase.insert("completed_at".into(), json!(c));
+        }
+        phases.push(Value::Object(phase));
+    }
+    Ok(ResultTiming {
+        phases,
+        started: started.map(|s| s.1.to_owned()),
+        completed: completed.map(|c| c.1.to_owned()),
+    })
 }
 
 impl ArtifactSource for DbtArtifacts {
@@ -355,16 +458,11 @@ impl DbtArtifacts {
             if FAILED_STATUSES.contains(&r.status.as_str()) {
                 outcome = "error";
             }
-            let started = r
-                .timing
-                .iter()
-                .filter_map(|t| t.started_at.as_deref())
-                .min();
-            let completed = r
-                .timing
-                .iter()
-                .filter_map(|t| t.completed_at.as_deref())
-                .max();
+            let ResultTiming {
+                phases,
+                started,
+                completed,
+            } = timing(r)?;
             let missing = || {
                 invalid(
                     RUN_RESULTS,
@@ -380,12 +478,15 @@ impl DbtArtifacts {
                 if let Some(s) = started {
                     a.insert("started_at".into(), json!(s));
                 }
-                if let Some(c) = completed {
+                if let Some(c) = &completed {
                     a.insert("completed_at".into(), json!(c));
                 }
                 if let Some(t) = r.execution_time {
                     a.insert("execution_time".into(), json!(t));
                 }
+                // Each phase as dbt records it: ADR-0015 decision 4 takes the
+                // `execute` window, not the span of all phases.
+                a.insert("timing".into(), Value::Array(phases));
                 per_node.entry(r.unique_id.clone()).or_default().result = Some(a);
                 continue;
             }

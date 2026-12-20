@@ -1,0 +1,9 @@
+# Local image for age 1.4.0, built by scripts/backup.sh from the release
+# binaries after their SHA-256 values are checked against age.sha256.
+# Nothing is fetched while building: the build context holds only the two
+# verified static binaries. Run with --network none, --cap-drop ALL and
+# --security-opt no-new-privileges.
+FROM scratch
+COPY age age-keygen /usr/local/bin/
+USER 65534:65534
+ENTRYPOINT ["/usr/local/bin/age"]

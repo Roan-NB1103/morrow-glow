@@ -52,16 +52,18 @@ Timing (founder decision 2026-12-11): M2 (W5–W7) instead of W15, and at the la
 
 ## Upstream verification
 
-Not done yet. The candidates must be verified before a choice is made (`AGENTS.md` rule 2): version, licence, maintenance, encryption format, S3 support, append-only or immutable modes.
+Done on 2026-12-13 for both candidates (`AGENTS.md` rule 2); the full comparison, restic included, is in [`spikes/w7-backup-tools/README.md`](../../spikes/w7-backup-tools/README.md). The founder chose tool chain B on 2026-12-13 (comment "Approval to plan B." on #50). The values below are for the chain the commands use.
 
 | Item | Value | Evidence (command, URL, date) |
 |---|---|---|
-| Archive and encryption tool | Candidates: restic; `pg_dump` + an S3 mirror + age | To verify |
-| License (SPDX) | To verify per candidate | — |
-| Telemetry / phone-home defaults | To verify | — |
-| Default credentials / bindings | None expected: the tool runs as a one-shot job on the internal network | — |
-| Security notices | To verify | — |
-| RustFS object listing and copy for a full mirror | To measure on RustFS 1.0.7 | — |
+| Archive and encryption tool | B: `pg_dump` (custom format, from the PostgreSQL 18.7 image in `compose.yaml`) + rclone 1.76.1 + a `tar` with a manifest (`deployments/compose/backup/archive.py`) + age 1.4.0 | Spike README, "Results" and "Findings" (2026-12-13) |
+| Pins | rclone image `rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134` (multi-arch index); age release tarballs and binaries for linux-amd64 and linux-arm64 by SHA-256 in `deployments/compose/backup/age.sha256` | Binaries reproduced bit for bit from tag v1.4.0 (`27282b6f4feedd127d810e21e119d1ca61fcbadb`) with go1.27.0, `-trimpath`, `CGO_ENABLED=0` (2026-12-13); the release `.proof` asset was not checked |
+| License (SPDX) | rclone MIT; age BSD-3-Clause (its dependencies BSD-3-Clause) | rclone image label `org.opencontainers.image.licenses` (2026-12-14) and `COPYING` in the Go module; age `LICENSE` in the release tarballs; `docs/dependencies/inventory.toml` |
+| Encryption | age public-key encryption; `age-keygen` 1.4.0 makes post-quantum hybrid keys (ML-KEM-768 + X25519) by default. The device that makes backups holds only the public key | age 1.4.0 `age-keygen --help`; spike README "Upstream verification" |
+| Telemetry / phone-home defaults | None found in rclone or age; age runs with `--network none`, rclone only on the project's internal network (no route out) | Keyword search of the module sources; runs without a route out (spike, 2026-12-13; commands, 2026-12-14) |
+| Default credentials / bindings | None: one-shot containers, no port published; rclone uses the project's RustFS credentials from a `0600` config file mounted read-only | `deployments/compose/backup/lib.sh` |
+| Security notices | rclone: 29 advisories, all fixed in 1.75.1 or earlier, none affects 1.76.1 (mostly server features, not used). age: GHSA-32gq-x56h-299c, fixed in 1.2.1 (Ubuntu 24.04's age 1.1.1 is affected, so it is not used) | GitHub Advisory Database, reviewed 2026-12-13 (spike README) |
+| RustFS object listing and copy for a full mirror | `rclone copy rustfs: DIR` and back, then `rclone check --one-way`, on RustFS 1.0.7 | Spike and `deployments/compose/tests/backup-restore.sh` |
 
 ## Consequences
 
@@ -92,6 +94,17 @@ Before Accepted:
   - a restore into a non-empty project is refused;
   - a restore into a new project that has no secrets file of its own starts, and the bootstrap job and both principals sign in.
 - Ordering test: commit to a table while a backup runs. Every table in the restored catalog must load.
+
+Result on 2026-12-14 with tool chain B (`deployments/compose/tests/backup-restore.sh`, all checks passed; evidence in [`docs/progress/2026-12-14-backup-restore.md`](../progress/2026-12-14-backup-restore.md)). The founder accepted the record on 2026-12-15 in the agent session; the status line changes with the status PR (#53).
+
+- Back up, `reset.sh --yes --secrets`, restore: passed. Every table, `demo.events` included, names the metadata file of the catalog dump, and the dlt ingestion finds the same rows and snapshots.
+- The objects named by the catalog exist: passed (every current metadata file is among the restored objects; `rclone check --one-way`).
+- Resource IDs: not applicable yet; the registry comes in W10 and the W15 re-test covers it.
+- The archive is unreadable without the key: passed. No secret value and no catalog, Iceberg or Parquet string is in the archive; a wrong identity and one changed byte are refused before anything is created.
+- A restore into a non-empty project is refused: passed (exit 2, nothing changed).
+- A restore into a new project with no secrets file of its own starts: passed (`restore --verify`; the bootstrap job completes and both principals sign in).
+- Ordering test: passed, with a finding. A commit during the backup, after the catalog dump, created a table; its files were in the archive but not in its catalog. Every table of the restored catalog loaded. But dlt registers a table from the last metadata file at its location when the catalog lacks it, so the next sync brought the table back and loaded its rows twice. The restore therefore deletes from the object store what no table of the restored catalog references: the files of tables the catalog does not name, and metadata files of the same or a later version than a table's current one. The archive keeps them. With that, the next sync gives the original's row counts. The founder accepted this restore rule on 2026-12-15 in the agent session.
+- Found while implementing: age encrypts but does not sign, so anyone who has the recipient can make an archive that the identity decrypts. The restore limits what such an archive can do: the secrets file may hold only `MG_NAME=VALUE` lines with letters and digits as values, and comments; `pg_restore` runs as the database owner `polaris`, not a superuser. A crafted archive's catalog and objects would still become the Playground's data; restore only archives you made. The founder accepted both rules on 2026-12-15 in the agent session.
 
 ## Replacement path
 
