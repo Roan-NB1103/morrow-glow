@@ -14,8 +14,8 @@
   joined on the load ID and the table name), its capture mode and the
   change-event columns, empty where the table has none; and the deletes that
   full loads imply (full_load_deletes). A row without a
-  commit record is left out; the data test bronze_changes_have_commit_records
-  fails until the ingestion fills it. A Bronze table that does not exist yet
+  commit record is left out; the data test has_commit_records of the Silver
+  table fails until the ingestion fills it. A Bronze table that does not exist yet
   (no batch had rows for it) reads as no rows, with the columns declared in
   _bronze_sources.yml, so the Silver table is created empty.
 
@@ -30,7 +30,7 @@
   older: it goes into the history and does not change the current state. Two
   rows of a timestamp source with the same key and updated_at are ordered by
   arrival, which the source does not guarantee: the data test
-  silver_timestamp_ties lists those cases.
+  timestamp_ties lists those cases.
 
   current_state(key, columns, rows): one row per key from its whole history:
   the latest change decides whether the key is deleted, and the latest change

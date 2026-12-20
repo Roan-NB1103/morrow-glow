@@ -23,7 +23,7 @@
 -- C900009: the latest updated_at, not the latest batch.
 -- C900012: two rows with the same updated_at and different segments: the
 --          later load decides (load 9.1, although its file is of an earlier
---          batch); silver_timestamp_ties lists such cases.
+--          batch); the data test timestamp_ties lists such cases.
 -- Mode switches:
 -- C900010: timestamp, then change_log: the change event arrives later with an
 --          earlier source time, so it is history; the timestamp row stays the
@@ -32,6 +32,10 @@
 --          source time: the delete is the latest change; at the same source
 --          time a change event (with a sequence number) comes after a
 --          timestamp row, so the insert gives the last known attributes.
+-- Dagster shows this test as a check of customers (meta.dagster.ref,
+-- dagster-dbt's rule for a singular test without exactly one parent; it reads
+-- no table: its changes are written in the test, as customers).
+{{ config(meta={'dagster': {'ref': {'name': 'customers'}}}) }}
 with typed as (
     select
         customer_id,

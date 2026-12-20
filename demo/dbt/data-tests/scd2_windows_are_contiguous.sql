@@ -5,6 +5,10 @@
 -- if any, starts at a later re-insert. Only the current version has no end.
 -- A version superseded in the same instant has an empty window (valid_from =
 -- valid_to; ADR-0016, "As-of rules"). Returns the versions that break this.
+-- Dagster shows this test as a check of dim_customer_scd2 (meta.dagster.ref,
+-- dagster-dbt's rule for a singular test without exactly one parent; it checks
+-- dim_customer_scd2 against silver.customer_versions).
+{{ config(meta={'dagster': {'ref': {'name': 'dim_customer_scd2'}}}) }}
 with ordered as (
     select
         *,
