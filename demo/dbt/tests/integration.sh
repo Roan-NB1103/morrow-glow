@@ -281,13 +281,14 @@ for layer in silver gold; do
   check "$layer" all-days --truth --types "$work/types-$layer.out"
 done
 # The metric golden query (golden/revenue_metrics.sql) on Gold, as mg_reader: its
-# result must equal the recorded golden result of the small configuration
-# (golden/small.json), which tests/check_metrics.py also recomputes from the
-# landing files and compares with the ground truth. small-cdc has the same
-# orders, payments and returns, so the same golden result.
+# result must equal the recorded golden result of the configuration
+# (golden/<configuration>.json), which tests/check_metrics.py also recomputes
+# from the landing files and compares with the ground truth. small-cdc has the
+# same orders, payments and returns as small, so the same metric values; its
+# own file records its configuration's checksum, which check_metrics.py matches.
 if reader show --output json --limit 100000 --inline "$(python3 "$dir/tests/check_metrics.py" dump-sql)" \
   >"$work/golden.dump" 2>&1; then
-  python3 "$dir/tests/check_metrics.py" check --landing "$MG_LANDING_DIR" --golden "$dir/golden/small.json" \
+  python3 "$dir/tests/check_metrics.py" check --landing "$MG_LANDING_DIR" --golden "$dir/golden/$generator_config.json" \
     --dump "$work/golden.dump" >"$work/golden.check" 2>&1 || grep -q '^not ok' "$work/golden.check" ||
     echo "not ok - tests/check_metrics.py compares the golden query's result" >>"$work/golden.check"
   cat "$work/golden.check"
@@ -343,8 +344,8 @@ dc run --rm --no-deps -v "$work/docs:/docs:ro" dbt-reader show --output json --l
   (select count(*) from '$meta/dbt.models.parquet' where schema_name = 'gold' and description not like 'Grain:%') as gold_without_grain,
   (select count(*) from '$meta/dbt.node_columns.parquet' where node_unique_id like 'model.%' and data_type_declared is null) as columns_without_type" \
   >"$work/docs-meta.out" 2>&1
-if [ "$(grep '^\[' "$work/docs-meta.out")" = '[{"models":15,"sources":8,"tests":136,"models_without_description":0,"gold_without_grain":0,"columns_without_type":0}]' ]; then
-  ok "the docs describe all 15 models, 8 sources and 136 tests; every model has a description, every Gold model its grain, every column its type"
+if [ "$(grep '^\[' "$work/docs-meta.out")" = '[{"models":15,"sources":8,"tests":137,"models_without_description":0,"gold_without_grain":0,"columns_without_type":0}]' ]; then
+  ok "the docs describe all 15 models, 8 sources and 137 tests; every model has a description, every Gold model its grain, every column its type"
 else
   not_ok "the docs describe every model, source and test"
   show "$work/docs-meta.out"

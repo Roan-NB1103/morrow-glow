@@ -240,7 +240,11 @@ def current_state(table: str, rows: list[dict[str, Any]]) -> dict[str, dict[str,
             {c: state.get(k, {}).get(c) for c in columns}
             | {key: k, "updated_at": change["updated_at"]}
             | {c: change[c] for c in PROVENANCE}
-            | {"is_deleted": deleted, "deleted_at": change["updated_at"] if deleted else None, "_mg_seq": change.get("change_seq")}
+            | {
+                "is_deleted": deleted,
+                "deleted_at": change["updated_at"] if deleted else None,
+                "_mg_seq": change.get("change_seq"),
+            }
         )
     return out
 
@@ -314,7 +318,9 @@ def check(args: argparse.Namespace) -> int:
     for table, (entity, _key, _columns) in VERSIONS.items():
         expected = versions(table, source[entity])
         compared = [c for c in dumped_columns(table) if c not in RECORD]
-        compare(report, f"silver.{table}", expected, dump[table], compared, f"{len(source[entity])} changes", "one version per change")
+        compare(
+            report, f"silver.{table}", expected, dump[table], compared, f"{len(source[entity])} changes", "one version per change"
+        )
 
     # 1c. Record time: every row of a change log carries the commit time of the
     #     Bronze load that brought its change (bronze.mg_load_commits).
@@ -440,7 +446,9 @@ def compare(
         f"{name}: one row per key, {len(got)} keys as in the landing files ({source})",
         f"missing: {missing[:5]} extra: {extra[:5]}",
     )
-    wrong = [k for k in sorted(set(expected) & set(got)) if {c: expected[k][c] for c in columns} != {c: got[k].get(c) for c in columns}]
+    wrong = [
+        k for k in sorted(set(expected) & set(got)) if {c: expected[k][c] for c in columns} != {c: got[k].get(c) for c in columns}
+    ]
     detail = ""
     if wrong:
         k = wrong[0]
@@ -452,10 +460,12 @@ def check_change_truth(report: Report, truth: dict[str, Any], dump: dict[str, di
     """The ground truth of the change logs (ADR-0016) and their fixtures."""
     for entity, table in (("customers", "customer_versions"), ("products", "product_versions")):
         ops = dict(sorted(Counter(row["_mg_op"] for row in dump[table].values()).items()))
+        # The ground truth counts every operation, zero included; the table has no row for an operation it never saw.
+        truth_ops = {op: n for op, n in sorted(truth["changes"][entity].items()) if n}
         report.check(
-            ops == dict(sorted(truth["changes"][entity].items())),
+            ops == truth_ops,
             f"silver.{table}: changes per operation equal the ground truth {ops}",
-            f"expected {truth['changes'][entity]}",
+            f"expected {truth_ops}",
         )
         deleted = sorted(k for k, row in dump[entity].items() if row["is_deleted"])
         report.check(
@@ -473,51 +483,57 @@ def check_change_truth(report: Report, truth: dict[str, Any], dump: dict[str, di
         fixture = fixtures["reinsert"]
         shape = [(v["_mg_op"], v["_mg_seq"], v["segment"]) for v in changes_of(fixture["customer_id"])]
         seqs = fixture["change_seqs"]
-        want = [("insert", seqs[0], fixture["old_segment"]), ("delete", seqs[1], None), ("insert", seqs[2], fixture["new_segment"])]
+        want = [
+            ("insert", seqs[0], fixture["old_segment"]),
+            ("delete", seqs[1], None),
+            ("insert", seqs[2], fixture["new_segment"]),
+        ]
         report.check(
             shape == want,
-            f"delete then re-insert fixture: {fixture['customer_id']} has an insert, a tombstone and a re-insert, in sequence order",
+            f"delete then re-insert fixture: {fixture['customer_id']} has an insert, a tombstone and a re-insert, "
+            "in sequence order",
             f"got {shape}",
         )
         row = customers.get(fixture["customer_id"], {})
-        state = (row.get("is_deleted"), row.get("segment"), row.get("updated_at"))
+        reinsert_state = (row.get("is_deleted"), row.get("segment"), row.get("updated_at"))
         report.check(
-            state == (False, fixture["new_segment"], fixture["reinserted_at"]),
+            reinsert_state == (False, fixture["new_segment"], fixture["reinserted_at"]),
             f"delete then re-insert fixture: {fixture['customer_id']} is live again, {fixture['new_segment']} from "
             f"{fixture['reinserted_at']}",
-            f"got {state}",
+            f"got {reinsert_state}",
         )
     if "same_second" in fixtures:
         fixture = fixtures["same_second"]
         same = [v["_mg_seq"] for v in changes_of(fixture["customer_id"]) if v["updated_at"] == fixture["changed_at"]]
         row = customers.get(fixture["customer_id"], {})
-        state = (row.get("segment"), row.get("city"), row.get("_mg_seq"))
+        same_state = (row.get("segment"), row.get("city"), row.get("_mg_seq"))
         report.check(
-            same == fixture["change_seqs"] and state == (fixture["segment"], fixture["city"], max(fixture["change_seqs"])),
+            same == fixture["change_seqs"] and same_state == (fixture["segment"], fixture["city"], max(fixture["change_seqs"])),
             f"same-second fixture: {fixture['customer_id']} has two versions at {fixture['changed_at']}, and the later "
             f"sequence number ({max(fixture['change_seqs'])}, city {fixture['city']}) is the current state",
-            f"got versions {same}, state {state}",
+            f"got versions {same}, state {same_state}",
         )
     if "late_delete" in fixtures:
         fixture = fixtures["late_delete"]
         row = customers.get(fixture["customer_id"], {})
         tombstones = [v["_mg_batch_date"] for v in changes_of(fixture["customer_id"]) if v["_mg_op"] == "delete"]
-        state = (row.get("is_deleted"), row.get("deleted_at"), row.get("_mg_batch_date"))
+        late_state = (row.get("is_deleted"), row.get("deleted_at"), row.get("_mg_batch_date"))
         report.check(
-            state == (True, fixture["deleted_at"], fixture["arrival_batch_date"]) and tombstones == [fixture["arrival_batch_date"]],
+            late_state == (True, fixture["deleted_at"], fixture["arrival_batch_date"])
+            and tombstones == [fixture["arrival_batch_date"]],
             f"late delete fixture: {fixture['customer_id']} is deleted at its source time {fixture['deleted_at']}, "
             f"from the batch of {fixture['arrival_batch_date']}",
-            f"got state {state}, tombstones from {tombstones}",
+            f"got state {late_state}, tombstones from {tombstones}",
         )
     if "product_delete" in fixtures:
         fixture = fixtures["product_delete"]
         row = dump["products"].get(fixture["product_id"], {})
-        state = (row.get("is_deleted"), row.get("deleted_at"), row.get("_mg_seq"), row.get("unit_price") is not None)
+        product_state = (row.get("is_deleted"), row.get("deleted_at"), row.get("_mg_seq"), row.get("unit_price") is not None)
         report.check(
-            state == (True, fixture["deleted_at"], fixture["change_seq"], True),
+            product_state == (True, fixture["deleted_at"], fixture["change_seq"], True),
             f"product delete fixture: {fixture['product_id']} is deleted at {fixture['deleted_at']} and keeps its last "
             "known price",
-            f"got {state}",
+            f"got {product_state}",
         )
 
 

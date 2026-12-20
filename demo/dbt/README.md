@@ -38,8 +38,8 @@ demo/dbt/scripts/dbt.sh --reader show --output json --limit 1000 --inline "$(pyt
 | `models/gold/_gold_models.yml` | Every Gold column with its type, the grain of each table, descriptions and tests |
 | `models/gold/*.sql` | Dimensions and facts |
 | `models/gold/_gold_unit_tests.yml` | dbt unit tests: the SCD2 and time-zone edge cases with hand-written rows (see "Edge cases") |
-| `golden/` | The metric golden query `revenue_metrics.sql` and its recorded results `demo.json` (demo data) and `small.json` (test data) (see "Metric golden query") |
-| `data-tests/` | SQL tests of the SCD2 dimension (one current version, contiguous windows), of the change logs in Silver and of the commit records they read (see "Change events") |
+| `golden/` | The metric golden query `revenue_metrics.sql` and its recorded results `demo.json` (demo data), `small.json` (test data) and `small-cdc.json` (the test data with change logs) (see "Metric golden query") |
+| `data-tests/` | SQL tests of the SCD2 dimension (one current version, contiguous windows), of the change logs in Silver and of the commit records they read, and the rules of Silver's current state on hand-written changes (see "Change events") |
 | `packages.yml`, `vendor/` | Not present: the project uses no dbt package. Vendored packages would go here (see "Packages") |
 | `runtime/` | `requirements.txt` (dbt-oss with hashes), DuckDB library and extension checksums, ADBC driver manifest |
 | `compose.dbt.yaml` | The dbt client services `dbt` (mg_writer) and `dbt-reader` (mg_reader) |
@@ -75,7 +75,7 @@ Customers and products can arrive as change logs (ADR-0016). With the generator'
 - **Which shape.** A Bronze table loaded without change events has no change columns. Silver adds them as empty typed columns (`union all by name`), so the rules without change events apply. A table that mixes both, for instance batches without `[cdc]` loaded after batches with it, fails the data test `silver_change_events_all_or_none`.
 - **Current state.** A run recomputes every key that has a change in a load it reads, from that key's whole Bronze history. A late change, or a delete that arrives in a later batch than its source time, still gives the right state.
 - **Record time.** Every row of these four tables carries `_mg_committed_at`, the commit time of the Bronze load that brought its change: the ingestion's commit records (`bronze.mg_load_commits`, joined on `_dlt_load_id` and the table name; ingestion README, "Commit records"). The current state carries the record time of its latest change. A row whose load has no record yet is left out, and the data test `bronze_changes_have_commit_records` fails; the next `load` or `sync` of the ingestion fills the record, and the next run reads that load (it is not older than the watermark, because the ingestion fills missing records before it loads anything). `bronze_commit_records_one_per_load` fails if a load has two records.
-- **Tests.** `is_deleted` and `_mg_committed_at` not null; `silver_deleted_rows_have_deleted_at` (a row is deleted exactly when it has a delete time, its latest change's source time); `_mg_op` is `insert`, `update` or `delete`; `silver_change_sequence_unique` (no sequence number twice across both versions tables). Tombstones are exempt from the `not_null` tests of attributes.
+- **Tests.** `is_deleted` and `_mg_committed_at` not null; `silver_deleted_rows_have_deleted_at` (a row is deleted exactly when it has a delete time, its latest change's source time); `_mg_op` is `insert`, `update` or `delete`; `silver_change_sequence_unique` (no sequence number twice across both versions tables); `silver_current_state_rules` (the current state's rules on hand-written changes whose landing lines contradict their sequence numbers: two changes in the same second, a delete, a re-insert, an update that arrives after the delete that follows it, a source without change events; see "Edge cases"). Tombstones are exempt from the `not_null` tests of attributes.
 - **Gold.** `dim_customer_scd2` orders versions by `_mg_seq` and skips tombstones. Closing a deleted customer's last window at its delete, and the soft delete in `dim_product`, are item 4 of ADR-0016's stage 1.
 
 ### Incremental runs
@@ -131,9 +131,12 @@ Recomputing costs a full read of the Silver tables per run, which is fine at the
 
 What they catch (measured 2026-12-12 by changing a model and running `dbt build`, see the [progress file](../../docs/progress/2026-12-12-scd2-fixture.md)):
 
-- the window's start made exclusive (`>` instead of `>=`): the second unit test fails;
-- local dates computed in UTC instead of the store's time zone: the third fails;
+- the window's start made exclusive (`>` instead of `>=`): `scd2_order_resolves_version_valid_at_order_time` fails;
+- local dates computed in UTC instead of the store's time zone: `local_order_date_follows_store_time_zone_and_dst` fails;
 - `valid_to` taken from the previous version instead of the next: **no unit test fails**: dbt-oss 2.0.15 does not compare this `timestamptz` column (see "Known limitations"). Both SQL tests in `data-tests/` fail, and `tests/check_gold.py` compares every column, so this mistake is still caught.
+- measured 2026-12-20 ([progress file](../../docs/progress/2026-12-20-cdc-silver.md)): versions ordered by the version key's text instead of `_mg_seq` and `updated_at`: `scd2_versions_ordered_by_change_sequence` fails (its same-second keys `C900003#9` and `C900003#10` sort the other way as text).
+
+The same idea for Silver, as a SQL test, because the generator writes its changes in sequence order and its data alone would not show a wrong order: `data-tests/silver_current_state_rules.sql` runs the current-state rules (`current_state` in `macros/silver.sql`) on hand-written changes and returns every row that differs from the expected one. Measured 2026-12-20 by changing the macro: without `_mg_seq` in the order of changes, 1 row differs (the same-second case); with a delete's empty attributes taken as the last known ones, 2 rows differ (the two deleted customers).
 
 ## Metric golden query
 
@@ -159,13 +162,16 @@ What they catch (measured 2026-12-12 by changing a model and running `dbt build`
 |---|---|---|---|---|---|
 | `golden/demo.json` | `demo/generator/generator.toml`, every batch | 30 local dates | 664504.38 | 4393 | 151.26 |
 | `golden/small.json` | `demo/generator/tests/small.toml` (the test data), every batch | 10 local dates | 4938.55 | 80 | 61.73 |
+| `golden/small-cdc.json` | `demo/generator/tests/small-cdc.toml` (the test data with change logs), every batch | 10 local dates | 4938.55 | 80 | 61.73 |
 
-Why `total_revenue` can be checked against the generator: each order is paid in full at checkout, a cancellation refunds the whole order and a return refunds the returned quantity at the order's price. So the revenue of the orders not cancelled, net of returns, equals the net amount received (payments minus refunds) in the generator's ground truth, and `order_count` equals its orders not cancelled. Both golden files satisfy this.
+`small-cdc` has the same orders, payments and returns as `small`, so the same values; it has its own file because a golden file records its configuration's checksum, which `tests/check_metrics.py` matches against the landing files.
+
+Why `total_revenue` can be checked against the generator: each order is paid in full at checkout, a cancellation refunds the whole order and a return refunds the returned quantity at the order's price. So the revenue of the orders not cancelled, net of returns, equals the net amount received (payments minus refunds) in the generator's ground truth, and `order_count` equals its orders not cancelled. Every golden file satisfies this.
 
 **Checks:**
 
-- `integration.sh` runs the golden query on Gold as `mg_reader` after all nine days of the test data are loaded and compares its result with `golden/small.json`. It also recomputes that file from the landing files and compares the total with the ground truth.
-- pre-commit (`dbt metric golden results`) regenerates the data of both configurations and checks that both golden files are current whenever the generator, `golden/` or the checkers change. A change of the generator's output therefore needs a new golden file in the same commit (the hook prints the two commands).
+- `integration.sh` runs the golden query on Gold as `mg_reader` after all nine days of the test data are loaded and compares its result with the configuration's golden file (`golden/small.json` or `golden/small-cdc.json`). It also recomputes that file from the landing files and compares the total with the ground truth.
+- pre-commit (`dbt metric golden results`) regenerates the data of every configuration that has a golden file and checks that each golden file is current whenever the generator, `golden/` or the checkers change. A change of the generator's output therefore needs a new golden file in the same commit (the hook prints the two commands).
 - Checked by hand once, not automatically: the demo data through the whole pipeline. On 2026-12-12 its 28 batches were loaded into Bronze (61 s) and built (130 of 130 nodes, 11 s), and the golden query returned `golden/demo.json` exactly ([progress file](../../docs/progress/2026-12-12-metric-golden-query.md)).
 
 ## Docs
@@ -239,7 +245,7 @@ sudo MG_TEST_GENERATOR_CONFIG=small-cdc demo/dbt/tests/integration.sh
 
 1. Days 1 to 5 are loaded. The first build runs the four unit tests and creates the nine Silver and six Gold tables (`returns` empty). The test checks that all four unit tests passed.
 2. Day 7 is loaded before day 6, and dbt runs. (Only `run`: until day 6 is loaded, some rows of day 7 refer to customers that Bronze does not hold yet, which the `relationships` tests would report; their order lines have no customer version in Gold until then.)
-3. Days 6, 8 and 9 are loaded and dbt builds again; the metric golden query must return `golden/small.json` (see "Metric golden query"; `small-cdc` has the same orders, payments and returns). Another build with nothing new must leave every row as it was, and `--full-refresh` must be ignored without leaving a table behind. Then `scripts/docs.sh` generates the docs site as `mg_reader` (see "Docs" for its checks).
+3. Days 6, 8 and 9 are loaded and dbt builds again; the metric golden query must return the configuration's golden file (see "Metric golden query"). Another build with nothing new must leave every row as it was, and `--full-refresh` must be ignored without leaving a table behind. Then `scripts/docs.sh` generates the docs site as `mg_reader` (see "Docs" for its checks).
 
 After each step it reads Silver as `mg_reader` and compares it with what the landing files say Silver must hold: for each key, the latest row among the loaded batches, all columns and provenance equal; for customers and products the current state after the latest change, and every version with its tombstones; and every change log row's record time against the commit records (`tests/check_silver.py`, which reads the files directly, independently of the models). It compares Gold the same way (`tests/check_gold.py`): every customer version's window, the dimensions, and every fact with its local date (computed with Python's `zoneinfo`), customer version, status and returns. When every batch up to the latest is loaded, it also compares with the generator's ground truth: row counts per table, latest order statuses, late arrivals, payment and refund totals and the net amount in Gold, the price-change fixture (lines carry the price at order time) and the SCD2 fixture (two versions with the change time as boundary; the fixture order placed before the change resolves to the old segment, the one after it to the new one). With `small-cdc` also the change logs' ground truth: changes per operation, the deleted keys, and the fixtures of ADR-0016 (a delete then a re-insert, two changes in the same second, a delete that arrives two batches late, a product delete). It also checks that some order lines fall on another local date than their UTC date, so the time zone case is exercised. It also checks the column types, that `mg_reader` cannot write, that the writer looks up only `polaris` and `rustfs` and connects nowhere else (with root), and that no secret value appears anywhere.
 
