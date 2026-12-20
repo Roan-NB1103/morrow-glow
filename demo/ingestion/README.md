@@ -14,7 +14,7 @@ State: implemented and tested on linux/amd64 (unit tests and the end-to-end test
 | `requirements.in`, `requirements.txt` | dlt 1.33.0 and PyIceberg 0.12.0; 67 pinned distributions with hashes for every platform (`scripts/lock.sh`). orjson is left out (see "Security") |
 | `compose.ingest.yaml` | The `ingest` service, the one-shot `dlt-runs-init` job and the `dlt-runs` volume, added to the Playground stack as a second Compose file |
 | `scripts/` | `install-packages.sh` (packages from hashes into a host directory), `ingest.sh` (run a command in the container), `export-runs.sh` (copy the run reports to the host), `lock.sh` |
-| `tests/` | Unit tests, the end-to-end test `integration.sh`, the Bronze check `check_bronze.py` that it runs as the reader principal, and `catalog_gate.py`, a test-only proxy in front of the catalog that stops a load at a chosen commit |
+| `tests/` | Unit tests, the end-to-end test `integration.sh`, the Bronze check `check_bronze.py` that it runs as the reader principal, the run reports' snapshot check `check_snapshots.py`, and `catalog_gate.py`, a test-only proxy in front of the catalog that stops a load at a chosen commit |
 
 ## Usage
 
@@ -57,6 +57,7 @@ Without Docker, `python3 demo/ingestion/ingest.py batches --landing DIR` and `ch
 - The manifest's `batch_date` is the requested date, and the manifest is labeled `synthetic: true` (`require_synthetic` cannot be switched off in `bronze.toml`).
 - Every file the manifest lists is `<table>/<date>.jsonl` for a known table, is a regular file (not a symbolic link), and matches its SHA-256 and row count.
 - No source row uses a reserved column name (`_mg_*`, `_dlt_*`).
+- If the manifest has `cdc` (change data capture, [ADR-0016](../../docs/adr/0016-change-data-capture.md); the generator writes it with its optional `[cdc]` table), it holds exactly `tables` (source tables, each once), `op_column: "change_op"` and `seq_column: "change_seq"`. Every row of a listed table has a `change_op` of `insert`, `update` or `delete`; a `change_seq` integer from 1 to 2^63−1 that no other change of the batch uses; and an `updated_at` in UTC (`YYYY-MM-DDTHH:MM:SS[.ffffff]Z`).
 
 A batch that fails any check is refused as a whole, with exit code 1, before dlt is imported.
 
@@ -84,7 +85,8 @@ What Bronze already holds is read from the Bronze tables themselves. For each ta
 After each dlt load that succeeded, `load` and `sync` write a run report for the dlt metadata extractor of ADR-0014 ([`connectors/dlt`](../../connectors/dlt/README.md), `morrow-glow extract dlt`). dlt's own records are not used for this: its run trace is a pickle in its working directory, which `ingest.py` removes after each run, and its `LoadInfo` can carry the destination's displayable credentials.
 
 - **Where.** `<runs dir>/<pipeline>/<load id>/`. The runs directory is `--runs-dir`, else `$MG_DLT_RUNS_DIR`; in the container it is `/var/lib/mg-dlt-runs`, the `dlt-runs` volume. Without one, no report is written. It is checked (a writable directory) before anything is loaded.
-- **What.** `load.json` (format `morrow-glow/dlt-load-report`, version 1): pipeline, load ID, status `loaded`, start and end times (UTC, microseconds), dlt's version, the destination by warehouse and dataset only, the schema's name, file and version hash, the batch date and its manifest's SHA-256, and per table the rows loaded, the source file and its SHA-256. Beside it, `<schema name>.schema.json`: dlt's schema after the load (`Schema.to_pretty_json()`).
+- **What.** `load.json` (format `morrow-glow/dlt-load-report`, version 2): pipeline, load ID, status `loaded`, start and end times (UTC, microseconds), dlt's version, the destination by warehouse and dataset only, the schema's name, file and version hash, the batch date and its manifest's SHA-256, and per table the rows loaded, the source file and its SHA-256, and the snapshots the load committed (below). Beside it, `<schema name>.schema.json`: dlt's schema after the load (`Schema.to_pretty_json()`).
+- **Snapshots** (version 2, ADR-0015 decision 3, proposed in #60). Right before the load, `ingest.py` reads each target table's UUID and current snapshot through the catalog; right after it, it reads them again and follows the parent links from the new current snapshot back to the earlier one. Per table the report lists `before`, `after`, the new snapshots (ID, parent, commit time, operation, records added) and a `confidence`: `exact` for one new snapshot, `ambiguous` for more than one (another writer may have committed in between; none is chosen) or when the chain cannot be followed (the table was replaced, a snapshot expired, more than 64), `none` for none. It reads catalog metadata only, no data files. A table's `snapshots.rule` is `dlt-load-report/v1`, the name ADR-0015 gives this rule.
 - **Whole or nothing.** Both files are written into a hidden directory next to the final one, flushed to disk and renamed into place. An existing report is never replaced. A load that dlt split into more than one load package gets no report: the command stops with exit 1 after the load, and the data stays loaded.
 - **Owner.** Before each `load` and `sync`, `ingest.sh` runs `dlt-runs-init`, a one-shot job that gives the volume to the container's user (10010) with mode 0700. It runs as root with only `CAP_CHOWN`, no network and no other mount.
 - **Copy out.** `scripts/export-runs.sh DIR` copies the volume's run directories into `DIR`, which must be new or empty, without hidden staging directories; the copies belong to the caller.
@@ -93,9 +95,10 @@ After each dlt load that succeeded, `load` and `sync` write a run report for the
 | Item | Value |
 |---|---|
 | Tables | `bronze.raw_<table>` for `stores`, `products`, `customers`, `orders`, `order_items`, `payments`, `returns`; Iceberg format version 2, under `s3://warehouse/playground/bronze/` |
-| Rows | Every source line as it arrived: duplicates, late arrivals and superseded versions stay. Cleaning and deduplication are Silver's job (W6) |
+| Rows | Every source line as it arrived: duplicates, late arrivals, superseded versions and delete events stay. Cleaning and deduplication are Silver's job (W6) |
 | Source columns | JSON types kept: strings stay strings (timestamps and money included), integers stay `long`. dlt's type detection is switched off |
 | Provenance columns | `_mg_batch_date`, `_mg_source_file` (`orders/2026-01-05.jsonl`), `_mg_source_line` (1-based), `_mg_source_sha256`; plus dlt's `_dlt_load_id` and `_dlt_id` |
+| Change-event columns | Only in the tables that the batch's manifest lists under `cdc` (customers and products with the generator's `[cdc]`; ADR-0016): `_mg_op` (`insert`, `update` or `delete`), `_mg_seq` (`long`; one sequence over the source, so it orders two changes in the same second), `_mg_source_ts` (the change's `updated_at`, also of a delete; a string like the other timestamps) and `_mg_tx_id` (the batch date). The source columns `change_op` and `change_seq` stay as they arrived. Without `cdc`, nothing is added. Silver does not read them yet (ADR-0016 stage 1, item 3) |
 | Write mode | Append, once per source file (see "Incremental load") |
 | Writer | Catalog principal `mg_writer` (create and write; no drop). No credential vending |
 
@@ -111,13 +114,13 @@ After each dlt load that succeeded, `load` and `sync` write a run report for the
 ## Tests
 
 ```sh
-python3 -m unittest discover -s demo/ingestion/tests -v     # 48 unit tests, standard library only
+python3 -m unittest discover -s demo/ingestion/tests -v     # 68 unit tests, standard library only
 sudo demo/ingestion/tests/integration.sh                    # end to end; root only for the packet capture
 ```
 
-The unit tests cover the run reports (contents, no credential, written whole, never replaced, refused names and runs directories), the configuration, the batch checks (tampering, row counts, synthetic label, path layout, symbolic links), provenance columns, secret references, exit codes, the hashes in `requirements.txt` and the container settings. For the incremental load, they replace the catalog and dlt with an in-memory record of Bronze, and cover: each file state, repeated `load` and `sync`, new batches, a stop at a tampered batch, a changed file of a loaded batch, a failure in the middle of a `sync` and its resumption, and `status`. A pre-commit hook runs them.
+The unit tests cover the run reports (contents, no credential, written whole, never replaced, refused names and runs directories), the configuration, the batch checks (tampering, row counts, synthetic label, path layout, symbolic links) on the small configuration with and without `[cdc]`, provenance columns, the change-event columns (their values, a late delete, refused operations, sequence numbers, times and `cdc` entries, a file changed after its check), secret references, exit codes, the hashes in `requirements.txt` and the container settings. For the incremental load, they replace the catalog and dlt with an in-memory record of Bronze, and cover: each file state, repeated `load` and `sync`, new batches, a stop at a tampered batch, a changed file of a loaded batch, a failure in the middle of a `sync` and its resumption, and `status`. A pre-commit hook runs them.
 
-`integration.sh` starts a throwaway Playground project and delivers the small configuration's batches in two steps.
+`integration.sh` starts a throwaway Playground project and delivers the batches of the small configuration with `[cdc]` (`small-cdc.toml`) in two steps. Its customers and products are change logs with deletes; the other tables are the same as without `[cdc]`.
 
 1. Days 1 to 5 arrive.
    - **Crash before a commit.** The `load` of day 1 runs with the catalog behind `tests/catalog_gate.py`. The proxy holds back the third table append, and the process is killed (SIGKILL). `status` shows two of day 1's tables loaded whole and the rest pending, with no conflict.
@@ -138,17 +141,21 @@ Then, as `mg_reader`, it checks that:
 - every landing line is loaded exactly once and equals its row;
 - the provenance columns match the manifests;
 - the source columns are only `string` or `long`;
-- `raw_orders` holds every late-arriving order of the ground truth.
+- `raw_orders` holds every late-arriving order of the ground truth;
+- `raw_customers` and `raw_products` have the change-event columns (`string`, `long`, `string`, `string`), equal in every row to `change_op`, `change_seq`, `updated_at` and the batch date, with the ground truth's number of inserts, updates and deletes; each `_mg_seq` appears once over both tables; the late delete of the ground truth keeps its source time and arrives in its later batch; the other tables have no change-event column. First run with these checks, 2026-12-16: 0 failures in 106 checks over the whole test.
 
 It also prints, per table, the number of data files in the bucket that no snapshot references: files written by the appends that the crashes stopped before their commit.
 
 It copies the run reports out with `export-runs.sh` and checks that there is exactly one complete report per completed load (9), none for the killed or refused loads, and no half-written one in the volume; each report's load ID, batch, rows, schema and tables agree with the command's output and dlt's schema.
 
-It also checks that no secret value appears in any output, in the run reports or in the stack's logs. With root, `tcpdump` and `nsenter`, it captures the ingest container's outbound packets. A control connection to 192.0.2.1 must show up, and there must be no other lookup or connection. Last run 2026-12-13: 0 failures (92 checks); DNS lookups only of `polaris`, `rustfs` and the test proxy `catalog-gate`; 7 data files left by the stopped appends, one per table.
+`tests/check_snapshots.py` then checks the snapshots in the reports against the catalog (ADR-0015 validation item 6): for every table of every report, one `exact` new snapshot that is in the table's history with the same parent, commit time, operation and record count, and that follows the snapshot current before the load; no snapshot claimed by two reports. As a cross-check that `ingest.py` itself does not make, it reads `_dlt_load_id`: the snapshot added exactly the report's rows with that load ID, and its parent holds none. Snapshots that no report claims (the killed loads' committed appends) are counted.
+
+It also checks that no secret value appears in any output, in the run reports or in the stack's logs. With root, `tcpdump` and `nsenter`, it captures the ingest container's outbound packets. A control connection to 192.0.2.1 must show up, and there must be no other lookup or connection. Last run 2026-12-16: 0 failures (94 checks; the snapshot check 127 checks over 9 reports and 39 table loads, 4 snapshots of the killed loads claimed by no report); DNS lookups only of `polaris`, `rustfs` and the test proxy `catalog-gate`; 7 data files left by the stopped appends (0 to 2 per table).
 
 ## Known limitations
 
 - **One load at a time.** Concurrent loads can append a file twice (see "Incremental load").
+- **Change events: what is checked where.** `ingest.py` checks each batch on its own: a sequence number used twice within a batch is refused, but not one already used by an earlier batch, and nothing stops a batch without `cdc` after batches with it. Those checks are planned in Silver's tests (ADR-0016 stage 1, item 3). The time at which the platform recorded each change is not in Bronze yet: where Silver reads it is an open decision (ADR-0016 stage 1, item 2).
 - **Partial loads.** Each table is its own Iceberg commit. A crash in the middle of a load leaves some tables appended and others not; the next `load` or `sync` completes the batch (crash test in "Tests").
 - **Leftover data files after a crash.** An append writes its data files before it commits them. A crash before the commit leaves those files in the bucket, referenced by no snapshot: no read sees them, but they take space. Removing them (Iceberg orphan-file removal) is planned.
 - **dlt bookkeeping outside the catalog.** dlt keeps `_dlt_loads`, `_dlt_pipeline_state` and `_dlt_version` as plain files under `s3://warehouse/playground/bronze/`. They are not Iceberg tables and are not in Polaris.

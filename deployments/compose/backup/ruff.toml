@@ -1,0 +1,2 @@
+# Same lint settings as the demo Python code.
+extend = "../../../demo/ruff.toml"

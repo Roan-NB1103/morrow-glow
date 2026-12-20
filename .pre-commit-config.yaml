@@ -52,6 +52,13 @@ repos:
         pass_filenames: false
         files: ^demo/(ingestion|generator)/
 
+      - id: demo-dagster-tests
+        name: demo Dagster dbt run directories (unit tests)
+        language: python
+        entry: python -m unittest discover -s demo/dagster/tests
+        pass_filenames: false
+        files: ^demo/dagster/
+
       - id: dbt-packages
         name: dbt packages (vendored local packages only)
         language: python
@@ -96,3 +103,10 @@ repos:
         entry: tools/cargo-deny.sh
         pass_filenames: false
         files: ((^|/)Cargo\.(toml|lock)|^deny\.toml|^tools/cargo-deny\.sh)$
+
+      - id: backup-archive-tests
+        name: Playground backup archive format (unit tests)
+        language: python
+        entry: python -m unittest discover -s deployments/compose/backup/tests
+        pass_filenames: false
+        files: ^deployments/compose/backup/
