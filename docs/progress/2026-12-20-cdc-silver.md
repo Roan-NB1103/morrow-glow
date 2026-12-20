@@ -67,7 +67,34 @@ Each test passed on the unchanged project before the change.
 - The record time is in Silver only (ADR-0016's known limitation): Gold's SCD2 dimension has one time axis, the source time.
 - `_mg_source_ts` and `_mg_tx_id` are not carried into Silver: the first equals `updated_at`, the second is the batch date for the generator (stage 2's transaction ID can be added then).
 - Each run recomputes the touched keys from their whole Bronze history: one more read of the two small change-log tables per run.
-- Rollback (not measured): reverting this PR restores the earlier models. The new columns stay in existing Silver tables (`append_new_columns` never drops a column) and `product_versions` stays until a person drops it. Whether the earlier models' enforced contracts accept a table with the extra columns was not tested, so the rollback known to work is `reset.sh`, which removes the Playground's data (demo data only) before a rebuild.
+- Rollback: superseded by "Redesign after the founder's review" below (rebuild from Bronze, which this PR leaves untouched).
+
+## Redesign after the founder's review (2026-12-20)
+
+The founder's review of the first version: Silver was verified only on the generator's data; rows extracted by `updated_at` are most of real operation, not a side case; and a rollback that works "for demo data only" is not a rollback. v0.1.0 is a waypoint, so what Silver does must hold for the product, not only for the demo. Asked to rebuild Silver on that basis and to show something that runs before discussing further.
+
+**What changed** (commits 0a4de12, 512c60c, 7c848a4, 0b2e819 and the next):
+
+1. **Capture mode declared per table.** `bronze.toml` `[capture]` (configuration `schema_version = 2`) declares each table `timestamp` or `change_log`, with its key. The ingestion refuses a batch that disagrees (change events into a table declared timestamp would lose their deletes; timestamp rows into a change log have no sequence), checks every row's key and UTC `updated_at`, and records the mode on every Bronze row (`_mg_capture`).
+2. **A table can switch modes.** The declaration applies to the files that Bronze does not hold yet; loaded files keep the mode recorded with their rows. Measured end to end in both directions.
+3. **Silver reads each row's mode.** Every table, not only customers and products, goes through one current-state rule. A table's loads form capture segments (consecutive loads of one mode); a later segment is newer, so a switch is a cut and sequence numbers or times are not compared across it. Within a change-log segment `_mg_seq` decides; within a timestamp segment `updated_at`, then arrival, and ties are listed by a warning test.
+4. **Version key for timestamp rows** includes the MD5 of the version's attributes: two rows with the same `updated_at` and different contents are two versions, an exact duplicate is one.
+5. **Rebuild from Bronze** (`scripts/rebuild.sh`): every model into suffixed namespaces, its tests, then a table-by-table comparison with the live tables, and the administrator's steps to replace them. Bronze is never changed by Silver or Gold, so this is also the rollback: revert the code, then rebuild from Bronze (the administrator's drop is ADR-0013 decision 2).
+6. **Capture scenario** (`tests/capture_scenario.py`): hand-written customers batches that switch the mode, with a tie, a duplicate, an older source time arriving later, two changes in one second, a delete, a key that a later extract shows again, and a batch that does not match the declaration. Expected rows are written by hand in the script; the test writes a Markdown report of Bronze, Silver and Gold for those keys.
+
+**Evidence:** `demo/dbt/tests/integration.sh`, `small` and `small-cdc`: 195 and 211 checks, all passed, on 0b2e819 and again after the report's Gold table gained the customer segment. Both include the scenario's three phases and the rebuild comparison: every Silver and Gold table rebuilt from Bronze equals the incrementally built one, mode switch included (small: 16 tables, `dim_customer_scd2` 49 rows; small-cdc: 16 tables, 54 rows). Ingestion unit tests: 102 passed. Ingestion end to end (`demo/ingestion/tests/integration.sh` with `tests/bronze-small-cdc.toml`): 119 checks passed on 0a4de12, before the change that applies the declaration only to files still to load.
+
+**Found by running it, and left open:** after a switch, a change can carry a source time earlier than the version before it (C900103: extract at 04-06 10:00, then a change-log event at 04-05 00:00). Silver orders it after the switch, as designed; Gold's window for the earlier version then ends before it starts, and `scd2_windows_are_contiguous` fails for that customer. Which window each version gets is the as-of rule of ADR-0016 stage 1, item 4. The test is not weakened; the end-to-end test expects exactly this failure until that decision.
+
+**Proposals that need the founder's decision** (implemented so that they can be seen running; nothing is decided by merging):
+
+1. Configuration `schema_version = 2` with `[capture]` required: a breaking change for any `bronze.toml` of version 1.
+2. The capture-segment rule: a later segment always wins over an earlier one, whatever the times.
+3. The timestamp version key `key@updated_at#md5(attributes)` (MD5 as a content key, not for security).
+4. The declaration applies to files still to load; batches already in Bronze are not judged again.
+5. The rebuild procedure: rebuild into suffixed namespaces, compare, then an administrator replaces the live tables.
+
+Not done here and planned: a full-snapshot mode and reading a source that is already an Iceberg table; Silver reading only the keys and segments a batch touches; Gold's delete and as-of rules (item 4).
 
 ## Waiting on the founder
 
