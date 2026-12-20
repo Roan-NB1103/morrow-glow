@@ -59,7 +59,9 @@ Without Docker, `python3 demo/ingestion/ingest.py batches --landing DIR` and `ch
 - No source row uses a reserved column name (`_mg_*`, `_dlt_*`).
 - If the manifest has `cdc` (change data capture, [ADR-0016](../../docs/adr/0016-change-data-capture.md); the generator writes it with its optional `[cdc]` table), it holds exactly `tables` (source tables, each once), `op_column: "change_op"` and `seq_column: "change_seq"`. Every row of a listed table has a `change_op` of `insert`, `update` or `delete`; a `change_seq` integer from 1 to 2^63−1 that no other change of the batch uses; and an `updated_at` in UTC (`YYYY-MM-DDTHH:MM:SS[.ffffff]Z`).
 
-- The files to be loaded match the capture modes declared in `bronze.toml` (see "Capture modes"): a table declared `change_log` is listed under the manifest's `cdc`, and a table declared `timestamp` is not. Every row of such a file has its declared key (a non-empty string or an integer) and a UTC `updated_at`.
+- If the manifest has `full_load`, it holds exactly `tables` (source tables, each once, none also under `cdc`) and `as_of` (UTC, `YYYY-MM-DDTHH:MM:SS[.ffffff]Z`). Each listed table has a file with at least one row; every row is a whole row with its declared key and a UTC `updated_at` no later than `as_of`.
+- The files to be loaded match the capture modes declared in `bronze.toml` (see "Capture modes"): a table declared `change_log` is listed under the manifest's `cdc`, and a table declared `timestamp` is not; a full load is accepted under either. Every row of such a file has its declared key (a non-empty string or an integer) and a UTC `updated_at`.
+- A file whose table's latest load in Bronze was in another mode is a full load (see "Switching a table's mode").
 
 A batch that fails any check is refused as a whole, with exit code 1, before dlt is imported.
 
@@ -72,17 +74,19 @@ How a source delivers its rows decides what Silver can derive from them, so `bro
 customers = { mode = "timestamp", key = "customer_id" }
 ```
 
-| Mode | What each row is | Deletes | Order of a key's rows |
-|---|---|---|---|
-| `timestamp` | The whole source row as of its `updated_at` (an extract of the rows changed since the last one) | Not visible: a deleted row is simply not extracted again | `updated_at`; for the same `updated_at`, arrival order (Silver lists those ties) |
-| `change_log` | One change event (`change_op`, `change_seq`; ADR-0016), for example from a database's log | Delete events | `change_seq` |
+| Mode | What each row is | Deletes |
+|---|---|---|
+| `timestamp` | The whole source row as of its `updated_at` (an extract of the rows changed since the last one) | Not visible: a deleted row is simply not extracted again |
+| `change_log` | One change event (`change_op`, `change_seq`; ADR-0016), for example from a database's log | Delete events |
+
+A batch can also carry a **full load** of a table, in either mode: every row the source has as of a time (the manifest's `full_load`, with `as_of`). Its rows are whole rows; a key that the table had before and that the full load does not have is deleted at `as_of` in Silver (as Databricks AUTO CDC FROM SNAPSHOT and Fivetran's re-sync treat a missing row). Whatever the mode, Silver orders a key's rows in one sequence: `updated_at`, then `change_seq`, then arrival ([dbt README](../dbt/README.md), "Capture modes").
 
 - **Checked before loading.** A batch whose manifest disagrees with the declaration is refused (see "What it checks before loading"): loading change events as timestamp rows would lose their deletes, and timestamp rows have no sequence to order them by.
 - **Recorded per row.** Each Bronze row carries the mode it was loaded under, `_mg_capture`. Silver reads the mode from there, not from the configuration ([dbt README](../dbt/README.md), "Capture modes").
-- **Switching a table's mode** (a source moves from extracts to a change log, or back): change its line in `bronze.toml`. `load`, `sync` and `status` apply the declaration to the files that Bronze does not hold yet; the files already in Bronze keep the mode recorded with their rows, so the next `sync` does not refuse them. `batches` checks every batch against the current declaration, as for an empty Bronze, so after a switch it lists the batches before it as problems.
+- **Switching a table's mode** (a source moves from extracts to a change log, or back): change its line in `bronze.toml`, and deliver a full load of the table first, as Airbyte asks for a refresh after a change of sync mode and Debezium starts a connector with an initial snapshot. Until then `load` and `sync` refuse a batch of the table in the new mode (`a change of capture mode starts with a full load`), and `status` shows it as invalid: the history of the old mode and the new mode's changes would otherwise meet without a common starting point, and deletes that the old mode could not see (timestamp extracts) would stay unknown. The declaration applies to the files that Bronze does not hold yet; the files already in Bronze keep the mode recorded with their rows, so the next `sync` does not refuse them. `batches` checks every batch against the current declaration, as for an empty Bronze, so after a switch it lists the batches before it as problems.
 - **Configuration version.** `[capture]` is part of `schema_version = 2`; a configuration of version 1 is refused with a message naming the version.
 
-Planned, not implemented: a full-snapshot mode (each batch is the whole table; deletes are the keys missing from it) and reading a source that is already an Iceberg table (for example one that a database writes itself) instead of landing files.
+Planned, not implemented: a table whose every batch is a full load (a declared full-snapshot mode; today a full load is a single batch, at a switch or whenever the source sends one) and reading a source that is already an Iceberg table (for example one that a database writes itself) instead of landing files.
 
 ## Incremental load
 
@@ -144,7 +148,7 @@ Silver needs, for each change, the time at which the platform recorded it (ADR-0
 | Rows | Every source line as it arrived: duplicates, late arrivals, superseded versions and delete events stay. Cleaning and deduplication are Silver's job (W6) |
 | Source columns | JSON types kept: strings stay strings (timestamps and money included), integers stay `long`. dlt's type detection is switched off |
 | Provenance columns | `_mg_batch_date`, `_mg_source_file` (`orders/2026-01-05.jsonl`), `_mg_source_line` (1-based), `_mg_source_sha256`; plus dlt's `_dlt_load_id` and `_dlt_id` |
-| Capture mode | `_mg_capture` (`timestamp` or `change_log`) on every row: the mode that `bronze.toml` declared for the table when the row was loaded (see "Capture modes") |
+| Capture mode | `_mg_capture` on every row: `timestamp` or `change_log`, the mode that `bronze.toml` declared for the table when the row was loaded, or `full_load` for a row of a full load; then also `_mg_full_load_at`, the full load's `as_of` (see "Capture modes") |
 | Change-event columns | Only in the tables that the batch's manifest lists under `cdc` (customers and products with the generator's `[cdc]`; ADR-0016): `_mg_op` (`insert`, `update` or `delete`), `_mg_seq` (`long`; one sequence over the source, so it orders two changes in the same second), `_mg_source_ts` (the change's `updated_at`, also of a delete; a string like the other timestamps) and `_mg_tx_id` (the batch date). The source columns `change_op` and `change_seq` stay as they arrived. Without `cdc`, nothing is added. Silver orders a key's changes by `_mg_seq` and keeps deletes as tombstones ([dbt README](../dbt/README.md), "Change events") |
 | Commit records | `bronze.mg_load_commits`: one per load and table, read from the table's metadata (see "Commit records") |
 | Write mode | Append, once per source file (see "Incremental load") |
@@ -162,11 +166,11 @@ Silver needs, for each change, the time at which the platform recorded it (ADR-0
 ## Tests
 
 ```sh
-python3 -m unittest discover -s demo/ingestion/tests -v     # 91 unit tests, standard library only (4 also need PyIceberg, else skipped)
+python3 -m unittest discover -s demo/ingestion/tests -v     # 107 unit tests, standard library only (4 also need PyIceberg, else skipped)
 sudo demo/ingestion/tests/integration.sh                    # end to end; root only for the packet capture
 ```
 
-The unit tests cover the run reports (contents, no credential, written whole, never replaced, refused names and runs directories), the configuration, the batch checks (tampering, row counts, synthetic label, path layout, symbolic links) on the small configuration with and without `[cdc]`, provenance columns, the change-event columns (their values, a late delete, refused operations, sequence numbers, times and `cdc` entries, a file changed after its check), secret references, exit codes, the hashes in `requirements.txt` and the container settings. For the incremental load, they replace the catalog and dlt with an in-memory record of Bronze, and cover: each file state, repeated `load` and `sync`, new batches, a stop at a tampered batch, a changed file of a loaded batch, a failure in the middle of a `sync` and its resumption, and `status`. For the commit records, they cover the rule on hand-made metadata (one record per load; each case that cannot be told exactly; a snapshot with two loads; millisecond times), the fill at the start of `load` and `sync`, a stop before loading, and a failed record after a load that keeps the data; where PyIceberg is installed, also against a real catalog on SQLite. A pre-commit hook runs them.
+The unit tests cover the run reports (contents, no credential, written whole, never replaced, refused names and runs directories), the configuration, the batch checks (tampering, row counts, synthetic label, path layout, symbolic links) on the small configuration with and without `[cdc]`, provenance columns, the change-event columns (their values, a late delete, refused operations, sequence numbers, times and `cdc` entries, a file changed after its check), full loads (accepted under either mode; malformed entries, a listed table without a file, a table under both `cdc` and `full_load`, rows after `as_of`), secret references, exit codes, the hashes in `requirements.txt` and the container settings. For the incremental load, they replace the catalog and dlt with an in-memory record of Bronze, and cover: each file state, repeated `load` and `sync`, new batches, a stop at a tampered batch, a changed file of a loaded batch, a failure in the middle of a `sync` and its resumption, a change of capture mode (refused until a full load, then loaded), and `status`. For the commit records, they cover the rule on hand-made metadata (one record per load; each case that cannot be told exactly; a snapshot with two loads; millisecond times), the fill at the start of `load` and `sync`, a stop before loading, and a failed record after a load that keeps the data; where PyIceberg is installed, also against a real catalog on SQLite. A pre-commit hook runs them.
 
 `integration.sh` starts a throwaway Playground project and delivers the batches of the small configuration with `[cdc]` (`small-cdc.toml`) in two steps, with the ingestion's configuration `tests/bronze-small-cdc.toml` (customers and products declared `change_log`). Its customers and products are change logs with deletes; the other tables are the same as without `[cdc]`. The Bronze check also reads every row's `_mg_capture` against the declaration.
 

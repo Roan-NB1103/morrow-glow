@@ -7,13 +7,17 @@
 {{ config(unique_key='product_version_id') }}
 
 with recorded as (
-    {{ recorded_rows('raw_products') }}
+    {{ recorded_rows('raw_products', 'product_id') }}
 ),
 
 incoming as (
     select * from recorded
     {%- if is_incremental() %}
     where {{ since_watermark() }}
+        -- A delete that a full load implies, for a key that a later load touched
+        -- (a late change can call for it after the full load was read).
+        or (_mg_capture = 'full_load' and _mg_op = 'delete'
+            and product_id in (select product_id from recorded where {{ since_watermark() }}))
     {%- endif %}
 ),
 

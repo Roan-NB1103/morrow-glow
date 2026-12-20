@@ -4,13 +4,16 @@
   Every Bronze row records the capture mode it was loaded under (_mg_capture,
   from [capture] in demo/ingestion/bronze.toml): "timestamp" (the whole source
   row as of its updated_at; deletes are not visible) or "change_log" (one
-  change event with _mg_op and _mg_seq, deletes included). Rows loaded before
-  _mg_capture existed get the mode from their change-event columns.
+  change event with _mg_op and _mg_seq, deletes included), or "full_load"
+  (every row of the table as of _mg_full_load_at; the switch between the two
+  modes starts with one). Rows loaded before _mg_capture existed get the mode
+  from their change-event columns.
 
-  recorded_rows(table): every Bronze row of the table that has a commit
+  recorded_rows(table, key): every Bronze row of the table that has a commit
   record, with its record time _mg_committed_at (bronze.mg_load_commits,
   joined on the load ID and the table name), its capture mode and the
-  change-event columns, empty where the table has none. A row without a
+  change-event columns, empty where the table has none; and the deletes that
+  full loads imply (full_load_deletes). A row without a
   commit record is left out; the data test bronze_changes_have_commit_records
   fails until the ingestion fills it. A Bronze table that does not exist yet
   (no batch had rows for it) reads as no rows, with the columns declared in
@@ -32,11 +35,21 @@
   current_state(key, columns, rows): one row per key from its whole history:
   the latest change decides whether the key is deleted, and the latest change
   that is not a delete gives its attributes (SCD Type 1 with soft deletes). A
-  timestamp row is never a delete.
+  timestamp row is never a delete; a full load's row is not either, but a key
+  that a full load misses gets a delete (full_load_deletes).
 
   latest_per_key(key, rows): one row per key (the versions tables' version
   key), the latest arrival. On an incremental run the rows that Silver holds
   for the same keys compete too, so the result does not depend on read order.
+
+  full_load_deletes(rows, key): a key that a full load does not have is
+  deleted at the full load's time, as Databricks AUTO CDC FROM SNAPSHOT treats
+  a key missing from a newer snapshot and Fivetran's re-sync marks the rows it
+  did not receive. Only a key that has a change before that time and whose
+  latest change before it is not a delete; of several full loads after that
+  change that miss the key, the first. The delete is a row of the full load:
+  its load, batch, file and time, line 0 (no line of the file), capture mode
+  full_load.
 
   bronze_rows(table): the Bronze rows that a run reads, for the data tests.
 -#}
@@ -82,7 +95,8 @@
     cast(null as bigint) as _mg_seq,
     cast(null as varchar) as _mg_source_ts,
     cast(null as varchar) as _mg_tx_id,
-    cast(null as varchar) as _mg_capture
+    cast(null as varchar) as _mg_capture,
+    cast(null as varchar) as _mg_full_load_at
 {%- endmacro %}
 
 {#- The columns that the Silver models carry from recorded_rows, after provenance. -#}
@@ -103,7 +117,7 @@
     {%- endif %}
 {%- endmacro %}
 
-{% macro recorded_rows(table) -%}
+{% macro recorded_rows(table, key) -%}
     {%- set relation = source('bronze', table) -%}
     with _mg_bronze as (
         {#- By name: a table loaded without change events, or before _mg_capture
@@ -122,19 +136,80 @@
             coalesce(_mg_capture, case when _mg_seq is null then 'timestamp' else 'change_log' end) as _mg_capture
         )
         from _mg_bronze
+    ),
+
+    _mg_changes as (
+        select * from _mg_captured
+        union all by name
+        {{ full_load_deletes('_mg_captured', key) }}
     )
 
     select captured.*, commits.committed_at as _mg_committed_at
-    from _mg_captured as captured
+    from _mg_changes as captured
     inner join ({{ commit_times(table) }}) as commits on commits.load_id = captured._dlt_load_id
 {%- endmacro %}
 
-{% macro change_order() -%}
-    updated_at desc,
-    _mg_seq desc nulls last,
-    {{ load_id() }} desc,
-    _mg_source_file desc,
-    _mg_source_line desc
+{% macro change_order(prefix='') -%}
+    {{ prefix }}updated_at desc,
+    {{ prefix }}_mg_seq desc nulls last,
+    {{ load_id(prefix ~ '_dlt_load_id') }} desc,
+    {{ prefix }}_mg_source_file desc,
+    {{ prefix }}_mg_source_line desc
+{%- endmacro %}
+
+{% macro full_load_deletes(rows, key) -%}
+    select
+        absent.{{ key }},
+        absent._mg_full_at as updated_at,
+        'delete' as _mg_op,
+        absent._mg_full_batch_date as _mg_batch_date,
+        absent._mg_full_file as _mg_source_file,
+        cast(0 as bigint) as _mg_source_line,
+        absent._mg_full_sha256 as _mg_source_sha256,
+        absent._mg_full_load as _dlt_load_id,
+        'full_load' as _mg_capture,
+        absent._mg_full_at as _mg_full_load_at
+    from (
+        select
+            *,
+            row_number() over (
+                partition by {{ key }}, _mg_last_load, _mg_last_file, _mg_last_line
+                order by cast(_mg_full_at as timestamptz), {{ load_id('_mg_full_load') }}
+            ) as _mg_first
+        from (
+            select
+                full_load.*,
+                change.{{ key }},
+                change._mg_op as _mg_last_op,
+                change._dlt_load_id as _mg_last_load,
+                change._mg_source_file as _mg_last_file,
+                change._mg_source_line as _mg_last_line,
+                row_number() over (
+                    partition by full_load._mg_full_load, change.{{ key }} order by {{ change_order('change.') }}
+                ) as _mg_rank
+            from (
+                select
+                    _dlt_load_id as _mg_full_load,
+                    min(_mg_full_load_at) as _mg_full_at,
+                    min(_mg_batch_date) as _mg_full_batch_date,
+                    min(_mg_source_file) as _mg_full_file,
+                    min(_mg_source_sha256) as _mg_full_sha256
+                from {{ rows }}
+                where _mg_capture = 'full_load'
+                group by _dlt_load_id
+            ) as full_load
+            inner join {{ rows }} as change
+                on cast(change.updated_at as timestamptz) < cast(full_load._mg_full_at as timestamptz)
+        ) as before_full_load
+        where _mg_rank = 1
+            and _mg_last_op is distinct from 'delete'
+            and not exists (
+                select 1 from {{ rows }} as present
+                where present._dlt_load_id = before_full_load._mg_full_load
+                    and present.{{ key }} = before_full_load.{{ key }}
+            )
+    ) as absent
+    where _mg_first = 1
 {%- endmacro %}
 
 {#- The version key of a versions table: the key and _mg_seq joined by "#" for a
@@ -160,7 +235,7 @@
     by the model's select list. -#}
 {% macro touched_history(table, key) -%}
 recorded as (
-    {{ recorded_rows(table) }}
+    {{ recorded_rows(table, key) }}
 ),
 
 history as (

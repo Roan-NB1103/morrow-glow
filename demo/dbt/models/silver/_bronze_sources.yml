@@ -10,7 +10,9 @@ sources:
       The change-event columns _mg_op, _mg_seq, _mg_source_ts and _mg_tx_id
       (ADR-0016) are only in tables loaded from change-log batches (customers
       and products with the generator's [cdc]); Silver reads them as empty
-      where they are missing (README.md, "Change events").
+      where they are missing (README.md, "Change events"). Likewise
+      _mg_full_load_at, only in tables that a full load reached (README.md,
+      "Capture modes").
     database: lake
     schema: bronze
     tables:

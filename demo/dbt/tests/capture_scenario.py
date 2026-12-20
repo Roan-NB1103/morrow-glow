@@ -8,14 +8,20 @@ The scenario switches the capture mode of customers in the middle, in the
 direction that fits the generator configuration:
   timestamp_to_change_log (small)      customers are a timestamp source, then a change log;
   change_log_to_timestamp (small-cdc)  customers are a change log, then a timestamp source.
-Phase 1 is a batch in the first mode, phase 2 a batch in the second mode, after
-bronze.toml is switched; phase 3 is a batch that does not match the
-declaration, which the ingestion must refuse. The cases:
+Phase 1 is a batch in the first mode. Then bronze.toml is switched, and the
+switch starts with a full load (README.md, "Capture modes"): phase 2 is a full
+load of customers as of 2026-04-07T00:00:00Z, phase 3 a batch in the second
+mode. Before phase 2, phase 3's batch alone must be refused (a switch without a
+full load); phase 4 is a batch that does not match the declaration, which the
+ingestion must refuse too. The cases:
   - two rows with the same key and updated_at and different contents (a tie);
   - an exact duplicate row;
   - a row with an older updated_at that arrives after a newer one;
   - two change events in the same second, the later one on the earlier line;
   - a delete, and a key that a later timestamp extract shows again;
+  - a key that the full load does not have (C900107): deleted at the full
+    load's time; and one that it does not have because it was deleted before
+    (C900102 with change_log_to_timestamp): its delete stays;
   - a change across the mode switch whose source time is earlier than the
     last row of the previous mode (it arrives late: history, not the current
     state);
@@ -24,10 +30,12 @@ declaration, which the ingestion must refuse. The cases:
 The expected rows follow the rules of Databricks AUTO CDC (README.md,
 "Capture modes" and "Gold"): one sequence per key whatever the mode (source
 time, then the change sequence, then arrival); SCD Type 1 for silver.customers,
-SCD Type 2 for gold.dim_customer_scd2.
+SCD Type 2 for gold.dim_customer_scd2; a key missing from a full load is
+deleted at its time (AUTO CDC FROM SNAPSHOT).
 
   capture_scenario.py write --landing DIR --direction D --phase N
-      Write the batch of phase N (its customers file and manifest).
+      Write the batch of phase N (its customers file and manifest; phase 2 is a
+      full load).
   capture_scenario.py config --base FILE --direction D --phase N --out FILE
       Write the ingestion configuration of phase N: the base configuration with
       customers declared in the mode of that phase.
@@ -52,8 +60,10 @@ from pathlib import Path
 from typing import Any
 
 DIRECTIONS = ("timestamp_to_change_log", "change_log_to_timestamp")
-DATES = {1: "2026-04-06", 2: "2026-04-07", 3: "2026-04-08"}
-KEYS = ("C900101", "C900102", "C900103", "C900104", "C900105", "C900106")
+DATES = {1: "2026-04-06", 2: "2026-04-07", 3: "2026-04-08", 4: "2026-04-09"}
+FULL_LOAD_PHASE, FULL_LOAD_AS_OF = 2, "2026-04-07T00:00:00Z"
+CHECKED_PHASES = (1, 2, 3)
+KEYS = ("C900101", "C900102", "C900103", "C900104", "C900105", "C900106", "C900107")
 TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 
@@ -91,8 +101,16 @@ BATCHES: dict[str, dict[int, list[dict[str, Any]]]] = {
             customer("C900103", "standard", "Arkton", "2026-04-01T10:00:00Z"),  # older, arrives later
             customer("C900106", "standard", "Dunmore", "2026-04-01T10:00:00Z"),  # extract of 04-01
             customer("C900106", "gold", "Dunmore", "2026-04-06T10:00:00Z"),  # extract of 04-06
+            customer("C900107", "standard", "Corvale", "2026-04-06T11:00:00Z"),  # deleted at the source before the full load
         ],
+        # The full load as of 2026-04-07T00:00:00Z: every customer the source has then.
         2: [
+            customer("C900101", "standard", "Brimley", "2026-04-06T09:00:00Z"),
+            customer("C900102", "plus", "Arkton", "2026-04-06T09:30:00Z"),
+            customer("C900103", "gold", "Arkton", "2026-04-06T10:00:00Z"),
+            customer("C900106", "gold", "Dunmore", "2026-04-06T10:00:00Z"),
+        ],
+        3: [
             customer("C900104", "plus", "Brimley", "2026-04-07T10:00:00Z", "update", 1005),  # later seq, earlier line
             customer("C900104", "standard", "Brimley", "2026-04-07T10:00:00Z", "insert", 1004),
             customer("C900101", "standard", "Corvale", "2026-04-07T08:00:00Z", "update", 1001),
@@ -102,7 +120,7 @@ BATCHES: dict[str, dict[int, list[dict[str, Any]]]] = {
             customer("C900106", "plus", "Dunmore", "2026-04-05T00:00:00Z", "update", 1006),
             customer("C900106", "gold", "Dunmore", "2026-04-06T10:00:00Z", "update", 1007),
         ],
-        3: [customer("C900105", "standard", "Arkton", "2026-04-08T09:00:00Z")],  # no change events: refused
+        4: [customer("C900105", "standard", "Arkton", "2026-04-09T09:00:00Z")],  # no change events: refused
     },
     "change_log_to_timestamp": {
         1: [
@@ -113,8 +131,15 @@ BATCHES: dict[str, dict[int, list[dict[str, Any]]]] = {
             customer("C900106", "standard", "Dunmore", "2026-04-01T10:00:00Z", "insert", 1005),
             customer("C900106", "plus", "Dunmore", "2026-04-05T00:00:00Z", "update", 1007),
             customer("C900106", "gold", "Dunmore", "2026-04-06T10:00:00Z", "update", 1008),
+            customer("C900107", "standard", "Corvale", "2026-04-06T11:00:00Z", "insert", 1009),  # its delete never logged
         ],
+        # The full load as of 2026-04-07T00:00:00Z: C900102 (deleted at 09:45) and C900107 are not in it.
         2: [
+            customer("C900101", "standard", "Arkton", "2026-04-06T09:00:00Z"),
+            customer("C900103", "gold", "Arkton", "2026-04-06T10:00:00Z"),
+            customer("C900106", "gold", "Dunmore", "2026-04-06T10:00:00Z"),
+        ],
+        3: [
             customer("C900101", "standard", "Brimley", "2026-04-07T09:00:00Z"),
             customer("C900101", "standard", "Corvale", "2026-04-07T09:00:00Z"),  # tie: same updated_at, other city
             customer("C900102", "plus", "Arkton", "2026-04-06T09:30:00Z"),  # deleted in the log, in the extract again
@@ -123,20 +148,24 @@ BATCHES: dict[str, dict[int, list[dict[str, Any]]]] = {
             customer("C900104", "standard", "Brimley", "2026-04-07T11:00:00Z"),  # exact duplicate
             customer("C900106", "gold", "Dunmore", "2026-04-06T10:00:00Z"),  # the extract shows the log's last change
         ],
-        3: [customer("C900105", "standard", "Arkton", "2026-04-08T09:00:00Z", "insert", 1006)],  # change events: refused
+        4: [customer("C900105", "standard", "Arkton", "2026-04-09T09:00:00Z", "insert", 1006)],  # change events: refused
     },
 }
 
 # The capture mode that bronze.toml declares for customers in each phase.
 MODES = {
-    "timestamp_to_change_log": {1: "timestamp", 2: "change_log", 3: "change_log"},
-    "change_log_to_timestamp": {1: "change_log", 2: "timestamp", 3: "timestamp"},
+    "timestamp_to_change_log": {1: "timestamp", 2: "change_log", 3: "change_log", 4: "change_log"},
+    "change_log_to_timestamp": {1: "change_log", 2: "timestamp", 3: "timestamp", 4: "timestamp"},
 }
 
 # Expected silver.customers after each phase: (segment, city, is_deleted, updated_at, _mg_capture, _mg_seq).
 # Written by hand from the rules in README.md, "Capture modes": the latest change in the key's sequence
-# decides; a change that arrives late with an earlier source time does not change the current state.
+# decides; a change that arrives late with an earlier source time does not change the current state; a key
+# that the full load does not have is deleted at its time.
 State = tuple[str | None, str | None, bool, str, str, int | None]
+C900107_LIVE_T: State = ("standard", "Corvale", False, "2026-04-06T11:00:00Z", "timestamp", None)
+C900107_LIVE_L: State = ("standard", "Corvale", False, "2026-04-06T11:00:00Z", "change_log", 1009)
+C900107_DELETED: State = ("standard", "Corvale", True, FULL_LOAD_AS_OF, "full_load", None)
 EXPECTED_STATE: dict[str, dict[int, dict[str, State]]] = {
     "timestamp_to_change_log": {
         1: {
@@ -146,17 +175,28 @@ EXPECTED_STATE: dict[str, dict[int, dict[str, State]]] = {
             # the newer source time wins over the later arrival
             "C900103": ("gold", "Arkton", False, "2026-04-06T10:00:00Z", "timestamp", None),
             "C900106": ("gold", "Dunmore", False, "2026-04-06T10:00:00Z", "timestamp", None),
+            "C900107": C900107_LIVE_T,
         },
         2: {
+            # the full load's rows: the same source times as the extract's, arrived later
+            "C900101": ("standard", "Brimley", False, "2026-04-06T09:00:00Z", "full_load", None),
+            "C900102": ("plus", "Arkton", False, "2026-04-06T09:30:00Z", "full_load", None),
+            "C900103": ("gold", "Arkton", False, "2026-04-06T10:00:00Z", "full_load", None),
+            "C900106": ("gold", "Dunmore", False, "2026-04-06T10:00:00Z", "full_load", None),
+            # not in the full load: deleted at its time, with its last known attributes
+            "C900107": C900107_DELETED,
+        },
+        3: {
             "C900101": ("standard", "Corvale", False, "2026-04-07T08:00:00Z", "change_log", 1001),
             # deleted: keeps its last known attributes
             "C900102": ("plus", "Arkton", True, "2026-04-07T09:00:00Z", "change_log", 1003),
-            # the log's change of 04-05 arrives late: the extract's 04-06 row stays the current state
-            "C900103": ("gold", "Arkton", False, "2026-04-06T10:00:00Z", "timestamp", None),
+            # the log's change of 04-05 arrives late: the full load's 04-06 row stays the current state
+            "C900103": ("gold", "Arkton", False, "2026-04-06T10:00:00Z", "full_load", None),
             # same second: the higher sequence number
             "C900104": ("plus", "Brimley", False, "2026-04-07T10:00:00Z", "change_log", 1005),
-            # same instant as the extract's row: the change event (with a sequence number) comes after it
+            # same instant as the extract's and the full load's rows: the change event (with a sequence number) comes after them
             "C900106": ("gold", "Dunmore", False, "2026-04-06T10:00:00Z", "change_log", 1007),
+            "C900107": C900107_DELETED,
         },
     },
     "change_log_to_timestamp": {
@@ -165,8 +205,19 @@ EXPECTED_STATE: dict[str, dict[int, dict[str, State]]] = {
             "C900102": ("plus", "Arkton", True, "2026-04-06T09:45:00Z", "change_log", 1003),
             "C900103": ("gold", "Arkton", False, "2026-04-06T10:00:00Z", "change_log", 1004),
             "C900106": ("gold", "Dunmore", False, "2026-04-06T10:00:00Z", "change_log", 1008),
+            "C900107": C900107_LIVE_L,
         },
         2: {
+            # same instant as the full load's row: the change event (with a sequence number) comes after it
+            "C900101": ("standard", "Arkton", False, "2026-04-06T09:00:00Z", "change_log", 1001),
+            # not in the full load, deleted before it: the delete stays, at its own time
+            "C900102": ("plus", "Arkton", True, "2026-04-06T09:45:00Z", "change_log", 1003),
+            "C900103": ("gold", "Arkton", False, "2026-04-06T10:00:00Z", "change_log", 1004),
+            "C900106": ("gold", "Dunmore", False, "2026-04-06T10:00:00Z", "change_log", 1008),
+            # not in the full load and live before it: deleted at its time
+            "C900107": C900107_DELETED,
+        },
+        3: {
             # the tie: the later arrival (Corvale)
             "C900101": ("standard", "Corvale", False, "2026-04-07T09:00:00Z", "timestamp", None),
             # the extract's row (09:30) is older than the log's delete (09:45): still deleted
@@ -174,14 +225,17 @@ EXPECTED_STATE: dict[str, dict[int, dict[str, State]]] = {
             # the extract's 04-05 row arrives late: the log's 04-06 insert stays the current state
             "C900103": ("gold", "Arkton", False, "2026-04-06T10:00:00Z", "change_log", 1004),
             "C900104": ("standard", "Brimley", False, "2026-04-07T11:00:00Z", "timestamp", None),
-            # same instant as the log's change: the change event (with a sequence number) comes after the row
+            # same instant as the log's change: the change event (with a sequence number) comes after the rows
             "C900106": ("gold", "Dunmore", False, "2026-04-06T10:00:00Z", "change_log", 1008),
+            "C900107": C900107_DELETED,
         },
     },
 }
 
 # Expected silver.customer_versions after each phase, per key: sorted (updated_at, city or "-" for a tombstone, op or "-").
+# A full load's row with the same updated_at and attributes as an extract's row is the same version.
 Version = tuple[str, str, str]
+FULL_LOAD_DELETE: Version = (FULL_LOAD_AS_OF, "-", "delete")
 EXPECTED_VERSIONS: dict[str, dict[int, dict[str, list[Version]]]] = {
     "timestamp_to_change_log": {
         1: {
@@ -189,8 +243,16 @@ EXPECTED_VERSIONS: dict[str, dict[int, dict[str, list[Version]]]] = {
             "C900102": [("2026-04-06T09:30:00Z", "Arkton", "-")],
             "C900103": [("2026-04-01T10:00:00Z", "Arkton", "-"), ("2026-04-06T10:00:00Z", "Arkton", "-")],
             "C900106": [("2026-04-01T10:00:00Z", "Dunmore", "-"), ("2026-04-06T10:00:00Z", "Dunmore", "-")],
+            "C900107": [("2026-04-06T11:00:00Z", "Corvale", "-")],
         },
         2: {
+            "C900101": [("2026-04-06T09:00:00Z", "Arkton", "-"), ("2026-04-06T09:00:00Z", "Brimley", "-")],
+            "C900102": [("2026-04-06T09:30:00Z", "Arkton", "-")],
+            "C900103": [("2026-04-01T10:00:00Z", "Arkton", "-"), ("2026-04-06T10:00:00Z", "Arkton", "-")],
+            "C900106": [("2026-04-01T10:00:00Z", "Dunmore", "-"), ("2026-04-06T10:00:00Z", "Dunmore", "-")],
+            "C900107": [("2026-04-06T11:00:00Z", "Corvale", "-"), FULL_LOAD_DELETE],
+        },
+        3: {
             "C900101": [
                 ("2026-04-06T09:00:00Z", "Arkton", "-"),
                 ("2026-04-06T09:00:00Z", "Brimley", "-"),
@@ -209,6 +271,7 @@ EXPECTED_VERSIONS: dict[str, dict[int, dict[str, list[Version]]]] = {
                 ("2026-04-06T10:00:00Z", "Dunmore", "-"),
                 ("2026-04-06T10:00:00Z", "Dunmore", "update"),
             ],
+            "C900107": [("2026-04-06T11:00:00Z", "Corvale", "-"), FULL_LOAD_DELETE],
         },
     },
     "change_log_to_timestamp": {
@@ -221,9 +284,23 @@ EXPECTED_VERSIONS: dict[str, dict[int, dict[str, list[Version]]]] = {
                 ("2026-04-05T00:00:00Z", "Dunmore", "update"),
                 ("2026-04-06T10:00:00Z", "Dunmore", "update"),
             ],
+            "C900107": [("2026-04-06T11:00:00Z", "Corvale", "insert")],
         },
         2: {
+            "C900101": [("2026-04-06T09:00:00Z", "Arkton", "-"), ("2026-04-06T09:00:00Z", "Arkton", "insert")],
+            "C900102": [("2026-04-06T09:30:00Z", "Arkton", "insert"), ("2026-04-06T09:45:00Z", "-", "delete")],
+            "C900103": [("2026-04-06T10:00:00Z", "Arkton", "-"), ("2026-04-06T10:00:00Z", "Arkton", "insert")],
+            "C900106": [
+                ("2026-04-01T10:00:00Z", "Dunmore", "insert"),
+                ("2026-04-05T00:00:00Z", "Dunmore", "update"),
+                ("2026-04-06T10:00:00Z", "Dunmore", "-"),
+                ("2026-04-06T10:00:00Z", "Dunmore", "update"),
+            ],
+            "C900107": [("2026-04-06T11:00:00Z", "Corvale", "insert"), FULL_LOAD_DELETE],
+        },
+        3: {
             "C900101": [
+                ("2026-04-06T09:00:00Z", "Arkton", "-"),
                 ("2026-04-06T09:00:00Z", "Arkton", "insert"),
                 ("2026-04-07T09:00:00Z", "Brimley", "-"),
                 ("2026-04-07T09:00:00Z", "Corvale", "-"),
@@ -233,14 +310,20 @@ EXPECTED_VERSIONS: dict[str, dict[int, dict[str, list[Version]]]] = {
                 ("2026-04-06T09:30:00Z", "Arkton", "insert"),
                 ("2026-04-06T09:45:00Z", "-", "delete"),
             ],
-            "C900103": [("2026-04-05T00:00:00Z", "Arkton", "-"), ("2026-04-06T10:00:00Z", "Arkton", "insert")],
+            "C900103": [
+                ("2026-04-05T00:00:00Z", "Arkton", "-"),
+                ("2026-04-06T10:00:00Z", "Arkton", "-"),
+                ("2026-04-06T10:00:00Z", "Arkton", "insert"),
+            ],
             "C900104": [("2026-04-07T11:00:00Z", "Brimley", "-")],
+            # the extract's 04-06 row is the same version as the full load's
             "C900106": [
                 ("2026-04-01T10:00:00Z", "Dunmore", "insert"),
                 ("2026-04-05T00:00:00Z", "Dunmore", "update"),
                 ("2026-04-06T10:00:00Z", "Dunmore", "-"),
                 ("2026-04-06T10:00:00Z", "Dunmore", "update"),
             ],
+            "C900107": [("2026-04-06T11:00:00Z", "Corvale", "insert"), FULL_LOAD_DELETE],
         },
     },
 }
@@ -250,10 +333,18 @@ EXPECTED_VERSIONS: dict[str, dict[int, dict[str, list[Version]]]] = {
 # rules of Databricks AUTO CDC, SCD Type 2 (README.md, "Gold"): the key's
 # changes in sequence; a change opens a version when it is the first, follows a
 # delete or changes segment, city or signup_date; a version ends at the next
-# one or at a delete; a late change is inserted into the history. Two changes in
-# the same instant leave the earlier one with an empty window.
+# one or at a delete (also the one a full load implies); a late change is
+# inserted into the history. Two changes in the same instant leave the earlier
+# one with an empty window.
 Window = tuple[str, str, str, str | None, bool]
 T0401, T0405, T0406 = "2026-04-01T10:00:00Z", "2026-04-05T00:00:00Z", "2026-04-06T10:00:00Z"
+C900107_OPEN: list[Window] = [("standard", "Corvale", "2026-04-06T11:00:00Z", None, True)]
+C900107_CLOSED: list[Window] = [("standard", "Corvale", "2026-04-06T11:00:00Z", FULL_LOAD_AS_OF, False)]
+DUNMORE: list[Window] = [
+    ("standard", "Dunmore", T0401, T0405, False),
+    ("plus", "Dunmore", T0405, T0406, False),
+    ("gold", "Dunmore", T0406, None, True),
+]
 EXPECTED_SCD2: dict[str, dict[int, dict[str, list[Window]]]] = {
     "timestamp_to_change_log": {
         1: {
@@ -267,8 +358,20 @@ EXPECTED_SCD2: dict[str, dict[int, dict[str, list[Window]]]] = {
             # by source time: the late arrival is the older version
             "C900103": [("standard", "Arkton", T0401, T0406, False), ("gold", "Arkton", T0406, None, True)],
             "C900106": [("standard", "Dunmore", T0401, T0406, False), ("gold", "Dunmore", T0406, None, True)],
+            "C900107": C900107_OPEN,
         },
         2: {
+            # the full load's rows repeat the versions; only C900107 changes: its window ends at the full load
+            "C900101": [
+                ("standard", "Arkton", "2026-04-06T09:00:00Z", "2026-04-06T09:00:00Z", False),
+                ("standard", "Brimley", "2026-04-06T09:00:00Z", None, True),
+            ],
+            "C900102": [("plus", "Arkton", "2026-04-06T09:30:00Z", None, True)],
+            "C900103": [("standard", "Arkton", T0401, T0406, False), ("gold", "Arkton", T0406, None, True)],
+            "C900106": [("standard", "Dunmore", T0401, T0406, False), ("gold", "Dunmore", T0406, None, True)],
+            "C900107": C900107_CLOSED,
+        },
+        3: {
             "C900101": [
                 ("standard", "Arkton", "2026-04-06T09:00:00Z", "2026-04-06T09:00:00Z", False),
                 ("standard", "Brimley", "2026-04-06T09:00:00Z", "2026-04-07T08:00:00Z", False),
@@ -287,11 +390,8 @@ EXPECTED_SCD2: dict[str, dict[int, dict[str, list[Window]]]] = {
                 ("plus", "Brimley", "2026-04-07T10:00:00Z", None, True),
             ],
             # the overlap: the log's 04-05 change is inserted; its 04-06 change repeats the extract's, no version
-            "C900106": [
-                ("standard", "Dunmore", T0401, T0405, False),
-                ("plus", "Dunmore", T0405, T0406, False),
-                ("gold", "Dunmore", T0406, None, True),
-            ],
+            "C900106": DUNMORE,
+            "C900107": C900107_CLOSED,
         },
     },
     "change_log_to_timestamp": {
@@ -300,13 +400,18 @@ EXPECTED_SCD2: dict[str, dict[int, dict[str, list[Window]]]] = {
             # the delete closes the window; no current version
             "C900102": [("plus", "Arkton", "2026-04-06T09:30:00Z", "2026-04-06T09:45:00Z", False)],
             "C900103": [("gold", "Arkton", T0406, None, True)],
-            "C900106": [
-                ("standard", "Dunmore", T0401, T0405, False),
-                ("plus", "Dunmore", T0405, T0406, False),
-                ("gold", "Dunmore", T0406, None, True),
-            ],
+            "C900106": DUNMORE,
+            "C900107": C900107_OPEN,
         },
         2: {
+            # the full load's rows repeat the versions (same windows); C900107's window ends at the full load
+            "C900101": [("standard", "Arkton", "2026-04-06T09:00:00Z", None, True)],
+            "C900102": [("plus", "Arkton", "2026-04-06T09:30:00Z", "2026-04-06T09:45:00Z", False)],
+            "C900103": [("gold", "Arkton", T0406, None, True)],
+            "C900106": DUNMORE,
+            "C900107": C900107_CLOSED,
+        },
+        3: {
             "C900101": [
                 ("standard", "Arkton", "2026-04-06T09:00:00Z", "2026-04-07T09:00:00Z", False),
                 ("standard", "Brimley", "2026-04-07T09:00:00Z", "2026-04-07T09:00:00Z", False),
@@ -314,15 +419,12 @@ EXPECTED_SCD2: dict[str, dict[int, dict[str, list[Window]]]] = {
             ],
             # the extract's 09:30 row and the log's 09:30 insert are the same version; the delete closes it
             "C900102": [("plus", "Arkton", "2026-04-06T09:30:00Z", "2026-04-06T09:45:00Z", False)],
-            # the extract's late 04-05 row is inserted into the history before the log's 04-06 insert
+            # the extract's late 04-05 row is inserted into the history before the 04-06 version
             "C900103": [("plus", "Arkton", T0405, T0406, False), ("gold", "Arkton", T0406, None, True)],
             "C900104": [("standard", "Brimley", "2026-04-07T11:00:00Z", None, True)],
             # the overlap: the extract shows the log's last change, no version
-            "C900106": [
-                ("standard", "Dunmore", T0401, T0405, False),
-                ("plus", "Dunmore", T0405, T0406, False),
-                ("gold", "Dunmore", T0406, None, True),
-            ],
+            "C900106": DUNMORE,
+            "C900107": C900107_CLOSED,
         },
     },
 }
@@ -343,7 +445,9 @@ def write(landing: Path, direction: str, phase: int) -> None:
         "scenario": {"direction": direction, "phase": phase},
         "files": [{"table": "customers", "path": rel, "rows": len(rows), "sha256": hashlib.sha256(content).hexdigest()}],
     }
-    if "change_op" in rows[0]:
+    if phase == FULL_LOAD_PHASE:
+        manifest["full_load"] = {"tables": ["customers"], "as_of": FULL_LOAD_AS_OF}
+    elif "change_op" in rows[0]:
         manifest["cdc"] = {"tables": ["customers"], "op_column": "change_op", "seq_column": "change_seq"}
     (landing / "_manifests" / f"{date}.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
@@ -364,11 +468,13 @@ def dump_sql() -> str:
         "select 'bronze' as t, "
         "customer_id || ' ' || _mg_source_file || ':' || lpad(cast(_mg_source_line as varchar), 3, '0') as k, "
         "to_json(struct_pack(customer_id := customer_id, segment := segment, city := city, updated_at := updated_at, "
-        "_mg_op := _mg_op, _mg_seq := _mg_seq, _mg_capture := _mg_capture, _mg_batch_date := _mg_batch_date, "
-        "_dlt_load_id := _dlt_load_id))::varchar as j "
-        # By name: raw_customers has no change-event columns until a change log is loaded.
+        "_mg_op := _mg_op, _mg_seq := _mg_seq, _mg_capture := _mg_capture, _mg_full_load_at := _mg_full_load_at, "
+        "_mg_batch_date := _mg_batch_date, _dlt_load_id := _dlt_load_id))::varchar as j "
+        # By name: raw_customers has no change-event columns until a change log is loaded, no
+        # full-load column until a full load.
         "from (select * from lake.bronze.raw_customers union all by name "
-        "select cast(null as varchar) as _mg_op, cast(null as bigint) as _mg_seq where false) "
+        "select cast(null as varchar) as _mg_op, cast(null as bigint) as _mg_seq, "
+        "cast(null as varchar) as _mg_full_load_at where false) "
         f"where customer_id in ({keys})",
         "select 'customers' as t, customer_id as k, to_json(struct_pack(segment := segment, city := city, "
         f"is_deleted := is_deleted, deleted_at := strftime(deleted_at, {ts}), updated_at := strftime(updated_at, {ts}), "
@@ -399,11 +505,11 @@ def read_dump(path: Path) -> dict[str, dict[str, dict[str, Any]]]:
 
 
 def ties(bronze: dict[str, dict[str, Any]]) -> list[tuple[str, str]]:
-    """Ties among the timestamp rows of the latest phase's mode: same key and updated_at, different contents.
+    """Ties among whole rows (timestamp rows and full loads): same key and updated_at, different contents.
     Computed from the Bronze rows, independently of the data test silver_timestamp_ties."""
     seen: dict[tuple[str, str], set[tuple[Any, ...]]] = {}
     for row in bronze.values():
-        if row["_mg_capture"] == "timestamp":
+        if row["_mg_capture"] in ("timestamp", "full_load"):
             seen.setdefault((row["customer_id"], row["updated_at"]), set()).add((row["segment"], row["city"]))
     return sorted(k for k, contents in seen.items() if len(contents) > 1)
 
@@ -477,7 +583,7 @@ def check(args: argparse.Namespace) -> int:
         f"got {sorted(got_scd2)}",
     )
     found_ties = ties(dump["bronze"])
-    print(f"# ties among timestamp rows in Bronze (same key and updated_at, different contents): {found_ties or 'none'}")
+    print(f"# ties among whole rows in Bronze (same key and updated_at, different contents): {found_ties or 'none'}")
 
     if args.report:
         write_report(Path(args.report), direction, phase, dump, found_ties)
@@ -492,12 +598,13 @@ def write_report(
     load_number = {load: n for n, load in enumerate(loads, start=1)}
     out = [
         f"## Phase {phase}: customers declared `{modes[phase]}`"
-        + (f" (switched from `{modes[phase - 1]}`)" if phase > 1 and modes[phase] != modes[phase - 1] else ""),
+        + (f" (switched from `{modes[phase - 1]}`)" if phase > 1 and modes[phase] != modes[phase - 1] else "")
+        + (f"; a full load as of {FULL_LOAD_AS_OF}" if phase == FULL_LOAD_PHASE else ""),
         "",
         "Bronze rows of the scenario's customers (raw_customers), in arrival order. `load` numbers the scenario's loads.",
         "",
         table(
-            ["file:line", "customer", "segment", "city", "updated_at", "op", "seq", "_mg_capture", "load"],
+            ["file:line", "customer", "segment", "city", "updated_at", "op", "seq", "_mg_capture", "full load as of", "load"],
             [
                 [
                     k.split(" ", 1)[1],
@@ -508,6 +615,7 @@ def write_report(
                     r["_mg_op"],
                     r["_mg_seq"],
                     r["_mg_capture"],
+                    r.get("_mg_full_load_at"),
                     load_number[r["_dlt_load_id"]],
                 ]
                 for k, r in sorted(
@@ -553,8 +661,8 @@ def write_report(
         ),
         "",
         "gold.dim_customer_scd2, in version order (Databricks AUTO CDC, SCD Type 2: the key's changes in sequence; "
-        "a late change is inserted into the history; a delete closes the window; an empty window is a version "
-        "superseded in the same instant).",
+        "a late change is inserted into the history; a delete closes the window, also one that a full load implies "
+        "(capture mode full_load in the versions table); an empty window is a version superseded in the same instant).",
         "",
         table(
             ["customer", "version", "segment", "city", "valid_from", "valid_to", "is_current", "window"],
@@ -573,7 +681,7 @@ def write_report(
             ],
         ),
         "",
-        f"Ties among timestamp rows (same key and updated_at, different contents): {found_ties or 'none'}",
+        f"Ties among whole rows (same key and updated_at, different contents): {found_ties or 'none'}",
         "",
     ]
     with path.open("a", encoding="utf-8") as fh:
@@ -593,7 +701,7 @@ def main() -> int:
     k.add_argument("--report")
     for p in (w, c, k):
         p.add_argument("--direction", required=True, choices=DIRECTIONS)
-        p.add_argument("--phase", required=True, type=int, choices=(1, 2, 3))
+        p.add_argument("--phase", required=True, type=int, choices=(1, 2, 3, 4))
     sub.add_parser("dump-sql")
     args = parser.parse_args()
     if args.command == "write":
@@ -605,8 +713,8 @@ def main() -> int:
     if args.command == "dump-sql":
         print(dump_sql())
         return 0
-    if args.phase == 3:
-        raise SystemExit("error: phase 3 is refused by the ingestion; there is nothing to check in Silver")
+    if args.phase not in CHECKED_PHASES:
+        raise SystemExit(f"error: phase {args.phase} is refused by the ingestion; there is nothing to check in Silver")
     return check(args)
 
 

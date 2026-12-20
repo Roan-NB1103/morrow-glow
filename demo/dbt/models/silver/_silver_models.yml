@@ -78,12 +78,13 @@ models:
         data_type: varchar
         description: >-
           Capture mode of the latest change (demo/ingestion/bronze.toml [capture],
-          recorded per Bronze row): timestamp or change_log.
+          recorded per Bronze row): timestamp, change_log, or full_load (a row of a
+          full load, or a delete that a full load implies).
         data_tests:
           - not_null
           - accepted_values:
               arguments:
-                values: [timestamp, change_log]
+                values: [timestamp, change_log, full_load]
 
   - name: products
     description: >-
@@ -155,12 +156,13 @@ models:
         data_type: varchar
         description: >-
           Capture mode of the latest change (demo/ingestion/bronze.toml [capture],
-          recorded per Bronze row): timestamp or change_log.
+          recorded per Bronze row): timestamp, change_log, or full_load (a row of a
+          full load, or a delete that a full load implies).
         data_tests:
           - not_null
           - accepted_values:
               arguments:
-                values: [timestamp, change_log]
+                values: [timestamp, change_log, full_load]
 
   - name: customers
     description: >-
@@ -239,12 +241,13 @@ models:
         data_type: varchar
         description: >-
           Capture mode of the latest change (demo/ingestion/bronze.toml [capture],
-          recorded per Bronze row): timestamp or change_log.
+          recorded per Bronze row): timestamp, change_log, or full_load (a row of a
+          full load, or a delete that a full load implies).
         data_tests:
           - not_null
           - accepted_values:
               arguments:
-                values: [timestamp, change_log]
+                values: [timestamp, change_log, full_load]
 
   - name: orders
     description: One row per order with its latest status.
@@ -335,12 +338,13 @@ models:
         data_type: varchar
         description: >-
           Capture mode of the latest change (demo/ingestion/bronze.toml [capture],
-          recorded per Bronze row): timestamp or change_log.
+          recorded per Bronze row): timestamp, change_log, or full_load (a row of a
+          full load, or a delete that a full load implies).
         data_tests:
           - not_null
           - accepted_values:
               arguments:
-                values: [timestamp, change_log]
+                values: [timestamp, change_log, full_load]
 
   - name: order_items
     description: One row per order line, with the unit price at order time.
@@ -419,12 +423,13 @@ models:
         data_type: varchar
         description: >-
           Capture mode of the latest change (demo/ingestion/bronze.toml [capture],
-          recorded per Bronze row): timestamp or change_log.
+          recorded per Bronze row): timestamp, change_log, or full_load (a row of a
+          full load, or a delete that a full load implies).
         data_tests:
           - not_null
           - accepted_values:
               arguments:
-                values: [timestamp, change_log]
+                values: [timestamp, change_log, full_load]
 
   - name: payments
     description: One row per payment event (a payment at checkout, or a refund after a cancellation or a return).
@@ -508,12 +513,13 @@ models:
         data_type: varchar
         description: >-
           Capture mode of the latest change (demo/ingestion/bronze.toml [capture],
-          recorded per Bronze row): timestamp or change_log.
+          recorded per Bronze row): timestamp, change_log, or full_load (a row of a
+          full load, or a delete that a full load implies).
         data_tests:
           - not_null
           - accepted_values:
               arguments:
-                values: [timestamp, change_log]
+                values: [timestamp, change_log, full_load]
 
   - name: returns
     description: One row per returned order line.
@@ -589,12 +595,13 @@ models:
         data_type: varchar
         description: >-
           Capture mode of the latest change (demo/ingestion/bronze.toml [capture],
-          recorded per Bronze row): timestamp or change_log.
+          recorded per Bronze row): timestamp, change_log, or full_load (a row of a
+          full load, or a delete that a full load implies).
         data_tests:
           - not_null
           - accepted_values:
               arguments:
-                values: [timestamp, change_log]
+                values: [timestamp, change_log, full_load]
 
   - name: customer_versions
     description: >-
@@ -681,12 +688,13 @@ models:
         data_type: varchar
         description: >-
           Capture mode of this version (demo/ingestion/bronze.toml [capture],
-          recorded per Bronze row): timestamp or change_log.
+          recorded per Bronze row): timestamp, change_log, or full_load (a row of a
+          full load, or a delete that a full load implies).
         data_tests:
           - not_null
           - accepted_values:
               arguments:
-                values: [timestamp, change_log]
+                values: [timestamp, change_log, full_load]
 
   - name: product_versions
     description: >-
@@ -772,9 +780,10 @@ models:
         data_type: varchar
         description: >-
           Capture mode of this version (demo/ingestion/bronze.toml [capture],
-          recorded per Bronze row): timestamp or change_log.
+          recorded per Bronze row): timestamp, change_log, or full_load (a row of a
+          full load, or a delete that a full load implies).
         data_tests:
           - not_null
           - accepted_values:
               arguments:
-                values: [timestamp, change_log]
+                values: [timestamp, change_log, full_load]

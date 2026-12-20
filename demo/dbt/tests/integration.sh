@@ -11,9 +11,10 @@
 #   2. day 7 is loaded before day 6 (out of order); dbt runs;
 #   3. days 6, 8 and 9 are loaded; dbt builds again; a further build changes
 #      nothing, and --full-refresh is ignored instead of leaving a table behind;
-#   4. the capture scenario switches the capture mode of customers
-#      (tests/capture_scenario.py), then Silver and Gold are rebuilt from Bronze
-#      into new namespaces and compared with the live ones (scripts/rebuild.sh).
+#   4. the capture scenario switches the capture mode of customers, starting
+#      with a full load (tests/capture_scenario.py), then Silver and Gold are
+#      rebuilt from Bronze into new namespaces and compared with the live ones
+#      (scripts/rebuild.sh).
 #
 # After steps 1 to 3 Silver and Gold are read as mg_reader and compared with what
 # the landing files say they must hold, computed independently of the models:
@@ -337,13 +338,15 @@ fi
 # 8b. Capture modes (README.md, "Capture modes"; tests/capture_scenario.py).
 #     Hand-written customers batches after day 9 switch the capture mode of
 #     customers: timestamp to change_log for small, change_log to timestamp for
-#     small-cdc. Phase 1 is in the configured mode; phase 2 in the other one,
-#     with bronze.toml switched; phase 3 does not match the declaration and is
-#     refused. After phases 1 and 2 dbt builds, and the rows of the scenario's
-#     keys in Silver and Gold are compared with expected rows written by hand.
-#     The landing files no longer match what tests/check_silver.py derives from
-#     them (it knows one mode per table), so those checks ran above, before the
-#     scenario.
+#     small-cdc. Phase 1 is in the configured mode. Then bronze.toml is
+#     switched: a batch in the new mode alone is refused, because a switch
+#     starts with a full load (as Airbyte's refresh or Debezium's initial
+#     snapshot); phase 2 is that full load, phase 3 a batch in the new mode;
+#     phase 4 does not match the declaration and is refused. After phases 1 to
+#     3 dbt builds, and the rows of the scenario's keys in Silver and Gold are
+#     compared with expected rows written by hand. The landing files no longer
+#     match what tests/check_silver.py derives from them (it knows one mode per
+#     table), so those checks ran above, before the scenario.
 scenario() { python3 "$dir/tests/capture_scenario.py" "$@"; }
 report="$work/capture-scenario-$generator_config.md"
 printf '# Capture scenario: %s (generator configuration %s)\n\n' "$direction" "$generator_config" >"$report"
@@ -354,20 +357,49 @@ ingest_switched() {
   dc run --rm --no-deps -v "$switched:/opt/morrow-glow/bronze-switched.toml:ro" ingest \
     --config /opt/morrow-glow/bronze-switched.toml "$@"
 }
-for phase in 1 2; do
+scenario_files() { echo "$MG_LANDING_DIR/customers/$1.jsonl" "$MG_LANDING_DIR/_manifests/$1.json"; }
+# refused PHASE DUMP PATTERN TEXT: the batch of PHASE is refused with PATTERN, and Bronze still equals DUMP.
+refused() {
+  scenario write --landing "$MG_LANDING_DIR" --direction "$direction" --phase "$1"
+  chmod -R a+rX "$MG_LANDING_DIR"
+  if ingest_switched sync >"$work/scenario-refused-$1.out" 2>"$work/scenario-refused-$1.err"; then
+    not_ok "capture scenario: $4"
+    show "$work/scenario-refused-$1.out"
+  elif grep -qE "$3" "$work/scenario-refused-$1.err" &&
+    reader show --output json --limit 100000 --inline "$(scenario dump-sql)" >"$work/scenario-refused-$1.dump" 2>&1 &&
+    same_rows "$2" "$work/scenario-refused-$1.dump"; then
+    ok "capture scenario: $4; Bronze is unchanged"
+    { printf '## Refused: %s\n\n' "$4"; grep -E "$3" "$work/scenario-refused-$1.err" | sed "s|$work|<work>|g; s/^/    /" | head -1; printf '\n'; } >>"$report"
+  else
+    not_ok "capture scenario: $4, with the expected message, Bronze unchanged"
+    show "$work/scenario-refused-$1.err"
+  fi
+  # shellcheck disable=SC2046 # two paths, no spaces
+  rm -f $(scenario_files "$(date -d "2026-04-05 +$1 day" +%F)")
+}
+for phase in 1 2 3; do
+  if [ "$phase" = 2 ]; then
+    refused 3 "$work/scenario-1.dump" 'a change of capture mode starts with a full load' \
+      "a batch in the new mode before a full load of customers is refused"
+  fi
   scenario write --landing "$MG_LANDING_DIR" --direction "$direction" --phase "$phase"
   chmod -R a+rX "$MG_LANDING_DIR"
   if [ "$phase" = 1 ]; then load=ingest; else load=ingest_switched; fi
+  case $phase in
+    2) loaded=' as a full load, with customers declared in the other mode' ;;
+    3) loaded=' in the new mode, after the full load' ;;
+    *) loaded='' ;;
+  esac
   if $load sync >"$work/scenario-$phase.out" 2>"$work/scenario-$phase.err" &&
     grep -q "\"batch\": \"$(date -d "2026-04-05 +$phase day" +%F)\"" "$work/scenario-$phase.out"; then
-    ok "capture scenario, phase $phase: its customers batch loaded$([ "$phase" = 2 ] && echo ' with customers declared in the other mode; the loaded batches are not refused')"
+    ok "capture scenario, phase $phase: its customers batch loaded$loaded"
   else
-    not_ok "capture scenario, phase $phase: its customers batch loaded"
+    not_ok "capture scenario, phase $phase: its customers batch loaded$loaded"
     show "$work/scenario-$phase.out" "$work/scenario-$phase.err"
   fi
   writer build >"$work/scenario-build-$phase.out" 2>&1
-  # Ties are listed where a timestamp batch has one: phase 1 for small, both phases' history after it.
-  if [ "$direction" = timestamp_to_change_log ] || [ "$phase" = 2 ]; then ties=1; else ties=0; fi
+  # Ties among whole rows: phase 1 has one for small; the timestamp batch of phase 3 has one for small-cdc.
+  if [ "$direction" = timestamp_to_change_log ] || [ "$phase" = 3 ]; then ties=1; else ties=0; fi
   if grep -qiE 'warn[a-z]* +test +silver_timestamp_ties' "$work/scenario-build-$phase.out"; then warned=1; else warned=0; fi
   # Gold too: a late change across the switch is inserted into the history
   # (AUTO CDC, SCD Type 2; models/gold/dim_customer_scd2.sql), so no SCD2 test fails.
@@ -388,26 +420,12 @@ for phase in 1 2; do
     show "$work/scenario-$phase.dump"
   fi
 done
-scenario write --landing "$MG_LANDING_DIR" --direction "$direction" --phase 3
-chmod -R a+rX "$MG_LANDING_DIR"
 if [ "$direction" = timestamp_to_change_log ]; then
   refusal='declares customers as change_log, but the batch.s manifest has no change events'
 else
   refusal='declares customers as timestamp, but the batch carries change events'
 fi
-if ingest_switched sync >"$work/scenario-3.out" 2>"$work/scenario-3.err"; then
-  not_ok "capture scenario, phase 3: a batch that does not match the declaration is refused"
-  show "$work/scenario-3.out"
-elif grep -qE "$refusal" "$work/scenario-3.err" &&
-  reader show --output json --limit 100000 --inline "$(scenario dump-sql)" >"$work/scenario-3.dump" 2>&1 &&
-  same_rows "$work/scenario-2.dump" "$work/scenario-3.dump"; then
-  ok "capture scenario, phase 3: a batch that does not match the declaration is refused; Bronze is unchanged"
-  { printf '## Phase 3: refused\n\n'; grep -E "$refusal" "$work/scenario-3.err" | sed "s|$work|<work>|g; s/^/    /" | head -1; } >>"$report"
-else
-  not_ok "capture scenario, phase 3: refused with the declaration's message, Bronze unchanged"
-  show "$work/scenario-3.err"
-fi
-rm -f "$MG_LANDING_DIR/customers/2026-04-08.jsonl" "$MG_LANDING_DIR/_manifests/2026-04-08.json"
+refused 4 "$work/scenario-3.dump" "$refusal" "phase 4: a batch that does not match the declaration is refused"
 if [ -n "${MG_TEST_REPORT_DIR:-}" ]; then
   cp "$report" "$MG_TEST_REPORT_DIR/" && echo "# capture scenario report: $MG_TEST_REPORT_DIR/$(basename "$report")"
 fi
