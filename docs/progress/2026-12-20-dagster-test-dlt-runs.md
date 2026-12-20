@@ -1,7 +1,7 @@
 # Dagster integration test: prepare the dlt-runs volume before loading
 
 - Date: 2026-12-20
-- PR: #PR (draft), branch `claude/m2-dagster-test-dlt-runs`, from `main`; independent of every open PR
+- PR: #72 (draft), branch `claude/m2-dagster-test-dlt-runs`, from `main`; independent of every open PR
 - Milestone: M2 (approved), W7 "Dagster assets" and "run/failure/retry": their end-to-end test
 - Goal it serves: the Dagster test is the end-to-end check that the asset graph reflects actual runs (M2's exit criterion). It must run on `main`.
 
