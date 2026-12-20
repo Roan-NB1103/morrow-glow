@@ -117,3 +117,15 @@ The agent then raised an open question for CDC item 2 before implementing it: th
 The agent then opened #66, the first part of CDC item 2: the change-event columns in Bronze, stacked on #65.
 
 On 2026-12-16 the founder took the open decision in the agent session: option A, `ingest.py` keeps the commit records in a Bronze table (ADR-0016 decision 7). The founder also put #59 to #66 into `main` the same day; #49 is still open. The agent opened #67, the second part of CDC item 2: it records decision 7 in ADR-0016 and implements the commit records. `docs/status.md` records the decision as done, lists #49 and #67 for review, and keeps #65's two plan changes as still to confirm, because putting #65 into `main` did not decide them. Next: CDC items 3 to 5 (Silver, Gold, the as-of tests); the linker waits on ADR-0008.
+
+## Revision 2026-12-20: vendor practice first, #67 merged
+
+On 2026-12-20 the founder took these decisions in the agent session, and `docs/status.md` records them as done:
+
+- Silver is redesigned from the finished product's requirements before Gold, with option A for its input shapes.
+- #67's rule for the commit records is confirmed.
+- Every design and module is first aligned with vendor practice. The agent chooses where vendors differ and reports afterwards.
+
+The agent then reworked #68 (Silver and Gold, aligned with Databricks AUTO CDC, with a full load at a change of capture mode) and opened #69 (ADR-0001 to ADR-0015 compared with vendor practice).
+
+The founder put #67 into `main` the same day, so #68 no longer depends on another open PR. They also decided that a commit record which cannot be derived needs only test cases and a known issue for now. The agent opened #70 for that. Next: CDC item 5 (the as-of tests).
