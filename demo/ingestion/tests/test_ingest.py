@@ -36,6 +36,14 @@ sys.path.insert(0, str(REPO / "demo" / "generator"))
 import generate as gen  # noqa: E402
 import ingest as ing  # noqa: E402
 
+try:  # Only for CommitRecordsInACatalog; the other tests need the standard library only.
+    import pyarrow as pa
+    from pyiceberg.catalog.sql import SqlCatalog  # needs SQLAlchemy
+
+    HAVE_PYICEBERG = True
+except ImportError:
+    HAVE_PYICEBERG = False
+
 CONFIG = INGESTION_DIR / "bronze.toml"
 SCHEMA = INGESTION_DIR / "bronze.schema.json"
 SMALL = REPO / "demo" / "generator" / "tests" / "small.toml"
@@ -644,9 +652,15 @@ class IncrementalLoad(unittest.TestCase):
         self.dlt_calls: list[tuple[str, list[str]]] = []
         self.runs_dirs: list[Path | None] = []
         self.fail_on: str | None = None
+        # Commit records (ADR-0016 decision 7): the calls, and the loads that have one.
+        self.commit_calls: list[dict[str, set[str]] | None] = []
+        self.recorded: set[tuple[str, str]] = set()
+        self.commit_problem: str | None = None
         for name, fake in (
             ("read_ledger", self.fake_read_ledger),
             ("run_dlt", self.fake_run_dlt),
+            ("record_commits", self.fake_record_commits),
+            ("commit_gaps", self.fake_commit_gaps),
             ("dlt_report", lambda: {"telemetry": {}, "json_library": "test"}),
         ):
             self.enterContext(mock.patch.object(ing, name, fake))
@@ -667,6 +681,21 @@ class IncrementalLoad(unittest.TestCase):
         for f in files:
             self.ledger.setdefault(f.table, Counter())[(f.rel, f.sha256)] += f.rows
         return [f"load-{date}"]
+
+    def bronze_loads(self) -> set[tuple[str, str]]:
+        return {(table, f"load-{rel.split('/')[1][:10]}") for table, held in self.ledger.items() for (rel, _sha) in held}
+
+    def fake_record_commits(self, _config: Any, _props: Any, loads: dict[str, set[str]] | None = None) -> list[str]:
+        self.commit_calls.append(copy.deepcopy(loads))
+        if self.commit_problem:
+            raise ing.IngestError(self.commit_problem)
+        wanted = {(t, i) for t, ids in loads.items() for i in ids} if loads is not None else self.bronze_loads()
+        new = sorted(wanted - self.recorded)
+        self.recorded |= set(new)
+        return [f"bronze.raw_{t} {i}" for t, i in new]
+
+    def fake_commit_gaps(self, _config: Any, _props: Any) -> list[str]:
+        return [f"bronze.raw_{t} {i}" for t, i in sorted(self.bronze_loads() - self.recorded)]
 
     def batch(self, date: str) -> ing.Batch:
         return ing.check_batch(self.landing, date)
@@ -842,6 +871,273 @@ class IncrementalLoad(unittest.TestCase):
         code, out, _ = self.cli("status")
         self.assertEqual(code, 1)
         self.assertEqual(json.loads(out)["unknown_source_files"], ["orders/2020-01-01.jsonl"])
+
+    # Commit records (ADR-0016 decision 7)
+
+    def test_sync_fills_first_then_records_each_load(self) -> None:
+        code, out, _ = self.cli("sync")
+        self.assertEqual(code, 0)
+        summary = json.loads(out)
+        self.assertEqual(summary["commit_records_filled"], [])
+        self.assertIsNone(self.commit_calls[0])
+        self.assertEqual(len(self.commit_calls), 1 + len(self.dates))
+        for call, loaded, date in zip(self.commit_calls[1:], summary["loaded"], self.dates, strict=True):
+            tables = {f.table for f in self.batch(date).files}
+            self.assertEqual(call, {t: {f"load-{date}"} for t in tables})
+            self.assertEqual(loaded["commit_records"], [f"bronze.raw_{t} load-{date}" for t in sorted(tables)])
+        self.assertEqual(json.loads(self.cli("status")[1])["loads_without_commit_record"], [])
+
+    def test_a_load_left_without_records_is_filled_by_the_next_sync(self) -> None:
+        # A crash between the data commits and their records: day 1 is in Bronze, without records.
+        self.ledger = full_ledger([self.batch(self.dates[0])])
+        code, out, _ = self.cli("status")
+        self.assertEqual(code, 0)
+        tables = sorted(f.table for f in self.batch(self.dates[0]).files)
+        expected = [f"bronze.raw_{t} load-{self.dates[0]}" for t in tables]
+        self.assertEqual(json.loads(out)["loads_without_commit_record"], expected)
+        code, out, _ = self.cli("sync")
+        self.assertEqual(code, 0)
+        summary = json.loads(out)
+        self.assertEqual(summary["commit_records_filled"], expected)
+        self.assertEqual(summary["already_loaded"], [self.dates[0]])
+        self.assertEqual(json.loads(self.cli("status")[1])["loads_without_commit_record"], [])
+
+    def test_load_fills_first_too(self) -> None:
+        self.ledger = full_ledger([self.batch(self.dates[0])])
+        code, out, _ = self.cli("load", "--batch", self.dates[1])
+        self.assertEqual(code, 0)
+        summary = json.loads(out)
+        self.assertEqual(len(summary["commit_records_filled"]), len(self.batch(self.dates[0]).files))
+        self.assertEqual(len(summary["commit_records"]), len(self.batch(self.dates[1]).files))
+        self.assertIsNone(self.commit_calls[0])
+
+    def test_a_commit_that_cannot_be_recorded_stops_before_loading(self) -> None:
+        self.commit_problem = "Bronze loads without a commit record: raw_orders: load x: ..."
+        code, out, err = self.cli("sync")
+        self.assertEqual(code, 1)
+        self.assertEqual(self.dlt_calls, [])
+        self.assertIn("raw_orders: load x", json.loads(out)["stopped"])
+        self.assertIn("without a commit record", err)
+        self.assertEqual(self.cli("load", "--batch", self.dates[0])[0], 1)
+        self.assertEqual(self.dlt_calls, [])
+
+    def test_a_failed_record_after_a_load_stops_the_sync_and_keeps_the_data(self) -> None:
+        def fail_after_first_load(config: Any, props: Any, loads: dict[str, set[str]] | None = None) -> list[str]:
+            if loads is not None:
+                self.commit_problem = "raw_stores: load load-x: its rows were added by 2 snapshots"
+            return self.fake_record_commits(config, props, loads)
+
+        with mock.patch.object(ing, "record_commits", fail_after_first_load):
+            code, out, _ = self.cli("sync")
+        self.assertEqual(code, 1)
+        self.assertEqual([d for d, _ in self.dlt_calls], [self.dates[0]])
+        self.assertIn(self.dates[0], {k.split("/")[1][:10] for held in self.ledger.values() for k, _ in held})
+        self.assertIn("2 snapshots", json.loads(out)["stopped"])
+
+
+def snapshot(
+    sid: int, parent: int | None, ms: int, operation: str | None = "append", added: int | None = None
+) -> ing.SnapshotInfo:
+    return ing.SnapshotInfo(snapshot_id=sid, parent_id=parent, timestamp_ms=ms, operation=operation, added_records=added)
+
+
+class CommitRecords(unittest.TestCase):
+    """derive_commits: a load's commit record from the data files that hold its rows (no catalog)."""
+
+    NOW = dt.datetime(2026, 12, 16, 9, 0, tzinfo=dt.UTC)
+    # Three loads, one snapshot each; snapshot 3 wrote two files.
+    FILES = [("f1", 1), ("f2", 2), ("f3a", 3), ("f3b", 3)]
+    LOADS = {"f1": Counter({"L1": 4}), "f2": Counter({"L2": 2}), "f3a": Counter({"L3": 1}), "f3b": Counter({"L3": 5})}
+    SNAPSHOTS = {
+        1: snapshot(1, None, 1797409275849, added=4),
+        2: snapshot(2, 1, 1797409275870, added=2),
+        3: snapshot(3, 2, 1797409275887),
+    }
+
+    def derive(
+        self, missing: set[str], files: list[tuple[str, int]] | None = None, snapshots: dict[int, ing.SnapshotInfo] | None = None
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        return ing.derive_commits(
+            "raw_orders",
+            "uuid-1",
+            missing,
+            self.FILES if files is None else files,
+            lambda path: self.LOADS[path],
+            self.SNAPSHOTS if snapshots is None else snapshots,
+            self.NOW,
+        )
+
+    def test_one_record_per_load_from_the_snapshot_that_added_its_rows(self) -> None:
+        records, problems = self.derive({"L2", "L3"})
+        self.assertEqual(problems, [])
+        self.assertEqual(
+            records,
+            [
+                {
+                    "load_id": "L2",
+                    "table_name": "raw_orders",
+                    "table_uuid": "uuid-1",
+                    "snapshot_id": 2,
+                    "parent_snapshot_id": 1,
+                    "committed_at": dt.datetime(2026, 12, 16, 8, 21, 15, 870000, tzinfo=dt.UTC),
+                    "operation": "append",
+                    "rows": 2,
+                    "rule": "iceberg-added-files/v1",
+                    "recorded_at": self.NOW,
+                },
+                {
+                    "load_id": "L3",
+                    "table_name": "raw_orders",
+                    "table_uuid": "uuid-1",
+                    "snapshot_id": 3,
+                    "parent_snapshot_id": 2,
+                    "committed_at": dt.datetime(2026, 12, 16, 8, 21, 15, 887000, tzinfo=dt.UTC),
+                    "operation": "append",
+                    "rows": 6,
+                    "rule": "iceberg-added-files/v1",
+                    "recorded_at": self.NOW,
+                },
+            ],
+        )
+        self.assertEqual([c[0] for c in ing.COMMIT_COLUMNS], list(records[0]))
+
+    def test_nothing_missing_nothing_derived(self) -> None:
+        self.assertEqual(self.derive(set()), ([], []))
+
+    def test_loads_that_cannot_be_told_exactly_get_no_record(self) -> None:
+        cases: list[tuple[str, list[tuple[str, int]], dict[int, ing.SnapshotInfo], str]] = [
+            ("not in any file", self.FILES, self.SNAPSHOTS, "added by 0 snapshots"),
+            ("two snapshots", [*self.FILES, ("f4", 4)], {**self.SNAPSHOTS, 4: snapshot(4, 3, 1)}, "added by 2 snapshots"),
+            (
+                "expired snapshot",
+                self.FILES,
+                {k: v for k, v in self.SNAPSHOTS.items() if k != 2},
+                "no longer in the table's metadata",
+            ),
+            (
+                "not an append",
+                self.FILES,
+                {**self.SNAPSHOTS, 2: snapshot(2, 1, 1, "overwrite")},
+                "has operation overwrite, not append",
+            ),
+            (
+                "added rows differ",
+                self.FILES,
+                {**self.SNAPSHOTS, 2: snapshot(2, 1, 1, added=3)},
+                "added 3 rows, 2 with this load ID",
+            ),
+        ]
+        loads = dict(self.LOADS, f4=Counter({"L2": 1}))
+        for name, files, snapshots, message in cases:
+            with self.subTest(name):
+                missing = {"L9"} if name == "not in any file" else {"L2"}
+                records, problems = ing.derive_commits(
+                    "raw_orders", "uuid-1", missing, files, lambda path, m=loads: m[path], snapshots, self.NOW
+                )
+                self.assertEqual(records, [])
+                self.assertEqual(len(problems), 1)
+                self.assertIn(message, problems[0])
+                self.assertTrue(problems[0].startswith("raw_orders: load "))
+
+    def test_a_snapshot_with_rows_of_two_loads_records_neither(self) -> None:
+        loads = dict(self.LOADS, f2=Counter({"L2": 1, "L4": 1}))
+        records, problems = ing.derive_commits(
+            "raw_orders", "uuid-1", {"L2", "L4", "L1"}, self.FILES, lambda p: loads[p], self.SNAPSHOTS, self.NOW
+        )
+        self.assertEqual([r["load_id"] for r in records], ["L1"])
+        self.assertEqual(len(problems), 2)
+        self.assertTrue(all("also added rows of 1 other load(s)" in p for p in problems))
+
+    def test_commit_time_keeps_milliseconds(self) -> None:
+        self.assertEqual(ing._from_ms(1797409275849), dt.datetime(2026, 12, 16, 8, 21, 15, 849000, tzinfo=dt.UTC))
+        self.assertEqual(ing._from_ms(0), dt.datetime(1970, 1, 1, tzinfo=dt.UTC))
+
+
+@unittest.skipUnless(HAVE_PYICEBERG, "needs PyIceberg with SQLAlchemy and PyArrow (scripts/install-packages.sh)")
+class CommitRecordsInACatalog(unittest.TestCase):
+    """record_commits and commit_gaps against real Iceberg tables in a local SQLite catalog."""
+
+    def setUp(self) -> None:
+        self._work = tempfile.TemporaryDirectory()
+        warehouse = Path(self._work.name)
+        self.catalog = SqlCatalog("test", uri=f"sqlite:///{warehouse}/catalog.db", warehouse=warehouse.as_uri())
+        self.catalog.create_namespace("bronze")
+        self.config = ing.load_config(CONFIG)
+        self.enterContext(mock.patch.object(ing, "open_catalog", lambda _config, _props: self.catalog))
+
+    def tearDown(self) -> None:
+        self._work.cleanup()
+
+    def append(self, table: str, load_id: str, rows: int) -> int:
+        """Append rows as dlt would (a load ID per row); return the new snapshot's ID."""
+        data = pa.table(
+            {
+                "id": pa.array(range(rows), pa.int64()),
+                "_mg_source_file": pa.array([f"{table}/x.jsonl"] * rows),
+                "_dlt_load_id": pa.array([load_id] * rows),
+            }
+        )
+        name = ("bronze", f"raw_{table}")
+        iceberg_table = self.catalog.create_table_if_not_exists(name, schema=data.schema)
+        iceberg_table.append(data)
+        return int(self.catalog.load_table(name).current_snapshot().snapshot_id)
+
+    def records(self) -> list[dict[str, Any]]:
+        table = self.catalog.load_table(("bronze", ing.COMMIT_TABLE))
+        return sorted(table.scan().to_arrow().to_pylist(), key=lambda r: (r["table_name"], r["load_id"]))
+
+    def test_records_match_the_snapshots_and_are_written_once(self) -> None:
+        before = dt.datetime.now(dt.UTC)
+        ids = {("orders", "100.1"): self.append("orders", "100.1", 3), ("orders", "100.2"): self.append("orders", "100.2", 2)}
+        ids[("stores", "100.1")] = self.append("stores", "100.1", 1)
+        self.assertEqual(
+            ing.commit_gaps(self.config, {}), ["bronze.raw_stores 100.1", "bronze.raw_orders 100.1", "bronze.raw_orders 100.2"]
+        )
+        written = ing.record_commits(self.config, {})
+        self.assertEqual(written, ["bronze.raw_stores 100.1", "bronze.raw_orders 100.1", "bronze.raw_orders 100.2"])
+        records = self.records()
+        self.assertEqual(len(records), 3)
+        for record in records:
+            table = self.catalog.load_table(("bronze", record["table_name"]))
+            snap = table.snapshot_by_id(record["snapshot_id"])
+            self.assertEqual(record["snapshot_id"], ids[(record["table_name"][4:], record["load_id"])])
+            self.assertEqual(record["table_uuid"], str(table.metadata.table_uuid))
+            self.assertEqual(record["parent_snapshot_id"], snap.parent_snapshot_id)
+            self.assertEqual(record["committed_at"], ing._from_ms(snap.timestamp_ms))
+            self.assertEqual((record["operation"], record["rule"]), ("append", "iceberg-added-files/v1"))
+            self.assertEqual(record["rows"], int(snap.summary.additional_properties["added-records"]))
+            self.assertGreaterEqual(record["recorded_at"], before)
+        self.assertEqual(ing.record_commits(self.config, {}), [])
+        self.assertEqual(ing.commit_gaps(self.config, {}), [])
+        commits = self.catalog.load_table(("bronze", ing.COMMIT_TABLE))
+        self.assertEqual(commits.schema(), ing.commit_schema())
+        self.assertEqual(commits.metadata.format_version, 2)
+        self.assertEqual(len(commits.metadata.snapshots), 1)
+
+    def test_a_load_left_without_a_record_is_filled_later(self) -> None:
+        self.append("orders", "100.1", 3)
+        self.assertEqual(ing.record_commits(self.config, {}, {"orders": {"100.1"}}), ["bronze.raw_orders 100.1"])
+        self.append("orders", "100.2", 2)  # as if the process died before its record
+        self.append("orders", "100.3", 4)
+        self.assertEqual(ing.commit_gaps(self.config, {}), ["bronze.raw_orders 100.2", "bronze.raw_orders 100.3"])
+        self.assertEqual(ing.record_commits(self.config, {}, {"orders": {"100.3"}}), ["bronze.raw_orders 100.3"])
+        self.assertEqual(ing.record_commits(self.config, {}), ["bronze.raw_orders 100.2"])
+        self.assertEqual([r["load_id"] for r in self.records()], ["100.1", "100.2", "100.3"])
+        self.assertEqual([r["rows"] for r in self.records()], [3, 2, 4])
+
+    def test_a_load_in_two_snapshots_gets_no_record_and_the_others_do(self) -> None:
+        self.append("orders", "100.1", 3)
+        self.append("orders", "100.1", 1)  # the same load ID twice: which commit is it?
+        self.append("stores", "100.1", 1)
+        with self.assertRaisesRegex(ing.IngestError, r"1 other record\(s\) written(.|\n)*raw_orders: load 100.1: .*2 snapshots"):
+            ing.record_commits(self.config, {})
+        self.assertEqual([(r["table_name"], r["load_id"]) for r in self.records()], [("raw_stores", "100.1")])
+        self.assertEqual(ing.commit_gaps(self.config, {}), ["bronze.raw_orders 100.1"])
+
+    def test_a_table_missing_after_its_load_is_a_problem(self) -> None:
+        with self.assertRaisesRegex(ing.IngestError, "raw_orders: not in the catalog after its load"):
+            ing.record_commits(self.config, {}, {"orders": {"100.1"}})
+        self.assertEqual(ing.record_commits(self.config, {}), [])  # nothing in Bronze, nothing to record
 
 
 class DltWorkingDirectory(unittest.TestCase):
