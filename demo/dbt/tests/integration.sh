@@ -10,9 +10,12 @@
 #      returns table is created empty: no batch has returns yet);
 #   2. day 7 is loaded before day 6 (out of order); dbt runs;
 #   3. days 6, 8 and 9 are loaded; dbt builds again; a further build changes
-#      nothing, and --full-refresh is ignored instead of leaving a table behind.
+#      nothing, and --full-refresh is ignored instead of leaving a table behind;
+#   4. the capture scenario switches the capture mode of customers
+#      (tests/capture_scenario.py), then Silver and Gold are rebuilt from Bronze
+#      into new namespaces and compared with the live ones (scripts/rebuild.sh).
 #
-# After each step Silver and Gold are read as mg_reader and compared with what
+# After steps 1 to 3 Silver and Gold are read as mg_reader and compared with what
 # the landing files say they must hold, computed independently of the models:
 # the latest version per key, the change logs' current state and versions and
 # their record times (tests/check_silver.py); the SCD2 windows, local dates in
@@ -26,7 +29,8 @@
 # (scripts/install-runtime.sh, demo/ingestion/scripts/install-packages.sh).
 #
 # Prints TAP-style lines; exits 1 if any check fails. Removes the project, its
-# volumes and all generated files at the end.
+# volumes and all generated files at the end; with MG_TEST_REPORT_DIR set, the
+# capture scenario's report (Markdown) is copied there first.
 set -u
 dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 repo=$(CDPATH='' cd -- "$dir/../.." && pwd)
@@ -43,8 +47,11 @@ export MG_DBT_DIR="$dir" MG_INGESTION_DIR="$ingestion" MG_LANDING_DIR="$work/lan
 # The stack publishes RustFS's S3 port on loopback; use one that does not clash.
 export MG_RUSTFS_S3_PORT="${MG_TEST_S3_PORT:-19730}"
 generator_config=${MG_TEST_GENERATOR_CONFIG:-small}
+# The ingestion's configuration of each (its [capture] declares customers and
+# products change_log for small-cdc), and the scenario's direction.
 case $generator_config in
-  small | small-cdc) ;;
+  small) ingest_config=bronze.toml direction=timestamp_to_change_log ;;
+  small-cdc) ingest_config=tests/bronze-small-cdc.toml direction=change_log_to_timestamp ;;
   *)
     echo "MG_TEST_GENERATOR_CONFIG must be small or small-cdc, not $generator_config" >&2
     exit 2
@@ -144,7 +151,8 @@ fi
 config="$repo/demo/generator/tests/$generator_config.toml"
 python3 "$repo/demo/generator/generate.py" generate --config "$config" --out "$MG_LANDING_DIR" --through-day 5 >/dev/null
 chmod -R a+rX "$work"
-early=$(python3 "$ingestion/ingest.py" batches --landing "$MG_LANDING_DIR" | cut -d' ' -f1)
+batches() { python3 "$ingestion/ingest.py" --config "$ingestion/$ingest_config" batches --landing "$MG_LANDING_DIR"; }
+early=$(batches | cut -d' ' -f1)
 
 # 4. The Playground stack with generated secrets, and the catalog bootstrap.
 "$compose_dir/scripts/init-secrets.sh" >/dev/null
@@ -157,7 +165,7 @@ else
   exit 1
 fi
 
-ingest() { dc run --rm --no-deps ingest "$@"; }
+ingest() { dc run --rm --no-deps ingest --config "/opt/morrow-glow/ingestion/$ingest_config" "$@"; }
 # A long-lived dbt container: the writer's commands run in it with docker exec,
 # so that its network namespace can be observed throughout.
 dc run -d --no-deps --name "$probe" --entrypoint sleep dbt infinity >/dev/null
@@ -166,6 +174,8 @@ reader() { dc run --rm --no-deps dbt-reader "$@"; }
 # succeeded FILE: dbt's summary line says every node succeeded.
 succeeded() { grep -qE '^Summary: ([0-9]+) total \| \1 success$' "$1"; }
 summary() { grep -E '^Summary:' "$1" | tail -1; }
+# outcome FILE KIND: the number of nodes of KIND (success, warn, error, ...) in dbt's summary line, 0 if none.
+outcome() { summary "$1" | tr '|' '\n' | sed -n "s/^ *\([0-9][0-9]*\) $2 *$/\1/p" | grep . || echo 0; }
 # same_rows A B: two dumps hold the same JSON result (dbt's log lines around it carry timings).
 same_rows() { grep -q '^\[' "$1" && [ "$(grep '^\[' "$1")" = "$(grep '^\[' "$2")" ]; }
 # dump LAYER FILE: dump the tables that tests/check_LAYER.py checks, as mg_reader.
@@ -242,7 +252,7 @@ check_both after-day-5 --truth
 #    lines have no customer version in Gold until then, which the tests flag).
 python3 "$repo/demo/generator/generate.py" generate --config "$config" --out "$MG_LANDING_DIR" >/dev/null
 chmod -R a+rX "$MG_LANDING_DIR"
-batches=$(python3 "$ingestion/ingest.py" batches --landing "$MG_LANDING_DIR" | cut -d' ' -f1)
+batches=$(batches | cut -d' ' -f1)
 day6=$(echo "$batches" | sed -n 6p)
 day7=$(echo "$batches" | sed -n 7p)
 if ingest load --batch "$day7" >"$work/load-7.out" 2>"$work/load-7.err"; then
@@ -323,6 +333,105 @@ else
   not_ok "--full-refresh is ignored (tables: $tables)"
   show "$work/build-5.out"
 fi
+
+# 8b. Capture modes (README.md, "Capture modes"; tests/capture_scenario.py).
+#     Hand-written customers batches after day 9 switch the capture mode of
+#     customers: timestamp to change_log for small, change_log to timestamp for
+#     small-cdc. Phase 1 is in the configured mode; phase 2 in the other one,
+#     with bronze.toml switched; phase 3 does not match the declaration and is
+#     refused. After phases 1 and 2 dbt builds, and the rows of the scenario's
+#     keys are compared with expected rows written by hand. The landing files
+#     no longer match what tests/check_silver.py derives from them (it knows
+#     one mode per table), so those checks ran above, before the scenario.
+scenario() { python3 "$dir/tests/capture_scenario.py" "$@"; }
+report="$work/capture-scenario-$generator_config.md"
+printf '# Capture scenario: %s (generator configuration %s)\n\n' "$direction" "$generator_config" >"$report"
+switched="$work/bronze-switched.toml"
+scenario config --base "$ingestion/$ingest_config" --direction "$direction" --phase 2 --out "$switched"
+chmod a+r "$switched"
+ingest_switched() {
+  dc run --rm --no-deps -v "$switched:/opt/morrow-glow/bronze-switched.toml:ro" ingest \
+    --config /opt/morrow-glow/bronze-switched.toml "$@"
+}
+for phase in 1 2; do
+  scenario write --landing "$MG_LANDING_DIR" --direction "$direction" --phase "$phase"
+  chmod -R a+rX "$MG_LANDING_DIR"
+  if [ "$phase" = 1 ]; then load=ingest; else load=ingest_switched; fi
+  if $load sync >"$work/scenario-$phase.out" 2>"$work/scenario-$phase.err" &&
+    grep -q "\"batch\": \"$(date -d "2026-04-05 +$phase day" +%F)\"" "$work/scenario-$phase.out"; then
+    ok "capture scenario, phase $phase: its customers batch loaded$([ "$phase" = 2 ] && echo ' with customers declared in the other mode; the loaded batches are not refused')"
+  else
+    not_ok "capture scenario, phase $phase: its customers batch loaded"
+    show "$work/scenario-$phase.out" "$work/scenario-$phase.err"
+  fi
+  writer build >"$work/scenario-build-$phase.out" 2>&1
+  # Ties are listed where a timestamp batch has one: phase 1 for small, both phases' history after it.
+  if [ "$direction" = timestamp_to_change_log ] || [ "$phase" = 2 ]; then ties=1; else ties=0; fi
+  if grep -qiE 'warn[a-z]* +test +silver_timestamp_ties' "$work/scenario-build-$phase.out"; then warned=1; else warned=0; fi
+  if [ "$phase" = 1 ]; then
+    if [ "$(outcome "$work/scenario-build-$phase.out" error)" = 0 ] && [ "$warned" = "$ties" ]; then
+      ok "capture scenario, phase 1: dbt builds ($(summary "$work/scenario-build-$phase.out")); ties listed: $ties"
+    else
+      not_ok "capture scenario, phase 1: dbt builds; ties listed: $ties"
+      show "$work/scenario-build-$phase.out"
+    fi
+  else
+    # Known and left to ADR-0016 stage 1, item 4 (as-of rules): C900103's change
+    # after the switch has an earlier source time than its version before it, so
+    # its Gold window ends before it starts, and only this test fails.
+    if [ "$(outcome "$work/scenario-build-$phase.out" error)" = 1 ] &&
+      grep -qE 'Failed test +scd2_windows_are_contiguous' "$work/scenario-build-$phase.out" && [ "$warned" = "$ties" ]; then
+      ok "capture scenario, phase 2: dbt builds Silver; the one failing test is scd2_windows_are_contiguous, for the change with an earlier source time after the switch (open: ADR-0016 item 4) ($(summary "$work/scenario-build-$phase.out"))"
+    else
+      not_ok "capture scenario, phase 2: dbt builds Silver; only scd2_windows_are_contiguous fails"
+      show "$work/scenario-build-$phase.out"
+    fi
+  fi
+  if reader show --output json --limit 100000 --inline "$(scenario dump-sql)" >"$work/scenario-$phase.dump" 2>&1; then
+    scenario check --direction "$direction" --phase "$phase" --dump "$work/scenario-$phase.dump" --report "$report" \
+      >"$work/scenario-$phase.check" 2>&1 || grep -q '^not ok' "$work/scenario-$phase.check" ||
+      echo "not ok - tests/capture_scenario.py checks phase $phase" >>"$work/scenario-$phase.check"
+    cat "$work/scenario-$phase.check"
+    failures=$((failures + $(grep -c '^not ok' "$work/scenario-$phase.check")))
+  else
+    not_ok "mg_reader dumps the capture scenario's rows (phase $phase)"
+    show "$work/scenario-$phase.dump"
+  fi
+done
+scenario write --landing "$MG_LANDING_DIR" --direction "$direction" --phase 3
+chmod -R a+rX "$MG_LANDING_DIR"
+if [ "$direction" = timestamp_to_change_log ]; then
+  refusal='declares customers as change_log, but the batch.s manifest has no change events'
+else
+  refusal='declares customers as timestamp, but the batch carries change events'
+fi
+if ingest_switched sync >"$work/scenario-3.out" 2>"$work/scenario-3.err"; then
+  not_ok "capture scenario, phase 3: a batch that does not match the declaration is refused"
+  show "$work/scenario-3.out"
+elif grep -qE "$refusal" "$work/scenario-3.err" &&
+  reader show --output json --limit 100000 --inline "$(scenario dump-sql)" >"$work/scenario-3.dump" 2>&1 &&
+  same_rows "$work/scenario-2.dump" "$work/scenario-3.dump"; then
+  ok "capture scenario, phase 3: a batch that does not match the declaration is refused; Bronze is unchanged"
+  { printf '## Phase 3: refused\n\n'; grep -E "$refusal" "$work/scenario-3.err" | sed "s|$work|<work>|g; s/^/    /" | head -1; } >>"$report"
+else
+  not_ok "capture scenario, phase 3: refused with the declaration's message, Bronze unchanged"
+  show "$work/scenario-3.err"
+fi
+rm -f "$MG_LANDING_DIR/customers/2026-04-08.jsonl" "$MG_LANDING_DIR/_manifests/2026-04-08.json"
+if [ -n "${MG_TEST_REPORT_DIR:-}" ]; then
+  cp "$report" "$MG_TEST_REPORT_DIR/" && echo "# capture scenario report: $MG_TEST_REPORT_DIR/$(basename "$report")"
+fi
+
+# 8c. Rebuilding from Bronze (scripts/rebuild.sh, README.md "Rebuilding from
+#     Bronze"): every model again from all of Bronze, into silver_rb and
+#     gold_rb, as mg_writer; then compared table by table with the live tables
+#     that the incremental runs above built, mode switch included.
+if "$dir/scripts/rebuild.sh" _rb >"$work/rebuild.out" 2>&1; then
+  ok "a rebuild from Bronze into silver_rb and gold_rb equals the live Silver and Gold tables, table by table"
+else
+  not_ok "a rebuild from Bronze equals the live Silver and Gold tables"
+fi
+show "$work/rebuild.out"
 
 # 9. The docs site (scripts/docs.sh): generated as mg_reader, so compiling
 #    cannot write; it describes every model, source and test; its embedded

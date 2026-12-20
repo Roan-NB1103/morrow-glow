@@ -1,8 +1,9 @@
--- Every version of every product: one row per change, deletes included as
--- tombstones (README.md, "Silver"; ADR-0016). Built like customer_versions:
--- the version key is built from _mg_seq with change events, else from the
--- product key and the source's updated_at text. Each version carries its
--- source time (updated_at) and its record time (_mg_committed_at).
+-- Every version of every product, one row per version, deletes included as
+-- tombstones (README.md, "Silver" and "Capture modes"; ADR-0016). Built like
+-- customer_versions: the version key is built from _mg_seq for a change
+-- event, and from updated_at and the attributes for a timestamp row. Each
+-- version carries its source time (updated_at), its record time
+-- (_mg_committed_at) and its capture mode and segment.
 {{ config(unique_key='product_version_id') }}
 
 with recorded as (
@@ -18,10 +19,9 @@ incoming as (
 
 typed as (
     select
-        case
-            when _mg_seq is null then product_id || '@' || updated_at
-            else product_id || '#' || cast(_mg_seq as varchar)
-        end as product_version_id,
+        -- The source's own sequence number or text, so the key does not depend
+        -- on formatting or the session time zone.
+        {{ version_key('product_id', ['product_name', 'category', 'unit_price', 'currency']) }} as product_version_id,
         product_id,
         product_name,
         category,
@@ -29,9 +29,7 @@ typed as (
         currency,
         cast(updated_at as timestamptz) as updated_at,
         {{ provenance_columns() }},
-        _mg_op,
-        _mg_seq,
-        _mg_committed_at
+        {{ tracking_columns() }}
     from incoming
 ),
 

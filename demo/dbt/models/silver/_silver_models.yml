@@ -1,7 +1,9 @@
 version: 2
 
-# Silver: typed, deduplicated, one row per key in its latest version
-# (README.md, "Silver"). Every column is declared with its type and the
+# Silver: typed, deduplicated, one row per key in its current state, and the
+# versions of customers and products (README.md, "Silver"). Every table has
+# the same columns whatever the capture mode of its source (README.md,
+# "Capture modes"). Every column is declared with its type and the
 # contract is enforced (dbt_project.yml): without it, dbt-oss 2.0.15 creates
 # Iceberg tables with wrong types (DECIMAL as DOUBLE, TIMESTAMPTZ without time
 # zone, BIGINT as INTEGER; README.md, "Known limitations").
@@ -48,7 +50,46 @@ models:
         description: 1-based line in that file (provenance).
       - name: _dlt_load_id
         data_type: varchar
-        description: dlt load that wrote the row to Bronze (provenance; also the incremental watermark).
+        description: dlt load that wrote the latest change to Bronze (provenance; also the incremental watermark).
+        data_tests:
+          - not_null
+      - name: is_deleted
+        data_type: boolean
+        description: >-
+          True when the latest change is a delete (soft delete, ADR-0016); only
+          a change-log source has deletes. The other columns keep the last
+          known values.
+        data_tests:
+          - not_null
+      - name: deleted_at
+        data_type: timestamptz
+        description: Source time of the delete (UTC); empty unless is_deleted.
+      - name: _mg_seq
+        data_type: bigint
+        description: Sequence number of the latest change; empty for a timestamp source.
+      - name: _mg_committed_at
+        data_type: timestamptz
+        description: >-
+          Record time of the latest change: the commit time of the Bronze load
+          that brought it (bronze.mg_load_commits).
+        data_tests:
+          - not_null
+      - name: _mg_capture
+        data_type: varchar
+        description: >-
+          Capture mode of the latest change (demo/ingestion/bronze.toml [capture],
+          recorded per Bronze row): timestamp or change_log.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [timestamp, change_log]
+      - name: _mg_capture_segment
+        data_type: bigint
+        description: >-
+          Capture segment of the latest change: the run of loads of one capture mode it
+          belongs to, numbered from 1 in load order. A later segment is newer
+          (README.md, "Capture modes").
         data_tests:
           - not_null
 
@@ -110,12 +151,30 @@ models:
         description: Source time of the delete (UTC); empty unless is_deleted.
       - name: _mg_seq
         data_type: bigint
-        description: Sequence number of the latest change; empty for a source without change events.
+        description: Sequence number of the latest change; empty for a timestamp source.
       - name: _mg_committed_at
         data_type: timestamptz
         description: >-
           Record time of the latest change: the commit time of the Bronze load
           that brought it (bronze.mg_load_commits).
+        data_tests:
+          - not_null
+      - name: _mg_capture
+        data_type: varchar
+        description: >-
+          Capture mode of the latest change (demo/ingestion/bronze.toml [capture],
+          recorded per Bronze row): timestamp or change_log.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [timestamp, change_log]
+      - name: _mg_capture_segment
+        data_type: bigint
+        description: >-
+          Capture segment of the latest change: the run of loads of one capture mode it
+          belongs to, numbered from 1 in load order. A later segment is newer
+          (README.md, "Capture modes").
         data_tests:
           - not_null
 
@@ -184,12 +243,30 @@ models:
         description: Source time of the delete (UTC); empty unless is_deleted.
       - name: _mg_seq
         data_type: bigint
-        description: Sequence number of the latest change; empty for a source without change events.
+        description: Sequence number of the latest change; empty for a timestamp source.
       - name: _mg_committed_at
         data_type: timestamptz
         description: >-
           Record time of the latest change: the commit time of the Bronze load
           that brought it (bronze.mg_load_commits).
+        data_tests:
+          - not_null
+      - name: _mg_capture
+        data_type: varchar
+        description: >-
+          Capture mode of the latest change (demo/ingestion/bronze.toml [capture],
+          recorded per Bronze row): timestamp or change_log.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [timestamp, change_log]
+      - name: _mg_capture_segment
+        data_type: bigint
+        description: >-
+          Capture segment of the latest change: the run of loads of one capture mode it
+          belongs to, numbered from 1 in load order. A later segment is newer
+          (README.md, "Capture modes").
         data_tests:
           - not_null
 
@@ -254,7 +331,46 @@ models:
         description: 1-based line in that file (provenance).
       - name: _dlt_load_id
         data_type: varchar
-        description: dlt load that wrote the row to Bronze (provenance; also the incremental watermark).
+        description: dlt load that wrote the latest change to Bronze (provenance; also the incremental watermark).
+        data_tests:
+          - not_null
+      - name: is_deleted
+        data_type: boolean
+        description: >-
+          True when the latest change is a delete (soft delete, ADR-0016); only
+          a change-log source has deletes. The other columns keep the last
+          known values.
+        data_tests:
+          - not_null
+      - name: deleted_at
+        data_type: timestamptz
+        description: Source time of the delete (UTC); empty unless is_deleted.
+      - name: _mg_seq
+        data_type: bigint
+        description: Sequence number of the latest change; empty for a timestamp source.
+      - name: _mg_committed_at
+        data_type: timestamptz
+        description: >-
+          Record time of the latest change: the commit time of the Bronze load
+          that brought it (bronze.mg_load_commits).
+        data_tests:
+          - not_null
+      - name: _mg_capture
+        data_type: varchar
+        description: >-
+          Capture mode of the latest change (demo/ingestion/bronze.toml [capture],
+          recorded per Bronze row): timestamp or change_log.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [timestamp, change_log]
+      - name: _mg_capture_segment
+        data_type: bigint
+        description: >-
+          Capture segment of the latest change: the run of loads of one capture mode it
+          belongs to, numbered from 1 in load order. A later segment is newer
+          (README.md, "Capture modes").
         data_tests:
           - not_null
 
@@ -307,7 +423,46 @@ models:
         description: 1-based line in that file (provenance).
       - name: _dlt_load_id
         data_type: varchar
-        description: dlt load that wrote the row to Bronze (provenance; also the incremental watermark).
+        description: dlt load that wrote the latest change to Bronze (provenance; also the incremental watermark).
+        data_tests:
+          - not_null
+      - name: is_deleted
+        data_type: boolean
+        description: >-
+          True when the latest change is a delete (soft delete, ADR-0016); only
+          a change-log source has deletes. The other columns keep the last
+          known values.
+        data_tests:
+          - not_null
+      - name: deleted_at
+        data_type: timestamptz
+        description: Source time of the delete (UTC); empty unless is_deleted.
+      - name: _mg_seq
+        data_type: bigint
+        description: Sequence number of the latest change; empty for a timestamp source.
+      - name: _mg_committed_at
+        data_type: timestamptz
+        description: >-
+          Record time of the latest change: the commit time of the Bronze load
+          that brought it (bronze.mg_load_commits).
+        data_tests:
+          - not_null
+      - name: _mg_capture
+        data_type: varchar
+        description: >-
+          Capture mode of the latest change (demo/ingestion/bronze.toml [capture],
+          recorded per Bronze row): timestamp or change_log.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [timestamp, change_log]
+      - name: _mg_capture_segment
+        data_type: bigint
+        description: >-
+          Capture segment of the latest change: the run of loads of one capture mode it
+          belongs to, numbered from 1 in load order. A later segment is newer
+          (README.md, "Capture modes").
         data_tests:
           - not_null
 
@@ -365,7 +520,46 @@ models:
         description: 1-based line in that file (provenance).
       - name: _dlt_load_id
         data_type: varchar
-        description: dlt load that wrote the row to Bronze (provenance; also the incremental watermark).
+        description: dlt load that wrote the latest change to Bronze (provenance; also the incremental watermark).
+        data_tests:
+          - not_null
+      - name: is_deleted
+        data_type: boolean
+        description: >-
+          True when the latest change is a delete (soft delete, ADR-0016); only
+          a change-log source has deletes. The other columns keep the last
+          known values.
+        data_tests:
+          - not_null
+      - name: deleted_at
+        data_type: timestamptz
+        description: Source time of the delete (UTC); empty unless is_deleted.
+      - name: _mg_seq
+        data_type: bigint
+        description: Sequence number of the latest change; empty for a timestamp source.
+      - name: _mg_committed_at
+        data_type: timestamptz
+        description: >-
+          Record time of the latest change: the commit time of the Bronze load
+          that brought it (bronze.mg_load_commits).
+        data_tests:
+          - not_null
+      - name: _mg_capture
+        data_type: varchar
+        description: >-
+          Capture mode of the latest change (demo/ingestion/bronze.toml [capture],
+          recorded per Bronze row): timestamp or change_log.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [timestamp, change_log]
+      - name: _mg_capture_segment
+        data_type: bigint
+        description: >-
+          Capture segment of the latest change: the run of loads of one capture mode it
+          belongs to, numbered from 1 in load order. A later segment is newer
+          (README.md, "Capture modes").
         data_tests:
           - not_null
 
@@ -415,25 +609,67 @@ models:
         description: 1-based line in that file (provenance).
       - name: _dlt_load_id
         data_type: varchar
-        description: dlt load that wrote the row to Bronze (provenance; also the incremental watermark).
+        description: dlt load that wrote the latest change to Bronze (provenance; also the incremental watermark).
+        data_tests:
+          - not_null
+      - name: is_deleted
+        data_type: boolean
+        description: >-
+          True when the latest change is a delete (soft delete, ADR-0016); only
+          a change-log source has deletes. The other columns keep the last
+          known values.
+        data_tests:
+          - not_null
+      - name: deleted_at
+        data_type: timestamptz
+        description: Source time of the delete (UTC); empty unless is_deleted.
+      - name: _mg_seq
+        data_type: bigint
+        description: Sequence number of the latest change; empty for a timestamp source.
+      - name: _mg_committed_at
+        data_type: timestamptz
+        description: >-
+          Record time of the latest change: the commit time of the Bronze load
+          that brought it (bronze.mg_load_commits).
+        data_tests:
+          - not_null
+      - name: _mg_capture
+        data_type: varchar
+        description: >-
+          Capture mode of the latest change (demo/ingestion/bronze.toml [capture],
+          recorded per Bronze row): timestamp or change_log.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [timestamp, change_log]
+      - name: _mg_capture_segment
+        data_type: bigint
+        description: >-
+          Capture segment of the latest change: the run of loads of one capture mode it
+          belongs to, numbered from 1 in load order. A later segment is newer
+          (README.md, "Capture modes").
         data_tests:
           - not_null
 
   - name: customer_versions
     description: >-
-      Every version of every customer, one row per change: with change events
-      (ADR-0016) every change, deletes included as tombstones; without them,
-      one row per customer and updated_at (the source emits a customer again
-      in full on each change). Each version carries its source time and its
-      record time. Feeds the Gold dimension dim_customer_scd2. Names and
-      e-mail addresses are left out.
+      Every version of every customer: from a change log (ADR-0016) every
+      change, deletes included as tombstones; from a timestamp source, every
+      distinct (updated_at, segment, city, signup_date, created_at) of a
+      customer (the source emits a customer again in full on each change), so
+      two rows with the same updated_at and different attributes are two
+      versions. Each version carries its source time, its record time and its
+      capture mode and segment. Feeds the Gold dimension dim_customer_scd2.
+      Names and e-mail addresses are left out.
     columns:
       - name: customer_version_id
         data_type: varchar
         description: >-
-          Version key: the customer key and the change's _mg_seq joined by "#"
-          with change events, else the customer key and the source's
-          updated_at text joined by "@".
+          Version key: for a change event, the customer key and its _mg_seq
+          joined by "#"; for a timestamp row, the customer key and the
+          source's updated_at text joined by "@", then "#" and the MD5 of the
+          version's attributes as JSON (macros/silver.sql, version_key).
         data_tests:
           - unique
           - not_null
@@ -479,8 +715,7 @@ models:
       - name: _mg_op
         data_type: varchar
         description: >-
-          insert, update or delete (a tombstone); empty for a source without
-          change events.
+          insert, update or delete (a tombstone); empty for a timestamp row.
         data_tests:
           - accepted_values:
               arguments:
@@ -489,8 +724,8 @@ models:
         data_type: bigint
         description: >-
           Sequence number of the change at the source: orders the customer's
-          versions, also two in the same second. Empty for a source without
-          change events.
+          versions within a change-log segment, also two in the same second.
+          Empty for a timestamp row.
       - name: _mg_committed_at
         data_type: timestamptz
         description: >-
@@ -498,20 +733,40 @@ models:
           change (bronze.mg_load_commits).
         data_tests:
           - not_null
+      - name: _mg_capture
+        data_type: varchar
+        description: >-
+          Capture mode of this version (demo/ingestion/bronze.toml [capture],
+          recorded per Bronze row): timestamp or change_log.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [timestamp, change_log]
+      - name: _mg_capture_segment
+        data_type: bigint
+        description: >-
+          Capture segment of this version: the run of loads of one capture mode it
+          belongs to, numbered from 1 in load order. A later segment is newer
+          (README.md, "Capture modes").
+        data_tests:
+          - not_null
 
   - name: product_versions
     description: >-
-      Every version of every product, one row per change: with change events
-      (ADR-0016) every change, deletes included as tombstones; without them,
-      one row per product and updated_at. Each version carries its source time
-      and its record time.
+      Every version of every product: from a change log (ADR-0016) every
+      change, deletes included as tombstones; from a timestamp source, every
+      distinct (updated_at, product_name, category, unit_price, currency) of a
+      product. Each version carries its source time, its record time and its
+      capture mode and segment.
     columns:
       - name: product_version_id
         data_type: varchar
         description: >-
-          Version key: the product key and the change's _mg_seq joined by "#"
-          with change events, else the product key and the source's updated_at
-          text joined by "@".
+          Version key: for a change event, the product key and its _mg_seq
+          joined by "#"; for a timestamp row, the product key and the source's
+          updated_at text joined by "@", then "#" and the MD5 of the version's
+          attributes as JSON (macros/silver.sql, version_key).
         data_tests:
           - unique
           - not_null
@@ -559,8 +814,7 @@ models:
       - name: _mg_op
         data_type: varchar
         description: >-
-          insert, update or delete (a tombstone); empty for a source without
-          change events.
+          insert, update or delete (a tombstone); empty for a timestamp row.
         data_tests:
           - accepted_values:
               arguments:
@@ -569,12 +823,30 @@ models:
         data_type: bigint
         description: >-
           Sequence number of the change at the source: orders the product's
-          versions, also two in the same second. Empty for a source without
-          change events.
+          versions within a change-log segment, also two in the same second.
+          Empty for a timestamp row.
       - name: _mg_committed_at
         data_type: timestamptz
         description: >-
           Record time: the commit time of the Bronze load that brought the
           change (bronze.mg_load_commits).
+        data_tests:
+          - not_null
+      - name: _mg_capture
+        data_type: varchar
+        description: >-
+          Capture mode of this version (demo/ingestion/bronze.toml [capture],
+          recorded per Bronze row): timestamp or change_log.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [timestamp, change_log]
+      - name: _mg_capture_segment
+        data_type: bigint
+        description: >-
+          Capture segment of this version: the run of loads of one capture mode it
+          belongs to, numbered from 1 in load order. A later segment is newer
+          (README.md, "Capture modes").
         data_tests:
           - not_null

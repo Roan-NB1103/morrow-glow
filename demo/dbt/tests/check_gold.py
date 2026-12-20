@@ -3,7 +3,7 @@
 Used by tests/integration.sh (README.md, "Tests"). Standard library only; reads
 the landing files with the helpers of check_silver.py.
 
-  check_gold.py dump-sql
+  check_gold.py dump-sql [--suffix S]
       Print the SQL that dumps every table checked here, one JSON object per
       row, for `dbt show --output json`.
   check_gold.py types-sql
@@ -31,7 +31,16 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from check_silver import TIMESTAMP_FORMAT, Report, current_state, landing_rows, latest_per_key, read_json_rows, versions
+from check_silver import (
+    TIMESTAMP_FORMAT,
+    Report,
+    current_state,
+    landing_rows,
+    latest_per_key,
+    read_json_rows,
+    suffix_arg,
+    versions,
+)
 
 # table: (namespace, key, [(column, DuckDB type)]) in model column order.
 TABLES: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
@@ -151,7 +160,7 @@ DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sun
 Row = dict[str, Any]
 
 
-def dump_sql() -> str:
+def dump_sql(suffix: str = "") -> str:
     parts = []
     for table, (namespace, key, columns) in TABLES.items():
         fields = []
@@ -165,7 +174,7 @@ def dump_sql() -> str:
             fields.append(f"{column} := {expr}")
         parts.append(
             f"select '{table}' as t, cast({key} as varchar) as k, "
-            f"to_json(struct_pack({', '.join(fields)}))::varchar as j from lake.{namespace}.{table}"
+            f"to_json(struct_pack({', '.join(fields)}))::varchar as j from lake.{namespace}{suffix}.{table}"
         )
     return " union all ".join(parts) + " order by t, k"
 
@@ -209,7 +218,15 @@ def expected_tables(source: dict[str, list[Row]]) -> dict[str, dict[str, Row]]:
             history[row["customer_id"]].append((key, row))
     scd2: dict[str, Row] = {}
     for customer_versions in history.values():
-        customer_versions.sort(key=lambda item: (item[1]["_mg_seq"] or 0, item[1]["updated_at"]))
+        # One capture segment; ties at the same updated_at (a timestamp source) by arrival.
+        customer_versions.sort(
+            key=lambda item: (
+                item[1]["_mg_seq"] or 0,
+                item[1]["updated_at"],
+                item[1]["_mg_source_file"],
+                item[1]["_mg_source_line"],
+            )
+        )
         for number, (key, row) in enumerate(customer_versions, start=1):
             following = customer_versions[number][1]["updated_at"] if number < len(customer_versions) else None
             scd2[key] = {
@@ -446,7 +463,8 @@ def check(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("dump-sql")
+    d = sub.add_parser("dump-sql")
+    d.add_argument("--suffix", default="", type=suffix_arg)
     sub.add_parser("types-sql")
     p = sub.add_parser("check")
     p.add_argument("--landing", required=True)
@@ -456,7 +474,7 @@ def main() -> int:
     p.add_argument("--truth", action="store_true")
     args = parser.parse_args()
     if args.command == "dump-sql":
-        print(dump_sql())
+        print(dump_sql(args.suffix))
         return 0
     if args.command == "types-sql":
         print(types_sql())

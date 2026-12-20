@@ -1,20 +1,15 @@
--- One row per product, its current state (the current list price; README.md,
--- "Silver"; ADR-0016). Built like customers: recomputed from the whole Bronze
--- history of every product with a new change; a deleted product keeps its last
--- known attributes with is_deleted and deleted_at. Order lines carry the price
--- at order time, so revenue never reads this price.
+-- One row per product in its current state: the current list price (README.md,
+-- "Silver"; ADR-0016). Order lines carry the price at order time, so revenue
+-- never reads this price. A deleted product keeps its last known attributes.
+-- Built like every current-state model (README.md, "Silver" and "Capture
+-- modes"): each run recomputes, from the whole Bronze history, every product
+-- with a change in a load this run reads, by the rules of its capture mode
+-- (macros/silver.sql, current_state). As a timestamp source, the row with the
+-- latest updated_at; as a change log, the latest change, with deletes kept as
+-- soft deletes (is_deleted, deleted_at).
 {{ config(unique_key='product_id') }}
 
-with recorded as (
-    {{ recorded_rows('raw_products') }}
-),
-
-history as (
-    select * from recorded
-    {%- if is_incremental() %}
-    where product_id in (select product_id from recorded where {{ since_watermark() }})
-    {%- endif %}
-),
+with {{ touched_history('raw_products', 'product_id') }},
 
 typed as (
     select
@@ -25,9 +20,7 @@ typed as (
         currency,
         cast(updated_at as timestamptz) as updated_at,
         {{ provenance_columns() }},
-        _mg_op,
-        _mg_seq,
-        _mg_committed_at
+        {{ tracking_columns() }}
     from history
 ),
 
