@@ -1,7 +1,7 @@
 # Commit records after table maintenance: test cases and known issues
 
 - Date: 2026-12-20
-- PR: PR_LINK (draft), branch `claude/m2-commit-record-gaps`, from `main` (71668f3, with #67)
+- PR: [#70](https://github.com/Roan-NB1103/morrow-glow/pull/70) (draft), branch `claude/m2-commit-record-gaps`, from `main` (71668f3, with #67)
 - Milestone: M2 (approved), change data capture stage 1 (added before M3 by ADR-0016 decision 6), item 2: the commit records of #67
 - Goal it serves: Silver's record time (when the platform learned of each change) must be right, or the gap must be visible. In the finished product, Bronze tables get routine Iceberg maintenance (snapshot expiry, compaction), so the cases below are expected in production, not only in tests.
 
