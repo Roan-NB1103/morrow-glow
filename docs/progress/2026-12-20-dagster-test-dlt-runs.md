@@ -18,7 +18,21 @@ Since #58, the ingestion writes a run report per load to the `dlt-runs` volume. 
 
 ## Change
 
-`demo/dagster/tests/integration.sh` runs `dlt-runs-init` before `ingest sync`, as `scripts/ingest.sh` does. Nothing else changes.
+`demo/dagster/tests/integration.sh` runs `dlt-runs-init` before `ingest sync`, as `scripts/ingest.sh` does.
+
+## Second change: wait until Dagster has recorded a failure
+
+Found on 2026-12-20 in a later run of the same test (on the change data capture branches, with the first change): one check failed although the behavior it checks happened.
+
+```text
+ok - run monitoring marked the run failed 55 s after it started (limit 40 s; ...)
+not ok - it is marked for a retry (dagster/will_retry true)
+ok - the daemon launched 1 retry of the failed run, ended 26 s later
+```
+
+Dagster 1.13.33 records a failed run in two writes: `DagsterInstance.handle_new_event` first stores the status, then adds the tag `dagster/will_retry` (`dagster/_core/instance/methods/event_methods.py`). The checker read the run once, as soon as it saw `FAILURE`, and could fall between the two. The daemon did retry the run, which it does only when that tag is true, so the check failed on timing, not on behavior. The race has been in the test since #51; earlier runs read the run after both writes.
+
+`tests/check_assets.py` now reads a failed run again until it carries `dagster/will_retry`, for at most 30 s (`settled`), before checking it, in the two checks that read that tag right after the run fails (`failed`, `killed`). The checks themselves are unchanged.
 
 ## Acceptance test
 
