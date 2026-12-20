@@ -166,7 +166,11 @@ else
   dc logs dagster-code dagster-daemon dagster-webserver 2>&1 | tail -40 | show
   exit 1
 fi
-if dc run --rm --no-deps ingest sync >"$work/sync.out" 2>"$work/sync.err"; then
+# The ingestion writes a run report per load to the dlt-runs volume, which
+# dlt-runs-init gives to its user first, as scripts/ingest.sh does (`--no-deps`
+# does not start it).
+if dc run --rm --no-deps dlt-runs-init >"$work/sync.out" 2>"$work/sync.err" &&
+  dc run --rm --no-deps ingest sync >"$work/sync.out" 2>"$work/sync.err"; then
   ok "Bronze: all 9 days loaded"
 else
   not_ok "Bronze: all 9 days loaded"
