@@ -62,7 +62,7 @@ End-to-end tests:
 | `demo/dbt/tests/integration.sh` | `small-cdc` with the shipped `bronze.toml` | 252 ok, 0 not ok |
 | `demo/ingestion/tests/integration.sh` | shipped `bronze.toml` | 119 ok, 0 not ok (`raw_customers` and `raw_products` record `change_log`, the other tables `timestamp`) |
 | `deployments/compose/tests/backup-restore.sh` | `small-cdc.toml` | 30 ok, 0 not ok |
-| `demo/dagster/tests/integration.sh` | `small-cdc.toml`, with #72's changes | first run: 206 ok, 1 not ok (`it is marked for a retry`, a timing race in the checker, fixed in #72 905dcef; the retry itself ran and passed); re-run: pending |
+| `demo/dagster/tests/integration.sh` | `small-cdc.toml`, with #72's changes | first run: 206 ok, 1 not ok (`it is marked for a retry`, a timing race in the checker, fixed in #72 905dcef; the retry itself ran and passed); re-run at a555201 with both of #72's changes: 207 ok, 0 not ok; each of the 200 tests is an asset check and all 200 ran and passed |
 
 Unit tests and checks:
 
