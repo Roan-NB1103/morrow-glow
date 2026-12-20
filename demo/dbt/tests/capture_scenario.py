@@ -256,7 +256,7 @@ def dump_sql() -> str:
         "_mg_capture := _mg_capture, _mg_capture_segment := _mg_capture_segment))::varchar as j "
         f"from lake.silver.customer_versions where customer_id in ({keys})",
         "select 'scd2' as t, customer_version_id as k, to_json(struct_pack(customer_id := customer_id, "
-        f"version_number := version_number, city := city, valid_from := strftime(valid_from, {ts}), "
+        f"version_number := version_number, segment := segment, city := city, valid_from := strftime(valid_from, {ts}), "
         f"valid_to := strftime(valid_to, {ts}), is_current := is_current))::varchar as j "
         f"from lake.gold.dim_customer_scd2 where customer_id in ({keys})",
     ]
@@ -379,7 +379,7 @@ def write_report(
         "silver.customers (current state):",
         "",
         table(
-            ["customer", "segment", "city", "is_deleted", "updated_at", "_mg_capture", "segment no.", "_mg_seq", "from"],
+            ["customer", "segment", "city", "is_deleted", "updated_at", "_mg_capture", "_mg_capture_segment", "_mg_seq", "from"],
             [
                 [
                     k,
@@ -399,7 +399,7 @@ def write_report(
         "silver.customer_versions:",
         "",
         table(
-            ["customer_version_id", "segment", "city", "updated_at", "op", "_mg_capture", "segment no."],
+            ["customer_version_id", "segment", "city", "updated_at", "op", "_mg_capture", "_mg_capture_segment"],
             [
                 [
                     k if len(k) < 40 else k[:36] + "…",
@@ -417,9 +417,9 @@ def write_report(
         "gold.dim_customer_scd2 (Gold waits for the as-of rules; shown for the discussion):",
         "",
         table(
-            ["customer", "version", "city", "valid_from", "valid_to", "is_current"],
+            ["customer", "version", "segment", "city", "valid_from", "valid_to", "is_current"],
             [
-                [r["customer_id"], r["version_number"], r["city"], r["valid_from"], r["valid_to"], r["is_current"]]
+                [r["customer_id"], r["version_number"], r["segment"], r["city"], r["valid_from"], r["valid_to"], r["is_current"]]
                 for _k, r in sorted(dump["scd2"].items(), key=lambda kv: (kv[1]["customer_id"], kv[1]["version_number"]))
             ],
         ),

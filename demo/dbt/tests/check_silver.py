@@ -370,8 +370,9 @@ def check(args: argparse.Namespace) -> int:
         ]
         loads = {row["_dlt_load_id"] for row in rows.values()}
         detail = f"{wrong_time[0]}: {json.dumps(rows[wrong_time[0]])}" if wrong_time else ""
+        # Empty only where the landing files have no rows for the table yet (returns before day 6).
         report.check(
-            bool(rows) and not wrong_time,
+            (bool(rows) or not source[base_table(table)]) and not wrong_time,
             f"silver.{table}: every row's record time is the commit time of its load in bronze.mg_load_commits "
             f"({len(loads)} loads)",
             detail,

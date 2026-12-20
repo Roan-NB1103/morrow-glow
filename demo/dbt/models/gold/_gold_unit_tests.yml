@@ -38,8 +38,17 @@ unit_tests:
         format: sql
         rows: |
           -- Out of order on purpose: the latest version of C900001 first. A
-          -- source without change events: _mg_op and _mg_seq are empty.
-          select *, null::varchar as _mg_op, null::bigint as _mg_seq from (values
+          -- timestamp source: _mg_op and _mg_seq are empty; one capture
+          -- segment and one load, so updated_at decides.
+          select
+              *,
+              null::varchar as _mg_op,
+              null::bigint as _mg_seq,
+              1::bigint as _mg_capture_segment,
+              '1.0' as _dlt_load_id,
+              'customers/2026-03-05.jsonl' as _mg_source_file,
+              1::bigint as _mg_source_line
+          from (values
               ('C900001@2026-03-05T17:30:00Z', 'C900001', 'gold', 'Tovaria', date '2026-03-01', timestamptz '2026-03-01 08:00:00+00', timestamptz '2026-03-05 17:30:00+00'),
               ('C900001@2026-03-01T08:00:00Z', 'C900001', 'standard', 'Tovaria', date '2026-03-01', timestamptz '2026-03-01 08:00:00+00', timestamptz '2026-03-01 08:00:00+00'),
               ('C900001@2026-03-05T09:00:00Z', 'C900001', 'plus', 'Tovaria', date '2026-03-01', timestamptz '2026-03-01 08:00:00+00', timestamptz '2026-03-05 09:00:00+00'),
@@ -74,7 +83,14 @@ unit_tests:
         format: sql
         rows: |
           -- Out of order on purpose; as text, "C900003#10" sorts before "C900003#3" and "C900003#9".
-          select * from (values
+          -- One capture segment and one load: _mg_seq decides.
+          select
+              *,
+              1::bigint as _mg_capture_segment,
+              '1.0' as _dlt_load_id,
+              'customers/2026-03-05.jsonl' as _mg_source_file,
+              1::bigint as _mg_source_line
+          from (values
               ('C900003#10', 'C900003', 'gold', 'Fybawick', date '2026-03-01', timestamptz '2026-03-01 08:00:00+00', timestamptz '2026-03-05 14:00:00+00', 'update', 10::bigint),
               ('C900003#3', 'C900003', 'standard', 'Tovaria', date '2026-03-01', timestamptz '2026-03-01 08:00:00+00', timestamptz '2026-03-01 08:00:00+00', 'insert', 3::bigint),
               ('C900003#9', 'C900003', 'gold', 'Tovaria', date '2026-03-01', timestamptz '2026-03-01 08:00:00+00', timestamptz '2026-03-05 14:00:00+00', 'update', 9::bigint),
