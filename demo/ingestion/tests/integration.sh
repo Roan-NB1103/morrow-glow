@@ -69,9 +69,12 @@ else
   fi
 fi
 small="$repo/demo/generator/tests/small-cdc.toml"
+# The ingestion configuration for it: customers and products declared change_log.
+config_rel=tests/bronze-small-cdc.toml
+config_in=/opt/morrow-glow/ingestion/$config_rel
 python3 "$repo/demo/generator/generate.py" generate --config "$small" --out "$MG_LANDING_DIR" --through-day 5 >/dev/null
 chmod -R a+rX "$work"
-early=$(python3 "$dir/ingest.py" batches --landing "$MG_LANDING_DIR" | cut -d' ' -f1)
+early=$(python3 "$dir/ingest.py" --config "$dir/$config_rel" batches --landing "$MG_LANDING_DIR" | cut -d' ' -f1)
 [ "$(echo "$early" | wc -l)" -eq 5 ] && ok "5 landing batches pass their checks" || not_ok "5 landing batches pass their checks"
 
 # 2. The Playground stack with generated secrets; wait for the bootstrap job.
@@ -97,7 +100,7 @@ else
   sed 's/^/#   /' "$work/runs-init.log"
 fi
 dc run -d --no-deps --name "$ingest" --entrypoint sleep ingest infinity >/dev/null
-run_ingest() { docker exec "$ingest" python -s /opt/morrow-glow/ingestion/ingest.py "$@"; }
+run_ingest() { docker exec "$ingest" python -s /opt/morrow-glow/ingestion/ingest.py --config "$config_in" "$@"; }
 # pyq FILE EXPR: evaluate a Python expression over the JSON document in FILE (as d).
 pyq() { python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$1" "$2" 2>/dev/null; }
 
@@ -107,7 +110,7 @@ pyq() { python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print(ev
 # it. As soon as the gate has tripped, the process gets SIGKILL. It runs in the
 # same container as the commands after it, so whatever dlt left in its working
 # directory is still there for them.
-sed 's|^uri = "http://polaris:8181/api/catalog"|uri = "http://catalog-gate:8181/api/catalog"|' "$dir/bronze.toml" |
+sed 's|^uri = "http://polaris:8181/api/catalog"|uri = "http://catalog-gate:8181/api/catalog"|' "$dir/$config_rel" |
   docker exec -i "$ingest" sh -c 'cat >/tmp/gate.toml'
 crash() {
   name=$1 mode=$2 at=$3
@@ -204,7 +207,7 @@ run_ingest status >"$work/status-2.out" 2>"$work/status-2.err"
 # 6. Days 6 to 9 arrive (the late orders of days 1 to 5 among them).
 python3 "$repo/demo/generator/generate.py" generate --config "$small" --out "$MG_LANDING_DIR" >/dev/null
 chmod -R a+rX "$MG_LANDING_DIR"
-batches=$(python3 "$dir/ingest.py" batches --landing "$MG_LANDING_DIR" | cut -d' ' -f1)
+batches=$(python3 "$dir/ingest.py" --config "$dir/$config_rel" batches --landing "$MG_LANDING_DIR" | cut -d' ' -f1)
 count=$(echo "$batches" | wc -l)
 late=$(echo "$batches" | tail -n +6)
 sixth=$(echo "$late" | head -1)
@@ -215,7 +218,7 @@ sixth=$(echo "$late" | head -1)
 #    a) A landing file changed after its manifest was written: sync stops there.
 cp -a "$MG_LANDING_DIR" "$work/tampered"
 sed -i '1s/"USD"/"usd"/' "$work/tampered/orders/$sixth.jsonl"
-MG_LANDING_DIR="$work/tampered" dc run --rm --no-deps ingest sync >"$work/tampered.out" 2>"$work/tampered.err"
+MG_LANDING_DIR="$work/tampered" dc run --rm --no-deps ingest --config "$config_in" sync >"$work/tampered.out" 2>"$work/tampered.err"
 rc=$?
 if [ "$rc" = 1 ] && grep -q 'SHA-256 differs' "$work/tampered.err" && [ "$(pyq "$work/tampered.out" 'len(d["loaded"])')" = 0 ]; then
   ok "sync stops at a tampered batch (exit 1) and loads nothing"
@@ -239,9 +242,9 @@ for entry in manifest["files"]:
         entry["sha256"] = hashlib.sha256(content).hexdigest()
 manifest_path.write_text(json.dumps(manifest))
 PY
-MG_LANDING_DIR="$work/changed" dc run --rm --no-deps ingest load --batch "$third" >"$work/changed.out" 2>"$work/changed.err"
+MG_LANDING_DIR="$work/changed" dc run --rm --no-deps ingest --config "$config_in" load --batch "$third" >"$work/changed.out" 2>"$work/changed.err"
 rc=$?
-MG_LANDING_DIR="$work/changed" dc run --rm --no-deps ingest status >"$work/changed-status.out" 2>"$work/changed-status.err"
+MG_LANDING_DIR="$work/changed" dc run --rm --no-deps ingest --config "$config_in" status >"$work/changed-status.out" 2>"$work/changed-status.err"
 rc_status=$?
 if [ "$rc" = 1 ] && grep -q 'another version' "$work/changed.err" && [ "$rc_status" = 1 ] &&
   [ "$(pyq "$work/changed-status.out" '[b["state"] for b in d["batches"] if b["batch"] == "'"$third"'"]')" = "['conflict']" ]; then
@@ -253,7 +256,7 @@ fi
 #    c) A wrong catalog secret: the catalog refuses the principal; no secret in the output.
 docker exec "$ingest" sh -c 'mkdir -p /tmp/bad && cp /run/secrets/rustfs_access_key /run/secrets/rustfs_secret_key /tmp/bad/ &&
   printf wrong-secret > /tmp/bad/polaris_writer_secret' >/dev/null
-docker exec -e MG_SECRETS_DIR=/tmp/bad "$ingest" python -s /opt/morrow-glow/ingestion/ingest.py sync \
+docker exec -e MG_SECRETS_DIR=/tmp/bad "$ingest" python -s /opt/morrow-glow/ingestion/ingest.py --config "$config_in" sync \
   >"$work/wrong-secret.out" 2>&1
 rc=$?
 [ "$rc" = 2 ] && ok "a wrong catalog secret stops the sync (exit 2)" || not_ok "a wrong catalog secret stops the sync (exit $rc)"
