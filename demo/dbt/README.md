@@ -208,7 +208,7 @@ Why `total_revenue` can be checked against the generator: each order is paid in 
 - `index.html` and `assets/` (the docs application);
 - `info_schema/v1/*.parquet`: the project's metadata (models, sources, tests, columns with their declared types and descriptions, lineage edges, the compiled SQL), which the page queries in the browser.
 
-Generating as `mg_reader` means compiling cannot write anything. The test checks that the site describes all 14 models, 7 sources and 116 tests, that every model has a description, every Gold model its grain and every column its type, and that no secret value is in it.
+Generating as `mg_reader` means compiling cannot write anything. The test checks that the site describes all 15 models, 8 sources and 200 tests, that every model has a description, every Gold model its grain and every column its type, and that no secret value is in it.
 
 View it on loopback only, for example `python3 -m http.server --bind 127.0.0.1 --directory data/local/dbt-docs 8080`.
 

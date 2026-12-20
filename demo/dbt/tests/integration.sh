@@ -461,8 +461,8 @@ dc run --rm --no-deps -v "$work/docs:/docs:ro" dbt-reader show --output json --l
   (select count(*) from '$meta/dbt.models.parquet' where schema_name = 'gold' and description not like 'Grain:%') as gold_without_grain,
   (select count(*) from '$meta/dbt.node_columns.parquet' where node_unique_id like 'model.%' and data_type_declared is null) as columns_without_type" \
   >"$work/docs-meta.out" 2>&1
-if [ "$(grep '^\[' "$work/docs-meta.out")" = '[{"models":15,"sources":8,"tests":168,"models_without_description":0,"gold_without_grain":0,"columns_without_type":0}]' ]; then
-  ok "the docs describe all 15 models, 8 sources and 168 tests; every model has a description, every Gold model its grain, every column its type"
+if [ "$(grep '^\[' "$work/docs-meta.out")" = '[{"models":15,"sources":8,"tests":200,"models_without_description":0,"gold_without_grain":0,"columns_without_type":0}]' ]; then
+  ok "the docs describe all 15 models, 8 sources and 200 tests; every model has a description, every Gold model its grain, every column its type"
 else
   not_ok "the docs describe every model, source and test"
   show "$work/docs-meta.out"
