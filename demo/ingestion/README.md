@@ -93,7 +93,7 @@ After each dlt load that succeeded, `load` and `sync` write a run report for the
 
 ## Commit records
 
-Silver needs, for each change, the time at which the platform recorded it (ADR-0016): the commit time of the load that brought it. dlt's load ID in `_dlt_load_id` is the time the load started, not that commit time, and the link from a load to its Iceberg commit was only in the run report on the `dlt-runs` volume. Decision 7 of ADR-0016 (option A, 2026-12-16): `ingest.py` keeps one commit record per load and Bronze table in the Iceberg table `bronze.mg_load_commits`, and Silver is to join it on `_dlt_load_id` and the table name. Silver does not read it yet (ADR-0016 stage 1, item 3).
+Silver needs, for each change, the time at which the platform recorded it (ADR-0016): the commit time of the load that brought it. dlt's load ID in `_dlt_load_id` is the time the load started, not that commit time, and the link from a load to its Iceberg commit was only in the run report on the `dlt-runs` volume. Decision 7 of ADR-0016 (option A, 2026-12-16): `ingest.py` keeps one commit record per load and Bronze table in the Iceberg table `bronze.mg_load_commits`, and Silver joins it on `_dlt_load_id` and the table name for the record time `_mg_committed_at` of each change ([dbt README](../dbt/README.md), "Change events").
 
 | Column | Type | Value |
 |---|---|---|
@@ -121,7 +121,7 @@ Silver needs, for each change, the time at which the platform recorded it (ADR-0
 | Rows | Every source line as it arrived: duplicates, late arrivals, superseded versions and delete events stay. Cleaning and deduplication are Silver's job (W6) |
 | Source columns | JSON types kept: strings stay strings (timestamps and money included), integers stay `long`. dlt's type detection is switched off |
 | Provenance columns | `_mg_batch_date`, `_mg_source_file` (`orders/2026-01-05.jsonl`), `_mg_source_line` (1-based), `_mg_source_sha256`; plus dlt's `_dlt_load_id` and `_dlt_id` |
-| Change-event columns | Only in the tables that the batch's manifest lists under `cdc` (customers and products with the generator's `[cdc]`; ADR-0016): `_mg_op` (`insert`, `update` or `delete`), `_mg_seq` (`long`; one sequence over the source, so it orders two changes in the same second), `_mg_source_ts` (the change's `updated_at`, also of a delete; a string like the other timestamps) and `_mg_tx_id` (the batch date). The source columns `change_op` and `change_seq` stay as they arrived. Without `cdc`, nothing is added. Silver does not read them yet (ADR-0016 stage 1, item 3) |
+| Change-event columns | Only in the tables that the batch's manifest lists under `cdc` (customers and products with the generator's `[cdc]`; ADR-0016): `_mg_op` (`insert`, `update` or `delete`), `_mg_seq` (`long`; one sequence over the source, so it orders two changes in the same second), `_mg_source_ts` (the change's `updated_at`, also of a delete; a string like the other timestamps) and `_mg_tx_id` (the batch date). The source columns `change_op` and `change_seq` stay as they arrived. Without `cdc`, nothing is added. Silver orders a key's changes by `_mg_seq` and keeps deletes as tombstones ([dbt README](../dbt/README.md), "Change events") |
 | Commit records | `bronze.mg_load_commits`: one per load and table, read from the table's metadata (see "Commit records") |
 | Write mode | Append, once per source file (see "Incremental load") |
 | Writer | Catalog principal `mg_writer` (create and write; no drop). No credential vending |
@@ -181,10 +181,10 @@ It also checks that no secret value appears in any output, in the run reports or
 ## Known limitations
 
 - **One load at a time.** Concurrent loads can append a file twice (see "Incremental load").
-- **Change events: what is checked where.** `ingest.py` checks each batch on its own: a sequence number used twice within a batch is refused, but not one already used by an earlier batch, and nothing stops a batch without `cdc` after batches with it. Those checks are planned in Silver's tests (ADR-0016 stage 1, item 3). The time at which the platform recorded each change is in the commit records; Silver does not read them yet (ADR-0016 stage 1, item 3).
+- **Change events: what is checked where.** `ingest.py` checks each batch on its own: a sequence number used twice within a batch is refused, but not one already used by an earlier batch, and nothing stops a batch without `cdc` after batches with it. Silver's data tests check both: `silver_change_sequence_unique` and `silver_change_events_all_or_none` ([dbt README](../dbt/README.md), "Change events"). The time at which the platform recorded each change is in the commit records; Silver reads it from them as `_mg_committed_at`.
 - **Commit records.**
   - The record time is the writer's clock: `committed_at` is the snapshot's timestamp, which PyIceberg in the ingest container writes in milliseconds, not a time taken by the catalog server.
-  - Between a load's commit and its record, and after a crash until the next `load` or `sync`, Bronze holds rows without a record. Silver is planned to fail a test on such rows (ADR-0016 stage 1, item 3), not to guess a time.
+  - Between a load's commit and its record, and after a crash until the next `load` or `sync`, Bronze holds rows without a record. Silver leaves such rows out and its data test `bronze_changes_have_commit_records` fails until the record is filled; no time is guessed ([dbt README](../dbt/README.md), "Change events").
   - Compaction or snapshot expiry before a load is recorded would make its record impossible to derive (the command stops and says so). Nothing runs either on Bronze today; any plan for them must record first.
   - Each command lists the data files of every Bronze table and reads `_dlt_load_id` from the files that unrecorded snapshots added. That is quick at demo sizes.
 - **Partial loads.** Each table is its own Iceberg commit. A crash in the middle of a load leaves some tables appended and others not; the next `load` or `sync` completes the batch (crash test in "Tests").

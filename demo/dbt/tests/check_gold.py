@@ -1,4 +1,4 @@
-"""Check the Gold tables (and silver.customer_versions) against the landing files.
+"""Check the Gold tables against the landing files.
 
 Used by tests/integration.sh (README.md, "Tests"). Standard library only; reads
 the landing files with the helpers of check_silver.py.
@@ -15,8 +15,8 @@ the landing files with the helpers of check_silver.py.
       Prints TAP-style lines; exits 1 if any check fails.
 
 The expected rows are computed here from a plain reading of the landing files
-(latest version per key, every customer version, local dates with zoneinfo),
-not from a second copy of the dbt SQL.
+(latest version per key, the current state and every version of the change
+logs, local dates with zoneinfo), not from a second copy of the dbt SQL.
 """
 
 from __future__ import annotations
@@ -31,26 +31,10 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from check_silver import TIMESTAMP_FORMAT, Report, landing_rows, latest_per_key, read_json_rows
+from check_silver import TIMESTAMP_FORMAT, Report, current_state, landing_rows, latest_per_key, read_json_rows, versions
 
 # table: (namespace, key, [(column, DuckDB type)]) in model column order.
 TABLES: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
-    "customer_versions": (
-        "silver",
-        "customer_version_id",
-        [
-            ("customer_version_id", "VARCHAR"),
-            ("customer_id", "VARCHAR"),
-            ("segment", "VARCHAR"),
-            ("city", "VARCHAR"),
-            ("signup_date", "DATE"),
-            ("created_at", "TIMESTAMP WITH TIME ZONE"),
-            ("updated_at", "TIMESTAMP WITH TIME ZONE"),
-            ("_mg_batch_date", "DATE"),
-            ("_mg_source_file", "VARCHAR"),
-            ("_mg_source_line", "BIGINT"),
-        ],
-    ),
     "dim_date": (
         "gold",
         "date_day",
@@ -208,35 +192,24 @@ def money(value: Decimal) -> str:
 def expected_tables(source: dict[str, list[Row]]) -> dict[str, dict[str, Row]]:
     """What every table checked here must hold, from the landing rows of the loaded batches."""
     stores = latest_per_key("stores", source["stores"])
-    products = latest_per_key("products", source["products"])
+    products = current_state("products", source["products"])
     orders = latest_per_key("orders", source["orders"])
     items = latest_per_key("order_items", source["order_items"])
     payments = latest_per_key("payments", source["payments"])
     returns = latest_per_key("returns", source["returns"])
     out: dict[str, dict[str, Row]] = {}
 
-    # silver.customer_versions: the latest row per customer and updated_at.
-    versions: dict[str, Row] = {}
-    for row in source["customers"]:
-        key = f"{row['customer_id']}@{row['updated_at']}"
-        current = versions.get(key)
-        if current is None or (row["_mg_source_file"], row["_mg_source_line"]) > (
-            current["_mg_source_file"],
-            current["_mg_source_line"],
-        ):
-            versions[key] = row
-    out["customer_versions"] = {
-        key: {"customer_version_id": key} | {c: row[c] for c, _ in TABLES["customer_versions"][2][1:]}
-        for key, row in versions.items()
-    }
-
-    # dim_customer_scd2: windows from one version's updated_at to the next one's.
+    # dim_customer_scd2: windows from one version's updated_at to the next one's,
+    # in the order of the change sequence (with change events) or of updated_at.
+    # Tombstones are not versions here (ADR-0016 stage 1, item 4 closes the
+    # window at the delete).
     history: dict[str, list[tuple[str, Row]]] = defaultdict(list)
-    for key, row in versions.items():
-        history[row["customer_id"]].append((key, row))
+    for key, row in versions("customer_versions", source["customers"]).items():
+        if row["_mg_op"] != "delete":
+            history[row["customer_id"]].append((key, row))
     scd2: dict[str, Row] = {}
     for customer_versions in history.values():
-        customer_versions.sort(key=lambda item: item[1]["updated_at"])
+        customer_versions.sort(key=lambda item: (item[1]["_mg_seq"] or 0, item[1]["updated_at"]))
         for number, (key, row) in enumerate(customer_versions, start=1):
             following = customer_versions[number][1]["updated_at"] if number < len(customer_versions) else None
             scd2[key] = {

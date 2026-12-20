@@ -29,17 +29,17 @@ demo/dbt/scripts/dbt.sh --reader show --output json --limit 1000 --inline "$(pyt
 | `dbt_project.yml` | Project `mg_retail`; every model is incremental (merge), ignores `--full-refresh`, and enforces its contract; Silver in the namespace `silver`, Gold in `gold` |
 | `catalogs.yml` | The Polaris catalog, attached by dbt as the database `lake` |
 | `profiles.yml.in` | Profile template; `scripts/entry.sh` fills in the secrets when the container starts |
-| `macros/silver.sql` | The shared parts of the Silver models: which Bronze rows a run reads, and the latest row per key |
+| `macros/silver.sql` | The shared parts of the Silver models: which Bronze rows a run reads, the latest row per key, and for the change logs the record time and the current state (see "Change events") |
 | `macros/gold.sql` | `local_date`: the date of a UTC timestamp in an IANA time zone |
 | `macros/generate_schema_name.sql` | The configured schema is the Iceberg namespace as is (`silver`, `gold`) |
-| `models/silver/_bronze_sources.yml` | The seven Bronze tables and their columns |
+| `models/silver/_bronze_sources.yml` | The seven Bronze tables and their columns, and the ingestion's commit records `mg_load_commits` |
 | `models/silver/_silver_models.yml` | Every Silver column with its type, descriptions and tests |
 | `models/silver/*.sql` | One model per table |
 | `models/gold/_gold_models.yml` | Every Gold column with its type, the grain of each table, descriptions and tests |
 | `models/gold/*.sql` | Dimensions and facts |
 | `models/gold/_gold_unit_tests.yml` | dbt unit tests: the SCD2 and time-zone edge cases with hand-written rows (see "Edge cases") |
 | `golden/` | The metric golden query `revenue_metrics.sql` and its recorded results `demo.json` (demo data) and `small.json` (test data) (see "Metric golden query") |
-| `data-tests/` | SQL tests of the SCD2 dimension (one current version, contiguous windows) |
+| `data-tests/` | SQL tests of the SCD2 dimension (one current version, contiguous windows), of the change logs in Silver and of the commit records they read (see "Change events") |
 | `packages.yml`, `vendor/` | Not present: the project uses no dbt package. Vendored packages would go here (see "Packages") |
 | `runtime/` | `requirements.txt` (dbt-oss with hashes), DuckDB library and extension checksums, ADBC driver manifest |
 | `compose.dbt.yaml` | The dbt client services `dbt` (mg_writer) and `dbt-reader` (mg_reader) |
@@ -48,19 +48,35 @@ demo/dbt/scripts/dbt.sh --reader show --output json --limit 1000 --inline "$(pyt
 
 ## Silver
 
-Seven tables in the namespace `silver`, one per Bronze table: `stores`, `products`, `customers`, `orders`, `order_items`, `payments`, `returns`. An eighth, `customer_versions`, keeps every version of every customer (one row per customer and `updated_at`, without names and e-mail addresses) for the SCD2 dimension in Gold.
+Seven tables in the namespace `silver`, one per Bronze table: `stores`, `products`, `customers`, `orders`, `order_items`, `payments`, `returns`. Two more keep every version of the change logs: `customer_versions` (without names and e-mail addresses, for the SCD2 dimension in Gold) and `product_versions`. Customers and products can arrive as change logs with deletes (see "Change events").
 
 | Rule | How |
 |---|---|
 | Types | Timestamps become `timestamptz` (UTC), money `decimal(18,2)`, dates `date`. Every column is declared in `_silver_models.yml` and the contract is enforced (see "Known limitations" for why) |
 | Duplicates | Exact duplicate rows of Bronze become one row |
-| Latest version | One row per key: the one with the latest `updated_at`. Ties (exact duplicates) are broken by provenance, so the result does not depend on read order |
-| Late and out-of-order arrivals | A run reads every Bronze row loaded since the latest load that Silver already holds (dlt's load ID), not since the latest `updated_at`. A late order, or a batch loaded before an earlier one, is read by the next run. The rows Silver already holds for the same keys compete with the new ones, so an older version that arrives later never replaces a newer one |
+| Latest version | One row per key: the one with the latest `updated_at`. Ties (exact duplicates) are broken by provenance, so the result does not depend on read order. Customers and products with change events: the latest `_mg_seq`, and a deleted key stays with its last known attributes (see "Change events") |
+| Late and out-of-order arrivals | A run reads every Bronze row loaded since the latest load that Silver already holds (dlt's load ID), not since the latest `updated_at`. A late order, or a batch loaded before an earlier one, is read by the next run. The rows Silver already holds for the same keys compete with the new ones, so an older version that arrives later never replaces a newer one. Customers and products are recomputed from the whole Bronze history of each key that has a new change |
 | Missing Bronze tables | A Bronze table appears with the first batch that has rows for it (no returns in the first days). Until then the Silver table is created empty, with the columns declared in `_bronze_sources.yml` |
-| Provenance | Each row keeps `_mg_batch_date`, `_mg_source_file`, `_mg_source_line` and `_dlt_load_id` of the Bronze row it comes from |
+| Provenance | Each row keeps `_mg_batch_date`, `_mg_source_file`, `_mg_source_line` and `_dlt_load_id` of the Bronze row it comes from (for customers and products, of their latest change). The change logs also keep the record time `_mg_committed_at` |
 | Tests | `unique` and `not_null` on every key; `accepted_values` on statuses and categories; `relationships` from orders, lines, payments and returns to the tables they refer to |
 
 Time zones: Silver keeps UTC. Local dates are computed in Gold.
+
+### Change events
+
+Customers and products can arrive as change logs (ADR-0016). With the generator's `[cdc]`, their Bronze rows carry `_mg_op` (`insert`, `update` or `delete`) and `_mg_seq` (one sequence over the source), and a delete carries only the key, `updated_at` (the delete time) and the change columns ([ingestion README](../ingestion/README.md), "Bronze contract"). Silver reads both input shapes and gives the same columns either way:
+
+| | With change events | Without (`[cdc]` off, as in `generator.toml`) |
+|---|---|---|
+| Order of a key's changes | `_mg_seq`, so two changes in the same second are ordered | `updated_at`, ties by provenance, as for every other table |
+| `customers`, `products` | The latest change decides. After a delete the row stays, with its last known attributes, `is_deleted` true and `deleted_at` the delete's source time (soft delete); a re-insert makes it live again | `is_deleted` false; `deleted_at` and `_mg_seq` empty |
+| `customer_versions`, `product_versions` | One row per change, deletes as tombstones (attributes empty). Key: the entity key and `_mg_seq` joined by `#` | One row per key and `updated_at`. Key: the entity key and the `updated_at` text joined by `@`; `_mg_op` and `_mg_seq` empty |
+
+- **Which shape.** A Bronze table loaded without change events has no change columns. Silver adds them as empty typed columns (`union all by name`), so the rules without change events apply. A table that mixes both, for instance batches without `[cdc]` loaded after batches with it, fails the data test `silver_change_events_all_or_none`.
+- **Current state.** A run recomputes every key that has a change in a load it reads, from that key's whole Bronze history. A late change, or a delete that arrives in a later batch than its source time, still gives the right state.
+- **Record time.** Every row of these four tables carries `_mg_committed_at`, the commit time of the Bronze load that brought its change: the ingestion's commit records (`bronze.mg_load_commits`, joined on `_dlt_load_id` and the table name; ingestion README, "Commit records"). The current state carries the record time of its latest change. A row whose load has no record yet is left out, and the data test `bronze_changes_have_commit_records` fails; the next `load` or `sync` of the ingestion fills the record, and the next run reads that load (it is not older than the watermark, because the ingestion fills missing records before it loads anything). `bronze_commit_records_one_per_load` fails if a load has two records.
+- **Tests.** `is_deleted` and `_mg_committed_at` not null; `silver_deleted_rows_have_deleted_at` (a row is deleted exactly when it has a delete time, its latest change's source time); `_mg_op` is `insert`, `update` or `delete`; `silver_change_sequence_unique` (no sequence number twice across both versions tables). Tombstones are exempt from the `not_null` tests of attributes.
+- **Gold.** `dim_customer_scd2` orders versions by `_mg_seq` and skips tombstones. Closing a deleted customer's last window at its delete, and the soft delete in `dim_product`, are item 4 of ADR-0016's stage 1.
 
 ### Incremental runs
 
@@ -88,7 +104,7 @@ Six tables in the namespace `gold`, built from Silver. Each table's grain is in 
 | `dim_date` | one row per calendar day | From the earliest to the latest local date of any order or payment; ISO week and weekday |
 | `dim_store` | one row per store | With the IANA time zone in which its local dates are counted |
 | `dim_product` | one row per product | Current attributes (SCD Type 1); the price at order time is on the order lines |
-| `dim_customer_scd2` | one row per customer version | SCD Type 2: valid from `valid_from` (inclusive) to `valid_to` (exclusive, empty for the current version), `is_current`, `version_number`. Segment and city; no names or e-mail addresses |
+| `dim_customer_scd2` | one row per customer version | SCD Type 2: valid from `valid_from` (inclusive) to `valid_to` (exclusive, empty for the current version), `is_current`, `version_number`. Segment and city; no names or e-mail addresses. Versions in the order of `_mg_seq` with change events; a version superseded in the same second has an empty window; deletes are not versions yet (see "Change events") |
 | `fct_order_items` | one row per order line | The order's latest status; `order_date_local`, the order's date in its store's time zone (key to `dim_date`); `customer_version_id`, the customer version valid when the order was placed (key to `dim_customer_scd2`); price at order time; returned quantity and refund |
 | `fct_payments` | one row per payment event | Payments at checkout and refunds; `signed_amount` is negative for refunds, so its sum is the net amount received; `paid_date_local` in the order's store time zone |
 
@@ -97,18 +113,19 @@ Six tables in the namespace `gold`, built from Silver. Each table's grain is in 
 | Recomputed, then merged | Every Gold model computes its whole result from Silver on every run and merges it into the table on its key. A status change, a late-arriving order or a customer version that arrives after the orders it applies to updates every row it touches. Rows are never removed: no key of the demo data disappears, and `dim_date` only grows |
 | Local dates | `local_date(ts, tz)` turns a UTC timestamp into the date in the store's time zone with DuckDB's `timezone()` (time zone data from ICU, built into the DuckDB library). The online store counts in UTC |
 | SCD2 join | A fact gets the customer version whose window contains the order's `ordered_at` |
-| Tests | `unique` and `not_null` on every key; `relationships` from the facts to every dimension; `accepted_values`; two SQL tests in `data-tests/`: each customer has exactly one current version, and a customer's windows follow each other without gap or overlap; three unit tests (see "Edge cases") |
+| Tests | `unique` and `not_null` on every key; `relationships` from the facts to every dimension; `accepted_values`; two SQL tests in `data-tests/`: each customer has exactly one current version, and a customer's windows follow each other in version order without gap or overlap (an empty window is allowed); four unit tests (see "Edge cases") |
 | Data minimization | Names and e-mail addresses stay in Silver; Gold and `customer_versions` do not carry them |
 
 Recomputing costs a full read of the Silver tables per run, which is fine at the demo's size (see "Known limitations").
 
 ### Edge cases
 
-`models/gold/_gold_unit_tests.yml` holds three dbt unit tests. Each replaces the model's inputs with a few hand-written rows and compares the model's result with the expected rows, column by column. They run in every `dbt build`, before the model they test is built. When a unit test errored (measured once, see "Known limitations"), dbt skipped that model, the models built from it and their tests. All rows are synthetic, with customer IDs `C9xxxxx` and order IDs `U9xxxxxx` that the generator never produces.
+`models/gold/_gold_unit_tests.yml` holds four dbt unit tests. Each replaces the model's inputs with a few hand-written rows and compares the model's result with the expected rows, column by column. They run in every `dbt build`, before the model they test is built. When a unit test errored (measured once, see "Known limitations"), dbt skipped that model, the models built from it and their tests. All rows are synthetic, with customer IDs `C9xxxxx` and order IDs `U9xxxxxx` that the generator never produces.
 
 | Unit test | Model | Case |
 |---|---|---|
 | `scd2_versions_from_unordered_history` | `dim_customer_scd2` | Three versions of one customer arrive out of order, two of them on the same day: they are numbered by `updated_at`, each window ends where the next starts, only the last is current. A customer with one version has one current version without end |
+| `scd2_versions_ordered_by_change_sequence` | `dim_customer_scd2` | With change events: two changes of one customer in the same second are numbered by `_mg_seq` (not by time or by the key's text), the earlier one has an empty window and the later one is current; a delete is not a version, so a re-insert is the customer's next version |
 | `scd2_order_resolves_version_valid_at_order_time` | `fct_order_items` | Orders one second before a change, at the exact time of a change, inside a window, after the last change, and before the first version: the window includes its start and excludes its end, so they get the old version, the new version, the middle version, the current version and none |
 | `local_order_date_follows_store_time_zone_and_dst` | `fct_order_items` | Tokyo (UTC+9): 14:59:59 UTC is the same day, 15:30 UTC the next day. London in 2026: 23:30 UTC on 28 March (winter time) is the same day, on 29 March (first day of British Summer Time) the next day; on 24 October (last day of summer time) the next day, on 25 October (winter time again) the same day. The online store counts in UTC |
 
@@ -213,13 +230,18 @@ In the Playground the dbt container has no route out, so a fetch would fail rath
 sudo demo/dbt/tests/integration.sh     # root only for the packet capture
 ```
 
-Before the stack starts, `integration.sh` parses the project with no network, checks that it lists no package that dbt would fetch, and installs the synthetic vendored package `tests/fixtures/mg_vendor_probe` with no network through `scripts/entry.sh` in a copy of the project. Then it starts a throwaway Playground project, loads the small generator configuration's batches into Bronze with the ingestion, and builds Silver and Gold in three steps:
+Before the stack starts, `integration.sh` parses the project with no network, checks that it lists no package that dbt would fetch, and installs the synthetic vendored package `tests/fixtures/mg_vendor_probe` with no network through `scripts/entry.sh` in a copy of the project. Then it starts a throwaway Playground project, loads the batches of a small generator configuration into Bronze with the ingestion, and builds Silver and Gold in three steps. `MG_TEST_GENERATOR_CONFIG` chooses the configuration: `small` (the default) or `small-cdc`, the same data with customers and products as change logs with deletes and the fixtures of ADR-0016 (see "Change events"). Run it with both:
 
-1. Days 1 to 5 are loaded. The first build runs the three unit tests and creates the eight Silver and six Gold tables (`returns` empty). The test checks that all three unit tests passed.
+```sh
+sudo MG_TEST_GENERATOR_CONFIG=small-cdc demo/dbt/tests/integration.sh
+```
+
+
+1. Days 1 to 5 are loaded. The first build runs the four unit tests and creates the nine Silver and six Gold tables (`returns` empty). The test checks that all four unit tests passed.
 2. Day 7 is loaded before day 6, and dbt runs. (Only `run`: until day 6 is loaded, some rows of day 7 refer to customers that Bronze does not hold yet, which the `relationships` tests would report; their order lines have no customer version in Gold until then.)
-3. Days 6, 8 and 9 are loaded and dbt builds again; the metric golden query must return `golden/small.json` (see "Metric golden query"). Another build with nothing new must leave every row as it was, and `--full-refresh` must be ignored without leaving a table behind. Then `scripts/docs.sh` generates the docs site as `mg_reader` (see "Docs" for its checks).
+3. Days 6, 8 and 9 are loaded and dbt builds again; the metric golden query must return `golden/small.json` (see "Metric golden query"; `small-cdc` has the same orders, payments and returns). Another build with nothing new must leave every row as it was, and `--full-refresh` must be ignored without leaving a table behind. Then `scripts/docs.sh` generates the docs site as `mg_reader` (see "Docs" for its checks).
 
-After each step it reads Silver as `mg_reader` and compares it with what the landing files say Silver must hold: for each key, the latest row among the loaded batches, all columns and provenance equal (`tests/check_silver.py`, which reads the files directly, independently of the models). It compares Gold the same way (`tests/check_gold.py`): every customer version and its window, the dimensions, and every fact with its local date (computed with Python's `zoneinfo`), customer version, status and returns. When every batch up to the latest is loaded, it also compares with the generator's ground truth: row counts per table, latest order statuses, late arrivals, payment and refund totals and the net amount in Gold, the price-change fixture (lines carry the price at order time) and the SCD2 fixture (two versions with the change time as boundary; the fixture order placed before the change resolves to the old segment, the one after it to the new one). It also checks that some order lines fall on another local date than their UTC date, so the time zone case is exercised. It also checks the column types, that `mg_reader` cannot write, that the writer looks up only `polaris` and `rustfs` and connects nowhere else (with root), and that no secret value appears anywhere.
+After each step it reads Silver as `mg_reader` and compares it with what the landing files say Silver must hold: for each key, the latest row among the loaded batches, all columns and provenance equal; for customers and products the current state after the latest change, and every version with its tombstones; and every change log row's record time against the commit records (`tests/check_silver.py`, which reads the files directly, independently of the models). It compares Gold the same way (`tests/check_gold.py`): every customer version's window, the dimensions, and every fact with its local date (computed with Python's `zoneinfo`), customer version, status and returns. When every batch up to the latest is loaded, it also compares with the generator's ground truth: row counts per table, latest order statuses, late arrivals, payment and refund totals and the net amount in Gold, the price-change fixture (lines carry the price at order time) and the SCD2 fixture (two versions with the change time as boundary; the fixture order placed before the change resolves to the old segment, the one after it to the new one). With `small-cdc` also the change logs' ground truth: changes per operation, the deleted keys, and the fixtures of ADR-0016 (a delete then a re-insert, two changes in the same second, a delete that arrives two batches late, a product delete). It also checks that some order lines fall on another local date than their UTC date, so the time zone case is exercised. It also checks the column types, that `mg_reader` cannot write, that the writer looks up only `polaris` and `rustfs` and connects nowhere else (with root), and that no secret value appears anywhere.
 
 Last run: 2026-12-13, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root, after `main` with the metric golden query (#44) was brought into this branch: 140 checks, all passed, including the package checks, the three unit tests and the metric golden query, with an installed runtime reused (`MG_DBT_RUNTIME`). Before: 136 checks with the package checks and the unit tests, a run that installed the runtime itself (one check more than with a reused runtime); 137 with the golden query and a reused runtime ([progress file](../../docs/progress/2026-12-12-metric-golden-query.md)); 134 with the package checks and a reused runtime ([progress file](../../docs/progress/2026-12-12-dbt-packages-vendored.md)); 133 with the unit tests ([progress file](../../docs/progress/2026-12-12-scd2-fixture.md)); 132 with the docs site ([docs progress file](../../docs/progress/2026-12-12-dbt-docs.md)); 129 before the docs checks ([Gold progress file](../../docs/progress/2026-12-12-dbt-gold.md)). Silver alone: 72 checks on 2026-12-12 ([progress file](../../docs/progress/2026-12-12-dbt-silver.md)).
 
@@ -234,7 +256,8 @@ Last run: 2026-12-13, linux/amd64, Docker Engine 29.9.3, Compose v5.7.1, as root
   - `timestamptz` columns are not compared: a wrong `valid_to` passed the unit test. dbt reads every `timestamptz` column of these tables as a struct and leaves all of them out of the sort order of its comparison query, so `valid_from`, `ordered_at` and `order_updated_at` are most likely not compared either (not measured one by one). The SQL tests and `tests/check_gold.py` cover them (see "Edge cases").
   - A unit test of an incremental model first looks up the model's existing table, so the first build on an empty lake failed: the unit tests errored, and dbt skipped `dim_customer_scd2`, `fct_order_items` and their tests. Each unit test sets `is_incremental` to false (the Gold models do not use it); with that, the first build passes.
   - Reporting these upstream is public communication and waits for the founder.
-- **Gold never removes rows.** Merging cannot delete a key that is no longer in the result. No key of the demo data disappears; a source that deletes would need it.
+- **Gold never removes rows.** Merging cannot delete a key that is no longer in the result. No key of the demo data disappears: deletes are soft (ADR-0016), and a deleted customer or product keeps its row. Until item 4 of ADR-0016's stage 1, a deleted customer's last version in `dim_customer_scd2` stays current, and `dim_product` does not show the delete.
+- **Record time and the watermark.** The rows of a load without a commit record are left out of the change logs until the ingestion fills the record (see "Change events"). If a later load had a record first, the earlier load would be older than the watermark and would not be read again; the ingestion prevents that by filling missing records before it loads anything, and the data test reports the gap meanwhile.
 - **One dbt run at a time.** Two concurrent runs of a model can merge the same rows twice. Runs launched through Dagster wait in its run queue and run one at a time ([`../dagster/README.md`](../dagster/README.md), "Runs, failures and retries"); dbt run directly with `scripts/dbt.sh` does not go through that queue.
 - **Watermark clock.** The incremental watermark is dlt's load ID, the time of the load. A clock that goes backwards between loads could hide a load from Silver until it is rebuilt.
 - **Root S3 keys.** The container uses RustFS's own keys, as Polaris and the ingestion do (Playground known limitation).

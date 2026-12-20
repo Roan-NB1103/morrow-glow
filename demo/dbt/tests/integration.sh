@@ -1,8 +1,10 @@
 #!/bin/sh
 # End-to-end test of the Silver and Gold models (README.md, "Tests"): a
-# throwaway Playground stack, the small generator configuration's batches
+# throwaway Playground stack, the batches of a small generator configuration
 # loaded into Bronze by the dlt ingestion, and dbt building Silver and Gold as
-# mg_writer:
+# mg_writer. MG_TEST_GENERATOR_CONFIG chooses the configuration: small (the
+# default) or small-cdc, the same data with customers and products as change
+# logs with deletes (ADR-0016); run the test with both.
 #
 #   1. days 1 to 5 arrive and are loaded; dbt builds Silver and Gold (the
 #      returns table is created empty: no batch has returns yet);
@@ -12,10 +14,10 @@
 #
 # After each step Silver and Gold are read as mg_reader and compared with what
 # the landing files say they must hold, computed independently of the models:
-# the latest version per key (tests/check_silver.py); every customer version,
-# the SCD2 windows, local dates in the store's time zone and the facts
-# (tests/check_gold.py); and, when every batch up to the latest is loaded, the
-# generator's ground truth and fixtures.
+# the latest version per key, the change logs' current state and versions and
+# their record times (tests/check_silver.py); the SCD2 windows, local dates in
+# the store's time zone and the facts (tests/check_gold.py); and, when every
+# batch up to the latest is loaded, the generator's ground truth and fixtures.
 #
 # Needs on the host: docker with compose, python3 3.11+, uv (or pip), curl,
 # gzip and sha256sum. With root, tcpdump and nsenter it also captures the dbt
@@ -40,6 +42,14 @@ export COMPOSE_PROJECT_NAME="$project" MG_COMPOSE_SECRETS_DIR="$work/secrets"
 export MG_DBT_DIR="$dir" MG_INGESTION_DIR="$ingestion" MG_LANDING_DIR="$work/landing"
 # The stack publishes RustFS's S3 port on loopback; use one that does not clash.
 export MG_RUSTFS_S3_PORT="${MG_TEST_S3_PORT:-19730}"
+generator_config=${MG_TEST_GENERATOR_CONFIG:-small}
+case $generator_config in
+  small | small-cdc) ;;
+  *)
+    echo "MG_TEST_GENERATOR_CONFIG must be small or small-cdc, not $generator_config" >&2
+    exit 2
+    ;;
+esac
 
 dc() { "$compose_dir/scripts/compose.sh" --progress quiet -f "$ingestion/compose.ingest.yaml" -f "$dir/compose.dbt.yaml" "$@"; }
 ok() { echo "ok - $1"; }
@@ -50,13 +60,15 @@ cleanup() {
   [ -n "$tcpdump_pid" ] && kill "$tcpdump_pid" 2>/dev/null
   docker rm -f -v "$probe" >/dev/null 2>&1 || true
   dc --profile dbt --profile ingest down -v --remove-orphans >/dev/null 2>&1 || true
+  # `down -v` keeps volumes that only services of a profile use (dlt-runs).
+  docker volume ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-echo "# dbt test project $project"
+echo "# dbt test project $project, generator configuration $generator_config"
 
 # 1. The dbt runtime and the ingestion's packages, both from recorded hashes.
 if [ -n "${MG_DBT_RUNTIME:-}" ]; then
@@ -128,9 +140,9 @@ else
   show "$work/vendor-probe.check" "$work/vendor-probe.out"
 fi
 
-# 3. Landing batches of the small configuration: days 1 to 5 first.
-small="$repo/demo/generator/tests/small.toml"
-python3 "$repo/demo/generator/generate.py" generate --config "$small" --out "$MG_LANDING_DIR" --through-day 5 >/dev/null
+# 3. Landing batches of the configuration: days 1 to 5 first.
+config="$repo/demo/generator/tests/$generator_config.toml"
+python3 "$repo/demo/generator/generate.py" generate --config "$config" --out "$MG_LANDING_DIR" --through-day 5 >/dev/null
 chmod -R a+rX "$work"
 early=$(python3 "$ingestion/ingest.py" batches --landing "$MG_LANDING_DIR" | cut -d' ' -f1)
 
@@ -191,8 +203,15 @@ if [ "$(id -u)" = 0 ] && command -v tcpdump >/dev/null && command -v nsenter >/d
   grep -q 'listening on' "$work/tcpdump.log" && observe=yes
 fi
 
-# 5. Days 1 to 5 in Bronze; the first build creates the eight Silver and six
-#    Gold tables.
+# 5. Days 1 to 5 in Bronze; the first build creates the nine Silver and six
+#    Gold tables. The ingestion writes a run report per load to the dlt-runs
+#    volume, which dlt-runs-init gives to its user first (`--no-deps` does not
+#    start it).
+if ! dc run --rm --no-deps dlt-runs-init >"$work/runs-init.log" 2>&1; then
+  not_ok "dlt-runs volume given to the ingest user"
+  show "$work/runs-init.log"
+  exit 1
+fi
 if ingest sync >"$work/sync-1.out" 2>"$work/sync-1.err"; then
   ok "Bronze: days 1 to 5 loaded"
 else
@@ -203,17 +222,17 @@ fi
 writer build >"$work/build-1.out" 2>&1
 if succeeded "$work/build-1.out" && grep -q 'silver.returns (incremental)' "$work/build-1.out" &&
   grep -q 'gold.fct_order_items (incremental)' "$work/build-1.out"; then
-  ok "first build as mg_writer: 8 Silver and 6 Gold models, their tests and unit tests ($(summary "$work/build-1.out")); returns created empty"
+  ok "first build as mg_writer: 9 Silver and 6 Gold models, their tests and unit tests ($(summary "$work/build-1.out")); returns created empty"
 else
   not_ok "first build as mg_writer: Silver and Gold models and their tests"
   show "$work/build-1.out"
 fi
-# unit_tests FILE: the three unit tests of models/gold/_gold_unit_tests.yml ran and passed.
-unit_tests() { [ "$(grep -c 'Passed unit_test' "$1")" = 3 ] && ! grep -q 'Failed unit_test' "$1"; }
+# unit_tests FILE: the four unit tests of models/gold/_gold_unit_tests.yml ran and passed.
+unit_tests() { [ "$(grep -c 'Passed unit_test' "$1")" = 4 ] && ! grep -q 'Failed unit_test' "$1"; }
 if unit_tests "$work/build-1.out"; then
-  ok "the 3 unit tests (SCD2 versions, version at order time, local dates and DST) pass"
+  ok "the 4 unit tests (SCD2 versions, their sequence order, version at order time, local dates and DST) pass"
 else
-  not_ok "the 3 unit tests (SCD2 versions, version at order time, local dates and DST) pass"
+  not_ok "the 4 unit tests (SCD2 versions, their sequence order, version at order time, local dates and DST) pass"
   grep 'unit_test' "$work/build-1.out" | show
 fi
 check_both after-day-5 --truth
@@ -221,7 +240,7 @@ check_both after-day-5 --truth
 # 6. Day 7 arrives before day 6. Only `run`: until day 6 is loaded, a few rows
 #    of day 7 refer to customers that Bronze does not hold yet (their order
 #    lines have no customer version in Gold until then, which the tests flag).
-python3 "$repo/demo/generator/generate.py" generate --config "$small" --out "$MG_LANDING_DIR" >/dev/null
+python3 "$repo/demo/generator/generate.py" generate --config "$config" --out "$MG_LANDING_DIR" >/dev/null
 chmod -R a+rX "$MG_LANDING_DIR"
 batches=$(python3 "$ingestion/ingest.py" batches --landing "$MG_LANDING_DIR" | cut -d' ' -f1)
 day6=$(echo "$batches" | sed -n 6p)
@@ -264,7 +283,8 @@ done
 # The metric golden query (golden/revenue_metrics.sql) on Gold, as mg_reader: its
 # result must equal the recorded golden result of the small configuration
 # (golden/small.json), which tests/check_metrics.py also recomputes from the
-# landing files and compares with the ground truth.
+# landing files and compares with the ground truth. small-cdc has the same
+# orders, payments and returns, so the same golden result.
 if reader show --output json --limit 100000 --inline "$(python3 "$dir/tests/check_metrics.py" dump-sql)" \
   >"$work/golden.dump" 2>&1; then
   python3 "$dir/tests/check_metrics.py" check --landing "$MG_LANDING_DIR" --golden "$dir/golden/small.json" \
@@ -296,7 +316,7 @@ dump gold "$work/full-refresh-gold.dump"
 tables=$(grep '^\[' "$work/tables.out" | tr -d '[]{}"' | sed 's/t://g')
 if succeeded "$work/build-5.out" && same_rows "$work/all-days-silver.dump" "$work/full-refresh-silver.dump" &&
   same_rows "$work/all-days-gold.dump" "$work/full-refresh-gold.dump" &&
-  [ "$tables" = "gold.dim_customer_scd2,gold.dim_date,gold.dim_product,gold.dim_store,gold.fct_order_items,gold.fct_payments,silver.customer_versions,silver.customers,silver.order_items,silver.orders,silver.payments,silver.products,silver.returns,silver.stores" ]; then
+  [ "$tables" = "gold.dim_customer_scd2,gold.dim_date,gold.dim_product,gold.dim_store,gold.fct_order_items,gold.fct_payments,silver.customer_versions,silver.customers,silver.order_items,silver.orders,silver.payments,silver.product_versions,silver.products,silver.returns,silver.stores" ]; then
   ok "--full-refresh is ignored: same rows, no temporary table left in either namespace"
 else
   not_ok "--full-refresh is ignored (tables: $tables)"
@@ -323,8 +343,8 @@ dc run --rm --no-deps -v "$work/docs:/docs:ro" dbt-reader show --output json --l
   (select count(*) from '$meta/dbt.models.parquet' where schema_name = 'gold' and description not like 'Grain:%') as gold_without_grain,
   (select count(*) from '$meta/dbt.node_columns.parquet' where node_unique_id like 'model.%' and data_type_declared is null) as columns_without_type" \
   >"$work/docs-meta.out" 2>&1
-if [ "$(grep '^\[' "$work/docs-meta.out")" = '[{"models":14,"sources":7,"tests":116,"models_without_description":0,"gold_without_grain":0,"columns_without_type":0}]' ]; then
-  ok "the docs describe all 14 models, 7 sources and 116 tests; every model has a description, every Gold model its grain, every column its type"
+if [ "$(grep '^\[' "$work/docs-meta.out")" = '[{"models":15,"sources":8,"tests":136,"models_without_description":0,"gold_without_grain":0,"columns_without_type":0}]' ]; then
+  ok "the docs describe all 15 models, 8 sources and 136 tests; every model has a description, every Gold model its grain, every column its type"
 else
   not_ok "the docs describe every model, source and test"
   show "$work/docs-meta.out"
