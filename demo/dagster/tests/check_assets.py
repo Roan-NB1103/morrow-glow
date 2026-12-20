@@ -152,6 +152,10 @@ def expected_from_manifest(manifest):
         if node["resource_type"] != "test":
             continue
         parents = node["depends_on"]["nodes"]
+        if not parents:
+            # dagster-dbt looks for a node's checks among the tests that depend
+            # on it, so a test without a parent is no check, whatever its meta.
+            sys.exit(f"error: test {node['unique_id']} depends on nothing, so it is no asset check")
         # dagster-dbt's documented rule: a generic test belongs to the node it is
         # attached to, a singular test to its only parent; a singular test with
         # another number of parents names its asset in meta.dagster.ref, as dbt's
@@ -216,7 +220,10 @@ def compare(manifest_path, graph_path):
     )
     for name in common:
         if actual[name]["checks"] != expected[name]["checks"]:
+            served = {json.dumps(check) for check in actual[name]["checks"]}
+            declared = {json.dumps(check) for check in expected[name]["checks"]}
             print(f"#   {name}: checks differ")
+            print(f"#     only served: {sorted(served - declared)}; only declared: {sorted(declared - served)}")
 
 
 def run_status(url, run_id):

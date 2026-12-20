@@ -32,10 +32,11 @@
 --          source time: the delete is the latest change; at the same source
 --          time a change event (with a sequence number) comes after a
 --          timestamp row, so the insert gives the last known attributes.
--- Dagster shows this test as a check of customers (meta.dagster.ref,
--- dagster-dbt's rule for a singular test without exactly one parent; it reads
--- no table: its changes are written in the test, as customers).
-{{ config(meta={'dagster': {'ref': {'name': 'customers'}}}) }}
+-- It reads no table: its changes are written in the test, as customers. The
+-- declared dependency below makes customers its one parent, so that it runs
+-- after customers and Dagster shows it as a check of customers (dagster-dbt
+-- finds a model's checks among the tests that depend on it).
+-- depends_on: {{ ref('customers') }}
 with typed as (
     select
         customer_id,
