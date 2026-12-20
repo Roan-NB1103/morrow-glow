@@ -1,7 +1,7 @@
 # CDC stage 1, item 3: Silver applies the change logs (ADR-0016)
 
 - Date: 2026-12-20
-- PR: draft, branch `claude/m2-cdc-silver`, **stacked on #67** (`claude/m2-cdc-record-time`, a73621a): Silver reads the commit records that #67 adds, so #67 is merged first
+- PR: [#68](https://github.com/Roan-NB1103/morrow-glow/pull/68) (draft), branch `claude/m2-cdc-silver`, **stacked on #67** (`claude/m2-cdc-record-time`, a73621a): Silver reads the commit records that #67 adds, so #67 is merged first
 - Milestone: M2 (approved), the change data capture deliverable added before M3 by ADR-0016 decision 6
 - Decision record: ADR-0016 (Proposed). The founder chose option A for Silver's input shapes in the agent session on 2026-12-20; this PR records it as decision 8, and with it the generator's optional `[cdc]` table (#65's first plan change)
 
