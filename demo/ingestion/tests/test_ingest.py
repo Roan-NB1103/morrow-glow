@@ -39,6 +39,7 @@ import ingest as ing  # noqa: E402
 try:  # Only for CommitRecordsInACatalog; the other tests need the standard library only.
     import pyarrow as pa
     from pyiceberg.catalog.sql import SqlCatalog  # needs SQLAlchemy
+    from pyiceberg.expressions import EqualTo
 
     HAVE_PYICEBERG = True
 except ImportError:
@@ -1337,6 +1338,12 @@ class CommitRecords(unittest.TestCase):
                 "has operation overwrite, not append",
             ),
             (
+                "compacted by Spark or Trino",
+                self.FILES,
+                {**self.SNAPSHOTS, 2: snapshot(2, 1, 1, "replace")},
+                "has operation replace, not append",
+            ),
+            (
                 "added rows differ",
                 self.FILES,
                 {**self.SNAPSHOTS, 2: snapshot(2, 1, 1, added=3)},
@@ -1382,6 +1389,7 @@ class CommitRecordsInACatalog(unittest.TestCase):
         self.enterContext(mock.patch.object(ing, "open_catalog", lambda _config, _props: self.catalog))
 
     def tearDown(self) -> None:
+        self.catalog.engine.dispose()
         self._work.cleanup()
 
     def append(self, table: str, load_id: str, rows: int) -> int:
@@ -1454,6 +1462,74 @@ class CommitRecordsInACatalog(unittest.TestCase):
         with self.assertRaisesRegex(ing.IngestError, "raw_orders: not in the catalog after its load"):
             ing.record_commits(self.config, {}, {"orders": {"100.1"}})
         self.assertEqual(ing.record_commits(self.config, {}), [])  # nothing in Bronze, nothing to record
+
+    # Table maintenance between a load's commit and its record (README.md, "Known limitations",
+    # "Commit records"; decided on 2026-12-20: tested and documented, no repair yet).
+
+    def orders(self) -> Any:
+        return self.catalog.load_table(("bronze", "raw_orders"))
+
+    def test_maintenance_expiry_of_an_unrecorded_snapshot_stops_every_fill(self) -> None:
+        first = self.append("orders", "100.1", 3)
+        self.assertEqual(ing.record_commits(self.config, {}), ["bronze.raw_orders 100.1"])
+        lost = self.append("orders", "100.2", 2)  # as if the process died before its record
+        self.append("orders", "100.3", 4)  # a later commit: the current snapshot is never expired
+        self.orders().maintenance.expire_snapshots().older_than(dt.datetime.now(dt.UTC)).commit()
+        self.assertEqual({s.snapshot_id for s in self.orders().metadata.snapshots} & {first, lost}, set())
+        problem = rf"raw_orders: load 100.2: snapshot {lost} is no longer in the table's metadata"
+        with self.assertRaisesRegex(ing.IngestError, rf"1 other record\(s\) written(.|\n)*{problem}"):
+            ing.record_commits(self.config, {})
+        records = self.records()
+        self.assertEqual([r["load_id"] for r in records], ["100.1", "100.3"])
+        self.assertEqual(records[0]["snapshot_id"], first)  # a record outlives its snapshot
+        self.assertEqual(ing.commit_gaps(self.config, {}), ["bronze.raw_orders 100.2"])
+        with self.assertRaisesRegex(ing.IngestError, rf"0 other record\(s\) written(.|\n)*{problem}"):
+            ing.record_commits(self.config, {})  # the start of every load and sync stops here again
+
+    def test_maintenance_rewrite_of_several_loads_leaves_the_unrecorded_one_without_a_record(self) -> None:
+        first = self.append("orders", "100.1", 3)
+        ing.record_commits(self.config, {})
+        self.append("orders", "100.2", 2)  # not recorded
+        table = self.orders()
+        table.overwrite(table.scan().to_arrow())  # PyIceberg commits a delete, then an append of every row
+        problem = r"raw_orders: load 100.2: snapshot \d+ also added rows of 1 other load\(s\)"
+        with self.assertRaisesRegex(ing.IngestError, problem):
+            ing.record_commits(self.config, {})
+        self.assertEqual([(r["load_id"], r["snapshot_id"]) for r in self.records()], [("100.1", first)])
+        self.assertEqual(ing.commit_gaps(self.config, {}), ["bronze.raw_orders 100.2"])
+
+        reads: list[str] = []
+        reader = ing._load_ids_reader
+
+        def counting(iceberg_table: Any) -> Any:
+            read = reader(iceberg_table)
+
+            def load_ids_in(path: str) -> Counter[str]:
+                reads.append(path)
+                return read(path)
+
+            return load_ids_in
+
+        new = self.append("orders", "100.3", 4)
+        with mock.patch.object(ing, "_load_ids_reader", counting):
+            self.assertEqual(ing.record_commits(self.config, {}, {"orders": {"100.3"}}), ["bronze.raw_orders 100.3"])
+        self.assertEqual(self.records()[-1]["snapshot_id"], new)  # later loads are recorded as usual
+        self.assertEqual(len(reads), 2)  # known cost: the rewritten file is read again for each later record
+
+    def test_known_issue_a_rewrite_of_one_unrecorded_load_is_recorded_with_the_rewrite(self) -> None:
+        self.append("orders", "100.1", 3)
+        ing.record_commits(self.config, {})
+        original = self.append("orders", "100.2", 2)  # not recorded
+        table = self.orders()
+        only = EqualTo("_dlt_load_id", "100.2")
+        table.overwrite(table.scan(row_filter=only).to_arrow(), overwrite_filter=only)
+        rewrite = self.orders().current_snapshot()
+        self.assertEqual(ing.record_commits(self.config, {}), ["bronze.raw_orders 100.2"])
+        record = self.records()[-1]
+        self.assertEqual(record["load_id"], "100.2")
+        self.assertNotEqual(record["snapshot_id"], original)  # not the load's own commit: not caught yet
+        self.assertEqual(record["snapshot_id"], rewrite.snapshot_id)
+        self.assertEqual(record["committed_at"], ing._from_ms(rewrite.timestamp_ms))
 
 
 class DltWorkingDirectory(unittest.TestCase):
