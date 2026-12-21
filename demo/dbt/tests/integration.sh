@@ -21,7 +21,9 @@
 # the latest version per key, the change logs' current state and versions and
 # their record times (tests/check_silver.py); the SCD2 windows, local dates in
 # the store's time zone and the facts (tests/check_gold.py); and, when every
-# batch up to the latest is loaded, the generator's ground truth and fixtures.
+# batch up to the latest is loaded, the generator's ground truth and fixtures,
+# and the as-of queries at instants, period ends and record times
+# (tests/check_asof.py).
 #
 # Needs on the host: docker with compose, python3 3.11+, uv (or pip), curl,
 # gzip and sha256sum. With root, tcpdump and nsenter it also captures the dbt
@@ -309,6 +311,31 @@ if reader show --output json --limit 100000 --inline "$(python3 "$dir/tests/chec
 else
   not_ok "mg_reader runs the metric golden query"
   show "$work/golden.dump"
+fi
+
+# 7b. As-of queries (README.md, "As-of queries"; ADR-0016, "As-of rules"), as
+#     mg_reader with the project's macros (macros/as_of.sql): the versions'
+#     windows, the state at instants and at the end of each day in two time
+#     zones, the state as known at the record time of the two earlier builds
+#     (it must equal the current state their dumps held), and with change logs
+#     the fixtures (tests/check_asof.py).
+# asof COMMAND ARGS...: tests/check_asof.py with the landing files and the earlier dumps.
+asof() {
+  command=$1
+  shift
+  python3 "$dir/tests/check_asof.py" "$command" --landing "$MG_LANDING_DIR" \
+    --past "after-day-5=$work/after-day-5-silver.dump" --past "out-of-order=$work/out-of-order-silver.dump" "$@"
+}
+if asof dump-sql >"$work/asof.sql" 2>"$work/asof-sql.err" &&
+  reader show --output json --limit 1000000 --inline "$(cat "$work/asof.sql")" >"$work/asof.dump" 2>&1; then
+  asof check --dump "$work/asof.dump" >"$work/asof.check" 2>&1 || grep -q '^not ok' "$work/asof.check" ||
+    echo "not ok - tests/check_asof.py compares the as-of queries" >>"$work/asof.check"
+  cat "$work/asof.check"
+  failures=$((failures + $(grep -c '^not ok' "$work/asof.check")))
+else
+  not_ok "mg_reader runs the as-of queries"
+  show "$work/asof-sql.err"
+  show "$work/asof.dump"
 fi
 
 # 8. Repeats: a build with nothing new changes nothing; --full-refresh is ignored
