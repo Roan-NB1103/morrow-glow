@@ -1,6 +1,6 @@
 # ADR-0013: dbt v2 (dbt-oss) with DuckDB's own driver for Silver and Gold
 
-- Status: Proposed
+- Status: Proposed; decisions taken. On 2026-12-13, in the agent session, the founder accepted decision 1 (points 1–6) and chose option (a) for decision 2: `mg_writer` keeps no drop privilege, models stay incremental, and a rebuild is a manual step by the catalog administrator. The record becomes Accepted when validation item 2 passes on arm64 hardware.
 - Date: 2026-12-12
 - Deciders: founder
 - Related: roadmap week 6, first item ("dbt version check"); founder decision 2026-12-11 (dbt OSS v2 first, dbt Core 1.x with dbt-duckdb as fallback); ADR-0006 (Iceberg writers: DuckDB writes Silver/Gold through dbt); ADR-0012 (GUI-editable pipeline definitions, approval flow with time-limited elevation); spike `spikes/w6-dbt-version/`; `docs/security/telemetry-inventory.md`; threat TM-E6 (no read-only storage identity yet)
@@ -73,7 +73,7 @@ Known limitations of the spike: synthetic rows only; the clients use RustFS's ro
 
 1. `spikes/w6-dbt-version/run.sh` passes on linux/amd64 (17 checks). Done 2026-12-12.
 2. The same client on linux/arm64. Under QEMU emulation: done 2026-12-12, 17 of 17 checks (progress file `docs/progress/2026-12-12-dbt-version-check.md`; client image Ubuntu 24.04 arm64 with CPython 3.12.3, because Docker Hub rate-limited the arm64 pull of the pinned image). On arm64 hardware with the pinned image: open (needs a machine; preview stage 2 or the founder's computer).
-3. The week-6 Silver and Gold models, tests and SCD2 fixture run with this setup (next items of week 6).
+3. The week-6 Silver and Gold models, tests and SCD2 fixture run with this setup (next items of week 6). Done: #40 (Silver), #41 (Gold), #42 (tests and docs), #43 (SCD2 fixture), all merged.
 4. On every upgrade of dbt-oss or DuckDB: re-run the spike, including the telemetry measurement and the licence check of the new SBOM.
 
 ## Replacement path
