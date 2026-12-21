@@ -1,0 +1,90 @@
+# Codespaces watchdog for the review environment (docs/preview/codespaces.md,
+# ADR-0004 stage 2). Twice an hour it lists the founder's codespaces of this
+# repository and stops each one that has been running for longer than
+# MAX_UPTIME_MINUTES since it last started. It never deletes a codespace,
+# never checks out or runs repository code, and needs no repository
+# permission. Its log and job summary list every codespace; the scheduled
+# agent runs read the log and report it.
+#
+# Founder setup ([H], docs/preview/codespaces.md "Watchdog"):
+# - a fine-grained personal access token, for this repository only, with the
+#   repository permissions "Codespaces: Read-only" and "Codespaces lifecycle
+#   admin: Read and write" and nothing else;
+# - a GitHub environment "codespaces-watchdog", deployment branches limited
+#   to main, holding that token as the secret CODESPACES_WATCHDOG_TOKEN;
+# - this file moved to .github/workflows/.
+name: codespaces-watchdog
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: codespaces-watchdog
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: Stop codespaces that run too long
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: codespaces-watchdog
+    steps:
+      - name: List codespaces and stop long-running ones
+        env:
+          GH_TOKEN: ${{ secrets.CODESPACES_WATCHDOG_TOKEN }}
+          REPO: ${{ github.repository }}
+          MAX_UPTIME_MINUTES: "180"
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::secret CODESPACES_WATCHDOG_TOKEN is not set in environment codespaces-watchdog"
+            exit 1
+          fi
+          list=$(gh api "repos/$REPO/codespaces?per_page=100")
+          jq -e '(.codespaces | type) == "array"' <<<"$list" >/dev/null
+          total=$(jq -r '.total_count' <<<"$list")
+          if [ "$total" -gt 100 ]; then
+            echo "::error::$total codespaces; this check reads the first 100 only"
+            exit 1
+          fi
+          now=$(date -u +%s)
+          stopped=0
+          rows=""
+          # One line per codespace; "-" for missing values, because read
+          # merges empty tab-separated fields.
+          while IFS=$'\t' read -r name ref state machine started idle expires; do
+            uptime="-"
+            action="-"
+            if [ "$state" = "Available" ] && [ "$started" != "-" ]; then
+              uptime=$(( (now - $(date -u -d "$started" +%s)) / 60 ))
+              if [ "$uptime" -gt "$MAX_UPTIME_MINUTES" ]; then
+                gh api -X POST "user/codespaces/$name/stop" >/dev/null
+                action="stopped"
+                stopped=$((stopped + 1))
+                echo "::warning title=Codespace stopped::$name on $ref had been running for $uptime minutes"
+              fi
+            fi
+            rows+="| $name | $ref | $state | $machine | $started | $uptime | $idle | $expires | $action |"$'\n'
+          done < <(jq -r '.codespaces[] | [
+              .name,
+              (.git_status.ref // "-"),
+              (.state // "-"),
+              (.machine.name // "-"),
+              (.last_used_at // "-"),
+              ((.idle_timeout_minutes // "-") | tostring),
+              (.retention_expires_at // "-")
+            ] | @tsv' <<<"$list")
+          report="## Codespaces of $REPO
+
+          Checked $(date -u +%Y-%m-%dT%H:%M:%SZ). Limit: $MAX_UPTIME_MINUTES minutes after the last start. Codespaces: $total. Stopped now: $stopped.
+
+          | Codespace | Branch | State | Machine | Last started | Running for (min) | Idle timeout (min) | Deleted after | Action |
+          |---|---|---|---|---|---:|---:|---|---|
+          $rows"
+          printf '%s\n' "$report" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "watchdog: codespaces=$total stopped=$stopped"

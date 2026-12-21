@@ -1,6 +1,6 @@
 # ADR-0004: Preview environment for hands-on review of agent PRs
 
-- Status: Accepted (founder decision 2026-12-10); implementation planned for W6 (stage 1) and W7 (stage 2)
+- Status: Accepted (founder decision 2026-12-10); implementation planned for W6 (stage 1) and W7 (stage 2). Stage 2 amended 2026-12-13: GitHub Codespaces within the free quota instead of a VM ("Amendment 2026-12-13" below)
 - Date: 2026-12-10
 - Deciders: founder
 - Related: D014, D013, `AGENTS.md` ("Delegation"), `ROADMAP_16_WEEKS.md` W2, W6 and W7
@@ -56,3 +56,35 @@ Two stages.
 ## Replacement path
 
 Any static host with authenticated previews (or a tunnel to a local machine) can replace Cloudflare Pages and Access; only the deploy job and the human setup change. Rollback: disable the workflow, revoke the API token, delete the Pages project and the Access application.
+
+## Amendment 2026-12-13: stage 2 on GitHub Codespaces within the free quota
+
+Founder decision in chat on 2026-12-13, recorded by [PR #49](https://github.com/Roan-NB1103/morrow-glow/pull/49); it takes effect when that PR is merged. The founder asked to keep the review environment free, or as cheap as possible, while the project's end point and duration are open, to expect use from v0.1.0 until v1.0.0, and to stop the environment automatically and watch it from the agent's scheduled runs. The comparison of options is in [`docs/preview/stage-2-plan.md`](../preview/stage-2-plan.md), "Free and minimal options first".
+
+Upstream facts (docs.github.com, read 2026-12-13): a personal account's free quota is 120 core-hours and 15 GB-months of storage a month (60 hours on the smallest machine, 2 cores, 8 GB memory, 32 GB disk); without a payment method on the account, use is blocked when the quota is spent. A codespace stops after an idle timeout (default 30 minutes, 5 to 240), and has a maximum lifetime of 12 hours whatever the timeout. Stopped codespaces are deleted after a retention period (default and maximum 30 days). A forwarded port is private by default: only the codespace's owner reaches it, after GitHub sign-in. Each codespace runs on its own VM with inbound connections blocked, and receives a `GITHUB_TOKEN` with read and write access to the repository.
+
+**Decision.** Stage 2 is one codespace of this repository on the 2-core machine, configured by `.devcontainer/` (guide: [`docs/preview/codespaces.md`](../preview/codespaces.md)):
+
+- A digest-pinned Python 3.13 image and the digest-pinned docker-in-docker feature, so the Compose stack runs inside the codespace; uv from a hash-pinned requirements file.
+- `.devcontainer/preview.sh`: `setup` once per codespace (packages checked against their hashes, generated credentials, synthetic data), `start` at every start (stack, Bronze, Dagster, and one run of every asset the first time), `switch BRANCH` to review another branch of this repository in the same codespace, `status`. Output goes to log files only, because terminal output resets the idle timer.
+- The only forwarded port is the read-only Dagster UI (3000), private. Other ports are not forwarded automatically.
+- One codespace is reused for all reviews; it is rebuilt only when `.devcontainer/` changes.
+- Automatic stops in three layers: GitHub's idle timeout, GitHub's 12-hour maximum, and a watchdog workflow (`.github/workflows-pending/codespaces-watchdog.yml`) that stops any codespace of this repository running longer than 180 minutes, every 30 minutes, and lists all of them in its job summary. It never deletes.
+- After the founder enables the watchdog, each scheduled agent run reads its latest job log and reports it, with a notification when it stopped a codespace or failed.
+- The VM of the stage-2 plan stays the option for when the free quota no longer suffices; it then needs spending approval as before.
+
+**Changes to stage 2's controls.**
+
+- Way in: GitHub sign-in on a private forwarded port instead of Google sign-in through Cloudflare Access. D014 in `AGENTS.md` names Google sign-in; amending its text is the founder's.
+- The codespace's token can write to the repository, and the checked-out branch's code runs next to it. Codespaces are created only on branches of this repository, never for pull requests from forks; `switch` fetches branches of this repository only. The token is not passed to the stack's containers (verified, below). Branch protection on `main` is what keeps that token from changing `main`.
+- A port must never be made public (anyone with the URL could open it); a restart makes it private again.
+- `.devcontainer/` runs automatically in the founder's codespace: it is listed in `CODEOWNERS`, and every PR that changes it lists the change under "Human approval required".
+- If the founder's account has a payment method (for example for another GitHub product), the Codespaces budget is set to 0 USD, so the quota still ends use instead of billing.
+- The watchdog's token is fine-grained, for this repository only, with "Codespaces" read and "Codespaces lifecycle admin" read and write, and is stored in a GitHub environment `codespaces-watchdog` that only `main` can use. The agent never handles it.
+
+**Consequences.** No cost and no Cloudflare account or domain for stage 2 now. One codespace takes about 8 GB of storage (measured parts below), within the 15 GB-month quota if only one exists; the custom image counts toward storage, the default image would not. The 2-core machine gives 60 hours a month; a 4-core machine would halve that, so resource needs are re-measured at each milestone gate. Use from a phone browser is not verified.
+
+**Validation.**
+
+- Done by the agent (2026-12-13, without a codespace: the pinned image run with the host's Docker Engine, as uid 1000, with a canary token): `setup` and `start` succeed and the first run of every asset ends in `SUCCESS`; the UI answers on port 3000; a restart starts the stack again without a second first run; `switch` to another branch deletes all three volumes, checks out the branch and starts it with a new run history; `switch` refuses a branch that changes `.devcontainer/` (exit 3) and an invalid name (exit 2) without touching anything; the canary token is in none of the stack's containers (nine, and ten once `main` with the Dagster daemon of #51 was merged in; the checks were repeated on that merge). The watchdog's script passes six tests against a fake `gh`. Not testable here: building the docker-in-docker feature (its package hosts are not reachable from the agent's environment) and anything of Codespaces itself.
+- Founder ([H]): create the codespace once on the PR branch; setup and start finish; the UI opens after GitHub sign-in on a PC (and a phone); port 3000 is private and refused when signed out; the codespace stops after the idle timeout; the watchdog, once enabled, lists the codespace.

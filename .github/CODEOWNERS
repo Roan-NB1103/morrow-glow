@@ -11,6 +11,7 @@
 /.github/               @Roan-NB1103
 /docs/adr/              @Roan-NB1103
 /.pre-commit-config.yaml @Roan-NB1103
+/.devcontainer/          @Roan-NB1103
 /CLAUDE.md              @Roan-NB1103
 /.claude/               @Roan-NB1103
 /tools/claude-hooks/     @Roan-NB1103
