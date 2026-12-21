@@ -510,13 +510,17 @@ def check_change_truth(report: Report, truth: dict[str, Any], dump: dict[str, di
             f"silver.{entity}: the deleted keys are those of the ground truth {deleted}",
             f"expected {truth['deleted_keys'][entity]}",
         )
+    # check_asof.py, which runs after every batch, requires at least one product delete.
     deleted_products = sorted(truth["deleted_keys"]["products"])
     priced = [k for k in deleted_products if dump["products"].get(k, {}).get("unit_price") is not None]
-    report.check(
-        bool(deleted_products) and priced == deleted_products,
-        f"silver.products: each of the {len(deleted_products)} deleted products keeps its last known price",
-        f"deleted {deleted_products}, with a price {priced}",
-    )
+    if deleted_products:
+        report.check(
+            priced == deleted_products,
+            f"silver.products: each of the {len(deleted_products)} deleted products keeps its last known price",
+            f"deleted {deleted_products}, with a price {priced}",
+        )
+    else:
+        print("# no product deleted in these batches yet")
     customers, history = dump["customers"], dump["customer_versions"]
 
     def changes_of(customer_id: str) -> list[dict[str, Any]]:
