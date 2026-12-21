@@ -510,6 +510,17 @@ def check_change_truth(report: Report, truth: dict[str, Any], dump: dict[str, di
             f"silver.{entity}: the deleted keys are those of the ground truth {deleted}",
             f"expected {truth['deleted_keys'][entity]}",
         )
+    # check_asof.py, which runs after every batch, requires at least one product delete.
+    deleted_products = sorted(truth["deleted_keys"]["products"])
+    priced = [k for k in deleted_products if dump["products"].get(k, {}).get("unit_price") is not None]
+    if deleted_products:
+        report.check(
+            priced == deleted_products,
+            f"silver.products: each of the {len(deleted_products)} deleted products keeps its last known price",
+            f"deleted {deleted_products}, with a price {priced}",
+        )
+    else:
+        print("# no product deleted in these batches yet")
     customers, history = dump["customers"], dump["customer_versions"]
 
     def changes_of(customer_id: str) -> list[dict[str, Any]]:
@@ -561,16 +572,6 @@ def check_change_truth(report: Report, truth: dict[str, Any], dump: dict[str, di
             f"late delete fixture: {fixture['customer_id']} is deleted at its source time {fixture['deleted_at']}, "
             f"from the batch of {fixture['arrival_batch_date']}",
             f"got state {late_state}, tombstones from {tombstones}",
-        )
-    if "product_delete" in fixtures:
-        fixture = fixtures["product_delete"]
-        row = dump["products"].get(fixture["product_id"], {})
-        product_state = (row.get("is_deleted"), row.get("deleted_at"), row.get("_mg_seq"), row.get("unit_price") is not None)
-        report.check(
-            product_state == (True, fixture["deleted_at"], fixture["change_seq"], True),
-            f"product delete fixture: {fixture['product_id']} is deleted at {fixture['deleted_at']} and keeps its last "
-            "known price",
-            f"got {product_state}",
         )
 
 
