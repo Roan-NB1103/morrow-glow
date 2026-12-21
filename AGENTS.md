@@ -28,7 +28,7 @@ Autonomy is granted **per milestone**. The founder approves a milestone by mergi
 
 1. Pick the next open deliverable of the approved milestone in `ROADMAP_16_WEEKS.md` order. Skip `[H]` items (human-only) and list them under "Human approval required".
 2. State the acceptance test, implement, run the tests and checks, commit (pre-commit hooks must pass).
-3. **One feature branch per deliverable, independent by default.** Create `claude/<milestone>-<short-slug>` from the latest `origin/main`, push it, and open a **draft** PR to `main` following `.github/pull_request_template.md`. Scope it so the founder can review and merge it on its own, in any order, while other feature branches are open. Stack a branch on another unmerged branch (and set that branch as the PR base) only when it needs that code; say so at the top of the PR.
+3. **One feature branch per deliverable, independent by default.** Create `claude/<milestone>-<short-slug>` from the latest `origin/main`, push it, and open a **draft** PR to `main` as described in "Pull requests" below. Scope it so the founder can review and merge it on its own, in any order, while other feature branches are open. Stack a branch on another unmerged branch (and set that branch as the PR base) only when it needs that code; say so at the top of the PR.
 4. **Conflict-free records.** Record each PR in its own file `docs/progress/<YYYY-MM-DD>-<short-slug>.md` (PR link, summary, evidence, anything waiting on the founder) within the same PR. Feature PRs do not edit `docs/status.md`; the agent updates its "State" column and "Waiting on the founder" list in a separate small PR at the milestone gate.
 5. **Keep branches current without rewriting history.** When `main` moves on and a branch conflicts or its checks fail, merge `origin/main` into the branch, re-run the checks and push. Never rebase or force-push a pushed branch.
 6. Continue with the next independent deliverable without waiting for the merge. Prefer another independent deliverable over stacking. Several feature branches may be in progress in one run; the agent does not start parallel sessions unless the founder asks, because they share the plan's usage limit.
@@ -40,6 +40,13 @@ Stop and report (session report format) when:
 - the usage limit of the Claude plan interrupts the run (the next scheduled run resumes).
 
 Always human: merging, marking PRs ready for review, repository settings, publication, spending, credentials, and anything under "Escalation triggers". Agents also never change `.claude/` (hooks and permission rules) or `.github/workflows/`; they propose such changes in a PR description or under `.github/workflows-pending/`.
+
+### Pull requests (founder decision 2026-12-21)
+
+- One purpose per PR. Aim for about 100 changed lines and split above 400, tests and docs included, generated files and lockfiles not (Google Engineering Practices, "Small CLs"; SmartBear's code review study).
+- The description has at most 1,000 characters and only the template's "What and why" and "Evidence" sections: what and why in two or three lines; "Related", an index of related PRs (number and a few words), the main files and the progress file, instead of prose; at most three review points; an evidence summary of two or three lines.
+- No checklist, AI-assistance section or generated-by footer: the `claude/*` branch, the GitHub App label on the PR, and each commit's author and `Co-Authored-By` trailer already show the agent's work (`CONTRIBUTING.md`, "AI-assisted contributions"). The template stays as it is for other contributors.
+- When the design changes, rewrite the description to the current state; history goes to the progress file and the commits. Findings outside the PR's purpose go into their own small PR.
 
 ### Scheduled runs
 
