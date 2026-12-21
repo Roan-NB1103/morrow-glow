@@ -1,6 +1,6 @@
 # ADR-0007: Canonical resource identifiers of the registry
 
-- Status: Accepted — the founder merged #20 on 2026-12-11 (0aed12a on `main`), which accepted it as this record proposed.
+- Status: Accepted — the founder merged #20 on 2026-12-11 (0aed12a on `main`), which accepted it as this record proposed. Amendment proposed on 2026-12-20 ("Interchange names", alignment with vendor practice); it adds a name and changes no stored ID or key.
 - Date: 2026-12-11
 - Deciders: founder
 - Related:
@@ -98,6 +98,14 @@ This is for the collector deliverable, which adds the schema and its migration.
 - Also per row: first-seen and last-seen timestamps, source version and provenance.
 - A rename updates the locator, not the ID. A key that disappears is marked missing, not deleted, so links and history keep their target.
 - Links between resources use registry IDs. Versions and runs are their own resources (`tver_…`, `run_…`) linked to the asset (`has_version`), as `GRAND_DESIGN.md` requires.
+
+### 4. Interchange names (amendment proposed 2026-12-20)
+
+The registry ID and the canonical key are this project's own. Where a resource leaves the project (lineage export, another catalog tool), it is named as the open standard names it, and that name is stored next to the locator; it is never the join key.
+
+- **Comparison with vendor products** (public documentation, read 2026-12-20). The two-identifier model matches theirs: Unity Catalog keeps a `table_id` (UUID) beside the full table name (its API documentation, tables), OpenMetadata an entity `id` (UUID) beside its `fullyQualifiedName` (its API reference, tables), and Iceberg itself a `table-uuid` that survives a rename. They look tables up by name and keep the UUID to tell a re-created table apart. This record keys on the UUID, as `GRAND_DESIGN.md` requires ("do not join on display name alone"), and keeps the name as the locator, so both lookups work.
+- **OpenLineage dataset name** ([naming spec](https://openlineage.io/docs/spec/naming), version 1.56.0; it has no row for Iceberg REST catalogs, so the producers' practice is followed). OpenLineage's Spark integration names an Iceberg table in a REST catalog by its storage location (namespace `s3://{bucket}`, name the table's path) and adds a `TABLE` symlink whose namespace is the catalog's REST URI. Its symlink name is `{namespace}.{table}` today, which collides when several catalogs share one REST URI, as Polaris's catalogs do; OpenLineage issue 5100 reports this and proposes `{catalog}.{namespace}.{table}`, the form OpenLineage already uses for Unity Catalog symlinks. This project uses the catalog-qualified form, because one Polaris serves several catalogs. Example for `bronze.raw_orders` in the Playground: the dataset is the path of its `location` (under `s3://warehouse/playground/bronze/`) in namespace `s3://warehouse`, and the symlink is `playground.bronze.raw_orders` in the catalog URI's namespace.
+- **Not adopted:** DataHub URNs. DataHub reads OpenLineage events and builds its URNs from them, so emitting OpenLineage covers it.
 
 ### Not depending on D001
 

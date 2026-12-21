@@ -82,7 +82,7 @@ The spike ran the demo twice on 2026-12-13 (synthetic data; days 1–5, then the
    - dbt model execution, dlt load: OpenLineage job and run;
    - run IDs: the Dagster and dbt UUIDs; for a dlt load and for a model execution, a UUIDv5 derived from its key;
    - `parent` run facet: model execution → dbt invocation, with the Dagster run as `root`;
-   - datasets: named as OpenLineage names Iceberg REST tables (namespace: the catalog URI; name: `{warehouse}.{namespace}.{table}`);
+   - datasets: named as OpenLineage's Spark integration names Iceberg REST tables (ADR-0007, "Interchange names", amendment of 2026-12-20): the storage location as the dataset (namespace `s3://{bucket}`, name the table's path) and a `TABLE` symlink with the catalog URI as namespace and `{catalog}.{namespace}.{table}` as name. (The earlier wording, namespace the catalog URI and name `{warehouse}.{namespace}.{table}`, described only the symlink.)
    - the `version` dataset facet: the snapshot ID.
 
    The export, as files and without a transport or Marquez, waits for the roadmap's "OpenLineage depth" (v0.5.x) or for an OpenLineage consumer in scope. It needs a pinned spec version, a JSON-schema check in its tests (a new dependency) and a project-owned UUIDv5 namespace (a published identifier; see D001).
@@ -146,6 +146,6 @@ The acceptance test for the implementation PR:
 
 ## Replacement path
 
-- **If a writer records its run ID:** dlt passes `snapshot_properties`, or DuckDB's `iceberg` extension or dbt adds commit properties. That writer's rule then becomes `exact` from the summary. The timing rule stays as a cross-check.
+- **If a writer records its run ID:** dlt passes `snapshot_properties`, or DuckDB's `iceberg` extension or dbt adds commit properties. That writer's rule then becomes `exact` from the summary. The timing rule stays as a cross-check. This is what vendor engines do, and it is the target (alignment of 2026-12-20): Spark writes `spark.app.id` into every snapshot summary (Iceberg documentation, "Inspecting tables"), Trino `trino_query_id`, Flink `flink.job-id`. Not reachable with the pinned writers: dlt 1.33.0 sets Iceberg table properties only when a table is created (`iceberg_adapter`, `iceberg_table_properties`), and DuckDB 2.0.1's `iceberg` documentation offers no commit property. Asking upstream for it is public communication and waits for the founder.
 - **If an exact dbt link is wanted before then:** a dbt `on-run-end` hook can record the current snapshot IDs of the models' tables into a provenance table. This costs one more table and one write per run. It needs its own test and a decision, because it writes to the lake.
 - **If OpenLineage integrations fit the stack later:** for example `dbt-ol` under dagster-dbt, or an OpenLineage Dagster integration. Their events, with the `version` facet, can replace the linker's dbt part. The records' keys depend only on run IDs and Iceberg's snapshot model, so the registry keeps its history.
