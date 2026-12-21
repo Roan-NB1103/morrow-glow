@@ -284,6 +284,21 @@ def detail(url, run_id):
     return summary(post(url, DETAIL_QUERY, {"id": run_id})["runOrError"])
 
 
+def settled(url, run_id, seconds=30):
+    """The run, once Dagster has finished recording its failure.
+
+    Dagster 1.13.33 records a failed run in two writes: first the status, then the tag
+    dagster/will_retry (DagsterInstance.handle_new_event), so a reader can see FAILURE without
+    the tag. Wait up to SECONDS for the tag.
+    """
+    deadline = time.monotonic() + seconds
+    while True:
+        run = detail(url, run_id)
+        if run["status"] != "FAILURE" or "dagster/will_retry" in run["tags"] or time.monotonic() > deadline:
+            return run
+        time.sleep(0.5)
+
+
 def tagged(url, tag, value):
     """Runs with the tag, oldest first."""
     result = post(url, TAGGED_QUERY, {"filter": {"tags": [{"key": tag, "value": value}]}})["runsOrError"]
@@ -308,7 +323,7 @@ def queue(url, first, second):
 
 def failed(url, run_id):
     """The run that met the injected fault (Polaris refuses the writer's Gold commits)."""
-    run = detail(url, run_id)
+    run = settled(url, run_id)
     names = models(url)
     silver = [name for name in names if name.startswith("silver/")]
     gold = [name for name in names if name.startswith("gold/")]
@@ -434,6 +449,7 @@ def killed(url, run_id, seconds, limit):
         if run["status"] in TERMINAL or time.monotonic() > deadline:
             break
         time.sleep(2)
+    run = settled(url, run_id)
     events = post(url, LOGS_QUERY, {"id": run_id})["logsForRun"].get("events", [])
     messages = [event.get("message") or "" for event in events]
     timed_out = any("maximum runtime" in message for message in messages)
