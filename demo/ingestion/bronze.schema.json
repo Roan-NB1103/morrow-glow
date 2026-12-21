@@ -9,12 +9,13 @@
     "landing",
     "bronze",
     "catalog",
-    "storage"
+    "storage",
+    "capture"
   ],
   "properties": {
     "schema_version": {
       "type": "integer",
-      "const": 1,
+      "const": 2,
       "description": "Version of this format."
     },
     "landing": {
@@ -149,6 +150,174 @@
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]{0,62}$",
           "description": "Name of the secret file with the S3 secret access key."
+        }
+      }
+    },
+    "capture": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Capture mode and key of each source table; ingest.py requires exactly one entry per table of bronze.tables.",
+      "properties": {
+        "stores": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "key"
+          ],
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "timestamp",
+                "change_log"
+              ],
+              "description": "timestamp: each row is the whole row as of its updated_at (deletes are not visible); change_log: each row is a change event with change_op and change_seq (deletes included)."
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,62}$",
+              "description": "Column that identifies a row of the table."
+            }
+          }
+        },
+        "products": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "key"
+          ],
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "timestamp",
+                "change_log"
+              ],
+              "description": "timestamp: each row is the whole row as of its updated_at (deletes are not visible); change_log: each row is a change event with change_op and change_seq (deletes included)."
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,62}$",
+              "description": "Column that identifies a row of the table."
+            }
+          }
+        },
+        "customers": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "key"
+          ],
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "timestamp",
+                "change_log"
+              ],
+              "description": "timestamp: each row is the whole row as of its updated_at (deletes are not visible); change_log: each row is a change event with change_op and change_seq (deletes included)."
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,62}$",
+              "description": "Column that identifies a row of the table."
+            }
+          }
+        },
+        "orders": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "key"
+          ],
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "timestamp",
+                "change_log"
+              ],
+              "description": "timestamp: each row is the whole row as of its updated_at (deletes are not visible); change_log: each row is a change event with change_op and change_seq (deletes included)."
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,62}$",
+              "description": "Column that identifies a row of the table."
+            }
+          }
+        },
+        "order_items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "key"
+          ],
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "timestamp",
+                "change_log"
+              ],
+              "description": "timestamp: each row is the whole row as of its updated_at (deletes are not visible); change_log: each row is a change event with change_op and change_seq (deletes included)."
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,62}$",
+              "description": "Column that identifies a row of the table."
+            }
+          }
+        },
+        "payments": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "key"
+          ],
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "timestamp",
+                "change_log"
+              ],
+              "description": "timestamp: each row is the whole row as of its updated_at (deletes are not visible); change_log: each row is a change event with change_op and change_seq (deletes included)."
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,62}$",
+              "description": "Column that identifies a row of the table."
+            }
+          }
+        },
+        "returns": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "key"
+          ],
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "timestamp",
+                "change_log"
+              ],
+              "description": "timestamp: each row is the whole row as of its updated_at (deletes are not visible); change_log: each row is a change event with change_op and change_seq (deletes included)."
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,62}$",
+              "description": "Column that identifies a row of the table."
+            }
+          }
         }
       }
     }

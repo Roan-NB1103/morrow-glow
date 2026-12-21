@@ -135,7 +135,7 @@ With `[cdc]` each manifest also has `"cdc": {"tables": [...], "op_column": "chan
 
 `tests/small-cdc.toml` is `tests/small.toml` with a `[cdc]` table; its golden checksums are in `tests/golden-small-cdc.json`. The tests check, among other things, that the output without the change events and columns equals the output of `small.toml`.
 
-Not yet (ADR-0016 stage 1, later PRs): the Bronze ingestion, Silver and Gold do not read these batches, and `generator.toml` does not enable `[cdc]`. Until they do, do not load a `[cdc]` output into the demo: Silver would take a delete event as a customer's or product's latest state. The last stage-1 PR turns it on in `generator.toml`.
+Where it stands (ADR-0016 stage 1): the Bronze ingestion keeps these batches as change logs (item 2), and Silver applies them, with soft deletes and every version ([dbt README](../dbt/README.md), "Change events"; item 3). Gold does not yet close a deleted customer's last window or show a product's delete (item 4), and `generator.toml` does not enable `[cdc]`: the last stage-1 PR turns it on. Until item 4, a `[cdc]` output loaded into the demo leaves a deleted customer current in `dim_customer_scd2`.
 
 ## Configuration
 

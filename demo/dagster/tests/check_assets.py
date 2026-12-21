@@ -147,13 +147,34 @@ def expected_from_manifest(manifest):
             "deps": sorted(keys[dep] for dep in node["depends_on"]["nodes"]) if is_model else [],
             "checks": [],
         }
+    project = manifest["metadata"]["project_name"]
     for node in manifest["nodes"].values():
         if node["resource_type"] != "test":
             continue
         parents = node["depends_on"]["nodes"]
+        if not parents:
+            # dagster-dbt looks for a node's checks among the tests that depend
+            # on it, so a test without a parent is no check, whatever its meta.
+            sys.exit(f"error: test {node['unique_id']} depends on nothing, so it is no asset check")
+        # dagster-dbt's documented rule: a generic test belongs to the node it is
+        # attached to, a singular test to its only parent; a singular test with
+        # another number of parents names its asset in meta.dagster.ref, as dbt's
+        # ref() would. Source tests are checks too (enable_source_tests_as_checks
+        # in src/mg_dagster/defs/dbt/defs.yaml).
         target = node.get("attached_node") or (parents[0] if len(parents) == 1 else None)
+        ref = ((node.get("config") or {}).get("meta") or node.get("meta") or {}).get("dagster", {}).get("ref")
+        if ref:
+            named = (ref["name"], ref.get("package") or project, ref.get("version"))
+            target = next(
+                (
+                    unique_id
+                    for unique_id, other in manifest["nodes"].items()
+                    if (other["name"], other["package_name"], other.get("version")) == named
+                ),
+                None,
+            )
         if target is None:
-            sys.exit(f"error: test {node['unique_id']} has no single model to attach to")
+            sys.exit(f"error: test {node['unique_id']} has no single model to attach to (meta.dagster.ref)")
         others = sorted(keys[parent] for parent in parents if parent != target)
         assets[keys[target]]["checks"].append([node["name"], others])
     for asset in assets.values():
@@ -199,7 +220,10 @@ def compare(manifest_path, graph_path):
     )
     for name in common:
         if actual[name]["checks"] != expected[name]["checks"]:
+            served = {json.dumps(check) for check in actual[name]["checks"]}
+            declared = {json.dumps(check) for check in expected[name]["checks"]}
             print(f"#   {name}: checks differ")
+            print(f"#     only served: {sorted(served - declared)}; only declared: {sorted(declared - served)}")
 
 
 def run_status(url, run_id):
