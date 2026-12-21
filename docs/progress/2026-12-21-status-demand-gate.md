@@ -1,4 +1,4 @@
-# M2 milestone gate after realistic demo sales: status update
+# M2 milestone gate after realistic demo sales, and the frame-first re-plan
 
 - Date: 2026-12-21 (UTC), 2026-12-22 (JST)
 - PR: [#81](https://github.com/Roan-NB1103/morrow-glow/pull/81) (draft), branch `claude/m2-status-demand-gate`, from `main` (73a0248)
@@ -10,6 +10,8 @@ The deliverables the founder added to M2 on 2026-12-21 are merged: the generator
 
 - M2's state: the PRs that were "in review" are recorded as merged, and the realistic demo sales are done.
 - "Waiting on the founder": no open PR but this one; the product delete fixture question is closed by the lifecycle; `backup-restore.yml` (#61) and `codespaces-watchdog.yml` (#49) were merged while still staged and join the list of workflow moves; ADR-0016 is Accepted (founder, agent session, 2026-12-22); its status line and the wording of validation item 1's acceptance (`[cdc]` on against off, since the goldens were re-baselined on purpose) are updated, and so is the matching roadmap row.
+
+Re-plan (founder decision in the agent session, 2026-12-22): the whole application frame first, every screen of M3–M6 on real data and Open Ontologies included, in five days; then the founder's design proposals; then the internal design, deepened together in iterations. This PR records it in `ROADMAP_16_WEEKS.md` ("Re-plan 2026-12-22") and sets M3–M6 to "approved for the frame" in `docs/status.md`. The founder kept the scheduled runs paused and the PR rules as they are.
 
 ## Evidence
 

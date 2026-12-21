@@ -14,6 +14,20 @@
 - **M5 (W12–13):** educational reference demo and docs.
 - **M6 (W14–16):** release supply chain, release and portfolio publication.
 
+## Re-plan 2026-12-22: the application frame first
+
+Founder decision in the agent session on 2026-12-22 (JST): build the whole application frame first, with every screen of M3–M6 usable on the pipeline's real data; then the founder's design proposals for the UI and features; then the internal design, deepened together with the founder in short iterations. The weekly table below becomes the backlog of those iterations. The release gates are unchanged.
+
+The frame, in five days (2026-12-22 to 2026-12-26 JST), in this order:
+
+1. Control Plane (Rust, Axum): a read-only API v1 with OpenAPI, structured errors and bounded pagination, in a local demo mode bound to loopback only. Metadata comes in from the dbt and dlt extractors (ADR-0014), as DataHub and OpenMetadata ingest it; the API runs no free-form SQL. Overview screen.
+2. Catalog screen (Bronze, Silver and Gold tables, columns, tests) and table-level lineage screen.
+3. Ontology screen on Open Ontologies (ADR-0003): a pinned release with its checksum, started by the Control Plane's ontology adapter as a child process over stdio, so it has no network port. Read only: the project's ontology in Turtle (customers, products, orders, order lines and their mapping to Gold), loaded at start; classes, relations, mappings and SHACL results. Metrics screen: definitions and daily values, computed by the project's SQL on Gold.
+4. Read-only MCP (tool allowlist, per-call bounds, audit, loopback and `Origin` check, exfiltration fixture) and its audit screen; the demo steps inside the app; one command that starts everything, also in Codespaces.
+5. Release rehearsal (images and SBOM; no tag, no publication); an end-to-end test from a clean clone with a screenshot of every screen; quickstart and known limitations.
+
+Not in the frame, left to the iterations: the Open Ontologies write lifecycle (plan, apply, rollback) and the hostile RDF fixtures; MetricFlow (D004); the PostgreSQL registry (ADR-0007); the Polaris collector (ADR-0008); column-level lineage; sign-in (ADR-0011); a BI dashboard; bring-your-own-dataset; a performance baseline; signing, tag and publication (D001, D008, D011 and founder approval). Guardrails are not relaxed. The PR rules of `AGENTS.md` stay; the scheduled runs stay paused, so the agent works while the founder is in the session.
+
 ## Weekly issue-sized deliverables
 
 `[x]` = done with evidence in the repository; `[H]` = human action in GitHub settings (agents cannot and must not change settings).
