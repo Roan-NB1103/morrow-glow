@@ -1,6 +1,6 @@
 # Generator demand, part 2: a yearly swing and short trends (2026-12-21)
 
-PR: added when opened. Part 2 of 3, stacked on part 1 ([#75](https://github.com/Roan-NB1103/morrow-glow/pull/75)); part 3 turns `[demand]` on in the demo's configuration.
+PR: [#76](https://github.com/Roan-NB1103/morrow-glow/pull/76). Part 2 of 3, stacked on part 1 ([#75](https://github.com/Roan-NB1103/morrow-glow/pull/75)); part 3 turns `[demand]` on in the demo's configuration.
 
 ## Why
 
