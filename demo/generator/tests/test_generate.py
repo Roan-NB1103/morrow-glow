@@ -787,8 +787,16 @@ class Configuration(unittest.TestCase):
         across = g.Holiday("year_end", (12, 20), (1, 3), 1500)
         within = g.Holiday("golden_week", (4, 29), (5, 5), 1300)
         demand = g.DemandConfig(**{f.name: DEMAND[f.name] for f in g.DEMAND_FIELDS}, holidays=(across, within))
-        for day, uplift in (("2025-12-19", 1000), ("2025-12-20", 1500), ("2026-01-03", 1500), ("2026-01-04", 1000),
-                            ("2026-04-28", 1000), ("2026-04-29", 1300), ("2026-05-05", 1300), ("2026-05-06", 1000)):
+        for day, uplift in (
+            ("2025-12-19", 1000),
+            ("2025-12-20", 1500),
+            ("2026-01-03", 1500),
+            ("2026-01-04", 1000),
+            ("2026-04-28", 1000),
+            ("2026-04-29", 1300),
+            ("2026-05-05", 1300),
+            ("2026-05-06", 1000),
+        ):
             self.assertEqual(uplift, demand.holiday_uplift(dt.date.fromisoformat(day)), day)
 
     def test_date_overflow(self) -> None:

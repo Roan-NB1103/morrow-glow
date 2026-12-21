@@ -520,8 +520,12 @@ def _parse_demand(table: Any, products: int) -> DemandConfig:
         if missing:
             raise GeneratorError(f"{where}: missing key: {missing[0]}")
         name = entry["name"]
-        if not isinstance(name, str) or not name or len(name) > 40 or not name.isascii() or not (
-            name[0].islower() and all(ch.islower() or ch.isdigit() or ch == "_" for ch in name)
+        if (
+            not isinstance(name, str)
+            or not name
+            or len(name) > 40
+            or not name.isascii()
+            or not (name[0].islower() and all(ch.islower() or ch.isdigit() or ch == "_" for ch in name))
         ):
             raise GeneratorError(f"{where}.name: lower-case letters, digits and _, starting with a letter, at most 40")
         if name in {h.name for h in holidays}:
@@ -529,7 +533,8 @@ def _parse_demand(table: Any, products: int) -> DemandConfig:
         uplift = entry["uplift_per_mille"]
         if isinstance(uplift, bool) or not isinstance(uplift, int) or not 1000 <= uplift <= 5000:
             raise GeneratorError(f"{where}.uplift_per_mille: must be an integer between 1000 and 5000")
-        holidays.append(Holiday(name, _month_day(entry["start"], f"{where}.start"), _month_day(entry["end"], f"{where}.end"), uplift))
+        start, end = _month_day(entry["start"], f"{where}.start"), _month_day(entry["end"], f"{where}.end")
+        holidays.append(Holiday(name, start, end, uplift))
     return DemandConfig(**values, holidays=tuple(holidays))
 
 

@@ -17,7 +17,7 @@ The generator drew the products of every order uniformly. With the demo's 60 pro
 
 - `python3 -m unittest discover -s demo/generator/tests`: 74 tests OK on Python 3.11, 3.12, 3.13 and 3.14.
 - The tests simulate one year with `[demand]`. With uniform weights and no holidays patched in, the three property tests fail (long-sellers, long tail, holidays).
-- `pre-commit run --all-files` passed.
+- `pre-commit run --all-files` passed; `ruff check` and `ruff format --check` with `demo/ruff.toml` pass.
 
 ## Limitations
 
