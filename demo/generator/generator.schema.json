@@ -204,12 +204,17 @@
     },
     "demand": {
       "type": "object",
-      "description": "Optional demand model: long-sellers, a long tail and holidays with more orders. Without this table every order draws its products uniformly.",
+      "description": "Optional demand model: long-sellers, a long tail, holidays, a yearly swing per product and short trends. Without this table every order draws its products uniformly.",
       "additionalProperties": false,
       "required": [
         "long_sellers",
         "long_seller_weight_per_mille",
-        "popularity_decay_per_mille"
+        "popularity_decay_per_mille",
+        "seasonal_amplitude_per_mille",
+        "long_seller_amplitude_per_mille",
+        "spike_per_mille",
+        "spike_days",
+        "spike_uplift_per_mille"
       ],
       "properties": {
         "long_sellers": {
@@ -229,6 +234,36 @@
           "minimum": 500,
           "maximum": 1000,
           "description": "Weight of each other product relative to the one ranked just above it, per 1000 (the long tail)."
+        },
+        "seasonal_amplitude_per_mille": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 900,
+          "description": "Largest yearly swing of another product's weight around its average, per 1000; each product draws its own swing and peak day."
+        },
+        "long_seller_amplitude_per_mille": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 900,
+          "description": "Largest yearly swing of a long-seller's weight, per 1000."
+        },
+        "spike_per_mille": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "Chance per day that a short trend starts for a product that is not a long-seller, per 1000."
+        },
+        "spike_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "description": "Longest trend in days; each lasts 1 to spike_days days."
+        },
+        "spike_uplift_per_mille": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 20000,
+          "description": "Weight of a product during a trend relative to its usual weight, per 1000."
         },
         "holidays": {
           "type": "array",

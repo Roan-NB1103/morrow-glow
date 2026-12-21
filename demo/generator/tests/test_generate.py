@@ -41,6 +41,11 @@ DEMAND: dict[str, Any] = {
     "long_sellers": 2,
     "long_seller_weight_per_mille": 2500,
     "popularity_decay_per_mille": 900,
+    "seasonal_amplitude_per_mille": 600,
+    "long_seller_amplitude_per_mille": 100,
+    "spike_per_mille": 10,
+    "spike_days": 5,
+    "spike_uplift_per_mille": 4000,
     "holidays": [
         {"name": "year_end", "start": "12-20", "end": "01-03", "uplift_per_mille": 1500},
         {"name": "golden_week", "start": "04-29", "end": "05-05", "uplift_per_mille": 1300},
@@ -623,6 +628,7 @@ class DemandModel(unittest.TestCase):
         for pid in self.demand.long_sellers:
             self.assertGreaterEqual(len(self.sales[pid]), 0.95 * len(self.dates), pid)
             self.assertGreater(sum(self.sales[pid].values()), busiest_other, pid)
+            self.assertEqual(frozenset(), self.demand.trend_days[pid], "long-sellers have no short trends")
 
     def test_long_tail(self) -> None:
         others = sorted(self.others(), key=lambda p: -self.demand.base[p])
@@ -637,6 +643,30 @@ class DemandModel(unittest.TestCase):
         other = [n for d, n in self.orders_per_date.items() if demand.holiday_uplift(dt.date.fromisoformat(d)) == 1000]
         self.assertTrue(holiday and other, "the year has holiday and ordinary days")
         self.assertGreater(sum(holiday) / len(holiday), 1.25 * sum(other) / len(other))
+
+    def test_yearly_swing(self) -> None:
+        near = far = 0
+        for pid in self.others():
+            if self.demand.amplitude[pid] < 300:
+                continue
+            for d, n in self.sales[pid].items():
+                doy = (dt.date.fromisoformat(d).timetuple().tm_yday - 1) % g.DAYS_PER_YEAR
+                distance = min(abs(doy - self.demand.peak[pid]), g.DAYS_PER_YEAR - abs(doy - self.demand.peak[pid]))
+                near += n if distance <= 30 else 0
+                far += n if distance >= g.HALF_YEAR - 30 else 0
+        self.assertGreater(near, 1.4 * far, (near, far))
+
+    def test_short_trends(self) -> None:
+        in_trend = in_trend_days = rest = rest_days = 0
+        for pid in self.others():
+            days = self.demand.trend_days[pid]
+            for day, d in enumerate(self.dates, start=1):
+                if day in days:
+                    in_trend, in_trend_days = in_trend + self.sales[pid][d], in_trend_days + 1
+                else:
+                    rest, rest_days = rest + self.sales[pid][d], rest_days + 1
+        self.assertGreater(in_trend_days, 20, "too few trends to judge")
+        self.assertGreater(in_trend / in_trend_days, 2 * rest / rest_days)
 
 
 class Verify(unittest.TestCase):
@@ -769,7 +799,7 @@ class Configuration(unittest.TestCase):
         self.assertRejected(self.demand(long_sellers=0), "between")
         self.assertRejected(self.demand(long_sellers=8), "fewer than products")
         self.assertRejected(self.demand(popularity_decay_per_mille=1001), "between")
-        self.assertRejected(self.demand(long_seller_weight_per_mille=True), "integer")
+        self.assertRejected(self.demand(spike_days=True), "integer")
         holiday = DEMAND["holidays"][0]
         self.assertRejected(self.demand(holidays=holiday), "at most")
         self.assertRejected(self.demand(holidays=[1]), "must be a table")

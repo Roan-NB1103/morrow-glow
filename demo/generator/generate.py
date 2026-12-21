@@ -26,7 +26,8 @@ capture"). Without it the output is the same as before the option existed.
 
 Optional demand model: with a [demand] table, products sell unevenly, as in
 retail: a few long-sellers, a long tail of products that sell only now and
-then, and holiday periods with more orders (README.md, "Demand"). Without it every order draws its
+then, holiday periods with more orders, a yearly swing per product and short
+random trends (README.md, "Demand"). Without it every order draws its
 products uniformly, as before the option existed.
 
 Determinism: the same configuration gives byte-identical files on every
@@ -343,6 +344,8 @@ class CdcConfig:
 
 
 # Demand model (README.md, "Demand"), only with a [demand] table in the configuration.
+DAYS_PER_YEAR = 365
+HALF_YEAR = 182  # largest distance in days between two days of the year
 TOP_WEIGHT = 1_000_000  # weight of the most popular product that is not a long-seller
 MAX_HOLIDAYS = 20
 HOLIDAY_KEYS = ("name", "start", "end", "uplift_per_mille")
@@ -368,6 +371,30 @@ DEMAND_FIELDS = (
         "Weight of each other product relative to the one ranked just above it, per 1000 (the long tail).",
         500,
         1000,
+    ),
+    Field(
+        "seasonal_amplitude_per_mille",
+        "int",
+        "Largest yearly swing of another product's weight around its average, per 1000; "
+        "each product draws its own swing and peak day.",
+        0,
+        900,
+    ),
+    Field("long_seller_amplitude_per_mille", "int", "Largest yearly swing of a long-seller's weight, per 1000.", 0, 900),
+    Field(
+        "spike_per_mille",
+        "int",
+        "Chance per day that a short trend starts for a product that is not a long-seller, per 1000.",
+        0,
+        1000,
+    ),
+    Field("spike_days", "int", "Longest trend in days; each lasts 1 to spike_days days.", 1, 60),
+    Field(
+        "spike_uplift_per_mille",
+        "int",
+        "Weight of a product during a trend relative to its usual weight, per 1000.",
+        1000,
+        20_000,
     ),
 )
 
@@ -401,6 +428,11 @@ class DemandConfig:
     long_sellers: int
     long_seller_weight_per_mille: int
     popularity_decay_per_mille: int
+    seasonal_amplitude_per_mille: int
+    long_seller_amplitude_per_mille: int
+    spike_per_mille: int
+    spike_days: int
+    spike_uplift_per_mille: int
     holidays: tuple[Holiday, ...] = ()
 
     def holiday_uplift(self, date: dt.date) -> int:
@@ -641,7 +673,7 @@ def json_schema() -> dict[str, Any]:
     properties["demand"] = {
         "type": "object",
         "description": (
-            "Optional demand model: long-sellers, a long tail and holidays with more orders. "
+            "Optional demand model: long-sellers, a long tail, holidays, a yearly swing per product and short trends. "
             "Without this table every order draws its products uniformly."
         ),
         "additionalProperties": False,
@@ -768,7 +800,10 @@ class Demand:
     """How each product sells (README.md, "Demand"), fixed when the products are created."""
 
     long_sellers: tuple[str, ...]
-    base: dict[str, int]  # relative chance that an order line is the product
+    base: dict[str, int]  # weight before the yearly swing and trends
+    amplitude: dict[str, int]  # yearly swing, per 1000
+    peak: dict[str, int]  # day of the year with the largest weight, 0..364
+    trend_days: dict[str, frozenset[int]]  # simulation days within a short trend
 
     @classmethod
     def build(cls, config: Config, product_ids: Sequence[str]) -> Demand:
@@ -784,11 +819,38 @@ class Demand:
             weight = weight * d.popularity_decay_per_mille // 1000
         for pid in long_sellers:
             base[pid] = TOP_WEIGHT * d.long_seller_weight_per_mille // 1000
-        return cls(long_sellers, base)
+        amplitude: dict[str, int] = {}
+        peak: dict[str, int] = {}
+        trend_days: dict[str, frozenset[int]] = {}
+        for pid in product_ids:
+            rng = stream(config.seed, "demand", pid)
+            steady = pid in long_sellers
+            amplitude[pid] = rng.between(0, d.long_seller_amplitude_per_mille if steady else d.seasonal_amplitude_per_mille)
+            peak[pid] = rng.below(DAYS_PER_YEAR)
+            days: set[int] = set()
+            left = 0
+            for day in range(1, config.days + 1):
+                if steady:
+                    break
+                if left:
+                    left -= 1
+                    days.add(day)
+                elif rng.per_mille(d.spike_per_mille):
+                    left = rng.between(1, d.spike_days) - 1
+                    days.add(day)
+            trend_days[pid] = frozenset(days)
+        return cls(long_sellers, base, amplitude, peak, trend_days)
 
-    def weight(self, pid: str) -> int:
-        """Relative chance that an order line is product `pid`."""
-        return self.base[pid]
+    def weight(self, pid: str, date: dt.date, day: int, trend_uplift: int) -> int:
+        """Relative chance that an order line of `date` (simulation day `day`) is product `pid`."""
+        doy = (date.timetuple().tm_yday - 1) % DAYS_PER_YEAR
+        distance = abs(doy - self.peak[pid])
+        distance = min(distance, DAYS_PER_YEAR - distance)
+        season = 1000 + self.amplitude[pid] * (HALF_YEAR - 2 * distance) // HALF_YEAR
+        weight = self.base[pid] * season // 1000
+        if day in self.trend_days[pid]:
+            weight = weight * trend_uplift // 1000
+        return max(1, weight)
 
 
 class Simulation:
@@ -976,7 +1038,7 @@ class Simulation:
             total = 0
             self.day_weights = []
             for pid in self.product_ids:
-                total += self.demand.weight(pid)
+                total += self.demand.weight(pid, date, day, c.demand.spike_uplift_per_mille)
                 self.day_weights.append(total)
         seconds = sorted(rng.below(SECONDS_PER_DAY) for _ in range(count))
         for second in seconds:
