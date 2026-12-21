@@ -15,8 +15,8 @@ ground truth, independently of the models:
   versions table, keeping only the versions recorded by then, it must equal the
   current state that Silver held after that build (an earlier dump);
 - with change logs, the generator's fixtures: a delete then a re-insert, two
-  changes in the same second, a late delete before and after its record time,
-  and a product delete.
+  changes in the same second, a late delete before and after its record time;
+  and every product delete (at least one).
 
 Usage (tests/integration.sh, after every batch is loaded):
 
@@ -345,6 +345,8 @@ def check(args: argparse.Namespace) -> int:
     fixtures = (ground_truth(args.landing).get("truth_through_batch", {}).get("cdc") or {}).get("fixtures", {})
     if fixtures:
         check_fixtures(report, fixtures, got, past)
+    if any("change_op" in row for row in rows["products"]):
+        check_product_deletes(report, windows("product_versions", rows), got.get("instant", {}))
     print(f"# check_asof: {report.failures} failure(s)")
     return 1 if report.failures else 0
 
@@ -463,15 +465,23 @@ def check_fixtures(
         report.check(
             bool(before_arrival), f"at least one earlier build ran before {k}'s delete arrived ({', '.join(before_arrival)})"
         )
-    if "product_delete" in fixtures:
-        f = fixtures["product_delete"]
-        k = f["product_id"]
-        seen = [at(silver, "product_versions", k, m) for m in (before(f["deleted_at"]), f["deleted_at"])]
-        report.check(
-            isinstance(seen[0], dict) and seen[1] is None,
-            f"Silver: {k} 1 s before its delete has a version, at the delete none",
-            str(seen),
-        )
+
+
+def check_product_deletes(
+    report: cs.Report, chains: dict[str, list[Version]], silver: dict[tuple[str, str, str | None], Any]
+) -> None:
+    """Deleted products (the generator's product lifecycle): a version 1 s before each delete, none at it."""
+    deletes = sorted((k, v["valid_from"]) for k, chain in chains.items() for v in chain if v["is_tombstone"])
+    wrong = []
+    for k, moment in deletes:
+        seen = [silver.get(("product_versions", k, m), "absent") for m in (text(utc(moment) - timedelta(seconds=1)), moment)]
+        if not (isinstance(seen[0], dict) and seen[1] is None):
+            wrong.append(f"{k} at {moment}: {seen}")
+    report.check(
+        bool(deletes) and not wrong,
+        f"Silver: each of the {len(deletes)} deleted products has a version 1 s before its delete and none at it",
+        "\n".join(wrong) or "no product delete in the landing files",
+    )
 
 
 def past_arg(value: str) -> tuple[str, Path]:
