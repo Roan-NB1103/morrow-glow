@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Synthetic retail data generator configuration",
-  "description": "Configuration of demo/generator/generate.py. The generator also checks that fixture and cdc days are not later than `days`, that cdc.reinsert_day is later than cdc.reinsert_delete_day, and that the late delete of cdc.late_delete_day arrives by `days`; this schema does not express those rules.",
+  "description": "Configuration of demo/generator/generate.py. The generator also checks that fixture and cdc days are not later than `days`, that cdc.reinsert_day is later than cdc.reinsert_delete_day, that the late delete of cdc.late_delete_day arrives by `days`, that demand.long_sellers is fewer than `products`, and that holiday names are unique and their dates valid; this schema does not express those rules.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -199,6 +199,74 @@
           "minimum": 2,
           "maximum": 366,
           "description": "Day on which fixture product PF001 is deleted (10:00 UTC)."
+        }
+      }
+    },
+    "demand": {
+      "type": "object",
+      "description": "Optional demand model: long-sellers, a long tail and holidays with more orders. Without this table every order draws its products uniformly.",
+      "additionalProperties": false,
+      "required": [
+        "long_sellers",
+        "long_seller_weight_per_mille",
+        "popularity_decay_per_mille"
+      ],
+      "properties": {
+        "long_sellers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4999,
+          "description": "Products that sell steadily all year; the first is P0001, the product of the price change fixture. Fewer than `products`."
+        },
+        "long_seller_weight_per_mille": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 20000,
+          "description": "Weight of a long-seller relative to the most popular other product, per 1000."
+        },
+        "popularity_decay_per_mille": {
+          "type": "integer",
+          "minimum": 500,
+          "maximum": 1000,
+          "description": "Weight of each other product relative to the one ranked just above it, per 1000 (the long tail)."
+        },
+        "holidays": {
+          "type": "array",
+          "maxItems": 20,
+          "description": "Periods of every year with more orders (inclusive; a period may cross the year end).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "start",
+              "end",
+              "uplift_per_mille"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                "description": "Unique name of the period."
+              },
+              "start": {
+                "type": "string",
+                "pattern": "^[0-9]{2}-[0-9]{2}$",
+                "description": "First day of the period (MM-DD)."
+              },
+              "end": {
+                "type": "string",
+                "pattern": "^[0-9]{2}-[0-9]{2}$",
+                "description": "Last day of the period (MM-DD)."
+              },
+              "uplift_per_mille": {
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 5000,
+                "description": "Orders of a day in the period relative to an ordinary day, per 1000."
+              }
+            }
+          }
         }
       }
     }
