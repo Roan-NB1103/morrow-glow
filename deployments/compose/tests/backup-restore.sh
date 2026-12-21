@@ -28,7 +28,8 @@ set -u
 dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 repo=$(CDPATH='' cd -- "$dir/../.." && pwd)
 scripts=$dir/scripts
-config=$repo/demo/generator/tests/small.toml
+# Customers and products as change logs, which the shipped bronze.toml declares.
+config=$repo/demo/generator/tests/small-cdc.toml
 split=5
 work=$(mktemp -d)
 project="mg-bkr-$$"

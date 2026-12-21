@@ -65,3 +65,7 @@ ruff check / ruff format --check                           clean
 ```
 
 No end-to-end run. The change adds unit tests and documentation only; `ingest.py` is unchanged.
+
+## Revision 2026-12-21: brought up to date with `main`
+
+`main` moved on with #68, #71 and #73, and `demo/ingestion/README.md` conflicted. The resolution keeps `main`'s text (Silver's `has_commit_records` test, full loads, capture modes) and adds this change's maintenance cases and cost note in place of `main`'s short note on compaction and expiry. `python3 -m unittest discover -s demo/ingestion/tests`: 110 tests OK with PyIceberg installed, and OK with the 7 PyIceberg tests skipped without it.

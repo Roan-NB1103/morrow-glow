@@ -1,9 +1,9 @@
-"""Check the Gold tables (and silver.customer_versions) against the landing files.
+"""Check the Gold tables against the landing files.
 
 Used by tests/integration.sh (README.md, "Tests"). Standard library only; reads
 the landing files with the helpers of check_silver.py.
 
-  check_gold.py dump-sql
+  check_gold.py dump-sql [--suffix S]
       Print the SQL that dumps every table checked here, one JSON object per
       row, for `dbt show --output json`.
   check_gold.py types-sql
@@ -15,8 +15,8 @@ the landing files with the helpers of check_silver.py.
       Prints TAP-style lines; exits 1 if any check fails.
 
 The expected rows are computed here from a plain reading of the landing files
-(latest version per key, every customer version, local dates with zoneinfo),
-not from a second copy of the dbt SQL.
+(latest version per key, the current state and every version of the change
+logs, local dates with zoneinfo), not from a second copy of the dbt SQL.
 """
 
 from __future__ import annotations
@@ -31,26 +31,19 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from check_silver import TIMESTAMP_FORMAT, Report, landing_rows, latest_per_key, read_json_rows
+from check_silver import (
+    TIMESTAMP_FORMAT,
+    Report,
+    current_state,
+    landing_rows,
+    latest_per_key,
+    read_json_rows,
+    suffix_arg,
+    versions,
+)
 
 # table: (namespace, key, [(column, DuckDB type)]) in model column order.
 TABLES: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
-    "customer_versions": (
-        "silver",
-        "customer_version_id",
-        [
-            ("customer_version_id", "VARCHAR"),
-            ("customer_id", "VARCHAR"),
-            ("segment", "VARCHAR"),
-            ("city", "VARCHAR"),
-            ("signup_date", "DATE"),
-            ("created_at", "TIMESTAMP WITH TIME ZONE"),
-            ("updated_at", "TIMESTAMP WITH TIME ZONE"),
-            ("_mg_batch_date", "DATE"),
-            ("_mg_source_file", "VARCHAR"),
-            ("_mg_source_line", "BIGINT"),
-        ],
-    ),
     "dim_date": (
         "gold",
         "date_day",
@@ -90,6 +83,8 @@ TABLES: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
             ("current_unit_price", "DECIMAL(18,2)"),
             ("currency", "VARCHAR"),
             ("updated_at", "TIMESTAMP WITH TIME ZONE"),
+            ("is_deleted", "BOOLEAN"),
+            ("deleted_at", "TIMESTAMP WITH TIME ZONE"),
         ],
     ),
     "dim_customer_scd2": (
@@ -167,7 +162,7 @@ DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sun
 Row = dict[str, Any]
 
 
-def dump_sql() -> str:
+def dump_sql(suffix: str = "") -> str:
     parts = []
     for table, (namespace, key, columns) in TABLES.items():
         fields = []
@@ -181,7 +176,7 @@ def dump_sql() -> str:
             fields.append(f"{column} := {expr}")
         parts.append(
             f"select '{table}' as t, cast({key} as varchar) as k, "
-            f"to_json(struct_pack({', '.join(fields)}))::varchar as j from lake.{namespace}.{table}"
+            f"to_json(struct_pack({', '.join(fields)}))::varchar as j from lake.{namespace}{suffix}.{table}"
         )
     return " union all ".join(parts) + " order by t, k"
 
@@ -208,52 +203,64 @@ def money(value: Decimal) -> str:
 def expected_tables(source: dict[str, list[Row]]) -> dict[str, dict[str, Row]]:
     """What every table checked here must hold, from the landing rows of the loaded batches."""
     stores = latest_per_key("stores", source["stores"])
-    products = latest_per_key("products", source["products"])
+    products = current_state("products", source["products"])
     orders = latest_per_key("orders", source["orders"])
     items = latest_per_key("order_items", source["order_items"])
     payments = latest_per_key("payments", source["payments"])
     returns = latest_per_key("returns", source["returns"])
     out: dict[str, dict[str, Row]] = {}
 
-    # silver.customer_versions: the latest row per customer and updated_at.
-    versions: dict[str, Row] = {}
-    for row in source["customers"]:
-        key = f"{row['customer_id']}@{row['updated_at']}"
-        current = versions.get(key)
-        if current is None or (row["_mg_source_file"], row["_mg_source_line"]) > (
-            current["_mg_source_file"],
-            current["_mg_source_line"],
-        ):
-            versions[key] = row
-    out["customer_versions"] = {
-        key: {"customer_version_id": key} | {c: row[c] for c, _ in TABLES["customer_versions"][2][1:]}
-        for key, row in versions.items()
-    }
-
-    # dim_customer_scd2: windows from one version's updated_at to the next one's.
-    history: dict[str, list[tuple[str, Row]]] = defaultdict(list)
-    for key, row in versions.items():
-        history[row["customer_id"]].append((key, row))
+    # dim_customer_scd2, by the rules of Databricks AUTO CDC (SCD Type 2): a
+    # customer's changes, deletes included, in one sequence (source time, then
+    # the change sequence, a row without one first, then provenance). A change
+    # opens a version when it is the first, follows a delete, or changes a
+    # tracked column (segment, city, signup_date); a version ends at the next
+    # opening change or at a delete; the version without an end is current.
+    tracked = ("segment", "city", "signup_date")
+    changes: dict[str, list[tuple[str, Row]]] = defaultdict(list)
+    for key, row in versions("customer_versions", source["customers"]).items():
+        changes[row["customer_id"]].append((key, row))
     scd2: dict[str, Row] = {}
-    for customer_versions in history.values():
-        customer_versions.sort(key=lambda item: item[1]["updated_at"])
-        for number, (key, row) in enumerate(customer_versions, start=1):
-            following = customer_versions[number][1]["updated_at"] if number < len(customer_versions) else None
+    history: dict[str, list[str]] = defaultdict(list)
+    for customer_id, customer_changes in changes.items():
+        customer_changes.sort(
+            key=lambda item: (
+                item[1]["updated_at"],
+                -1 if item[1]["_mg_seq"] is None else item[1]["_mg_seq"],
+                item[1]["_mg_source_file"],
+                item[1]["_mg_source_line"],
+            )
+        )
+        opened: list[tuple[str, Row]] = []
+        ends: dict[str, str] = {}
+        previous: Row | None = None
+        for key, row in customer_changes:
+            deleted = row["_mg_op"] == "delete"
+            if deleted:
+                if opened and opened[-1][0] not in ends:
+                    ends[opened[-1][0]] = row["updated_at"]
+            elif previous is None or previous["_mg_op"] == "delete" or any(row[c] != previous[c] for c in tracked):
+                if opened and opened[-1][0] not in ends:
+                    ends[opened[-1][0]] = row["updated_at"]
+                opened.append((key, row))
+            previous = row
+        for number, (key, row) in enumerate(opened, start=1):
             scd2[key] = {
                 "customer_version_id": key,
-                "customer_id": row["customer_id"],
+                "customer_id": customer_id,
                 "version_number": number,
                 "segment": row["segment"],
                 "city": row["city"],
                 "signup_date": row["signup_date"],
                 "valid_from": row["updated_at"],
-                "valid_to": following,
-                "is_current": following is None,
+                "valid_to": ends.get(key),
+                "is_current": key not in ends,
             }
+            history[customer_id].append(key)
     out["dim_customer_scd2"] = scd2
 
     def version_at(customer_id: str | None, moment: str) -> str | None:
-        for key, _row in history.get(customer_id or "", []):
+        for key in history.get(customer_id or "", []):
             if scd2[key]["valid_from"] <= moment and (scd2[key]["valid_to"] is None or moment < scd2[key]["valid_to"]):
                 return key
         return None
@@ -267,6 +274,8 @@ def expected_tables(source: dict[str, list[Row]]) -> dict[str, dict[str, Row]]:
             "current_unit_price": r["unit_price"],
             "currency": r["currency"],
             "updated_at": r["updated_at"],
+            "is_deleted": r["is_deleted"],
+            "deleted_at": r["deleted_at"],
         }
         for k, r in products.items()
     }
@@ -419,7 +428,9 @@ def check(args: argparse.Namespace) -> int:
         expected_counts = {
             "fct_order_items": truth["tables"]["order_items"]["distinct_keys"],
             "fct_payments": truth["tables"]["payments"]["distinct_keys"],
-            "current customer versions": truth["tables"]["customers"]["distinct_keys"],
+            # A deleted customer has no current version (its last window ends at the delete).
+            "current customer versions": truth["tables"]["customers"]["distinct_keys"]
+            - len(truth.get("cdc", {}).get("deleted_keys", {}).get("customers", [])),
         }
         report.check(
             counts == expected_counts,
@@ -473,7 +484,8 @@ def check(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("dump-sql")
+    d = sub.add_parser("dump-sql")
+    d.add_argument("--suffix", default="", type=suffix_arg)
     sub.add_parser("types-sql")
     p = sub.add_parser("check")
     p.add_argument("--landing", required=True)
@@ -483,7 +495,7 @@ def main() -> int:
     p.add_argument("--truth", action="store_true")
     args = parser.parse_args()
     if args.command == "dump-sql":
-        print(dump_sql())
+        print(dump_sql(args.suffix))
         return 0
     if args.command == "types-sql":
         print(types_sql())

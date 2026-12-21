@@ -3,7 +3,7 @@
 # Secrets are named here by reference only; their values are files in
 # MG_SECRETS_DIR (/run/secrets in the container), never in this file.
 
-schema_version = 1
+schema_version = 2
 
 [landing]
 format = "synthetic-retail-v1"      # output of demo/generator/generate.py
@@ -27,3 +27,24 @@ endpoint = "http://rustfs:9000"
 region = "us-east-1"
 access_key_ref = "rustfs_access_key"
 secret_key_ref = "rustfs_secret_key"
+
+# How each source table delivers its changes (README.md, "Capture modes";
+# ADR-0016). One entry per table of [bronze].tables; key is the column that
+# identifies a row.
+#   timestamp   each row is the whole source row as of its updated_at; a row
+#               that disappears from the source is not seen (no deletes)
+#   change_log  each row is one change event with change_op and change_seq,
+#               deletes included (the batch's manifest lists the table under
+#               "cdc"; demo/generator/generator.toml [cdc])
+# A batch that does not match is refused. Each Bronze row records the mode it
+# was loaded under (_mg_capture), so a table can switch modes between loads.
+# As demo/generator/generator.toml, whose [cdc] makes customers and products
+# change logs; tests/bronze-timestamp.toml declares every table timestamp.
+[capture]
+stores = { mode = "timestamp", key = "store_id" }
+products = { mode = "change_log", key = "product_id" }
+customers = { mode = "change_log", key = "customer_id" }
+orders = { mode = "timestamp", key = "order_id" }
+order_items = { mode = "timestamp", key = "order_item_id" }
+payments = { mode = "timestamp", key = "payment_id" }
+returns = { mode = "timestamp", key = "return_id" }
