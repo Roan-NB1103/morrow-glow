@@ -16,7 +16,7 @@ The founder questioned the fixture product `PF001`, which never sold and was del
 
 ## Evidence
 
-- 79 generator tests pass on Python 3.11, 3.13 and 3.14; the demo output is byte-identical on the three. With every product always on sale, the two new lifecycle tests fail.
+- 79 generator tests pass on Python 3.11 and 3.14, the oldest and newest versions the host scripts support, and the demo output is byte-identical on both: the committed golden checksums must verify on any supported Python (the same requirement as the staged CI workflow's two versions). With every product always on sale, the two new lifecycle tests fail.
 - Demo: launches `P0061` to `P0063`; 6 products discontinued and deleted, each after its sales. `small-cdc`: 5 discontinued, 3 deleted, 2 of them launched in the period.
 - dbt integration test, `small-cdc`: 279 ok, 0 not ok; 3 deleted products keep their price, and each has a version 1 s before its delete and none at it.
 - Ingestion integration test (`small-cdc` change logs): 119 ok, 0 failures.
