@@ -1,0 +1,145 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "morrow-glow Control Plane API",
+    "version": "0.0.0",
+    "description": "Read API of the platform for the UI and agents, local demo mode: loopback only, no sign-in, read only. Every response carries Cache-Control: no-store, Content-Security-Policy: frame-ancestors 'none', X-Content-Type-Options: nosniff and X-Frame-Options: DENY. The name is provisional (D001)."
+  },
+  "servers": [{"url": "http://127.0.0.1:8090"}],
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "Whether the Control Plane is up",
+        "responses": {
+          "200": {
+            "description": "The server answers.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Health"}}}
+          },
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
+    "/api/v1/openapi.json": {
+      "get": {
+        "operationId": "getOpenApi",
+        "summary": "This document",
+        "responses": {
+          "200": {"description": "The OpenAPI document.", "content": {"application/json": {}}},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
+    "/api/v1/overview": {
+      "get": {
+        "operationId": "getOverview",
+        "summary": "The state of the platform at a glance",
+        "description": "From the metadata extractors' records (ADR-0014) of the newest dbt runs (at most 20) and dlt loads (at most 100); no query on the data. A source that is not configured is null; what could not be read is listed in problems.",
+        "responses": {
+          "200": {
+            "description": "The overview.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Overview"}}}
+          },
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Health": {
+        "type": "object",
+        "required": ["status", "service", "mode", "version"],
+        "properties": {
+          "status": {"const": "ok"},
+          "service": {"const": "control-plane"},
+          "mode": {"const": "local-demo"},
+          "version": {"type": "string"}
+        }
+      },
+      "Problem": {
+        "description": "RFC 9457 problem details, with a stable `code`.",
+        "type": "object",
+        "required": ["type", "title", "status", "detail", "code"],
+        "properties": {
+          "type": {"type": "string"},
+          "title": {"type": "string"},
+          "status": {"type": "integer"},
+          "detail": {"type": "string"},
+          "code": {"enum": ["not_found", "method_not_allowed", "host_not_allowed", "internal"]}
+        }
+      },
+      "JobRun": {
+        "description": "A job-run record of the extractors: its canonical key and attributes (outcome, times, counts).",
+        "type": "object",
+        "required": ["key", "attributes"],
+        "properties": {"key": {"type": "string"}, "attributes": {"type": "object"}}
+      },
+      "Overview": {
+        "type": "object",
+        "required": ["environment", "layers", "dbt", "dlt", "problems"],
+        "properties": {
+          "environment": {"type": "string"},
+          "layers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "tables"],
+              "properties": {
+                "name": {"enum": ["bronze", "silver", "gold"]},
+                "tables": {"type": "integer", "minimum": 0}
+              }
+            }
+          },
+          "dbt": {
+            "oneOf": [
+              {"type": "null"},
+              {
+                "type": "object",
+                "required": ["runs", "last_run"],
+                "properties": {
+                  "runs": {"type": "integer"},
+                  "last_run": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/JobRun"}]}
+                }
+              }
+            ]
+          },
+          "dlt": {
+            "oneOf": [
+              {"type": "null"},
+              {
+                "type": "object",
+                "required": ["loads", "pipelines", "last_load"],
+                "properties": {
+                  "loads": {"type": "integer"},
+                  "pipelines": {"type": "array", "items": {"type": "string"}},
+                  "last_load": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/JobRun"}]}
+                }
+              }
+            ]
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["source", "code", "message"],
+              "properties": {
+                "source": {"enum": ["dbt", "dlt"]},
+                "dir": {"type": "string"},
+                "code": {"type": "string"},
+                "artifact": {"type": ["string", "null"]},
+                "message": {"type": "string"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "Problem": {
+        "description": "An error: unknown path (404), a method other than GET (405), a Host header that is not allowed (403), or a failure while reading the metadata (500).",
+        "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}
+      }
+    }
+  }
+}

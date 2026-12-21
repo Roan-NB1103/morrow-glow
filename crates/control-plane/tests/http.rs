@@ -1,6 +1,8 @@
 //! The Control Plane over real HTTP on loopback.
 
-use morrow_glow_control_plane::{Command, Config, SECURITY_HEADERS, VERSION, parse, serve};
+use morrow_glow_control_plane::{
+    Command, Config, OPENAPI, ROUTES, SECURITY_HEADERS, VERSION, parse, serve,
+};
 use serde_json::Value;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -165,16 +167,37 @@ fn only_loopback_addresses_are_accepted() {
     let Ok(Command::Serve(Config {
         listen,
         allowed_hosts,
+        sources,
     })) = parse(Vec::new())
     else {
         panic!("default")
     };
     assert_eq!(listen.to_string(), "127.0.0.1:8090");
     assert_eq!(allowed_hosts, ["localhost", "127.0.0.1", "[::1]"]);
+    assert!(sources.dbt.is_none() && sources.dlt_runs.is_none());
+    assert!(
+        parse(["--dbt-runs", "/x"].map(str::to_owned)).is_err(),
+        "needs --dbt-catalogs"
+    );
     for bad in ["https://x.dev", "x.dev:443", "", "-x", "a b"] {
         assert!(
             parse(["--allowed-host".to_owned(), bad.to_owned()]).is_err(),
             "{bad:?}"
         );
     }
+}
+
+#[test]
+fn openapi_describes_every_route_and_overview_answers() {
+    let addr = start(&[]);
+    let served = request(addr, "GET", "/api/v1/openapi.json", "localhost");
+    assert_eq!(served.status, 200);
+    let doc: Value = serde_json::from_str(OPENAPI).expect("openapi.json");
+    assert_eq!(served.json(), doc);
+    assert_eq!(doc["info"]["version"], VERSION);
+    let paths = doc["paths"].as_object().expect("paths").keys(); // sorted, like ROUTES
+    assert_eq!(paths.map(String::as_str).collect::<Vec<_>>(), ROUTES);
+    let overview = request(addr, "GET", "/api/v1/overview", "localhost");
+    assert_eq!(overview.status, 200);
+    assert!(overview.json()["dbt"].is_null(), "no source configured");
 }
