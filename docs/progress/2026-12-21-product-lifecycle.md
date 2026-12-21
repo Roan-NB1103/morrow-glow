@@ -1,6 +1,6 @@
 # Generator: a product lifecycle replaces the product delete fixture (2026-12-21)
 
-PR: this branch, `claude/m2-product-lifecycle`, stacked on `claude/m2-product-delete-checks` (the Silver checks of every product delete).
+PR: this branch, `claude/m2-product-lifecycle`, stacked on [#78](https://github.com/Roan-NB1103/morrow-glow/pull/78) (the Silver checks of every product delete).
 
 ## Why
 
@@ -18,7 +18,10 @@ The founder questioned the fixture product `PF001`, which never sold and was del
 
 - 79 generator tests pass on Python 3.11, 3.13 and 3.14; the demo output is byte-identical on the three. With every product always on sale, the two new lifecycle tests fail.
 - Demo: launches `P0061` to `P0063`; 6 products discontinued and deleted, each after its sales. `small-cdc`: 5 discontinued, 3 deleted, 2 of them launched in the period.
-- Integration runs: see the PR.
+- dbt integration test, `small-cdc`: 279 ok, 0 not ok; 3 deleted products keep their price, and each has a version 1 s before its delete and none at it.
+- Ingestion integration test (`small-cdc` change logs): 119 ok, 0 failures.
+- Demo end to end in Docker: 175 files, `dbt build` 219 of 219, `check_silver.py` 43 ok, `check_gold.py` 19 ok; the metric golden query returns 31 rows, total revenue 842428.28 and 5570 orders, equal to the ground truth (before: 832127.79). The 6 deleted products keep 4 to 466 order lines each in `fct_order_items`.
+- The Dagster integration test runs on the next PR's branch, which contains this one.
 
 ## Limitations
 
