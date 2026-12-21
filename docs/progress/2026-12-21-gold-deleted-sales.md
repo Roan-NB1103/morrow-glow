@@ -1,6 +1,6 @@
 # Gold: a deleted product keeps its past sales (2026-12-21)
 
-PR: this branch, `claude/m2-gold-deleted-sales`, stacked on [#79](https://github.com/Roan-NB1103/morrow-glow/pull/79) (the product lifecycle), whose data has deleted products with sales.
+PR: [#80](https://github.com/Roan-NB1103/morrow-glow/pull/80), stacked on [#79](https://github.com/Roan-NB1103/morrow-glow/pull/79) (the product lifecycle), whose data has deleted products with sales.
 
 ## Why
 
