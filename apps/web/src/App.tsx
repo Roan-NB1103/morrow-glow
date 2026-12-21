@@ -1,5 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentType } from "react";
+import { OverviewScreen } from "./Overview";
 import { SECTIONS, sectionOf } from "./sections";
+
+const SCREENS: Partial<Record<string, ComponentType>> = { overview: OverviewScreen };
 
 function useHash(): string {
   const [hash, setHash] = useState(window.location.hash);
@@ -17,6 +20,7 @@ function useHash(): string {
 
 export function App() {
   const current = sectionOf(useHash());
+  const Screen = SCREENS[current.id];
   return (
     <>
       <a className="skip" href="#main">
@@ -41,7 +45,7 @@ export function App() {
         </nav>
         <main id="main" tabIndex={-1}>
           <h1>{current.label}</h1>
-          {current.ready ? null : <p>This screen is planned for the application frame.</p>}
+          {Screen ? <Screen /> : <p>This screen is planned for the application frame.</p>}
         </main>
       </div>
     </>

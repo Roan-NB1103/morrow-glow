@@ -1,11 +1,17 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import axe from "axe-core";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import overview from "./fixtures/overview.json";
 import { SECTIONS, sectionOf } from "./sections";
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json(overview))));
+});
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   window.location.hash = "";
 });
 
@@ -27,6 +33,7 @@ describe("App", () => {
 
   it("has no accessibility violations (axe-core)", async () => {
     const { container } = render(<App />);
+    await screen.findByText("Latest dbt run");
     // jsdom has no layout, so contrast cannot be computed here; the browser
     // end-to-end check covers it.
     const results = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });

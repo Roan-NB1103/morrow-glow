@@ -1,0 +1,67 @@
+{
+  "dbt": {
+    "last_run": {
+      "attributes": {
+        "command": "build",
+        "elapsed_time": 53.327381876,
+        "generated_at": "2026-12-13T12:43:56.689300498Z",
+        "invocation_id": "01a26f6d-e3e2-729b-80f9-08a1f664d0de",
+        "outcome": "success",
+        "project": "mg_retail",
+        "results": {
+          "model": {
+            "success": 14
+          },
+          "test": {
+            "pass": 116
+          },
+          "unit_test": {
+            "pass": 3
+          }
+        },
+        "system": "dbt"
+      },
+      "key": "job-run:v1:playground/dbt/01a26f6d-e3e2-729b-80f9-08a1f664d0de"
+    },
+    "runs": 2
+  },
+  "dlt": {
+    "last_load": {
+      "attributes": {
+        "batch": {
+          "date": "2026-04-02",
+          "manifest_sha256": "637c8075dfad93beedd21098f806452ff13ca8ac623d72eb2b34e347cf1dd394"
+        },
+        "dlt_version": "1.33.0",
+        "finished_at": "2026-12-16T01:15:44.974612Z",
+        "load_id": "1797383743.51439",
+        "outcome": "success",
+        "pipeline": "synthetic_retail_bronze",
+        "schema_version_hash": "xFK0JWHwz7oVVVynooOJkDRH4C+7kwb/e66wy87H/e4=",
+        "started_at": "2026-12-16T01:15:43.623609Z",
+        "system": "dlt"
+      },
+      "key": "job-run:v1:playground/dlt/synthetic_retail_bronze/1797383743%2E51439"
+    },
+    "loads": 2,
+    "pipelines": [
+      "synthetic_retail_bronze"
+    ]
+  },
+  "environment": "playground",
+  "layers": [
+    {
+      "name": "bronze",
+      "tables": 7
+    },
+    {
+      "name": "silver",
+      "tables": 8
+    },
+    {
+      "name": "gold",
+      "tables": 6
+    }
+  ],
+  "problems": []
+}

@@ -46,3 +46,24 @@ main {
   flex: 1;
   padding: 1rem 1.5rem;
 }
+.layers {
+  display: flex;
+  gap: 1.5rem;
+  list-style: none;
+  padding: 0;
+}
+.layer {
+  font-weight: 700;
+  text-transform: capitalize;
+}
+.cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2rem;
+}
+dt {
+  color: #57606a;
+}
+dd {
+  margin: 0 0 0.5rem;
+}
