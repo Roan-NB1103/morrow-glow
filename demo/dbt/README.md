@@ -187,15 +187,15 @@ Both use half-open windows `[valid_from, valid_to)`, so the same predicates appl
 On `version_windows`, add `not is_tombstone`: at a delete time, and during a deletion, the entity has no version. In Gold a deleted customer simply has no window then. Two examples, each one query for `scripts/dbt.sh --reader show --inline "..."` (as `mg_reader`; dbt renders the macros):
 
 ```sql
--- Customers at the end of 2026-01-05 in Tokyo, as known now
+-- Customers at the end of 2025-12-24 in Tokyo, as known now
 select w.customer_id, w.segment, w.city
 from ({{ version_windows(ref('customer_versions'), 'customer_id') }}) as w
-where {{ valid_at_period_end(day_end("'2026-01-05'", 'Asia/Tokyo'), 'w.') }} and not w.is_tombstone
+where {{ valid_at_period_end(day_end("'2025-12-24'", 'Asia/Tokyo'), 'w.') }} and not w.is_tombstone
 
--- The same, as the platform knew it at 2026-01-06 09:00 UTC
+-- The same, as the platform knew it at 2025-12-25 09:00 UTC
 select w.customer_id, w.segment, w.city
-from ({{ version_windows(ref('customer_versions'), 'customer_id', recorded_by="timestamptz '2026-01-06 09:00:00+00'") }}) as w
-where {{ valid_at_period_end(day_end("'2026-01-05'", 'Asia/Tokyo'), 'w.') }} and not w.is_tombstone
+from ({{ version_windows(ref('customer_versions'), 'customer_id', recorded_by="timestamptz '2025-12-25 09:00:00+00'") }}) as w
+where {{ valid_at_period_end(day_end("'2025-12-24'", 'Asia/Tokyo'), 'w.') }} and not w.is_tombstone
 ```
 
 `tests/check_asof.py` checks these reads in `tests/integration.sh` (see "Tests"): every version's window; the state of every key at the source time of each of its changes and one second before, in Silver and in `dim_customer_scd2`; at the end of a period that ends exactly at a change; at the end of every day in UTC and in Asia/Tokyo, whose day boundaries differ; and as known at the record time of the two earlier builds, which must equal the current state that Silver held after each. The expected states are computed from the landing files, not from the models. With `small-cdc` it also checks ADR-0016's fixtures: a delete then a re-insert (the old version 1 second before the delete, none at the delete and during the deletion, the new version at the re-insert, in Silver and Gold), two changes in the same second (at that second the state after both, 1 second before neither; the earlier change has an empty window), a delete that arrives two batches late (live as known at an earlier build that ran before the delete arrived, deleted as known now) and a product delete (a version 1 second before, none at the delete).

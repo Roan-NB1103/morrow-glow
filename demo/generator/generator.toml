@@ -4,7 +4,7 @@
 
 schema_version = 1
 seed = 20260105
-start_date = "2026-01-05"   # a Monday
+start_date = "2025-12-08"   # a Monday; the 28 days cover the year-end holidays
 days = 28
 
 stores = 5                  # S01 is the online store
@@ -19,6 +19,36 @@ late_arrival_per_mille = 40
 duplicate_per_mille = 15
 cancellation_per_mille = 30
 return_per_mille = 50
+
+# Demand (README.md, "Demand"): a few long-sellers, a long tail, holidays with
+# more orders, a yearly swing per product and short random trends.
+[demand]
+long_sellers = 3
+long_seller_weight_per_mille = 2500
+popularity_decay_per_mille = 920
+seasonal_amplitude_per_mille = 500
+long_seller_amplitude_per_mille = 100
+spike_per_mille = 10
+spike_days = 5
+spike_uplift_per_mille = 4000
+
+[[demand.holidays]]
+name = "year_end"
+start = "12-20"
+end = "01-03"
+uplift_per_mille = 1500
+
+[[demand.holidays]]
+name = "golden_week"
+start = "04-29"
+end = "05-05"
+uplift_per_mille = 1300
+
+[[demand.holidays]]
+name = "summer"
+start = "08-10"
+end = "08-16"
+uplift_per_mille = 1200
 
 [fixtures]
 scd2_change_day = 15

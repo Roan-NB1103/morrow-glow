@@ -35,7 +35,7 @@ demo/ingestion/scripts/ingest.sh batches
 demo/ingestion/scripts/ingest.sh sync
 
 # Or one batch; and the state of every batch against Bronze.
-demo/ingestion/scripts/ingest.sh load --batch 2026-01-05
+demo/ingestion/scripts/ingest.sh load --batch 2025-12-08
 demo/ingestion/scripts/ingest.sh status
 
 # Copy the run report of every load to the host (DIR must be new or empty).
@@ -150,7 +150,7 @@ Silver needs, for each change, the time at which the platform recorded it (ADR-0
 | Tables | `bronze.raw_<table>` for `stores`, `products`, `customers`, `orders`, `order_items`, `payments`, `returns`; Iceberg format version 2, under `s3://warehouse/playground/bronze/` |
 | Rows | Every source line as it arrived: duplicates, late arrivals, superseded versions and delete events stay. Cleaning and deduplication are Silver's job (W6) |
 | Source columns | JSON types kept: strings stay strings (timestamps and money included), integers stay `long`. dlt's type detection is switched off |
-| Provenance columns | `_mg_batch_date`, `_mg_source_file` (`orders/2026-01-05.jsonl`), `_mg_source_line` (1-based), `_mg_source_sha256`; plus dlt's `_dlt_load_id` and `_dlt_id` |
+| Provenance columns | `_mg_batch_date`, `_mg_source_file` (`orders/2025-12-08.jsonl`), `_mg_source_line` (1-based), `_mg_source_sha256`; plus dlt's `_dlt_load_id` and `_dlt_id` |
 | Capture mode | `_mg_capture` on every row: `timestamp` or `change_log`, the mode that `bronze.toml` declared for the table when the row was loaded, or `full_load` for a row of a full load; then also `_mg_full_load_at`, the full load's `as_of` (see "Capture modes") |
 | Change-event columns | Only in the tables that the batch's manifest lists under `cdc` (customers and products with the generator's `[cdc]`; ADR-0016): `_mg_op` (`insert`, `update` or `delete`), `_mg_seq` (`long`; one sequence over the source, so it orders two changes in the same second), `_mg_source_ts` (the change's `updated_at`, also of a delete; a string like the other timestamps) and `_mg_tx_id` (the batch date). The source columns `change_op` and `change_seq` stay as they arrived. Without `cdc`, nothing is added. Silver orders a key's changes by `_mg_seq` and keeps deletes as tombstones ([dbt README](../dbt/README.md), "Change events") |
 | Commit records | `bronze.mg_load_commits`: one per load and table, read from the table's metadata (see "Commit records") |

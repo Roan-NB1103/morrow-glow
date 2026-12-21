@@ -531,9 +531,12 @@ class Determinism(unittest.TestCase):
         config = g.load_config(DEFAULT)
         g.generate(config, self.tmp / "default")
         self.assertEqual([], g.verify(self.tmp / "default"))
-        manifest = json.loads((self.tmp / "default" / g.MANIFEST_DIR / "2026-02-01.json").read_text())
+        last = config.date_of(config.days)
+        self.assertEqual("2026-01-04", last.isoformat(), "the demo's 28 days end after the year-end holidays")
+        manifest = json.loads((self.tmp / "default" / g.MANIFEST_DIR / f"{last.isoformat()}.json").read_text())
         self.assertEqual({"scd2", "price_change"}, set(manifest["truth_through_batch"]["fixtures"]))
         self.assertEqual(["customers", "products"], manifest["cdc"]["tables"])
+        self.assertIsNotNone(config.demand)
 
     def test_demand_batches_written_day_by_day_equal_one_run(self) -> None:
         config = g.parse_config({**tomllib.loads(SMALL_CDC.read_text()), "demand": DEMAND})
@@ -557,7 +560,8 @@ class Determinism(unittest.TestCase):
         config = g.load_config(DEFAULT)
         g.generate(config, self.tmp / "default")
         self.assertEqual([], g.verify(self.tmp / "default"))
-        manifest = json.loads((self.tmp / "default" / g.MANIFEST_DIR / "2026-02-01.json").read_text())
+        last = config.date_of(config.days).isoformat()
+        manifest = json.loads((self.tmp / "default" / g.MANIFEST_DIR / f"{last}.json").read_text())
         cdc = manifest["truth_through_batch"]["cdc"]
         self.assertEqual({"reinsert", "same_second", "late_delete", "product_delete"}, set(cdc["fixtures"]))
         random = [k for k in cdc["deleted_keys"]["customers"] if not k.startswith("CF")]
