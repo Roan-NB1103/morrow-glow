@@ -8,7 +8,7 @@ PR: this branch, `claude/m2-product-delete-checks`. The product lifecycle PR is 
 
 ## What
 
-- `check_silver.py`: at least one product is deleted, and every deleted product (the ground truth's deleted keys) keeps its last known price in `silver.products`. Its delete time and sequence number were already compared with the landing files for every product.
+- `check_silver.py`: every deleted product (the ground truth's deleted keys) keeps its last known price in `silver.products`. Its delete time and sequence number were already compared with the landing files for every product.
 - `check_asof.py`: for every product delete in the landing files, `product_versions` has a version 1 s before the delete and none at it; at least one delete is required.
 - dbt README: the two descriptions follow.
 
