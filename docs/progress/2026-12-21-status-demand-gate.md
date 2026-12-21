@@ -1,7 +1,7 @@
 # M2 milestone gate after realistic demo sales: status update
 
 - Date: 2026-12-21
-- PR: draft, branch `claude/m2-status-demand-gate`, from `main` (73a0248)
+- PR: [#81](https://github.com/Roan-NB1103/morrow-glow/pull/81) (draft), branch `claude/m2-status-demand-gate`, from `main` (73a0248)
 - Milestone: M2 (approved), gate
 
 ## Summary
