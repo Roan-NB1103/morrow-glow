@@ -1,6 +1,6 @@
 # Silver checks: every product delete, not only the fixture (2026-12-21)
 
-PR: this branch, `claude/m2-product-delete-checks`. The product lifecycle PR is stacked on it.
+PR: [#78](https://github.com/Roan-NB1103/morrow-glow/pull/78). The product lifecycle PR is stacked on it.
 
 ## Why
 
