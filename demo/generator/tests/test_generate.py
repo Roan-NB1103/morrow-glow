@@ -37,6 +37,15 @@ DEFAULT = GENERATOR_DIR / "generator.toml"
 GOLDEN = HERE / "golden-small.json"
 GOLDEN_CDC = HERE / "golden-small-cdc.json"
 SCHEMA = GENERATOR_DIR / "generator.schema.json"
+DEMAND: dict[str, Any] = {
+    "long_sellers": 2,
+    "long_seller_weight_per_mille": 2500,
+    "popularity_decay_per_mille": 900,
+    "holidays": [
+        {"name": "year_end", "start": "12-20", "end": "01-03", "uplift_per_mille": 1500},
+        {"name": "golden_week", "start": "04-29", "end": "05-05", "uplift_per_mille": 1300},
+    ],
+}
 
 
 def tree(out: Path) -> dict[str, str]:
@@ -521,6 +530,14 @@ class Determinism(unittest.TestCase):
         self.assertEqual({"scd2", "price_change"}, set(manifest["truth_through_batch"]["fixtures"]))
         self.assertEqual(["customers", "products"], manifest["cdc"]["tables"])
 
+    def test_demand_batches_written_day_by_day_equal_one_run(self) -> None:
+        config = g.parse_config({**tomllib.loads(SMALL_CDC.read_text()), "demand": DEMAND})
+        for day in range(1, config.days + 1):
+            g.generate(config, self.tmp / "steps", through=day)
+        g.generate(config, self.tmp / "once")
+        self.assertEqual(tree(self.tmp / "once"), tree(self.tmp / "steps"))
+        self.assertEqual([], g.verify(self.tmp / "once"))
+
     def test_cdc_batches_written_day_by_day_equal_one_run(self) -> None:
         """Deletes look at the whole period, yet incremental generation still gives the same files."""
         config = g.load_config(SMALL_CDC)
@@ -569,6 +586,57 @@ class Determinism(unittest.TestCase):
             if item["product_id"] in delete_at and item["updated_at"] >= delete_at[item["product_id"]]:
                 sold_after.append(item["order_item_id"])
         self.assertEqual([], sold_after)
+
+
+class DemandModel(unittest.TestCase):
+    """One simulated year with [demand], in memory: the properties README.md, "Demand", promises."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        data = tomllib.loads(SMALL.read_text())
+        data.update(start_date="2026-01-01", days=366, products=30, orders_per_day=60, initial_customers=50, demand=DEMAND)
+        cls.config = g.parse_config(data)
+        sim = g.Simulation(cls.config)
+        ordered_on: dict[str, str] = {}
+        items: dict[str, tuple[str, str]] = {}
+        for day in range(1, cls.config.days + 1):
+            for e in sim.run_day(day):
+                if e.table == "orders":
+                    ordered_on[e.row["order_id"]] = e.row["ordered_at"][:10]
+                elif e.table == "order_items":
+                    items[e.row["order_item_id"]] = (e.row["order_id"], e.row["product_id"])
+        cls.sim = sim
+        cls.demand = sim.demand
+        cls.dates = [cls.config.date_of(d).isoformat() for d in range(1, cls.config.days + 1)]
+        cls.orders_per_date = Counter(ordered_on.values())
+        cls.sales: dict[str, Counter[str]] = defaultdict(Counter)  # product -> date -> lines
+        for order_id, product_id in items.values():
+            if order_id in ordered_on:
+                cls.sales[product_id][ordered_on[order_id]] += 1
+
+    def others(self) -> list[str]:
+        return [p for p in self.sim.product_ids if p not in self.demand.long_sellers]
+
+    def test_long_sellers_sell_almost_every_day(self) -> None:
+        self.assertEqual(("P0001", 2), (self.demand.long_sellers[0], len(self.demand.long_sellers)))
+        busiest_other = max(sum(self.sales[p].values()) for p in self.others())
+        for pid in self.demand.long_sellers:
+            self.assertGreaterEqual(len(self.sales[pid]), 0.95 * len(self.dates), pid)
+            self.assertGreater(sum(self.sales[pid].values()), busiest_other, pid)
+
+    def test_long_tail(self) -> None:
+        others = sorted(self.others(), key=lambda p: -self.demand.base[p])
+        idle = [p for p in others if len(self.sales[p]) < len(self.dates)]
+        self.assertGreater(len(idle), len(others) // 3, "most products should have days without a sale")
+        top, bottom = sum(self.sales[others[0]].values()), sum(self.sales[others[-1]].values())
+        self.assertGreater(top, 10 * max(1, bottom), (others[0], top, others[-1], bottom))
+
+    def test_holidays_have_more_orders(self) -> None:
+        demand = self.config.demand
+        holiday = [n for d, n in self.orders_per_date.items() if demand.holiday_uplift(dt.date.fromisoformat(d)) > 1000]
+        other = [n for d, n in self.orders_per_date.items() if demand.holiday_uplift(dt.date.fromisoformat(d)) == 1000]
+        self.assertTrue(holiday and other, "the year has holiday and ordinary days")
+        self.assertGreater(sum(holiday) / len(holiday), 1.25 * sum(other) / len(other))
 
 
 class Verify(unittest.TestCase):
@@ -683,6 +751,46 @@ class Configuration(unittest.TestCase):
         self.assertRejected(self.cdc(late_delete_day=8), "at most days - 2")
         g.parse_config(self.cdc(late_delete_day=7))
 
+    def demand(self, **changes: Any) -> dict[str, Any]:
+        return {**self.base(), "demand": {**DEMAND, **changes}}
+
+    def test_demand_is_optional_and_hash_neutral(self) -> None:
+        self.assertIsNone(g.load_config(SMALL).demand)
+        self.assertNotIn("demand", g.load_config(SMALL).canonical())
+        with_demand = g.parse_config(self.demand())
+        self.assertEqual(["year_end", "golden_week"], [h.name for h in with_demand.demand.holidays])
+        self.assertNotEqual(g.load_config(SMALL).sha256(), with_demand.sha256())
+        holidays = [{**DEMAND["holidays"][0], "uplift_per_mille": 1600}]
+        self.assertNotEqual(with_demand.sha256(), g.parse_config(self.demand(holidays=holidays)).sha256())
+
+    def test_demand_rules(self) -> None:
+        self.assertRejected({**self.base(), "demand": 1}, "must be a table")
+        self.assertRejected(self.demand(extra=1), "unknown key")
+        self.assertRejected(self.demand(long_sellers=0), "between")
+        self.assertRejected(self.demand(long_sellers=8), "fewer than products")
+        self.assertRejected(self.demand(popularity_decay_per_mille=1001), "between")
+        self.assertRejected(self.demand(long_seller_weight_per_mille=True), "integer")
+        holiday = DEMAND["holidays"][0]
+        self.assertRejected(self.demand(holidays=holiday), "at most")
+        self.assertRejected(self.demand(holidays=[1]), "must be a table")
+        self.assertRejected(self.demand(holidays=[{**holiday, "extra": 1}]), "unknown key")
+        self.assertRejected(self.demand(holidays=[{k: v for k, v in holiday.items() if k != "end"}]), "missing key: end")
+        self.assertRejected(self.demand(holidays=[{**holiday, "name": "Year End"}]), "lower-case")
+        self.assertRejected(self.demand(holidays=[holiday, holiday]), "used twice")
+        self.assertRejected(self.demand(holidays=[{**holiday, "start": "02-30"}]), "not a valid month and day")
+        self.assertRejected(self.demand(holidays=[{**holiday, "start": "2-03"}]), "month and day")
+        self.assertRejected(self.demand(holidays=[{**holiday, "uplift_per_mille": 999}]), "between 1000 and 5000")
+        g.parse_config(self.demand(holidays=[{**holiday, "start": "02-29", "end": "02-29"}]))
+        g.parse_config(self.demand(holidays=[]))
+
+    def test_holiday_periods(self) -> None:
+        across = g.Holiday("year_end", (12, 20), (1, 3), 1500)
+        within = g.Holiday("golden_week", (4, 29), (5, 5), 1300)
+        demand = g.DemandConfig(**{f.name: DEMAND[f.name] for f in g.DEMAND_FIELDS}, holidays=(across, within))
+        for day, uplift in (("2025-12-19", 1000), ("2025-12-20", 1500), ("2026-01-03", 1500), ("2026-01-04", 1000),
+                            ("2026-04-28", 1000), ("2026-04-29", 1300), ("2026-05-05", 1300), ("2026-05-06", 1000)):
+            self.assertEqual(uplift, demand.holiday_uplift(dt.date.fromisoformat(day)), day)
+
     def test_date_overflow(self) -> None:
         self.assertRejected({**self.base(), "start_date": "9999-12-25"}, "too late")
 
@@ -702,10 +810,13 @@ class Configuration(unittest.TestCase):
         for f in g.TOP_FIELDS:
             if f.kind == "int":
                 self.assertEqual((f.minimum, f.maximum), (props[f.name]["minimum"], props[f.name]["maximum"]))
-        for f in (*g.FIXTURE_FIELDS, *g.CDC_FIELDS):
-            nested = props["fixtures" if f in g.FIXTURE_FIELDS else "cdc"]["properties"][f.name]
-            self.assertEqual((f.minimum, f.maximum), (nested["minimum"], nested["maximum"]), f.name)
-        self.assertEqual(set(props), {f.name for f in g.TOP_FIELDS} | {"fixtures", "cdc"})
+        for table, fields in (("fixtures", g.FIXTURE_FIELDS), ("cdc", g.CDC_FIELDS), ("demand", g.DEMAND_FIELDS)):
+            for f in fields:
+                nested = props[table]["properties"][f.name]
+                self.assertEqual((f.minimum, f.maximum), (nested["minimum"], nested["maximum"]), f.name)
+        self.assertEqual(set(props), {f.name for f in g.TOP_FIELDS} | {"fixtures", "cdc", "demand"})
+        self.assertNotIn("demand", schema["required"])
+        self.assertNotIn("holidays", props["demand"]["required"])
         self.assertFalse(schema["additionalProperties"])
         self.assertNotIn("cdc", schema["required"])
         self.assertFalse(props["cdc"]["additionalProperties"])
@@ -738,6 +849,19 @@ class RandomNumbers(unittest.TestCase):
         g.stream(1, "order", "O2").next_u64()
         self.assertEqual(a, g.stream(1, "order", "O1").next_u64())
         self.assertNotEqual(a, g.stream(2, "order", "O1").next_u64())
+
+    def test_weighted_distinct(self) -> None:
+        items = ["a", "b", "c", "d"]
+        cumulative = [1, 4, 5, 15]  # weights 1, 3, 1, 10
+        rng = g.Rng(42)
+        counts: Counter[str] = Counter()
+        for _ in range(6000):
+            pick = rng.weighted_distinct(items, cumulative, 2)
+            self.assertEqual(2, len(set(pick)))
+            counts.update(pick[:1])
+        self.assertTrue(3.0 < counts["d"] / counts["b"] < 3.7, counts)  # 10 : 3 for the first pick
+        self.assertEqual(sorted(items), sorted(g.Rng(1).weighted_distinct(items, cumulative, 9)))
+        self.assertEqual(g.Rng(7).weighted_distinct(items, cumulative, 3), g.Rng(7).weighted_distinct(items, cumulative, 3))
 
     def test_money(self) -> None:
         self.assertEqual("0.05", g.money(5))

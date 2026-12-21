@@ -24,6 +24,11 @@ configuration, rows of customers and products carry change_op and change_seq,
 and delete events and their fixtures are added (README.md, "Change data
 capture"). Without it the output is the same as before the option existed.
 
+Optional demand model: with a [demand] table, products sell unevenly, as in
+retail: a few long-sellers, a long tail of products that sell only now and
+then, and holiday periods with more orders (README.md, "Demand"). Without it every order draws its
+products uniformly, as before the option existed.
+
 Determinism: the same configuration gives byte-identical files on every
 platform and supported Python version. The generator uses its own random
 number generator (SplitMix64, seeded per entity through SHA-256), integer
@@ -50,6 +55,7 @@ Standard library only; Python 3.11+ (tomllib).
 from __future__ import annotations
 
 import argparse
+import bisect
 import datetime as dt
 import hashlib
 import json
@@ -190,6 +196,27 @@ class Rng:
             x -= weight
         raise AssertionError("unreachable")
 
+    def weighted_distinct(self, items: Sequence[Any], cumulative: Sequence[int], k: int) -> list[Any]:
+        """k distinct items drawn by weight without replacement.
+
+        `cumulative` holds the running sums of the items' weights (each at least 1).
+        Each draw maps a point of the remaining weight past the items already chosen.
+        """
+        k = min(k, len(items))
+        chosen: list[int] = []
+        removed = 0
+        for _ in range(k):
+            x = self.below(cumulative[-1] - removed)
+            for i in sorted(chosen):
+                start = cumulative[i - 1] if i else 0
+                if start > x:
+                    break
+                x += cumulative[i] - start
+            index = bisect.bisect_right(cumulative, x)
+            chosen.append(index)
+            removed += cumulative[index] - (cumulative[index - 1] if index else 0)
+        return [items[i] for i in chosen]
+
     def sample(self, items: Sequence[Any], k: int) -> list[Any]:
         """k distinct items, in a deterministic order (partial Fisher-Yates)."""
         pool = list(items)
@@ -315,6 +342,72 @@ class CdcConfig:
     product_delete_day: int
 
 
+# Demand model (README.md, "Demand"), only with a [demand] table in the configuration.
+TOP_WEIGHT = 1_000_000  # weight of the most popular product that is not a long-seller
+MAX_HOLIDAYS = 20
+HOLIDAY_KEYS = ("name", "start", "end", "uplift_per_mille")
+DEMAND_FIELDS = (
+    Field(
+        "long_sellers",
+        "int",
+        f"Products that sell steadily all year; the first is {PRICE_PRODUCT}, the product of the price change fixture. "
+        "Fewer than `products`.",
+        1,
+        4_999,
+    ),
+    Field(
+        "long_seller_weight_per_mille",
+        "int",
+        "Weight of a long-seller relative to the most popular other product, per 1000.",
+        1000,
+        20_000,
+    ),
+    Field(
+        "popularity_decay_per_mille",
+        "int",
+        "Weight of each other product relative to the one ranked just above it, per 1000 (the long tail).",
+        500,
+        1000,
+    ),
+)
+
+
+@dataclass(frozen=True)
+class Holiday:
+    """A period of every year with more orders; it may cross the year end."""
+
+    name: str
+    start: tuple[int, int]  # (month, day)
+    end: tuple[int, int]
+    uplift_per_mille: int
+
+    def covers(self, date: dt.date) -> bool:
+        md = (date.month, date.day)
+        if self.start <= self.end:
+            return self.start <= md <= self.end
+        return md >= self.start or md <= self.end
+
+    def canonical(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "start": f"{self.start[0]:02d}-{self.start[1]:02d}",
+            "end": f"{self.end[0]:02d}-{self.end[1]:02d}",
+            "uplift_per_mille": self.uplift_per_mille,
+        }
+
+
+@dataclass(frozen=True)
+class DemandConfig:
+    long_sellers: int
+    long_seller_weight_per_mille: int
+    popularity_decay_per_mille: int
+    holidays: tuple[Holiday, ...] = ()
+
+    def holiday_uplift(self, date: dt.date) -> int:
+        """Orders of a day relative to an ordinary day, per 1000 (the largest uplift if periods overlap)."""
+        return max((h.uplift_per_mille for h in self.holidays if h.covers(date)), default=1000)
+
+
 @dataclass(frozen=True)
 class Config:
     schema_version: int
@@ -335,18 +428,22 @@ class Config:
     scd2_change_day: int
     price_change_day: int
     cdc: CdcConfig | None = None
+    demand: DemandConfig | None = None
 
     def canonical(self) -> dict[str, Any]:
         """The configuration as written, in a stable form (for its hash).
 
-        Without [cdc] it has no `cdc` key, so the hash of an existing
-        configuration did not change when the option was added.
+        Without [cdc] or [demand] it has no `cdc` or `demand` key, so the hash
+        of an existing configuration did not change when the options were added.
         """
         top = {f.name: getattr(self, f.name) for f in TOP_FIELDS}
         top["start_date"] = self.start_date.isoformat()
         top["fixtures"] = {f.name: getattr(self, f.name) for f in FIXTURE_FIELDS}
         if self.cdc is not None:
             top["cdc"] = {f.name: getattr(self.cdc, f.name) for f in CDC_FIELDS}
+        if self.demand is not None:
+            top["demand"] = {f.name: getattr(self.demand, f.name) for f in DEMAND_FIELDS}
+            top["demand"]["holidays"] = [h.canonical() for h in self.demand.holidays]
         return top
 
     def sha256(self) -> str:
@@ -390,9 +487,55 @@ def _check_fields(table: dict[str, Any], fields: Sequence[Field], where: str) ->
     return values
 
 
+def _month_day(value: Any, where: str) -> tuple[int, int]:
+    if not isinstance(value, str):
+        raise GeneratorError(f"{where}: must be a quoted month and day MM-DD")
+    try:
+        parsed = dt.date.fromisoformat(f"2024-{value}")  # a leap year, so 02-29 is valid
+    except ValueError:
+        raise GeneratorError(f"{where}: not a valid month and day: {value!r}") from None
+    if f"{parsed.month:02d}-{parsed.day:02d}" != value:
+        raise GeneratorError(f"{where}: write the month and day as MM-DD")
+    return (parsed.month, parsed.day)
+
+
+def _parse_demand(table: Any, products: int) -> DemandConfig:
+    if not isinstance(table, dict):
+        raise GeneratorError("config: demand must be a table [demand]")
+    values = _check_fields({k: v for k, v in table.items() if k != "holidays"}, DEMAND_FIELDS, "demand")
+    if values["long_sellers"] >= products:
+        raise GeneratorError(f"demand.long_sellers: must be fewer than products ({products})")
+    raw = table.get("holidays", [])
+    if not isinstance(raw, list) or len(raw) > MAX_HOLIDAYS:
+        raise GeneratorError(f"demand.holidays: must be at most {MAX_HOLIDAYS} tables [[demand.holidays]]")
+    holidays: list[Holiday] = []
+    for i, entry in enumerate(raw):
+        where = f"demand.holidays[{i}]"
+        if not isinstance(entry, dict):
+            raise GeneratorError(f"{where}: must be a table [[demand.holidays]]")
+        unknown = sorted(set(entry) - set(HOLIDAY_KEYS))
+        if unknown:
+            raise GeneratorError(f"{where}: unknown key(s): {', '.join(unknown)}")
+        missing = [k for k in HOLIDAY_KEYS if k not in entry]
+        if missing:
+            raise GeneratorError(f"{where}: missing key: {missing[0]}")
+        name = entry["name"]
+        if not isinstance(name, str) or not name or len(name) > 40 or not name.isascii() or not (
+            name[0].islower() and all(ch.islower() or ch.isdigit() or ch == "_" for ch in name)
+        ):
+            raise GeneratorError(f"{where}.name: lower-case letters, digits and _, starting with a letter, at most 40")
+        if name in {h.name for h in holidays}:
+            raise GeneratorError(f"{where}.name: {name!r} is used twice")
+        uplift = entry["uplift_per_mille"]
+        if isinstance(uplift, bool) or not isinstance(uplift, int) or not 1000 <= uplift <= 5000:
+            raise GeneratorError(f"{where}.uplift_per_mille: must be an integer between 1000 and 5000")
+        holidays.append(Holiday(name, _month_day(entry["start"], f"{where}.start"), _month_day(entry["end"], f"{where}.end"), uplift))
+    return DemandConfig(**values, holidays=tuple(holidays))
+
+
 def parse_config(data: dict[str, Any]) -> Config:
     """Validate a parsed TOML document. Unknown keys are errors."""
-    top_table = {k: v for k, v in data.items() if k not in ("fixtures", "cdc")}
+    top_table = {k: v for k, v in data.items() if k not in ("fixtures", "cdc", "demand")}
     fixtures = data.get("fixtures")
     if not isinstance(fixtures, dict):
         raise GeneratorError("config: missing table [fixtures]")
@@ -417,6 +560,8 @@ def parse_config(data: dict[str, Any]) -> Config:
                 f"so it must be at most days - {LATE_DELETE_DELAY} ({days - LATE_DELETE_DELAY})"
             )
         values["cdc"] = cdc
+    if "demand" in data:
+        values["demand"] = _parse_demand(data["demand"], values["products"])
     try:
         values["start_date"] + dt.timedelta(days=values["days"] + 5)
     except OverflowError:
@@ -465,14 +610,48 @@ def json_schema() -> dict[str, Any]:
         "required": [f.name for f in CDC_FIELDS],
         "properties": {f.name: prop(f) for f in CDC_FIELDS},
     }
+    demand_props: dict[str, Any] = {f.name: prop(f) for f in DEMAND_FIELDS}
+    month_day = {"type": "string", "pattern": "^[0-9]{2}-[0-9]{2}$"}
+    demand_props["holidays"] = {
+        "type": "array",
+        "maxItems": MAX_HOLIDAYS,
+        "description": "Periods of every year with more orders (inclusive; a period may cross the year end).",
+        "items": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": list(HOLIDAY_KEYS),
+            "properties": {
+                "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$", "description": "Unique name of the period."},
+                "start": {**month_day, "description": "First day of the period (MM-DD)."},
+                "end": {**month_day, "description": "Last day of the period (MM-DD)."},
+                "uplift_per_mille": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 5000,
+                    "description": "Orders of a day in the period relative to an ordinary day, per 1000.",
+                },
+            },
+        },
+    }
+    properties["demand"] = {
+        "type": "object",
+        "description": (
+            "Optional demand model: long-sellers, a long tail and holidays with more orders. "
+            "Without this table every order draws its products uniformly."
+        ),
+        "additionalProperties": False,
+        "required": [f.name for f in DEMAND_FIELDS],
+        "properties": demand_props,
+    }
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "Synthetic retail data generator configuration",
         "description": (
             "Configuration of demo/generator/generate.py. The generator also checks that "
             "fixture and cdc days are not later than `days`, that cdc.reinsert_day is later than "
-            "cdc.reinsert_delete_day, and that the late delete of cdc.late_delete_day arrives by `days`; "
-            "this schema does not express those rules."
+            "cdc.reinsert_delete_day, that the late delete of cdc.late_delete_day arrives by `days`, "
+            "that demand.long_sellers is fewer than `products`, and that holiday names are unique and their dates "
+            "valid; this schema does not express those rules."
         ),
         "type": "object",
         "additionalProperties": False,
@@ -579,6 +758,34 @@ class Emission:
     row: dict[str, Any]
 
 
+@dataclass(frozen=True)
+class Demand:
+    """How each product sells (README.md, "Demand"), fixed when the products are created."""
+
+    long_sellers: tuple[str, ...]
+    base: dict[str, int]  # relative chance that an order line is the product
+
+    @classmethod
+    def build(cls, config: Config, product_ids: Sequence[str]) -> Demand:
+        d = config.demand
+        assert d is not None
+        others = [pid for pid in product_ids if pid != PRICE_PRODUCT]
+        ranked = stream(config.seed, "demand", "ranks").sample(others, len(others))
+        long_sellers = (PRICE_PRODUCT, *ranked[: d.long_sellers - 1])
+        base: dict[str, int] = {}
+        weight = TOP_WEIGHT
+        for pid in ranked[d.long_sellers - 1 :]:
+            base[pid] = max(1, weight)
+            weight = weight * d.popularity_decay_per_mille // 1000
+        for pid in long_sellers:
+            base[pid] = TOP_WEIGHT * d.long_seller_weight_per_mille // 1000
+        return cls(long_sellers, base)
+
+    def weight(self, pid: str) -> int:
+        """Relative chance that an order line is product `pid`."""
+        return self.base[pid]
+
+
 class Simulation:
     """Day-by-day simulation. Batch j depends only on days 1..j (without [cdc]; see apply_cdc)."""
 
@@ -600,6 +807,9 @@ class Simulation:
         # Ground-truth facts decided by the simulation (the rest is counted from rows).
         self.order_meta: dict[str, dict[str, Any]] = {}
         self.fixtures: dict[str, dict[str, Any]] = {}
+        # With [demand]: how products sell, and the running sums of today's product weights.
+        self.demand: Demand | None = None
+        self.day_weights: list[int] = []
 
     # -- scheduling ---------------------------------------------------------------
 
@@ -657,6 +867,8 @@ class Simulation:
             self.product_ids.append(product_id)
             self.base_prices[product_id] = product.price_cents
             self.emit(1, "products", product.row())
+        if c.demand is not None:
+            self.demand = Demand.build(c, self.product_ids)
 
         for n in range(1, c.initial_customers + 1):
             created = first - dt.timedelta(days=rng_days(self.seed, n))
@@ -754,6 +966,13 @@ class Simulation:
         # Orders of the day, in time order.
         percent = WEEKDAY_PERCENT[date.weekday()] + rng.between(-10, 10)
         count = max(1, c.orders_per_day * percent // 100)
+        if self.demand is not None and c.demand is not None:
+            count = max(1, count * c.demand.holiday_uplift(date) // 1000)
+            total = 0
+            self.day_weights = []
+            for pid in self.product_ids:
+                total += self.demand.weight(pid)
+                self.day_weights.append(total)
         seconds = sorted(rng.below(SECONDS_PER_DAY) for _ in range(count))
         for second in seconds:
             self._order(day, second, rng.choice(orderable), fixture=None)
@@ -785,7 +1004,10 @@ class Simulation:
                 list(range(1, c.max_items_per_order + 1)),
                 [c.max_items_per_order - k + 1 for k in range(1, c.max_items_per_order + 1)],
             )
-            products = rng.sample(self.product_ids, n_items)
+            if self.demand is not None:
+                products = rng.weighted_distinct(self.product_ids, self.day_weights, n_items)
+            else:
+                products = rng.sample(self.product_ids, n_items)
             lines = [(pid, rng.weighted((1, 2, 3), (70, 22, 8))) for pid in products]
             late_by = rng.between(1, 3) if rng.per_mille(c.late_arrival_per_mille) else 0
             cancelled = rng.per_mille(c.cancellation_per_mille)
