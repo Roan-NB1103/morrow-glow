@@ -2,7 +2,7 @@
 # name is decided (AGENTS.md D001); nothing here is published.
 [workspace]
 resolver = "3"
-members = ["apps/cli", "crates/connector-sdk", "crates/metadata-core", "connectors/dbt", "connectors/dlt"]
+members = ["apps/cli", "crates/connector-sdk", "crates/control-plane", "crates/metadata-core", "connectors/dbt", "connectors/dlt"]
 
 [workspace.package]
 version = "0.0.0"
@@ -23,6 +23,10 @@ morrow-glow-metadata-core = { path = "crates/metadata-core" }
 morrow-glow-connector-sdk = { path = "crates/connector-sdk" }
 morrow-glow-connector-dbt = { path = "connectors/dbt" }
 morrow-glow-connector-dlt = { path = "connectors/dlt" }
+# Control Plane HTTP server (roadmap "Re-plan 2026-12-22"): HTTP/1 only, JSON,
+# query strings; Tokio with the current-thread runtime, sockets, signals, timers.
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "json", "query"] }
+tokio = { version = "=1.55.0", features = ["rt", "net", "macros", "signal", "time"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
