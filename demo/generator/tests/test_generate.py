@@ -37,17 +37,6 @@ DEFAULT = GENERATOR_DIR / "generator.toml"
 GOLDEN = HERE / "golden-small.json"
 GOLDEN_CDC = HERE / "golden-small-cdc.json"
 SCHEMA = GENERATOR_DIR / "generator.schema.json"
-# [cdc] values for the default configuration in the tests (not in generator.toml yet).
-DEFAULT_CDC = {
-    "customer_delete_per_mille": 50,
-    "product_delete_per_mille": 50,
-    "late_delete_per_mille": 200,
-    "reinsert_delete_day": 10,
-    "reinsert_day": 13,
-    "same_second_day": 12,
-    "late_delete_day": 20,
-    "product_delete_day": 16,
-}
 
 
 def tree(out: Path) -> dict[str, str]:
@@ -530,6 +519,7 @@ class Determinism(unittest.TestCase):
         self.assertEqual([], g.verify(self.tmp / "default"))
         manifest = json.loads((self.tmp / "default" / g.MANIFEST_DIR / "2026-02-01.json").read_text())
         self.assertEqual({"scd2", "price_change"}, set(manifest["truth_through_batch"]["fixtures"]))
+        self.assertEqual(["customers", "products"], manifest["cdc"]["tables"])
 
     def test_cdc_batches_written_day_by_day_equal_one_run(self) -> None:
         """Deletes look at the whole period, yet incremental generation still gives the same files."""
@@ -541,8 +531,8 @@ class Determinism(unittest.TestCase):
         self.assertEqual(tree(self.tmp / "once"), tree(self.tmp / "steps"))
 
     def test_default_config_with_cdc(self) -> None:
-        """The demo's configuration with [cdc]: random deletes, some of them late, and the fixtures."""
-        config = g.parse_config({**tomllib.loads(DEFAULT.read_text()), "cdc": DEFAULT_CDC})
+        """The demo's configuration has [cdc]: random deletes, some of them late, and the fixtures."""
+        config = g.load_config(DEFAULT)
         g.generate(config, self.tmp / "default")
         self.assertEqual([], g.verify(self.tmp / "default"))
         manifest = json.loads((self.tmp / "default" / g.MANIFEST_DIR / "2026-02-01.json").read_text())
@@ -551,7 +541,8 @@ class Determinism(unittest.TestCase):
         random = [k for k in cdc["deleted_keys"]["customers"] if not k.startswith("CF")]
         self.assertGreater(len(random), 5)
         self.assertGreater(cdc["late_deletes"], 1, "no random late delete")
-        plain = g.load_config(DEFAULT)
+        # Without [cdc], every table other than customers and products is byte-identical.
+        plain = g.parse_config({k: v for k, v in tomllib.loads(DEFAULT.read_text()).items() if k != "cdc"})
         g.generate(plain, self.tmp / "plain")
         ours, theirs = tree(self.tmp / "default"), tree(self.tmp / "plain")
         for path, digest in theirs.items():

@@ -44,15 +44,23 @@ try:  # Only for CommitRecordsInACatalog; the other tests need the standard libr
 except ImportError:
     HAVE_PYICEBERG = False
 
-CONFIG = INGESTION_DIR / "bronze.toml"
+# The shipped configuration, as demo/generator/generator.toml with [cdc]: customers and products
+# declared change_log. It is also the one that matches small-cdc.
+SHIPPED = INGESTION_DIR / "bronze.toml"
+# Every table declared timestamp: the configuration that matches small (no [cdc]).
+CONFIG = HERE / "bronze-timestamp.toml"
 SCHEMA = INGESTION_DIR / "bronze.schema.json"
 SMALL = REPO / "demo" / "generator" / "tests" / "small.toml"
 SMALL_CDC = REPO / "demo" / "generator" / "tests" / "small-cdc.toml"
-# The ingestion configuration that matches small-cdc: customers and products declared change_log.
-CONFIG_CDC = HERE / "bronze-small-cdc.toml"
+CONFIG_CDC = SHIPPED
+DEFAULT_GENERATOR = REPO / "demo" / "generator" / "generator.toml"
 
 
 def run_cli(*args: str, env: dict[str, str] | None = None) -> tuple[int, str, str]:
+    # The generated landing data of these tests is small.toml's (no [cdc]); without --config the
+    # command would read the shipped bronze.toml, which declares customers and products change_log.
+    if "--config" not in args:
+        args = ("--config", str(CONFIG), *args)
     out, err = io.StringIO(), io.StringIO()
     with mock.patch.dict(os.environ, env or {}), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         code = ing.main(list(args))
@@ -66,18 +74,27 @@ def raw_config() -> dict[str, Any]:
 
 class Configuration(unittest.TestCase):
     def test_shipped_config_is_valid(self) -> None:
-        config = ing.load_config(CONFIG)
+        self.assertEqual(ing.DEFAULT_CONFIG, SHIPPED)
+        config = ing.load_config(SHIPPED)
         self.assertEqual(config["bronze"]["tables"], list(ing.SOURCE_TABLES))
         self.assertEqual(config["catalog"]["principal"], "mg_writer")
         self.assertIs(config["landing"]["require_synthetic"], True)
-        # As demo/generator/generator.toml, which has [cdc] off: every table is a timestamp source.
-        self.assertEqual({t: c.mode for t, c in config["capture"].items()}, {t: ing.TIMESTAMP for t in ing.SOURCE_TABLES})
         self.assertEqual(config["capture"]["order_items"].key, "order_item_id")
+        # As demo/generator/generator.toml: the tables its manifests list as change logs are
+        # declared change_log, every other table timestamp.
+        with tempfile.TemporaryDirectory() as tmp:
+            gen.generate(gen.load_config(DEFAULT_GENERATOR), Path(tmp), through=1)
+            manifest = json.loads(next((Path(tmp) / ing.MANIFEST_DIR).glob("*.json")).read_text(encoding="utf-8"))
+        expected = {t: ing.CHANGE_LOG if t in manifest["cdc"]["tables"] else ing.TIMESTAMP for t in ing.SOURCE_TABLES}
+        self.assertEqual({t: c.mode for t, c in config["capture"].items()}, expected)
 
-    def test_small_cdc_config_differs_only_in_the_change_log_tables(self) -> None:
-        shipped, cdc = ing.load_config(CONFIG), ing.load_config(CONFIG_CDC)
-        self.assertEqual({k: v for k, v in cdc.items() if k != "capture"}, {k: v for k, v in shipped.items() if k != "capture"})
-        changed = {t: c.mode for t, c in cdc["capture"].items() if c != shipped["capture"][t]}
+    def test_timestamp_config_differs_only_in_the_change_log_tables(self) -> None:
+        timestamp_only, cdc = ing.load_config(CONFIG), ing.load_config(CONFIG_CDC)
+        self.assertEqual({t: c.mode for t, c in timestamp_only["capture"].items()}, {t: ing.TIMESTAMP for t in ing.SOURCE_TABLES})
+        self.assertEqual(
+            {k: v for k, v in cdc.items() if k != "capture"}, {k: v for k, v in timestamp_only.items() if k != "capture"}
+        )
+        changed = {t: c.mode for t, c in cdc["capture"].items() if c != timestamp_only["capture"][t]}
         self.assertEqual(changed, {"customers": ing.CHANGE_LOG, "products": ing.CHANGE_LOG})
         # The tables that small-cdc writes as change logs, from its manifests.
         with tempfile.TemporaryDirectory() as tmp:
@@ -90,8 +107,9 @@ class Configuration(unittest.TestCase):
         self.assertEqual(json.loads(SCHEMA.read_text(encoding="utf-8")), ing.json_schema())
 
     def test_config_holds_no_secret_values(self) -> None:
-        text = CONFIG.read_text(encoding="utf-8")
-        self.assertNotRegex(text, r"(?im)^\s*(password|secret|access_key|secret_key|credential)\s*=")
+        for path in (SHIPPED, CONFIG):
+            text = path.read_text(encoding="utf-8")
+            self.assertNotRegex(text, r"(?im)^\s*(password|secret|access_key|secret_key|credential)\s*=", path.name)
 
     def bad(self, change: Any, message: str) -> None:
         data = raw_config()
@@ -372,7 +390,7 @@ class LandingBatches(unittest.TestCase):
 
     def test_a_batch_must_match_the_declared_capture_modes(self) -> None:
         date = self.dates[0]
-        # The manifest says orders are change events; bronze.toml declares them timestamp.
+        # The manifest says orders are change events; the configuration declares them timestamp.
         cdc = {"tables": ["orders", *self.CHANGE_LOG_TABLES], "op_column": "change_op", "seq_column": "change_seq"}
         self.edit_manifest(date, lambda m: m.update(cdc=cdc))
         with self.assertRaisesRegex(ing.IngestError, "declares orders as timestamp, but the batch carries change events"):
@@ -380,7 +398,7 @@ class LandingBatches(unittest.TestCase):
         batches, problems = self.list_batches(self.landing)
         self.assertNotIn(date, [b.date for b in batches])
         self.assertEqual(len(problems), 1)
-        # bronze.toml declares stores change_log; the manifest has no change events for them.
+        # The configuration declares stores change_log; the manifest has no change events for them.
         self.edit_manifest(
             date, lambda m: m["cdc"].update(tables=sorted(self.CHANGE_LOG_TABLES)) if self.CHANGE_LOG_TABLES else m.pop("cdc")
         )
@@ -686,15 +704,15 @@ class ChangeEventBatches(LandingBatches):
             self.check_batch(date)
 
     def test_change_events_declared_timestamp_are_refused(self) -> None:
-        # The shipped bronze.toml (every table timestamp) does not fit small-cdc: loading
+        # tests/bronze-timestamp.toml (every table timestamp) does not fit small-cdc: loading
         # its change events as timestamp rows would lose the deletes.
-        shipped = ing.load_config(CONFIG)["capture"]
+        timestamp_only = ing.load_config(CONFIG)["capture"]
         with self.assertRaisesRegex(ing.IngestError, "declares (customers|products) as timestamp"):
-            self.check_batch(self.dates[0], capture=shipped)
+            self.check_batch(self.dates[0], capture=timestamp_only)
         # Declared timestamp and with "cdc" removed from the manifest, the same rows load as
         # plain rows: change_op and change_seq stay source columns, no change-event column is added.
         self.edit_manifest(self.dates[0], lambda m: m.pop("cdc"))
-        batch = self.check_batch(self.dates[0], capture=shipped)
+        batch = self.check_batch(self.dates[0], capture=timestamp_only)
         customers = next(f for f in batch.files if f.table == "customers")
         for row in ing.rows_of(customers, self.dates[0]):
             self.assertIn("change_op", row)
@@ -758,7 +776,8 @@ class CommandLine(unittest.TestCase):
         cls._tmp.cleanup()
 
     def test_check_config_and_schema(self) -> None:
-        self.assertEqual(run_cli("--config", str(CONFIG), "check-config")[0], 0)
+        for path in (SHIPPED, CONFIG):
+            self.assertEqual(run_cli("--config", str(path), "check-config")[0], 0, path.name)
         code, out, _ = run_cli("schema")
         self.assertEqual((code, json.loads(out)), (0, ing.json_schema()))
         with tempfile.TemporaryDirectory() as tmp:

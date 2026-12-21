@@ -38,10 +38,12 @@ secret_key_ref = "rustfs_secret_key"
 #               "cdc"; demo/generator/generator.toml [cdc])
 # A batch that does not match is refused. Each Bronze row records the mode it
 # was loaded under (_mg_capture), so a table can switch modes between loads.
+# As demo/generator/generator.toml, whose [cdc] makes customers and products
+# change logs; tests/bronze-timestamp.toml declares every table timestamp.
 [capture]
 stores = { mode = "timestamp", key = "store_id" }
-products = { mode = "timestamp", key = "product_id" }
-customers = { mode = "timestamp", key = "customer_id" }
+products = { mode = "change_log", key = "product_id" }
+customers = { mode = "change_log", key = "customer_id" }
 orders = { mode = "timestamp", key = "order_id" }
 order_items = { mode = "timestamp", key = "order_item_id" }
 payments = { mode = "timestamp", key = "payment_id" }

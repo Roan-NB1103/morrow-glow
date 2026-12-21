@@ -79,7 +79,7 @@ The ingestion declares each table's capture mode in `bronze.toml` and records it
 
 Customers and products can arrive as change logs (ADR-0016). With the generator's `[cdc]`, their Bronze rows carry `_mg_op` (`insert`, `update` or `delete`) and `_mg_seq` (one sequence over the source), and a delete carries only the key, `updated_at` (the delete time) and the change columns ([ingestion README](../ingestion/README.md), "Bronze contract"). Silver reads both input shapes and gives the same columns either way:
 
-| | With change events | Without (`[cdc]` off, as in `generator.toml`) |
+| | With change events (as `generator.toml` writes them) | Without (a timestamp source, as the generator's `small.toml`) |
 |---|---|---|
 | Order of a key's changes | `updated_at`, then `_mg_seq`, so two changes in the same second are ordered | `updated_at`, ties by arrival, as for every other table |
 | `customers`, `products` | The latest change decides. After a delete the row stays, with its last known attributes, `is_deleted` true and `deleted_at` the delete's source time (soft delete); a re-insert makes it live again | `is_deleted` false; `deleted_at` and `_mg_seq` empty |

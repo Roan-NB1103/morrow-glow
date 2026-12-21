@@ -69,8 +69,9 @@ else
   fi
 fi
 small="$repo/demo/generator/tests/small-cdc.toml"
-# The ingestion configuration for it: customers and products declared change_log.
-config_rel=tests/bronze-small-cdc.toml
+# The ingestion configuration for it: the shipped one, with customers and products
+# declared change_log (as for demo/generator/generator.toml).
+config_rel=bronze.toml
 config_in=/opt/morrow-glow/ingestion/$config_rel
 python3 "$repo/demo/generator/generate.py" generate --config "$small" --out "$MG_LANDING_DIR" --through-day 5 >/dev/null
 chmod -R a+rX "$work"

@@ -1,7 +1,7 @@
 {
   "description": "Golden result of demo/dbt/golden/revenue_metrics.sql for the synthetic data of this configuration (every batch). Computed by demo/dbt/tests/check_metrics.py from the landing files. Synthetic data, CC0-1.0.",
   "configuration": "demo/generator/generator.toml",
-  "config_sha256": "d940c979fdf8150c016c896a5bf4a9c296981668b20333f2bf6b34f16a9f92ca",
+  "config_sha256": "31fcf6bf39178758ba55d126d2ea83d96dad8cef76d9de8c7eaa340bc1cad68d",
   "generator_version": 1,
   "through_batch": "2026-02-01",
   "rows": [
