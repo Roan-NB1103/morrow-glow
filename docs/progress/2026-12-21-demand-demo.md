@@ -1,6 +1,6 @@
 # Generator demand, part 3: on in the demo, over the year end (2026-12-21)
 
-PR: added when opened. Part 3 of 3, stacked on part 2 ([#76](https://github.com/Roan-NB1103/morrow-glow/pull/76)) and part 1 ([#75](https://github.com/Roan-NB1103/morrow-glow/pull/75)).
+PR: [#77](https://github.com/Roan-NB1103/morrow-glow/pull/77). Part 3 of 3, stacked on part 2 ([#76](https://github.com/Roan-NB1103/morrow-glow/pull/76)) and part 1 ([#75](https://github.com/Roan-NB1103/morrow-glow/pull/75)).
 
 ## Why
 
