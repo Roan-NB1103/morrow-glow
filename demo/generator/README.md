@@ -4,9 +4,9 @@
 
 - Standard library only, Python 3.11 or later.
 - Deterministic: the same configuration gives byte-identical files.
-- Tests: 74 unit tests. On 2026-12-21 they passed locally on Python 3.11, 3.12, 3.13 and 3.14 with the same golden checksums. They do not run in CI yet: the workflow is staged in `.github/workflows-pending/demo.yml` for the founder to move. The pre-commit hook runs them.
+- Tests: 76 unit tests. On 2026-12-21 they passed locally on Python 3.11, 3.12, 3.13 and 3.14 with the same golden checksums. They do not run in CI yet: the workflow is staged in `.github/workflows-pending/demo.yml` for the founder to move. The pre-commit hook runs them.
 - Change data capture (`[cdc]`, ADR-0016 stage 1): change columns and delete events on customers and products, with four fixtures. It is on in `generator.toml`; a configuration without it writes customers and products as plain rows ("Change data capture" below).
-- Demand (`[demand]`): long-sellers, a long tail and holidays with more orders. It is not on in `generator.toml` yet; without it every order draws its products uniformly ("Demand" below).
+- Demand (`[demand]`): long-sellers, a long tail, holidays with more orders, a yearly swing per product and short trends. It is not on in `generator.toml` yet; without it every order draws its products uniformly ("Demand" below).
 
 What reads these files (dlt ingestion into Bronze, W5) is **planned, not implemented**.
 
@@ -103,15 +103,17 @@ Re-running is idempotent:
 
 Retail sales are uneven: a few products sell every day, most sell now and then, and the whole business sells more in holiday periods. A `[demand]` table turns this on; without it every order draws its products uniformly, as before the option existed (`tests/golden-small.json` did not change).
 
-With `[demand]`, each order line draws its product by weight, without repeating a product in one order:
+With `[demand]`, each order line draws its product by weight, without repeating a product in one order. A product's weight on a day is its base weight × its yearly swing × its short trend:
 
-- **Long-sellers** (`long_sellers`): a weight of `long_seller_weight_per_mille` of the most popular other product. The first is `P0001`, the product of the price change fixture, so that it has lines before and after the change.
-- **Long tail:** the other products are ranked at random; each has `popularity_decay_per_mille` of the weight of the one above it, so the last ones sell only on some days.
+- **Long-sellers** (`long_sellers`): a base weight of `long_seller_weight_per_mille` of the most popular other product, a small yearly swing (up to `long_seller_amplitude_per_mille`) and no short trends. The first is `P0001`, the product of the price change fixture, so that it has lines before and after the change.
+- **Long tail:** the other products are ranked at random; each has `popularity_decay_per_mille` of the base weight of the one above it, so the last ones sell only on some days.
+- **Yearly swing:** each other product draws a peak day of the year and a swing of up to `seasonal_amplitude_per_mille`; its weight rises towards the peak and falls towards the opposite day of the year (a triangle wave).
+- **Short trends:** on each day, a product that is not a long-seller starts a trend with chance `spike_per_mille`; for 1 to `spike_days` days its weight is `spike_uplift_per_mille` of the usual.
 - **Holidays** (`[[demand.holidays]]` with `name`, `start` and `end` as `MM-DD`, inclusive, and `uplift_per_mille`; a period may cross the year end): the number of orders of a day in a period is multiplied by its uplift (the largest, if periods overlap), on top of the weekday pattern. All stores share one calendar.
 
-The ranking comes from its own random stream, and the weights are integers, so the output stays byte-identical across platforms. The tests simulate one year with `[demand]` and check that the long-sellers sell on almost every day and more than any other product, that most other products have days without a sale, and that holidays have more than 1.25 times the orders of ordinary days. With uniform weights and no holidays, all three checks fail.
+The ranking and each product's swing and trends come from their own random streams, and the weights are integers, so the output stays byte-identical across platforms. The tests simulate one year with `[demand]` and check that the long-sellers sell on almost every day and more than any other product, that most other products have days without a sale, that holidays have more than 1.25 times the orders of ordinary days, and that a product sells more near its peak and during its trends. With uniform weights and no holidays, all five checks fail.
 
-A yearly swing per product and short trends are planned to follow; `generator.toml` turns `[demand]` on after them.
+`generator.toml` does not use `[demand]` yet; a following change turns it on.
 
 ## Change data capture (optional)
 
