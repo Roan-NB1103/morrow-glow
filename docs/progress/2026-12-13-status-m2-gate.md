@@ -145,3 +145,7 @@ Later the same day the founder set the limits: a description of at most 1,000 ch
 ## Revision 2026-12-21: #71 merged; CDC stage 1 complete
 
 The founder merged #71 (the as-of queries), the last item of CDC stage 1. Every stage 1 item of ADR-0016's validation plan has now merged, so `docs/status.md` asks the founder whether ADR-0016 becomes Accepted, together with the product delete fixture that is still to confirm. #74 (the PR rules in `AGENTS.md`) merged the same day.
+
+## Revision 2026-12-21: realistic demo sales
+
+The founder asked why the demo used a fixture product that never sells (`PF001`) instead of realistic sales, and asked for a few long-sellers, holiday uplifts, a seasonal weighting per product and short trends. The agent's plan, approved the same day, also adds a long tail and a product lifecycle. The generator's demand model is in review as three stacked PRs under the 400-line limit (#75, #76, #77); with it on in the demo, three random product deletes fall inside the period. The agent withdrew its request to accept ADR-0016 until the product lifecycle and a Gold check on deleted products' revenue have followed.
