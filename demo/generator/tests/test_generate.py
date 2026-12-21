@@ -12,6 +12,7 @@ new golden file with the reason.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import datetime as dt
 import hashlib
 import io
@@ -46,6 +47,8 @@ DEMAND: dict[str, Any] = {
     "spike_per_mille": 10,
     "spike_days": 5,
     "spike_uplift_per_mille": 4000,
+    "launch_per_mille": 0,
+    "discontinue_per_mille": 0,
     "holidays": [
         {"name": "year_end", "start": "12-20", "end": "01-03", "uplift_per_mille": 1500},
         {"name": "golden_week", "start": "04-29", "end": "05-05", "uplift_per_mille": 1300},
@@ -267,7 +270,7 @@ class GeneratedSmall(unittest.TestCase):
                     self.assertRegex(r["updated_at"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
 
-CDC_FIXTURE_KEYS = {g.CDC_REINSERT_CUSTOMER, g.CDC_SAME_SECOND_CUSTOMER, g.CDC_LATE_DELETE_CUSTOMER, g.CDC_DELETE_PRODUCT}
+CDC_FIXTURE_KEYS = {g.CDC_REINSERT_CUSTOMER, g.CDC_SAME_SECOND_CUSTOMER, g.CDC_LATE_DELETE_CUSTOMER}
 
 
 def changes(out: Path) -> list[tuple[str, str, dict[str, Any]]]:
@@ -286,9 +289,9 @@ class GeneratedSmallCdc(GeneratedSmall):
         return self.last_manifest["truth_through_batch"]["cdc"]
 
     def test_existing_rows_are_unchanged(self) -> None:
-        """Without the CDC events and columns, the output equals the one without [cdc]."""
-        plain_config = g.load_config(SMALL)
-        self.assertIsNone(plain_config.cdc)
+        """Without the CDC events and columns, the output equals the one of the same configuration without [cdc]."""
+        plain_config = dataclasses.replace(g.load_config(SMALL_CDC), cdc=None)
+        self.assertIsNotNone(plain_config.demand)
         with tempfile.TemporaryDirectory() as tmp:
             plain = Path(tmp)
             g.generate(plain_config, plain)
@@ -436,14 +439,18 @@ class GeneratedSmallCdc(GeneratedSmall):
         self.assertTrue(delivered_first)
         self.assertTrue(all(r[g.CHANGE_SEQ] > row[g.CHANGE_SEQ] for r in delivered_first))
 
-    def test_product_delete_fixture(self) -> None:
-        cfg = self.config.cdc
-        assert cfg is not None
-        fixture = self.truth()["fixtures"]["product_delete"]
-        rows = [(b, r) for b, _, r in changes(self.out) if r.get("product_id") == g.CDC_DELETE_PRODUCT]
-        self.assertEqual(["insert", "delete"], [r[g.CHANGE_OP] for _, r in rows])
-        self.assertEqual(self.config.date_of(cfg.product_delete_day).isoformat(), rows[1][0])
-        self.assertEqual((fixture["deleted_at"], fixture["change_seq"]), (rows[1][1]["updated_at"], rows[1][1][g.CHANGE_SEQ]))
+    def test_product_deletes_follow_discontinuation(self) -> None:
+        sim = g.Simulation(self.config)
+        for day in range(1, self.config.days + 1):
+            sim.run_day(day)
+        assert sim.demand is not None
+        deleted = self.truth()["deleted_keys"]["products"]
+        self.assertTrue(deleted, "small-cdc.toml must delete products")
+        self.assertLessEqual(set(deleted), set(sim.demand.discontinued))
+        sold = {item["product_id"] for _, item in read_rows(self.out, "order_items")}
+        self.assertTrue(set(deleted) & sold, "a deleted product with sales before its delete")
+        launched = [pid for pid in sim.product_ids if pid > f"P{self.config.products:04d}"]
+        self.assertTrue(set(launched) & set(deleted), "a product launched and deleted within the period")
 
     def test_fixture_truth_appears_once_every_event_has_arrived(self) -> None:
         cfg = self.config.cdc
@@ -452,7 +459,6 @@ class GeneratedSmallCdc(GeneratedSmall):
             "reinsert": cfg.reinsert_day,
             "same_second": cfg.same_second_day,
             "late_delete": cfg.late_delete_day + g.LATE_DELETE_DELAY,
-            "product_delete": cfg.product_delete_day,
         }
         for day in range(1, self.config.days + 1):
             path = self.out / g.MANIFEST_DIR / f"{self.config.date_of(day).isoformat()}.json"
@@ -563,7 +569,7 @@ class Determinism(unittest.TestCase):
         last = config.date_of(config.days).isoformat()
         manifest = json.loads((self.tmp / "default" / g.MANIFEST_DIR / f"{last}.json").read_text())
         cdc = manifest["truth_through_batch"]["cdc"]
-        self.assertEqual({"reinsert", "same_second", "late_delete", "product_delete"}, set(cdc["fixtures"]))
+        self.assertEqual({"reinsert", "same_second", "late_delete"}, set(cdc["fixtures"]))
         random = [k for k in cdc["deleted_keys"]["customers"] if not k.startswith("CF")]
         self.assertGreater(len(random), 5)
         self.assertGreater(cdc["late_deletes"], 1, "no random late delete")
@@ -576,14 +582,13 @@ class Determinism(unittest.TestCase):
                 self.assertEqual(digest, ours[path], path)
 
     def test_products_are_deleted_after_their_last_sale(self) -> None:
-        """With many products, some sell early or never; random product deletes then occur."""
+        """With many products, many are discontinued; their deletes follow their last sale."""
         data = tomllib.loads(SMALL_CDC.read_text())
         config = g.parse_config({**data, "products": 300})
         g.generate(config, self.tmp / "products")
         last = json.loads((self.tmp / "products" / g.MANIFEST_DIR / "2026-04-05.json").read_text())
         deleted = last["truth_through_batch"]["cdc"]["deleted_keys"]["products"]
-        random = [k for k in deleted if k != g.CDC_DELETE_PRODUCT]
-        self.assertGreater(len(random), 10)
+        self.assertGreater(len(deleted), 10)
         self.assertNotIn(g.PRICE_PRODUCT, deleted)
         self.assertNotIn(g.FIXTURE_PRODUCT, deleted)
         sold_after: list[str] = []
@@ -671,6 +676,60 @@ class DemandModel(unittest.TestCase):
                     rest, rest_days = rest + self.sales[pid][d], rest_days + 1
         self.assertGreater(in_trend_days, 20, "too few trends to judge")
         self.assertGreater(in_trend / in_trend_days, 2 * rest / rest_days)
+
+
+class ProductLifecycle(unittest.TestCase):
+    """120 simulated days with launches and discontinuation, in memory (README.md, "Demand")."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        data = tomllib.loads(SMALL.read_text())
+        demand = {**DEMAND, "launch_per_mille": 100, "discontinue_per_mille": 10}
+        data.update(start_date="2026-01-01", days=120, products=30, orders_per_day=60, initial_customers=50, demand=demand)
+        cls.config = g.parse_config(data)
+        sim = g.Simulation(cls.config)
+        cls.listed: dict[str, int] = {}  # product -> day of its first row
+        ordered_on: dict[str, int] = {}
+        items: dict[str, tuple[str, str]] = {}
+        for day in range(1, cls.config.days + 1):
+            for e in sim.run_day(day):
+                if e.table == "products":
+                    cls.listed.setdefault(e.row["product_id"], day)
+                elif e.table == "orders":
+                    ordered = dt.date.fromisoformat(e.row["ordered_at"][:10])
+                    ordered_on[e.row["order_id"]] = (ordered - cls.config.start_date).days + 1
+                elif e.table == "order_items":
+                    items[e.row["order_item_id"]] = (e.row["order_id"], e.row["product_id"])
+        cls.sim = sim
+        cls.demand = sim.demand
+        cls.sale_days: dict[str, set[int]] = defaultdict(set)
+        for order_id, product_id in items.values():
+            if order_id in ordered_on:
+                cls.sale_days[product_id].add(ordered_on[order_id])
+
+    def launched(self) -> list[str]:
+        return self.sim.product_ids[self.config.products :]
+
+    def test_launched_products_sell_from_the_next_day(self) -> None:
+        launched = self.launched()
+        self.assertGreater(len(launched), 5, "too few launches to judge")
+        self.assertTrue(any(self.sale_days[p] for p in launched), "some launched product sells")
+        for pid in launched:
+            day = self.listed[pid]
+            self.assertGreater(day, 1, pid)
+            self.assertEqual(day + 1, self.demand.sells_from[pid], pid)
+            self.assertTrue(all(d > day for d in self.sale_days[pid]), pid)
+
+    def test_discontinued_products_sell_no_more(self) -> None:
+        discontinued = self.demand.discontinued
+        self.assertGreater(len(discontinued), 5, "too few discontinued products to judge")
+        self.assertTrue(any(self.sale_days[p] for p in discontinued), "some discontinued product sold before")
+        for pid, day in discontinued.items():
+            self.assertTrue(all(d < day for d in self.sale_days[pid]), pid)
+
+    def test_long_sellers_and_fixture_product_stay_on_sale(self) -> None:
+        for pid in (*self.demand.long_sellers, g.FIXTURE_PRODUCT):
+            self.assertNotIn(pid, self.demand.discontinued, pid)
 
 
 class Verify(unittest.TestCase):
@@ -779,7 +838,7 @@ class Configuration(unittest.TestCase):
         self.assertRejected(self.cdc(customer_delete_per_mille=1001), "between")
         self.assertRejected(self.cdc(late_delete_per_mille=True), "integer")
         self.assertRejected(self.cdc(reinsert_delete_day=1), "between")
-        self.assertRejected(self.cdc(product_delete_day=10), "not be later than days")
+        self.assertRejected(self.cdc(same_second_day=10), "not be later than days")
         self.assertRejected(self.cdc(reinsert_day=3), "later than cdc.reinsert_delete_day")
         self.assertRejected(self.cdc(reinsert_day=2, reinsert_delete_day=2), "between|later than")
         self.assertRejected(self.cdc(late_delete_day=8), "at most days - 2")
