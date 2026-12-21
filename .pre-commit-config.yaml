@@ -115,6 +115,13 @@ repos:
         pass_filenames: false
         files: ^tools/npm_lockfile\.py$
 
+      - id: web-app
+        name: web app (type check, lint with accessibility rules, unit tests with axe-core)
+        language: script
+        entry: tools/web-check.sh
+        pass_filenames: false
+        files: ^(apps/web/|tools/web-check\.sh$)
+
       - id: cargo-deny
         name: Rust dependencies (cargo-deny licenses, bans, sources; offline)
         # `script` runs the repository file as is (pre-commit 4.x also calls

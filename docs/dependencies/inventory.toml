@@ -261,28 +261,32 @@ name = "React"
 concern = "Web UI"
 tier = "Core"
 kind = "npm-package"
-status = "candidate"
+status = "pinned"
 version = "19.3.1"
+pin = "\"react\": \"19.3.1\""
+pinned_in = ["apps/web/package.json"]
 license = "MIT"
-license_checked = 2026-12-10
-license_source = "npm registry metadata"
+license_checked = 2026-12-21
+license_source = "npm registry metadata (react 19.3.1)"
 watch = { method = "npm", package = "react" }
 redistribution = "bundled"
-notes = "UI in W11; bundled into the web build, so its notice must ship with the UI."
+notes = "With react-dom 19.3.1 and scheduler (MIT), the only packages shipped in the web build; their notices must ship with the UI. Every other package in apps/web/package-lock.json is a build or test tool; tools/npm_lockfile.py checks source, integrity hash, licenses and install scripts."
 
 [[component]]
 name = "TypeScript"
 concern = "Web UI"
 tier = "Core"
 kind = "npm-package"
-status = "candidate"
-version = "7.0.2"
+status = "pinned"
+version = "6.0.3"
+pin = "\"typescript\": \"6.0.3\""
+pinned_in = ["apps/web/package.json"]
 license = "Apache-2.0"
-license_checked = 2026-12-10
-license_source = "npm registry metadata"
+license_checked = 2026-12-21
+license_source = "npm registry metadata (typescript 6.0.3)"
 watch = { method = "npm", package = "typescript" }
 redistribution = "not-distributed"
-notes = "Build-time only."
+notes = "Build-time only. 6.0 rather than 7.x: typescript-eslint 8.77.0 supports TypeScript below 6.1."
 
 [[component]]
 name = "Read-only MCP gateway"
