@@ -1,6 +1,6 @@
 # Generator demand, part 1: long-sellers, a long tail and holidays (2026-12-21)
 
-PR: added when opened. Part 1 of 3: part 2 adds a yearly swing per product and short trends, part 3 turns `[demand]` on in the demo's configuration.
+PR: [#75](https://github.com/Roan-NB1103/morrow-glow/pull/75). Part 1 of 3: part 2 adds a yearly swing per product and short trends, part 3 turns `[demand]` on in the demo's configuration.
 
 ## Why
 
