@@ -1,6 +1,6 @@
 # Agent pull requests: size and description (2026-12-21)
 
-PR: added when opened.
+PR: [#74](https://github.com/Roan-NB1103/morrow-glow/pull/74)
 
 ## Summary
 
