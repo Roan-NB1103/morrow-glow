@@ -144,4 +144,4 @@ Later the same day the founder set the limits: a description of at most 1,000 ch
 
 ## Revision 2026-12-21: #71 merged; CDC stage 1 complete
 
-The founder merged #71 (the as-of queries), the last item of CDC stage 1. Every stage 1 item of ADR-0016's validation plan has now merged, so `docs/status.md` asks the founder whether ADR-0016 becomes Accepted, together with the product delete fixture that is still to confirm. #74 (the PR rules in `AGENTS.md`) is listed for review.
+The founder merged #71 (the as-of queries), the last item of CDC stage 1. Every stage 1 item of ADR-0016's validation plan has now merged, so `docs/status.md` asks the founder whether ADR-0016 becomes Accepted, together with the product delete fixture that is still to confirm. #74 (the PR rules in `AGENTS.md`) merged the same day.
