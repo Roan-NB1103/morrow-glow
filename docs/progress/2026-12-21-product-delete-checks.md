@@ -1,6 +1,6 @@
 # Silver checks: every product delete, not only the fixture (2026-12-21)
 
-PR: this branch, `claude/m2-product-delete-checks`. The product lifecycle PR is stacked on it.
+PR: [#78](https://github.com/Roan-NB1103/morrow-glow/pull/78). The product lifecycle PR is stacked on it.
 
 ## Why
 
@@ -14,5 +14,7 @@ PR: this branch, `claude/m2-product-delete-checks`. The product lifecycle PR is 
 
 ## Evidence
 
-- dbt integration test with `small-cdc` on this branch, data with `PF001`: see the PR.
+- dbt integration test with `small-cdc` on this branch (data with `PF001`): 279 ok, 0 not ok. After days 1 to 5, before any product delete, `check_silver.py` prints that none is deleted yet; after every batch, 1 deleted product keeps its price and has a version 1 s before its delete and none at it.
+- The first run failed once, after days 1 to 5: it required a product delete before any had happened. Fixed in the second commit.
+- The product lifecycle branch, stacked on this one, passes the same test with 3 deleted products.
 - `ruff check` and `ruff format --check` (settings in `demo/ruff.toml`) pass. `mypy --strict` reports the same 16 errors in `check_asof.py` as on `main`, none new.
