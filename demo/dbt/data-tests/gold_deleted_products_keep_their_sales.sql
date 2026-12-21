@@ -1,14 +1,17 @@
 -- A deleted product keeps its past sales in Gold: a delete is a soft delete
--- (ADR-0016), so every Silver order line of a product that dim_product marks
--- deleted is in fct_order_items with the same quantity and amount, and revenue
--- totals do not change when a product is deleted. Returns the lines that are
--- missing, extra or different. tests/check_gold.py checks that the data has
--- such products with sales, so that this test is not passing on nothing.
+-- (ADR-0016), so every Silver order line of a product that Silver marks deleted
+-- is in fct_order_items with the same quantity and amount, and revenue totals
+-- do not change when a product is deleted. The deleted products come from
+-- silver.products, not dim_product, so that a dimension that dropped them
+-- would not empty this test (the relationships test catches that case).
+-- Returns the lines that are missing, extra or different. tests/check_gold.py
+-- checks that the data has such products with sales, so that this test does
+-- not pass on nothing.
 -- Dagster shows this test as a check of fct_order_items (meta.dagster.ref,
 -- dagster-dbt's rule for a singular test without exactly one parent).
 {{ config(meta={'dagster': {'ref': {'name': 'fct_order_items'}}}) }}
 with deleted as (
-    select product_id from {{ ref('dim_product') }} where is_deleted
+    select product_id from {{ ref('products') }} where is_deleted
 ),
 
 silver as (

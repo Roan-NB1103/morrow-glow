@@ -141,7 +141,7 @@ Six tables in the namespace `gold`, built from Silver. Each table's grain is in 
 | Recomputed, then merged | Every Gold model computes its whole result from Silver on every run and merges it into the table on its key. A status change, a late-arriving order or a customer version that arrives after the orders it applies to updates every row it touches. `dim_customer_scd2` replaces each customer's whole history instead (dbt's `delete+insert` on `customer_id`): a late change can change which change opened a version, and so its key, or remove a version, as AUTO CDC rewrites an SCD Type 2 history. Other Gold rows are never removed: no key of the demo data disappears, and `dim_date` only grows |
 | Local dates | `local_date(ts, tz)` turns a UTC timestamp into the date in the store's time zone with DuckDB's `timezone()` (time zone data from ICU, built into the DuckDB library). The online store counts in UTC |
 | SCD2 join | A fact gets the customer version whose window contains the order's `ordered_at` |
-| Tests | `unique` and `not_null` on every key; `relationships` from the facts to every dimension; `accepted_values`; three SQL tests in `data-tests/`: each customer has exactly one current version; a customer's windows follow each other in version order without gap or overlap (an empty window is allowed); every Silver order line of a deleted product is in `fct_order_items` with its quantity and amount, so revenue does not change when a product is deleted (`tests/check_gold.py` checks that the whole period has such lines); four unit tests (see "Edge cases") |
+| Tests | `unique` and `not_null` on every key; `relationships` from the facts to every dimension; `accepted_values`; three SQL tests in `data-tests/`: each customer has exactly one current version; a customer's windows follow each other in version order without gap or overlap (an empty window is allowed); every Silver order line of a product deleted in Silver is in `fct_order_items` with its quantity and amount, so revenue does not change when a product is deleted (`tests/check_gold.py` checks that the whole period has such lines); four unit tests (see "Edge cases") |
 | Data minimization | Names and e-mail addresses stay in Silver; Gold and `customer_versions` do not carry them |
 
 Recomputing costs a full read of the Silver tables per run, which is fine at the demo's size (see "Known limitations").
@@ -245,7 +245,7 @@ Why `total_revenue` can be checked against the generator: each order is paid in 
 - `index.html` and `assets/` (the docs application);
 - `info_schema/v1/*.parquet`: the project's metadata (models, sources, tests, columns with their declared types and descriptions, lineage edges, the compiled SQL), which the page queries in the browser.
 
-Generating as `mg_reader` means compiling cannot write anything. The test checks that the site describes all 15 models, 8 sources and 200 tests, that every model has a description, every Gold model its grain and every column its type, and that no secret value is in it.
+Generating as `mg_reader` means compiling cannot write anything. The test checks that the site describes all 15 models, 8 sources and 201 tests, that every model has a description, every Gold model its grain and every column its type, and that no secret value is in it.
 
 View it on loopback only, for example `python3 -m http.server --bind 127.0.0.1 --directory data/local/dbt-docs 8080`.
 
