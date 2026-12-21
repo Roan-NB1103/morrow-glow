@@ -50,11 +50,13 @@ export MG_DBT_DIR="$dir" MG_INGESTION_DIR="$ingestion" MG_LANDING_DIR="$work/lan
 # The stack publishes RustFS's S3 port on loopback; use one that does not clash.
 export MG_RUSTFS_S3_PORT="${MG_TEST_S3_PORT:-19730}"
 generator_config=${MG_TEST_GENERATOR_CONFIG:-small}
-# The ingestion's configuration of each (its [capture] declares customers and
-# products change_log for small-cdc), and the scenario's direction.
+# The ingestion's configuration of each (the shipped bronze.toml declares customers
+# and products change_log, as small-cdc and the demo's generator.toml write them;
+# tests/bronze-timestamp.toml declares every table timestamp), and the scenario's
+# direction.
 case $generator_config in
-  small) ingest_config=bronze.toml direction=timestamp_to_change_log ;;
-  small-cdc) ingest_config=tests/bronze-small-cdc.toml direction=change_log_to_timestamp ;;
+  small) ingest_config=tests/bronze-timestamp.toml direction=timestamp_to_change_log ;;
+  small-cdc) ingest_config=bronze.toml direction=change_log_to_timestamp ;;
   *)
     echo "MG_TEST_GENERATOR_CONFIG must be small or small-cdc, not $generator_config" >&2
     exit 2

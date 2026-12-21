@@ -14,7 +14,7 @@ State: implemented and tested on linux/amd64 (unit tests and the end-to-end test
 | `requirements.in`, `requirements.txt` | dlt 1.33.0 and PyIceberg 0.12.0; 67 pinned distributions with hashes for every platform (`scripts/lock.sh`). orjson is left out (see "Security") |
 | `compose.ingest.yaml` | The `ingest` service, the one-shot `dlt-runs-init` job and the `dlt-runs` volume, added to the Playground stack as a second Compose file |
 | `scripts/` | `install-packages.sh` (packages from hashes into a host directory), `ingest.sh` (run a command in the container), `export-runs.sh` (copy the run reports to the host), `lock.sh` |
-| `tests/` | Unit tests, `bronze-small-cdc.toml` (the configuration for the generator's small configuration with `[cdc]`: customers and products declared `change_log`), the end-to-end test `integration.sh`, the Bronze check `check_bronze.py` that it runs as the reader principal, the run reports' snapshot check `check_snapshots.py`, the commit records' check `check_commits.py`, and `catalog_gate.py`, a test-only proxy in front of the catalog that stops a load at a chosen commit |
+| `tests/` | Unit tests, `bronze-timestamp.toml` (every table declared `timestamp`, for generator configurations without `[cdc]` such as `small.toml`), the end-to-end test `integration.sh`, the Bronze check `check_bronze.py` that it runs as the reader principal, the run reports' snapshot check `check_snapshots.py`, the commit records' check `check_commits.py`, and `catalog_gate.py`, a test-only proxy in front of the catalog that stops a load at a chosen commit |
 
 ## Usage
 
@@ -71,8 +71,11 @@ How a source delivers its rows decides what Silver can derive from them, so `bro
 
 ```toml
 [capture]
-customers = { mode = "timestamp", key = "customer_id" }
+customers = { mode = "change_log", key = "customer_id" }
+orders = { mode = "timestamp", key = "order_id" }
 ```
+
+The shipped `bronze.toml` declares customers and products `change_log`, as the demo's generator configuration writes them (its `[cdc]`), and every other table `timestamp`. `tests/bronze-timestamp.toml` declares every table `timestamp`, for data without `[cdc]`.
 
 | Mode | What each row is | Deletes |
 |---|---|---|
@@ -172,7 +175,7 @@ sudo demo/ingestion/tests/integration.sh                    # end to end; root o
 
 The unit tests cover the run reports (contents, no credential, written whole, never replaced, refused names and runs directories), the configuration, the batch checks (tampering, row counts, synthetic label, path layout, symbolic links) on the small configuration with and without `[cdc]`, provenance columns, the change-event columns (their values, a late delete, refused operations, sequence numbers, times and `cdc` entries, a file changed after its check), full loads (accepted under either mode; malformed entries, a listed table without a file, a table under both `cdc` and `full_load`, rows after `as_of`), secret references, exit codes, the hashes in `requirements.txt` and the container settings. For the incremental load, they replace the catalog and dlt with an in-memory record of Bronze, and cover: each file state, repeated `load` and `sync`, new batches, a stop at a tampered batch, a changed file of a loaded batch, a failure in the middle of a `sync` and its resumption, a change of capture mode (refused until a full load, then loaded), and `status`. For the commit records, they cover the rule on hand-made metadata (one record per load; each case that cannot be told exactly; a snapshot with two loads; millisecond times), the fill at the start of `load` and `sync`, a stop before loading, and a failed record after a load that keeps the data; where PyIceberg is installed, also against a real catalog on SQLite. A pre-commit hook runs them.
 
-`integration.sh` starts a throwaway Playground project and delivers the batches of the small configuration with `[cdc]` (`small-cdc.toml`) in two steps, with the ingestion's configuration `tests/bronze-small-cdc.toml` (customers and products declared `change_log`). Its customers and products are change logs with deletes; the other tables are the same as without `[cdc]`. The Bronze check also reads every row's `_mg_capture` against the declaration.
+`integration.sh` starts a throwaway Playground project and delivers the batches of the small configuration with `[cdc]` (`small-cdc.toml`) in two steps, with the shipped `bronze.toml` (customers and products declared `change_log`). Its customers and products are change logs with deletes; the other tables are the same as without `[cdc]`. The Bronze check also reads every row's `_mg_capture` against the declaration.
 
 1. Days 1 to 5 arrive.
    - **Crash before a commit.** The `load` of day 1 runs with the catalog behind `tests/catalog_gate.py`. The proxy holds back the third table append, and the process is killed (SIGKILL). `status` shows two of day 1's tables loaded whole and the rest pending, with no conflict, and lists those two loads without a commit record.

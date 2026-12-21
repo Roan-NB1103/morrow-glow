@@ -54,7 +54,7 @@ Both on 31b3e3b. Each run: the first build 156 of 156 nodes with the four unit t
 | `_mg_seq` removed from the order of changes (`change_order`) | `silver_current_state_rules` | fails, 1 row (the same-second case) |
 | The delete filter removed from the last known attributes (`latest_state`) | `silver_current_state_rules` | fails, 2 rows (the two deleted customers) |
 | `dim_customer_scd2` ordered by the version key's text | `scd2_versions_ordered_by_change_sequence` | fails |
-| The latest `raw_customers` commit record hidden in `commit_times` | `bronze_changes_have_commit_records` | fails, 1 row; passes again once restored |
+| The latest `raw_customers` commit record hidden in `commit_times` | `bronze_changes_have_commit_records` (since 2026-12-20 the generic test `has_commit_records` on each Silver table; re-run on `customers`, below) | fails, 1 row; passes again once restored |
 | Version key always from `updated_at` | `check_silver.py` | not run: it needs a rebuilt lake; the version comparison would see `CF00002`'s two same-second changes as one key |
 
 Each test passed on the unchanged project before the change.
@@ -151,7 +151,26 @@ Found while checking the demo with change logs on (item 5): the Dagster test, ru
 
 The Dagster test's checker (`demo/dagster/tests/check_assets.py`) derives the expected graph with the same rules, `meta.dagster.ref` included; it stops on a test without a parent or without a model to attach to, and names the checks that differ. The test names change (`silver_timestamp_ties` is now `timestamp_ties_<table>_raw_<table>__<key>`); `tests/integration.sh` looks for the customers one in the capture scenario.
 
-EVID68
+```text
+tests/integration.sh, small        236 checks, 0 failures (a02a8b4)
+tests/integration.sh, small-cdc    252 checks, 0 failures (0fdfbc5 with 96b1e87's changes)
+  both: build 219/219 (15 models, 200 tests, 4 unit tests); docs 15 models / 8 sources / 200 tests;
+        capture scenario: the timestamp_ties warning on customers lists the ties (1 in phase 3)
+dbt parse + the checker's expected graph: 200 tests -> 200 checks on 23 assets (15 models, 8 sources);
+  silver_current_state_rules has the one parent customers
+negative control (has_commit_records_customers_raw_customers, small-cdc data):
+  unchanged: pass; latest raw_customers commit record hidden in commit_times: fails, 1 row;
+  restored: pass; macro restored byte for byte
+demo/dagster/tests/integration.sh at 96b1e87 with #72's two fixes applied (the test fails on main without them):
+  189 ok, 0 not ok
+  the webserver shows 23 assets (15 models, 8 sources), 32 dependency edges; each of the 200 tests
+    is an asset check on the asset it tests; all 200 checks ran in the first run and passed
+  fault run: materialized the 9 Silver models, none of the 6 Gold; retry: the 6 Gold models, 54 checks
+  killed run: 2 of 15 models when its process died, marked failed after 56 s (limit 40 s);
+    retry: 13 models, 162 checks of those and 37 planned but not run, all passed
+```
+
+The first Dagster run of this change (ad9bf3d with #72's first fix) found `silver_current_state_rules`: 199 of 200 checks attached, because a test without a parent is in no model's list of children. 96b1e87 declares its dependency.
 
 ## Waiting on the founder
 
