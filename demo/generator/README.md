@@ -6,7 +6,7 @@
 - Deterministic: the same configuration gives byte-identical files.
 - Tests: 76 unit tests. On 2026-12-21 they passed locally on Python 3.11, 3.12, 3.13 and 3.14 with the same golden checksums. They do not run in CI yet: the workflow is staged in `.github/workflows-pending/demo.yml` for the founder to move. The pre-commit hook runs them.
 - Change data capture (`[cdc]`, ADR-0016 stage 1): change columns and delete events on customers and products, with four fixtures. It is on in `generator.toml`; a configuration without it writes customers and products as plain rows ("Change data capture" below).
-- Demand (`[demand]`): long-sellers, a long tail, holidays with more orders, a yearly swing per product and short trends. It is not on in `generator.toml` yet; without it every order draws its products uniformly ("Demand" below).
+- Demand (`[demand]`): long-sellers, a long tail, holidays with more orders, a yearly swing per product and short trends. It is on in `generator.toml`; without it every order draws its products uniformly ("Demand" below).
 
 What reads these files (dlt ingestion into Bronze, W5) is **planned, not implemented**.
 
@@ -15,7 +15,7 @@ What reads these files (dlt ingestion into Bronze, W5) is **planned, not impleme
 From the repository root:
 
 ```sh
-# All batches of the default configuration (28 days, about 6 MB, under a second)
+# All batches of the default configuration (28 days, about 7 MB, under two seconds)
 python3 demo/generator/generate.py generate --config demo/generator/generator.toml --out data/local/landing
 
 # Only the first 3 days; run again later with a higher day to add the next batches
@@ -113,7 +113,7 @@ With `[demand]`, each order line draws its product by weight, without repeating 
 
 The ranking and each product's swing and trends come from their own random streams, and the weights are integers, so the output stays byte-identical across platforms. The tests simulate one year with `[demand]` and check that the long-sellers sell on almost every day and more than any other product, that most other products have days without a sale, that holidays have more than 1.25 times the orders of ordinary days, and that a product sells more near its peak and during its trends. With uniform weights and no holidays, all five checks fail.
 
-`generator.toml` does not use `[demand]` yet; a following change turns it on.
+`generator.toml` has `[demand]`: 3 long-sellers among its 60 products, and the year end (12-20 to 01-03), Golden Week (04-29 to 05-05) and summer (08-10 to 08-16) holidays. Its 28 days start on 2025-12-08 and end on 2026-01-04, so that they cover the year end.
 
 ## Change data capture (optional)
 
@@ -132,7 +132,7 @@ Deletes:
 
 - **Random deletes**, from each entity's own random stream, at `customer_delete_per_mille` and `product_delete_per_mille`. A delete is placed an hour to two days after the entity's last activity in the whole period: its own changes and every row that refers to it (a customer's orders, order lines, payments and returns; a product's order lines and returns). No row refers to an entity after its delete, so the orders, order lines, payments and returns are byte-identical to the output without `[cdc]`, and every existing customer and product row is unchanged apart from the two columns. A delete that would fall after the last day is not made. Customer `C000001` (SCD2 fixture) and products `P0001` and `P0002` are never deleted.
 - **Late deletes:** `late_delete_per_mille` of the random deletes reach a batch one or two days after the day of the delete.
-- Products sell almost every day in the demo's configuration, so random product deletes hardly ever fall inside the period (none did at 20, 50 or 100 per 1000); the product fixture below covers them.
+- With `[demand]`, products of the long tail can make their last sale well before the period ends, so random product deletes fall inside it: three of the 60 products in `generator.toml`, each with its sales before the delete. Without `[demand]`, products sell almost every day and random product deletes hardly ever do (none did at 20, 50 or 100 per 1000); the product fixture below covers that case.
 
 Fixtures (the entities `CF…` and `PF001` never order and are never sold):
 
