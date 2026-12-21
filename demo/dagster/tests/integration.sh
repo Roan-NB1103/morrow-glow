@@ -1,7 +1,8 @@
 #!/bin/sh
 # End-to-end test of the Dagster assets (README.md, "Tests"): a throwaway
-# Playground stack, the small generator configuration's batches loaded into
-# Bronze by the dlt ingestion, and the demo's dbt project materialized through
+# Playground stack, the batches of the small generator configuration with change
+# logs (small-cdc.toml, which the shipped bronze.toml fits) loaded into Bronze by
+# the dlt ingestion, and the demo's dbt project materialized through
 # Dagster:
 #
 #   1. the definitions load with no network at all (`dg check defs`);
@@ -150,9 +151,9 @@ else
   show "$work/check-defs.out"
 fi
 
-# 3. Landing batches of the small configuration (every day), the stack with
+# 3. Landing batches of the small configuration with change logs (every day), the stack with
 #    generated secrets, Dagster's three services, and Bronze.
-python3 "$repo/demo/generator/generate.py" generate --config "$repo/demo/generator/tests/small.toml" \
+python3 "$repo/demo/generator/generate.py" generate --config "$repo/demo/generator/tests/small-cdc.toml" \
   --out "$MG_LANDING_DIR" >/dev/null
 chmod -R a+rX "$work"
 "$compose_dir/scripts/init-secrets.sh" >/dev/null

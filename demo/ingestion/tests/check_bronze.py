@@ -174,6 +174,14 @@ def main() -> int:
                 )
         else:
             report(not columns, f"{name}: no change-event columns")
+        # The capture mode each row was loaded under (bronze.toml [capture]; README.md, "Capture modes").
+        mode = "change_log" if table in change_logs else "timestamp"
+        capture_type = {f.name: str(f.field_type) for f in iceberg.schema().fields}.get("_mg_capture")
+        modes = dict(Counter(r["_mg_capture"] for r in rows))
+        report(
+            capture_type == "string" and modes == {mode: len(rows)},
+            f"{name}: every row records capture mode {mode} in _mg_capture {modes}",
+        )
 
         if table == "orders":
             # Late arrivals: orders whose first ("placed") row reached a later batch
