@@ -31,6 +31,8 @@ long_seller_amplitude_per_mille = 100
 spike_per_mille = 10
 spike_days = 5
 spike_uplift_per_mille = 4000
+launch_per_mille = 70
+discontinue_per_mille = 3
 
 [[demand.holidays]]
 name = "year_end"
@@ -59,10 +61,9 @@ price_change_day = 10
 # four fixtures on the days below. The other tables are the same as without it.
 [cdc]
 customer_delete_per_mille = 50
-product_delete_per_mille = 50
+product_delete_per_mille = 1000
 late_delete_per_mille = 200
 reinsert_delete_day = 10
 reinsert_day = 13
 same_second_day = 12
 late_delete_day = 20
-product_delete_day = 16

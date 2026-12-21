@@ -1,7 +1,7 @@
 {
   "description": "Golden result of demo/dbt/golden/revenue_metrics.sql for the synthetic data of this configuration (every batch). Computed by demo/dbt/tests/check_metrics.py from the landing files. Synthetic data, CC0-1.0.",
   "configuration": "demo/generator/generator.toml",
-  "config_sha256": "bad678204c80ecd9e95cb9260c159c6a3f97e9f461c91dc6c9598f0e72af4fea",
+  "config_sha256": "a14eeaf79db4912c8bb405be7ff4e7c35dd4897a463650dc3dd76274f5c931ba",
   "generator_version": 1,
   "through_batch": "2026-01-04",
   "rows": [
@@ -69,251 +69,251 @@
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2025-12-13",
-      "gross_revenue": "27198.04",
+      "gross_revenue": "27113.04",
       "returned_amount": "479.90",
-      "total_revenue": "26718.14",
+      "total_revenue": "26633.14",
       "order_count": 187,
-      "average_order_value": "142.88"
+      "average_order_value": "142.42"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2025-12-14",
-      "gross_revenue": "24128.46",
-      "returned_amount": "814.88",
-      "total_revenue": "23313.58",
+      "gross_revenue": "25392.46",
+      "returned_amount": "756.88",
+      "total_revenue": "24635.58",
       "order_count": 173,
-      "average_order_value": "134.76"
+      "average_order_value": "142.40"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2025-12-15",
-      "gross_revenue": "17553.68",
-      "returned_amount": "401.93",
-      "total_revenue": "17151.75",
+      "gross_revenue": "18830.68",
+      "returned_amount": "313.93",
+      "total_revenue": "18516.75",
       "order_count": 124,
-      "average_order_value": "138.32"
+      "average_order_value": "149.33"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2025-12-16",
-      "gross_revenue": "19864.39",
-      "returned_amount": "381.93",
-      "total_revenue": "19482.46",
+      "gross_revenue": "20711.52",
+      "returned_amount": "342.93",
+      "total_revenue": "20368.59",
       "order_count": 142,
-      "average_order_value": "137.20"
+      "average_order_value": "143.44"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2025-12-17",
-      "gross_revenue": "25194.30",
-      "returned_amount": "224.93",
-      "total_revenue": "24969.37",
+      "gross_revenue": "23583.69",
+      "returned_amount": "387.22",
+      "total_revenue": "23196.47",
       "order_count": 162,
-      "average_order_value": "154.13"
+      "average_order_value": "143.19"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2025-12-18",
-      "gross_revenue": "24257.50",
-      "returned_amount": "482.93",
-      "total_revenue": "23774.57",
+      "gross_revenue": "23222.11",
+      "returned_amount": "357.22",
+      "total_revenue": "22864.89",
       "order_count": 165,
-      "average_order_value": "144.09"
+      "average_order_value": "138.58"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2025-12-19",
-      "gross_revenue": "28083.39",
-      "returned_amount": "390.22",
-      "total_revenue": "27693.17",
+      "gross_revenue": "29248.97",
+      "returned_amount": "387.93",
+      "total_revenue": "28861.04",
       "order_count": 178,
-      "average_order_value": "155.58"
+      "average_order_value": "162.14"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2025-12-20",
-      "gross_revenue": "50433.36",
-      "returned_amount": "868.11",
-      "total_revenue": "49565.25",
+      "gross_revenue": "50545.78",
+      "returned_amount": "1194.69",
+      "total_revenue": "49351.09",
       "order_count": 288,
-      "average_order_value": "172.10"
+      "average_order_value": "171.36"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2025-12-21",
-      "gross_revenue": "42742.24",
-      "returned_amount": "656.19",
-      "total_revenue": "42086.05",
+      "gross_revenue": "44320.02",
+      "returned_amount": "493.90",
+      "total_revenue": "43826.12",
       "order_count": 260,
-      "average_order_value": "161.87"
+      "average_order_value": "168.56"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2025-12-22",
-      "gross_revenue": "26565.81",
-      "returned_amount": "524.14",
-      "total_revenue": "26041.67",
+      "gross_revenue": "26190.72",
+      "returned_amount": "941.14",
+      "total_revenue": "25249.58",
       "order_count": 184,
-      "average_order_value": "141.53"
+      "average_order_value": "137.23"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2025-12-23",
-      "gross_revenue": "29540.36",
-      "returned_amount": "614.76",
-      "total_revenue": "28925.60",
+      "gross_revenue": "30166.33",
+      "returned_amount": "803.89",
+      "total_revenue": "29362.44",
       "order_count": 199,
-      "average_order_value": "145.35"
+      "average_order_value": "147.55"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2025-12-24",
-      "gross_revenue": "30521.11",
-      "returned_amount": "598.89",
-      "total_revenue": "29922.22",
+      "gross_revenue": "32392.98",
+      "returned_amount": "490.47",
+      "total_revenue": "31902.51",
       "order_count": 220,
-      "average_order_value": "136.01"
+      "average_order_value": "145.01"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2025-12-25",
-      "gross_revenue": "38818.76",
-      "returned_amount": "560.88",
-      "total_revenue": "38257.88",
+      "gross_revenue": "39154.28",
+      "returned_amount": "552.17",
+      "total_revenue": "38602.11",
       "order_count": 252,
-      "average_order_value": "151.82"
+      "average_order_value": "153.18"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2025-12-26",
-      "gross_revenue": "34623.19",
-      "returned_amount": "594.72",
-      "total_revenue": "34028.47",
+      "gross_revenue": "35750.96",
+      "returned_amount": "768.72",
+      "total_revenue": "34982.24",
       "order_count": 232,
-      "average_order_value": "146.67"
+      "average_order_value": "150.79"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2025-12-27",
-      "gross_revenue": "41236.43",
-      "returned_amount": "1067.08",
-      "total_revenue": "40169.35",
+      "gross_revenue": "42507.94",
+      "returned_amount": "1123.24",
+      "total_revenue": "41384.70",
       "order_count": 276,
-      "average_order_value": "145.54"
+      "average_order_value": "149.94"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2025-12-28",
-      "gross_revenue": "35322.50",
-      "returned_amount": "455.92",
-      "total_revenue": "34866.58",
+      "gross_revenue": "35296.02",
+      "returned_amount": "363.92",
+      "total_revenue": "34932.10",
       "order_count": 246,
-      "average_order_value": "141.73"
+      "average_order_value": "142.00"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2025-12-29",
-      "gross_revenue": "34507.65",
-      "returned_amount": "733.16",
-      "total_revenue": "33774.49",
+      "gross_revenue": "33355.04",
+      "returned_amount": "797.03",
+      "total_revenue": "32558.01",
       "order_count": 211,
-      "average_order_value": "160.07"
+      "average_order_value": "154.30"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2025-12-30",
-      "gross_revenue": "33734.76",
-      "returned_amount": "924.13",
-      "total_revenue": "32810.63",
+      "gross_revenue": "32928.08",
+      "returned_amount": "971.42",
+      "total_revenue": "31956.66",
       "order_count": 213,
-      "average_order_value": "154.04"
+      "average_order_value": "150.03"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2025-12-31",
-      "gross_revenue": "26552.99",
-      "returned_amount": "109.99",
-      "total_revenue": "26443.00",
+      "gross_revenue": "31078.57",
+      "returned_amount": "10.99",
+      "total_revenue": "31067.58",
       "order_count": 198,
-      "average_order_value": "133.55"
+      "average_order_value": "156.91"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2026-01-01",
-      "gross_revenue": "33456.41",
+      "gross_revenue": "32783.50",
       "returned_amount": "0.00",
-      "total_revenue": "33456.41",
+      "total_revenue": "32783.50",
       "order_count": 221,
-      "average_order_value": "151.39"
+      "average_order_value": "148.34"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2026-01-02",
-      "gross_revenue": "39233.65",
+      "gross_revenue": "40732.88",
       "returned_amount": "0.00",
-      "total_revenue": "39233.65",
+      "total_revenue": "40732.88",
       "order_count": 261,
-      "average_order_value": "150.32"
+      "average_order_value": "156.06"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2026-01-03",
-      "gross_revenue": "43179.60",
+      "gross_revenue": "42003.08",
       "returned_amount": "0.00",
-      "total_revenue": "43179.60",
+      "total_revenue": "42003.08",
       "order_count": 255,
-      "average_order_value": "169.33"
+      "average_order_value": "164.72"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2026-01-04",
-      "gross_revenue": "20862.60",
+      "gross_revenue": "20973.79",
       "returned_amount": "0.00",
-      "total_revenue": "20862.60",
+      "total_revenue": "20973.79",
       "order_count": 149,
-      "average_order_value": "140.02"
+      "average_order_value": "140.76"
     },
     {
       "currency": "USD",
       "grain": "day",
       "order_date_local": "2026-01-05",
-      "gross_revenue": "2092.63",
+      "gross_revenue": "2374.76",
       "returned_amount": "0.00",
-      "total_revenue": "2092.63",
+      "total_revenue": "2374.76",
       "order_count": 17,
-      "average_order_value": "123.10"
+      "average_order_value": "139.69"
     },
     {
       "currency": "USD",
       "grain": "total",
       "order_date_local": null,
-      "gross_revenue": "845446.99",
-      "returned_amount": "13319.20",
-      "total_revenue": "832127.79",
+      "gross_revenue": "856400.38",
+      "returned_amount": "13972.10",
+      "total_revenue": "842428.28",
       "order_count": 5570,
-      "average_order_value": "149.39"
+      "average_order_value": "151.24"
     }
   ]
 }

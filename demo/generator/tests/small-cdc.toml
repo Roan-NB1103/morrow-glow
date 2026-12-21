@@ -1,5 +1,6 @@
-# Small configuration for the tests with change data capture: small.toml plus [cdc],
-# with every customer and product a delete candidate so that random deletes occur.
+# Small configuration for the tests with change data capture: small.toml plus [demand]
+# with a product lifecycle and [cdc], with every customer and every discontinued product
+# a delete candidate so that random deletes occur.
 schema_version = 1
 seed = 7
 start_date = "2026-03-28"   # crosses a month end
@@ -22,6 +23,18 @@ return_per_mille = 400
 scd2_change_day = 4
 price_change_day = 2
 
+[demand]
+long_sellers = 2
+long_seller_weight_per_mille = 2500
+popularity_decay_per_mille = 800
+seasonal_amplitude_per_mille = 300
+long_seller_amplitude_per_mille = 100
+spike_per_mille = 50
+spike_days = 3
+spike_uplift_per_mille = 3000
+launch_per_mille = 250
+discontinue_per_mille = 120
+
 [cdc]
 customer_delete_per_mille = 1000
 product_delete_per_mille = 1000
@@ -30,4 +43,3 @@ reinsert_delete_day = 3
 reinsert_day = 5
 same_second_day = 4
 late_delete_day = 6
-product_delete_day = 7

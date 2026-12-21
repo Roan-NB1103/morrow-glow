@@ -148,8 +148,7 @@
         "reinsert_delete_day",
         "reinsert_day",
         "same_second_day",
-        "late_delete_day",
-        "product_delete_day"
+        "late_delete_day"
       ],
       "properties": {
         "customer_delete_per_mille": {
@@ -162,7 +161,7 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 1000,
-          "description": "Products deleted after their last sale or return, per 1000; a delete that would fall after the last day is not made."
+          "description": "Products deleted after their last sale or return, per 1000; with [demand], only discontinued products. A delete that would fall after the last day is not made."
         },
         "late_delete_per_mille": {
           "type": "integer",
@@ -193,12 +192,6 @@
           "minimum": 2,
           "maximum": 364,
           "description": "Day on which fixture customer CF00003 is deleted (10:00 UTC); the delete reaches the batch 2 days later, which must be at most `days`."
-        },
-        "product_delete_day": {
-          "type": "integer",
-          "minimum": 2,
-          "maximum": 366,
-          "description": "Day on which fixture product PF001 is deleted (10:00 UTC)."
         }
       }
     },
@@ -214,7 +207,9 @@
         "long_seller_amplitude_per_mille",
         "spike_per_mille",
         "spike_days",
-        "spike_uplift_per_mille"
+        "spike_uplift_per_mille",
+        "launch_per_mille",
+        "discontinue_per_mille"
       ],
       "properties": {
         "long_sellers": {
@@ -264,6 +259,18 @@
           "minimum": 1000,
           "maximum": 20000,
           "description": "Weight of a product during a trend relative to its usual weight, per 1000."
+        },
+        "launch_per_mille": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "Chance per day after the first that a new product is launched, per 1000; it is listed that day and sells from the next."
+        },
+        "discontinue_per_mille": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "Chance per day after the first that a product on sale is discontinued, per 1000; it sells no more from that day. Long-sellers and the fixtures' products are never discontinued."
         },
         "holidays": {
           "type": "array",

@@ -109,11 +109,13 @@ With `[demand]`, each order line draws its product by weight, without repeating 
 - **Long tail:** the other products are ranked at random; each has `popularity_decay_per_mille` of the base weight of the one above it, so the last ones sell only on some days.
 - **Yearly swing:** each other product draws a peak day of the year and a swing of up to `seasonal_amplitude_per_mille`; its weight rises towards the peak and falls towards the opposite day of the year (a triangle wave).
 - **Short trends:** on each day, a product that is not a long-seller starts a trend with chance `spike_per_mille`; for 1 to `spike_days` days its weight is `spike_uplift_per_mille` of the usual.
+- **Launches** (`launch_per_mille`): on each day after the first, a new product is launched with this chance. Its row is listed that day, with `updated_at` on that day; it gets a base weight at a random rank of the long tail and its own swing and trends, and it sells from the next day.
+- **Discontinuation** (`discontinue_per_mille`): on each day from the second (for a launched product, from its first day on sale), a product that is not a long-seller and not `P0002` (the product of the late-arrival and return fixtures) is discontinued with this chance; it sells no more from that day. The source has no column for it: it shows only as the end of a product's sales and, with `[cdc]`, as its delete after the last sale.
 - **Holidays** (`[[demand.holidays]]` with `name`, `start` and `end` as `MM-DD`, inclusive, and `uplift_per_mille`; a period may cross the year end): the number of orders of a day in a period is multiplied by its uplift (the largest, if periods overlap), on top of the weekday pattern. All stores share one calendar.
 
-The ranking and each product's swing and trends come from their own random streams, and the weights are integers, so the output stays byte-identical across platforms. The tests simulate one year with `[demand]` and check that the long-sellers sell on almost every day and more than any other product, that most other products have days without a sale, that holidays have more than 1.25 times the orders of ordinary days, and that a product sells more near its peak and during its trends. With uniform weights and no holidays, all five checks fail.
+The ranking and each product's swing and trends come from their own random streams, and the weights are integers, so the output stays byte-identical across platforms. The tests simulate one year with `[demand]` and check that the long-sellers sell on almost every day and more than any other product, that most other products have days without a sale, that holidays have more than 1.25 times the orders of ordinary days, and that a product sells more near its peak and during its trends. With uniform weights and no holidays, all five checks fail. They also simulate 120 days with launches and discontinuation and check that a launched product sells only after the day it is listed and a discontinued product only before the day it is discontinued; with every product always on sale, both checks fail.
 
-`generator.toml` has `[demand]`: 3 long-sellers among its 60 products, and the year end (12-20 to 01-03), Golden Week (04-29 to 05-05) and summer (08-10 to 08-16) holidays. Its 28 days start on 2025-12-08 and end on 2026-01-04, so that they cover the year end.
+`generator.toml` has `[demand]`: 3 long-sellers among its 60 products, and the year end (12-20 to 01-03), Golden Week (04-29 to 05-05) and summer (08-10 to 08-16) holidays. Its 28 days start on 2025-12-08 and end on 2026-01-04, so that they cover the year end. Launches (70 per 1000 days) add `P0061` to `P0063`, and discontinuation (3 per 1000 a day) ends the sales of 6 products.
 
 ## Change data capture (optional)
 
@@ -130,18 +132,17 @@ A delete event has the key, `updated_at` (the time of the delete) and the change
 
 Deletes:
 
-- **Random deletes**, from each entity's own random stream, at `customer_delete_per_mille` and `product_delete_per_mille`. A delete is placed an hour to two days after the entity's last activity in the whole period: its own changes and every row that refers to it (a customer's orders, order lines, payments and returns; a product's order lines and returns). No row refers to an entity after its delete, so the orders, order lines, payments and returns are byte-identical to the output without `[cdc]`, and every existing customer and product row is unchanged apart from the two columns. A delete that would fall after the last day is not made. Customer `C000001` (SCD2 fixture) and products `P0001` and `P0002` are never deleted.
+- **Random deletes**, from each entity's own random stream, at `customer_delete_per_mille` and `product_delete_per_mille`; with `[demand]`, only discontinued products are deleted. A delete is placed an hour to two days after the entity's last activity in the whole period: its own changes and every row that refers to it (a customer's orders, order lines, payments and returns; a product's order lines and returns). No row refers to an entity after its delete, so the orders, order lines, payments and returns are byte-identical to the output without `[cdc]`, and every existing customer and product row is unchanged apart from the two columns. A delete that would fall after the last day is not made. Customer `C000001` (SCD2 fixture) and products `P0001` and `P0002` are never deleted.
 - **Late deletes:** `late_delete_per_mille` of the random deletes reach a batch one or two days after the day of the delete.
-- With `[demand]`, products of the long tail can make their last sale well before the period ends, so random product deletes fall inside it: three of the 60 products in `generator.toml`, each with its sales before the delete. Without `[demand]`, products sell almost every day and random product deletes hardly ever do (none did at 20, 50 or 100 per 1000); the product fixture below covers that case.
+- With `[demand]`, a discontinued product makes its last sale before the period ends, so its delete falls inside it: `generator.toml` deletes every discontinued product (`product_delete_per_mille = 1000`), the 6 above, each after its sales. Without `[demand]`, products sell almost every day and random product deletes hardly ever happen (none did at 20, 50 or 100 per 1000).
 
-Fixtures (the entities `CF…` and `PF001` never order and are never sold):
+Fixtures (the customers `CF…` never order):
 
 | Fixture | How it appears | Ground truth |
 |---|---|---|
 | Delete, then re-insert | Customer `CF00001` exists from 09:00 UTC on day 1, is deleted at 10:00 UTC on `reinsert_delete_day` and inserted again at 11:00 UTC on `reinsert_day`, in another segment | `cdc.fixtures.reinsert` |
 | Two changes in the same second | Customer `CF00002` changes segment, then city, both at 14:00:00 UTC on `same_second_day`; only `change_seq` orders them | `cdc.fixtures.same_second` |
 | Late delete | Customer `CF00003` is deleted at 10:00 UTC on `late_delete_day`; the delete reaches the batch two days later, so changes made after it can arrive first | `cdc.fixtures.late_delete` |
-| Product delete | Product `PF001` is deleted at 10:00 UTC on `product_delete_day` | `cdc.fixtures.product_delete` |
 
 With `[cdc]` each manifest also has `"cdc": {"tables": [...], "op_column": "change_op", "seq_column": "change_seq"}`, and `truth_through_batch.cdc` has, counted from the rows up to that batch:
 
@@ -150,7 +151,7 @@ With `[cdc]` each manifest also has `"cdc": {"tables": [...], "op_column": "chan
 - the number of deletes that reached a batch after the day of the delete;
 - each fixture, from the batch in which all its events have arrived.
 
-`tests/small-cdc.toml` is `tests/small.toml` with a `[cdc]` table; its golden checksums are in `tests/golden-small-cdc.json`. The tests check, among other things, that the output without the change events and columns equals the output of `small.toml`.
+`tests/small-cdc.toml` is `tests/small.toml` with `[demand]`, including launches and discontinuation, and `[cdc]`; its golden checksums are in `tests/golden-small-cdc.json`. It deletes 3 of its 5 discontinued products, 2 of them launched in the period; the other deletes would fall after the last day. The tests check, among other things, that the output without the change events and columns equals the output of the same configuration without `[cdc]`, and that every deleted product was discontinued, some after sales.
 
 Where it stands (ADR-0016 stage 1): `generator.toml` has `[cdc]`, with the fixtures on days 10 to 20 of its 28 days (the late delete arrives on day 22). The Bronze ingestion keeps these batches as change logs (its `bronze.toml` declares customers and products `change_log`; item 2), Silver applies them with soft deletes and every version (item 3), and Gold closes a deleted customer's last window and shows a product's delete (item 4) ([dbt README](../dbt/README.md), "Change events"). The as-of reads are checked end to end on `tests/small.toml` and `tests/small-cdc.toml` ([dbt README](../dbt/README.md), "Tests").
 

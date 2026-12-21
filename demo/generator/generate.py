@@ -129,7 +129,6 @@ ROW_COLUMNS = {
 CDC_REINSERT_CUSTOMER = "CF00001"
 CDC_SAME_SECOND_CUSTOMER = "CF00002"
 CDC_LATE_DELETE_CUSTOMER = "CF00003"
-CDC_DELETE_PRODUCT = "PF001"
 CDC_INSERT_SECOND = 9 * 3600
 CDC_DELETE_SECOND = 10 * 3600
 CDC_REINSERT_SECOND = 11 * 3600
@@ -292,7 +291,8 @@ CDC_FIELDS = (
     Field(
         "product_delete_per_mille",
         "int",
-        "Products deleted after their last sale or return, per 1000; a delete that would fall after the last day is not made.",
+        "Products deleted after their last sale or return, per 1000; with [demand], only discontinued products. "
+        "A delete that would fall after the last day is not made.",
         0,
         1000,
     ),
@@ -327,7 +327,6 @@ CDC_FIELDS = (
         2,
         366 - LATE_DELETE_DELAY,
     ),
-    Field("product_delete_day", "int", f"Day on which fixture product {CDC_DELETE_PRODUCT} is deleted (10:00 UTC).", 2, 366),
 )
 
 
@@ -340,7 +339,6 @@ class CdcConfig:
     reinsert_day: int
     same_second_day: int
     late_delete_day: int
-    product_delete_day: int
 
 
 # Demand model (README.md, "Demand"), only with a [demand] table in the configuration.
@@ -396,6 +394,21 @@ DEMAND_FIELDS = (
         1000,
         20_000,
     ),
+    Field(
+        "launch_per_mille",
+        "int",
+        "Chance per day after the first that a new product is launched, per 1000; it is listed that day and sells from the next.",
+        0,
+        1000,
+    ),
+    Field(
+        "discontinue_per_mille",
+        "int",
+        "Chance per day after the first that a product on sale is discontinued, per 1000; it sells no more from that day. "
+        "Long-sellers and the fixtures' products are never discontinued.",
+        0,
+        1000,
+    ),
 )
 
 
@@ -433,6 +446,8 @@ class DemandConfig:
     spike_per_mille: int
     spike_days: int
     spike_uplift_per_mille: int
+    launch_per_mille: int
+    discontinue_per_mille: int
     holidays: tuple[Holiday, ...] = ()
 
     def holiday_uplift(self, date: dt.date) -> int:
@@ -586,7 +601,7 @@ def parse_config(data: dict[str, Any]) -> Config:
         if not isinstance(data["cdc"], dict):
             raise GeneratorError("config: cdc must be a table [cdc]")
         cdc = CdcConfig(**_check_fields(data["cdc"], CDC_FIELDS, "cdc"))
-        for name in ("reinsert_delete_day", "reinsert_day", "same_second_day", "late_delete_day", "product_delete_day"):
+        for name in ("reinsert_delete_day", "reinsert_day", "same_second_day", "late_delete_day"):
             if getattr(cdc, name) > days:
                 raise GeneratorError(f"cdc.{name}: must not be later than days ({days})")
         if cdc.reinsert_day <= cdc.reinsert_delete_day:
@@ -804,6 +819,8 @@ class Demand:
     amplitude: dict[str, int]  # yearly swing, per 1000
     peak: dict[str, int]  # day of the year with the largest weight, 0..364
     trend_days: dict[str, frozenset[int]]  # simulation days within a short trend
+    sells_from: dict[str, int]  # first simulation day with sales (the day after a launch)
+    discontinued: dict[str, int]  # simulation day from which a product sells no more
 
     @classmethod
     def build(cls, config: Config, product_ids: Sequence[str]) -> Demand:
@@ -819,27 +836,53 @@ class Demand:
             weight = weight * d.popularity_decay_per_mille // 1000
         for pid in long_sellers:
             base[pid] = TOP_WEIGHT * d.long_seller_weight_per_mille // 1000
-        amplitude: dict[str, int] = {}
-        peak: dict[str, int] = {}
-        trend_days: dict[str, frozenset[int]] = {}
+        demand = cls(long_sellers, base, {}, {}, {}, {}, {})
         for pid in product_ids:
-            rng = stream(config.seed, "demand", pid)
-            steady = pid in long_sellers
-            amplitude[pid] = rng.between(0, d.long_seller_amplitude_per_mille if steady else d.seasonal_amplitude_per_mille)
-            peak[pid] = rng.below(DAYS_PER_YEAR)
-            days: set[int] = set()
-            left = 0
-            for day in range(1, config.days + 1):
-                if steady:
-                    break
-                if left:
-                    left -= 1
-                    days.add(day)
-                elif rng.per_mille(d.spike_per_mille):
-                    left = rng.between(1, d.spike_days) - 1
-                    days.add(day)
-            trend_days[pid] = frozenset(days)
-        return cls(long_sellers, base, amplitude, peak, trend_days)
+            demand._shape(config, pid, 1)
+        return demand
+
+    def launch(self, config: Config, pid: str, day: int) -> None:
+        """Add a product launched on `day`: a base weight at a random rank of the long tail; sales from the next day."""
+        d = config.demand
+        assert d is not None
+        rank = stream(config.seed, "demand-launch", pid).below(len(self.base) - len(self.long_sellers) + 1)
+        weight = TOP_WEIGHT
+        for _ in range(rank):
+            weight = weight * d.popularity_decay_per_mille // 1000
+        self.base[pid] = max(1, weight)
+        self._shape(config, pid, day + 1)
+
+    def _shape(self, config: Config, pid: str, sells_from: int) -> None:
+        d = config.demand
+        assert d is not None
+        rng = stream(config.seed, "demand", pid)
+        steady = pid in self.long_sellers
+        self.amplitude[pid] = rng.between(0, d.long_seller_amplitude_per_mille if steady else d.seasonal_amplitude_per_mille)
+        self.peak[pid] = rng.below(DAYS_PER_YEAR)
+        days: set[int] = set()
+        left = 0
+        for day in range(1, config.days + 1):
+            if steady:
+                break
+            if left:
+                left -= 1
+                days.add(day)
+            elif rng.per_mille(d.spike_per_mille):
+                left = rng.between(1, d.spike_days) - 1
+                days.add(day)
+        self.trend_days[pid] = frozenset(days)
+        self.sells_from[pid] = sells_from
+        if steady or pid == FIXTURE_PRODUCT:
+            return
+        life = stream(config.seed, "lifecycle", pid)
+        for day in range(max(2, sells_from), config.days + 1):
+            if life.per_mille(d.discontinue_per_mille):
+                self.discontinued[pid] = day
+                break
+
+    def on_sale(self, pid: str, day: int) -> bool:
+        """Whether product `pid` can be sold on simulation day `day`."""
+        return self.sells_from[pid] <= day < self.discontinued.get(pid, day + 1)
 
     def weight(self, pid: str, date: dt.date, day: int, trend_uplift: int) -> int:
         """Relative chance that an order line of `date` (simulation day `day`) is product `pid`."""
@@ -876,6 +919,7 @@ class Simulation:
         self.fixtures: dict[str, dict[str, Any]] = {}
         # With [demand]: how products sell, and the running sums of today's product weights.
         self.demand: Demand | None = None
+        self.day_products: list[str] = []
         self.day_weights: list[int] = []
 
     # -- scheduling ---------------------------------------------------------------
@@ -917,29 +961,32 @@ class Simulation:
                 },
             )
 
-        categories = sorted(CATEGORIES)
         for n in range(1, c.products + 1):
-            product_id = f"P{n:04d}"
-            rng = stream(self.seed, "product", product_id)
-            category = rng.choice(categories)
-            created = first - dt.timedelta(days=rng.between(30, 900))
-            product = Product(
-                product_id=product_id,
-                product_name=f"{rng.choice(ADJECTIVES)} {rng.choice(CATEGORIES[category])}",
-                category=category,
-                price_cents=rng.between(3, 120) * 100 - 1,
-                updated_at=timestamp(created, rng.below(SECONDS_PER_DAY)),
-            )
-            self.products[product_id] = product
-            self.product_ids.append(product_id)
-            self.base_prices[product_id] = product.price_cents
-            self.emit(1, "products", product.row())
+            self._new_product(n, 1)
         if c.demand is not None:
             self.demand = Demand.build(c, self.product_ids)
 
         for n in range(1, c.initial_customers + 1):
             created = first - dt.timedelta(days=rng_days(self.seed, n))
             self._new_customer(n, created, 1)
+
+    def _new_product(self, n: int, emit_day: int, launched_on: dt.date | None = None) -> str:
+        product_id = f"P{n:04d}"
+        rng = stream(self.seed, "product", product_id)
+        category = rng.choice(sorted(CATEGORIES))
+        created = self.c.date_of(1) - dt.timedelta(days=rng.between(30, 900))
+        product = Product(
+            product_id=product_id,
+            product_name=f"{rng.choice(ADJECTIVES)} {rng.choice(CATEGORIES[category])}",
+            category=category,
+            price_cents=rng.between(3, 120) * 100 - 1,
+            updated_at=timestamp(launched_on or created, rng.below(SECONDS_PER_DAY)),
+        )
+        self.products[product_id] = product
+        self.product_ids.append(product_id)
+        self.base_prices[product_id] = product.price_cents
+        self.emit(emit_day, "products", product.row())
+        return product_id
 
     def _new_customer(self, n: int, created_on: dt.date, emit_day: int) -> None:
         customer_id = f"C{n:06d}"
@@ -1030,14 +1077,25 @@ class Simulation:
                 "batch_date": date.isoformat(),
             }
 
+        # A product launch (README.md, "Demand"): listed today, on sale from tomorrow.
+        if (
+            self.demand is not None
+            and c.demand is not None
+            and day > 1
+            and stream(self.seed, "launch", day).per_mille(c.demand.launch_per_mille)
+        ):
+            pid = self._new_product(len(self.product_ids) + 1, day, launched_on=date)
+            self.demand.launch(c, pid, day)
+
         # Orders of the day, in time order.
         percent = WEEKDAY_PERCENT[date.weekday()] + rng.between(-10, 10)
         count = max(1, c.orders_per_day * percent // 100)
         if self.demand is not None and c.demand is not None:
             count = max(1, count * c.demand.holiday_uplift(date) // 1000)
             total = 0
+            self.day_products = [pid for pid in self.product_ids if self.demand.on_sale(pid, day)]
             self.day_weights = []
-            for pid in self.product_ids:
+            for pid in self.day_products:
                 total += self.demand.weight(pid, date, day, c.demand.spike_uplift_per_mille)
                 self.day_weights.append(total)
         seconds = sorted(rng.below(SECONDS_PER_DAY) for _ in range(count))
@@ -1072,7 +1130,7 @@ class Simulation:
                 [c.max_items_per_order - k + 1 for k in range(1, c.max_items_per_order + 1)],
             )
             if self.demand is not None:
-                products = rng.weighted_distinct(self.product_ids, self.day_weights, n_items)
+                products = rng.weighted_distinct(self.day_products, self.day_weights, min(n_items, len(self.day_products)))
             else:
                 products = rng.sample(self.product_ids, n_items)
             lines = [(pid, rng.weighted((1, 2, 3), (70, 22, 8))) for pid in products]
@@ -1287,19 +1345,6 @@ def _fixture_customer(sim: Simulation, customer_id: str) -> Customer:
     )
 
 
-def _fixture_product(sim: Simulation, product_id: str) -> Product:
-    """A product listed from 09:00 UTC on day 1 and never sold."""
-    rng = stream(sim.seed, "product", product_id)
-    category = rng.choice(sorted(CATEGORIES))
-    return Product(
-        product_id=product_id,
-        product_name=f"{rng.choice(ADJECTIVES)} {rng.choice(CATEGORIES[category])}",
-        category=category,
-        price_cents=rng.between(3, 120) * 100 - 1,
-        updated_at=timestamp(sim.c.date_of(1), CDC_INSERT_SECOND),
-    )
-
-
 def _tombstone(table: str, key: str, at: str) -> dict[str, Any]:
     """A delete event: the key and the source time; the other columns are empty."""
     row: dict[str, Any] = dict.fromkeys(ROW_COLUMNS[table])
@@ -1374,12 +1419,6 @@ def apply_cdc(config: Config, sim: Simulation) -> tuple[list[list[Emission]], li
         cdc.late_delete_day + LATE_DELETE_DELAY,
     )
 
-    product = _fixture_product(sim, CDC_DELETE_PRODUCT)
-    add(product.updated_at, "products", product.product_id, product.row(), 1)
-    product_delete = add(
-        at(cdc.product_delete_day, CDC_DELETE_SECOND), "products", product.product_id, None, cdc.product_delete_day
-    )
-
     # Random deletes, each from the entity's own stream, an hour to two days
     # after its last activity and never before the first day. A delete that
     # would fall after the last day is not made.
@@ -1387,7 +1426,13 @@ def apply_cdc(config: Config, sim: Simulation) -> tuple[list[list[Emission]], li
     period_start = at(1, 0)
     period_end = at(config.days + 1, 0)
     candidates = [("customers", cid) for cid in sim.customer_ids if cid != SCD2_CUSTOMER]
-    candidates += [("products", pid) for pid in sim.product_ids if pid not in (PRICE_PRODUCT, FIXTURE_PRODUCT)]
+    # With [demand], a product is deleted only once discontinued (README.md, "Demand").
+    discontinued = sim.demand.discontinued if sim.demand is not None else None
+    candidates += [
+        ("products", pid)
+        for pid in sim.product_ids
+        if pid not in (PRICE_PRODUCT, FIXTURE_PRODUCT) and (discontinued is None or pid in discontinued)
+    ]
     for table, key in candidates:
         rng = stream(config.seed, "cdc-delete", key)
         rate = cdc.customer_delete_per_mille if table == "customers" else cdc.product_delete_per_mille
@@ -1454,15 +1499,6 @@ def apply_cdc(config: Config, sim: Simulation) -> tuple[list[list[Emission]], li
                 "source_batch_date": config.date_of(cdc.late_delete_day).isoformat(),
                 "arrival_batch_date": config.date_of(late_delete.arrival).isoformat(),
                 "change_seq": seq_of[late_delete.order],
-            },
-        ),
-        CdcFixture(
-            "product_delete",
-            cdc.product_delete_day,
-            {
-                "product_id": CDC_DELETE_PRODUCT,
-                "deleted_at": product_delete.at,
-                "change_seq": seq_of[product_delete.order],
             },
         ),
     ]
