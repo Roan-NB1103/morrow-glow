@@ -478,6 +478,21 @@ def check(args: argparse.Namespace) -> int:
                 f"price change fixture: {fixture['product_id']} lines carry the price at order time "
                 f"({len(before)} at {fixture['old_unit_price']}, {len(after)} at {fixture['new_unit_price']})",
             )
+        # Deleted products keep their past sales: section 1 and the data test
+        # gold_deleted_products_keep_their_sales check every line; over the whole
+        # period the data must have such sales, so that they check something.
+        deleted = set(truth.get("cdc", {}).get("deleted_keys", {}).get("products", []))
+        lines = [f for f in facts.values() if f["product_id"] in deleted]
+        sold = sorted({f["product_id"] for f in lines})
+        amount = money(sum((Decimal(f["line_amount"]) for f in lines), Decimal(0)))
+        if "cdc" in truth and manifest["batch_day"] == manifest["days"]:
+            report.check(
+                bool(sold),
+                f"deleted products keep their past sales in fct_order_items: {len(sold)} of the {len(deleted)} deleted "
+                f"products, {len(lines)} lines, {amount}",
+            )
+        elif deleted:
+            print(f"# deleted products with sales in fct_order_items: {len(sold)} of {len(deleted)}, {amount}")
     return 1 if report.failures else 0
 
 
