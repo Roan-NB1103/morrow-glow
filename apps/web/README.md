@@ -30,6 +30,17 @@ cargo run --locked          # serves http://127.0.0.1:8000
 
 Sessions are encrypted cookies; there is no database, queue or cache service.
 
+## Components (shadcn/ui)
+
+The UI components in `resources/js/components/ui/` come from shadcn/ui in its Base UI variant, written by its CLI and kept as written (the formatter skips them, so a later `npx shadcn add --diff` compares cleanly):
+
+```sh
+npx shadcn init -b base -p nova --no-monorepo   # once: components.json, lib/utils.ts, theme in app.css
+npx shadcn add card badge button table          # the components the pages use
+```
+
+Changed after `init`, by the project's rules: the web font it adds (`@fontsource-variable/geist`, OFL-1.1) is removed, because the pages load no web fonts; `lucide-react` is removed until a component needs icons; `shadcn` and `tw-animate-css` are dev dependencies, as in shadcn/ui's own Base UI style definition. Add further components the same way; the CLI fetches them from `ui.shadcn.com`.
+
 ## Guardrails (ADR-0017)
 
 - Loopback only by default; `APP_URL` limits the accepted `Host` header.

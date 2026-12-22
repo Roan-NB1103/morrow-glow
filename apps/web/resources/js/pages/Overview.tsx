@@ -1,6 +1,10 @@
 import { router } from '@inertiajs/react';
 
-import AppLayout from '../layouts/AppLayout';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import AppLayout from '@/layouts/AppLayout';
 
 // The Control Plane's GET /api/v1/overview (crates/control-plane, OpenAPI document).
 interface Overview {
@@ -22,58 +26,84 @@ export default function OverviewPage({ overview, error, source }: Props) {
         <AppLayout
             title="Overview"
             actions={
-                <button
-                    type="button"
-                    onClick={() => router.reload()}
-                    className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100"
-                >
+                <Button variant="outline" onClick={() => router.reload()}>
                     Refresh
-                </button>
+                </Button>
             }
         >
-            <p className="text-xs text-neutral-500">Source: {source}</p>
+            <p className="text-xs text-muted-foreground">Source: {source}</p>
             {error !== null && (
-                <div role="alert" className="rounded-md border border-red-300 bg-red-50 p-4 text-sm">
-                    <p className="font-medium">Control Plane unavailable</p>
-                    <p className="mt-1 text-neutral-700">{error}</p>
-                </div>
+                <Card role="alert" className="ring-destructive/40">
+                    <CardHeader>
+                        <CardTitle>Control Plane unavailable</CardTitle>
+                        <CardDescription>{error}</CardDescription>
+                    </CardHeader>
+                </Card>
             )}
             {overview !== null && (
                 <>
-                    <section aria-labelledby="layers">
-                        <h2 id="layers" className="mb-2 font-medium">
-                            Tables per layer ({overview.environment})
+                    <section aria-labelledby="layers" className="space-y-2">
+                        <h2 id="layers" className="font-medium">
+                            Tables per layer <Badge variant="secondary">{overview.environment}</Badge>
                         </h2>
                         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                             {overview.layers.map((layer) => (
-                                <li key={layer.name} className="rounded-md border border-neutral-200 bg-white p-4">
-                                    <p className="text-sm text-neutral-500 capitalize">{layer.name}</p>
-                                    <p className="text-2xl font-semibold">{layer.tables}</p>
+                                <li key={layer.name}>
+                                    <Card size="sm">
+                                        <CardHeader>
+                                            <CardDescription className="capitalize">{layer.name}</CardDescription>
+                                        </CardHeader>
+                                        <CardContent className="text-2xl font-semibold">{layer.tables}</CardContent>
+                                    </Card>
                                 </li>
                             ))}
                         </ul>
                     </section>
-                    <section aria-labelledby="runs">
-                        <h2 id="runs" className="mb-2 font-medium">
-                            Runs recorded
-                        </h2>
-                        <p className="text-sm">
-                            dbt: {overview.dbt.runs} · dlt: {overview.dlt.loads} loads in {overview.dlt.pipelines}{' '}
-                            pipeline(s)
-                        </p>
-                    </section>
-                    <section aria-labelledby="problems">
-                        <h2 id="problems" className="mb-2 font-medium">
-                            Problems ({overview.problems.length})
-                        </h2>
-                        <ul className="space-y-1 text-sm">
-                            {overview.problems.map((problem) => (
-                                <li key={`${problem.source}-${problem.dir}-${problem.code}`}>
-                                    {problem.source} {problem.code}: {problem.message}
-                                </li>
-                            ))}
-                        </ul>
-                    </section>
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Runs recorded</CardTitle>
+                            <CardDescription>
+                                dbt: {overview.dbt.runs} · dlt: {overview.dlt.loads} loads in {overview.dlt.pipelines}{' '}
+                                pipeline(s)
+                            </CardDescription>
+                        </CardHeader>
+                    </Card>
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>
+                                Problems <Badge variant="outline">{overview.problems.length}</Badge>
+                            </CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead>Source</TableHead>
+                                        <TableHead>Code</TableHead>
+                                        <TableHead>Message</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {overview.problems.length === 0 && (
+                                        <TableRow>
+                                            <TableCell colSpan={3} className="text-muted-foreground">
+                                                No problems recorded.
+                                            </TableCell>
+                                        </TableRow>
+                                    )}
+                                    {overview.problems.map((problem) => (
+                                        <TableRow key={`${problem.source}-${problem.dir}-${problem.code}`}>
+                                            <TableCell>{problem.source}</TableCell>
+                                            <TableCell>
+                                                <Badge variant="destructive">{problem.code}</Badge>
+                                            </TableCell>
+                                            <TableCell className="whitespace-normal">{problem.message}</TableCell>
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </CardContent>
+                    </Card>
                 </>
             )}
         </AppLayout>
