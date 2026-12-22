@@ -463,15 +463,15 @@ concern = "Tooling"
 tier = "Tooling"
 kind = "toolchain"
 status = "pinned"
-version = "1.97.0"
-pin = "1.97.0"
+version = "1.99.0"
+pin = "1.99.0"
 pinned_in = ["rust-toolchain.toml"]
 license = "MIT OR Apache-2.0"
-license_checked = 2026-12-10
+license_checked = 2026-12-22
 license_source = "https://www.rust-lang.org/policies/licenses"
 watch = { method = "manual", url = "https://www.rust-lang.org/policies/licenses" }
 redistribution = "not-distributed"
-notes = "Pinned since #4 (merged 2026-12-11)."
+notes = "Pinned since #4 (merged 2026-12-11); 1.97.0 -> 1.99.0 on 2026-12-22, the minimum of Laravel Rust 0.4 (ADR-0017, founder decision 2026-12-22)."
 
 [[component]]
 name = "Docker Compose"
