@@ -2,7 +2,7 @@
 
 The web UI of the application frame: a [Laravel Rust](https://github.com/laravel/rust-framework) application whose pages are React components rendered through Inertia (ADR-0017). It is a **client of the Control Plane**: each page handler calls the Control Plane's REST API and passes the answer to the page as props. It reads no other system and writes no platform data.
 
-Status: frame skeleton (roadmap "Re-plan 2026-12-22"), built in small pull requests: the Rust application, the front-end build (Vite Plus, React, Tailwind CSS), then the Overview page, the layout and the other screens. Pages today: **Overview** (`/overview`, `/` redirects to it) from the Control Plane's `GET /api/v1/overview`, with an error state when the Control Plane cannot answer. The visual design comes from the founder later.
+Status: frame skeleton (roadmap "Re-plan 2026-12-22"), built in small pull requests: the Rust application, the front-end build (Vite Plus, React, Tailwind CSS), then the Overview page, the layout and the other screens. Every page sits in a common layout (`resources/js/layouts/AppLayout.tsx`): the screen list on the left from the `md` width, a menu button with a drawer below it; screens not built yet are listed as planned (`resources/js/navigation.ts`). Pages today: **Overview** (`/overview`, `/` redirects to it) from the Control Plane's `GET /api/v1/overview`, with an error state when the Control Plane cannot answer. The visual design comes from the founder later.
 
 ## Run it
 
