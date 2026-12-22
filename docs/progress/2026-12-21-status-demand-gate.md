@@ -13,6 +13,8 @@ The deliverables the founder added to M2 on 2026-12-21 are merged: the generator
 
 Re-plan (founder decision in the agent session, 2026-12-22): the whole application frame first, every screen of M3–M6 on real data and Open Ontologies included, in five days; then the founder's design proposals; then the internal design, deepened together in iterations. This PR records it in `ROADMAP_16_WEEKS.md` ("Re-plan 2026-12-22") and sets M3–M6 to "approved for the frame" in `docs/status.md`. The founder kept the scheduled runs paused and the PR rules as they are.
 
+Update of the same day (founder, agent session): the frame is a skeleton (layout, operation feel, charts and indicators; the founder's logo, screen drafts and palette come later), built on Laravel Rust after a spike (ADR-0017, #92), with Rust 1.99.0 (#91) and the web application's own dependency checks approved together. The five days now are: ADR, toolchain and Control Plane API; the web application with Overview and a one-command start; catalog and lineage; ontology (Open Ontologies time-boxed, else labelled sample data) and metrics; agent audit with sample data, guide, screenshots and a clean-clone run. Read-only MCP, live Playground data and the release rehearsal move to the iterations; #88 and #89 are superseded and #90 is paused. `docs/status.md` lists the open PRs.
+
 ## Evidence
 
 - Pull requests read through the GitHub REST API on 2026-12-21: #49, #53 and #68–#80 closed by merges into `main`; no PR open before this one.
