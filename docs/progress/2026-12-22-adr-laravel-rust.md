@@ -6,3 +6,4 @@
 - **Superseded:** #88 and #89 (Vite-only React application in `apps/web`); #87 (npm lockfile check) is used by the new application.
 - **Next:** the application itself (skeleton, layout, Overview, one-command start), then the remaining screens of the frame.
 - **PR:** see the pull request that adds this file.
+- **Update 2026-12-22 (from the Rust skeleton, #93):** no database feature needed; 351 crates; cargo-deny on Linux and macOS targets; CDLA-Permissive-2.0 approved but not listed until needed; the `APP_URL` host check; the npm shipped-license question recorded as open.
