@@ -33,9 +33,13 @@ DEFAULT = Path("apps/web/package-lock.json")
 
 
 def allowed(expression: str, licenses: set[str]) -> bool:
-    """A license or an OR of licenses ("(MIT OR CC0-1.0)"), one allowed."""
-    parts = re.split(r"\s+OR\s+", expression.strip().strip("()"))
-    return any(part.strip() in licenses for part in parts)
+    """A license, an OR of licenses ("(MIT OR CC0-1.0)": one allowed) or an
+    AND of such terms ("MIT AND ISC": every term allowed)."""
+    terms = re.split(r"\s+AND\s+", expression.strip().strip("()"))
+    return all(
+        any(part.strip().strip("()") in licenses for part in re.split(r"\s+OR\s+", term))
+        for term in terms
+    )
 
 
 def findings(lock: dict, npmrc: str) -> list[str]:
@@ -48,9 +52,11 @@ def findings(lock: dict, npmrc: str) -> list[str]:
         if not path or pkg.get("link"):
             continue
         name = path.rsplit("node_modules/", 1)[-1]
-        if not str(pkg.get("resolved", "")).startswith(REGISTRY):
+        # A bundled package ("inBundle") ships inside its parent's tarball,
+        # whose source and sha512 hash are checked on the parent's entry.
+        if not pkg.get("inBundle") and not str(pkg.get("resolved", "")).startswith(REGISTRY):
             out.append(f"{name}: not from {REGISTRY}")
-        if not str(pkg.get("integrity", "")).startswith("sha512-"):
+        if not pkg.get("inBundle") and not str(pkg.get("integrity", "")).startswith("sha512-"):
             out.append(f"{name}: no sha512 integrity")
         licenses = DEV if pkg.get("dev") else RUNTIME
         if not allowed(str(pkg.get("license", "")), licenses):
@@ -86,6 +92,8 @@ def selftest() -> int:
         "node_modules/b": {**good, "license": "(MIT OR CC0-1.0)"},
         "node_modules/c": {**good, "license": "MPL-2.0", "dev": True},
         "node_modules/fsevents": {**good, "dev": True, "optional": True, "hasInstallScript": True},
+        "node_modules/i": {**good, "license": "MIT AND Apache-2.0"},
+        "node_modules/i/node_modules/j": {"license": "MIT", "inBundle": True},
     }}
     assert findings(lock, "ignore-scripts=true\n") == [], findings(lock, "ignore-scripts=true\n")
     bad = {"lockfileVersion": 3, "packages": {
@@ -94,10 +102,12 @@ def selftest() -> int:
         "node_modules/f": {**good, "resolved": "https://example.com/f.tgz"},
         "node_modules/g": {**good, "integrity": "sha1-x"},
         "node_modules/h": {**good, "hasInstallScript": True},
+        "node_modules/k": {**good, "license": "MIT AND MPL-2.0"},
+        "node_modules/k/node_modules/l": {"license": "MPL-2.0", "inBundle": True},
     }}
     got = findings(bad, "")
-    assert len(got) == 6 and got[0].startswith(".npmrc"), got
-    assert [g.split(":")[0] for g in got[1:]] == ["d", "e", "f", "g", "h"], got
+    assert len(got) == 8 and got[0].startswith(".npmrc"), got
+    assert [g.split(":")[0] for g in got[1:]] == ["d", "e", "f", "g", "h", "k", "l"], got
     print("selftest ok")
     return 0
 
