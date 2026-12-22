@@ -1,0 +1,8 @@
+# 2026-12-22: ADR-0017, Laravel Rust as the web application layer
+
+- **What:** ADR-0017 (Proposed): the web UI in `apps/web` is a Laravel Rust application with Inertia pages in React and shadcn/ui, a client of the Control Plane's REST API; own Cargo project, minimal configuration, loopback only, its own cargo-deny scope. `GRAND_DESIGN.md` and ADR-0001 name it for `apps/web`.
+- **Founder decisions 2026-12-22 (agent session):** skeleton screens only, design assets later; Laravel Rust as the base of the five-day frame after the spike; Rust 1.99.0 (#91); dependency checks of the web application limited to licenses, sources and advisories, the per-crate allowlist kept for the core; BSD-3-Clause, ISC, Zlib and CDLA-Permissive-2.0 allowed for it.
+- **Evidence:** the spike in the ADR (built outside the repository; screenshots shown in the agent session).
+- **Superseded:** #88 and #89 (Vite-only React application in `apps/web`); #87 (npm lockfile check) is used by the new application.
+- **Next:** the application itself (skeleton, layout, Overview, one-command start), then the remaining screens of the frame.
+- **PR:** see the pull request that adds this file.
