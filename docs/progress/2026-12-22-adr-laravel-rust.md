@@ -7,3 +7,4 @@
 - **Next:** the application itself (skeleton, layout, Overview, one-command start), then the remaining screens of the frame.
 - **PR:** see the pull request that adds this file.
 - **Update 2026-12-22 (from the Rust skeleton, #93):** no database feature needed; 351 crates; cargo-deny on Linux and macOS targets; CDLA-Permissive-2.0 approved but not listed until needed; the `APP_URL` host check; the npm shipped-license question recorded as open.
+- **Founder decision 2026-12-22 (agent session):** npm packages shipped in the build may also be ISC or BSD-3-Clause (for d3 under Recharts), after a comparison with the project's licensing concept, the alternatives (MIT-only charts, hand-written SVG) and the obligations; shadcn/ui in its Base UI variant, so 0BSD is not needed. Recorded in decisions 4 and 5.
