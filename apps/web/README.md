@@ -2,11 +2,11 @@
 
 The web UI of the application frame: a [Laravel Rust](https://github.com/laravel/rust-framework) application whose pages are React components rendered through Inertia (ADR-0017). It is a **client of the Control Plane**: each page handler calls the Control Plane's REST API and passes the answer to the page as props. It reads no other system and writes no platform data.
 
-Status: frame skeleton (roadmap "Re-plan 2026-12-22"), built in small pull requests: the Rust application, the front-end build (Vite Plus, React, Tailwind CSS), then the Overview page, the layout and the other screens. The visual design comes from the founder later.
+Status: frame skeleton (roadmap "Re-plan 2026-12-22"), built in small pull requests: the Rust application, the front-end build (Vite Plus, React, Tailwind CSS), then the Overview page, the layout and the other screens. Pages today: **Overview** (`/overview`, `/` redirects to it) from the Control Plane's `GET /api/v1/overview`, with an error state when the Control Plane cannot answer. The visual design comes from the founder later.
 
 ## Run it
 
-Needs Rust 1.99.0 (from `rust-toolchain.toml` at the repository root) and Node.js 22.18 or later, to build the pages only.
+Needs Rust 1.99.0 (from `rust-toolchain.toml` at the repository root) and Node.js 22.18 or later, to build the pages only. The Control Plane must be running on `127.0.0.1:8090` (`morrow-glow-control-plane`, open PRs #82–#86); without it the Overview page shows "Control Plane unavailable".
 
 ```sh
 cd apps/web
@@ -14,7 +14,7 @@ npm ci                      # locked packages; install scripts are off (.npmrc)
 npm run build               # pages into public/build
 export APP_KEY="base64:$(head -c 32 /dev/urandom | base64)"
 export APP_URL=http://127.0.0.1:8000
-cargo run --locked          # serves http://127.0.0.1:8000; /up answers, pages follow
+cargo run --locked          # serves http://127.0.0.1:8000
 ```
 
 ## Configuration
@@ -24,6 +24,7 @@ cargo run --locked          # serves http://127.0.0.1:8000; /up answers, pages f
 | `APP_KEY` | none; the application does not start without it | Key for encrypted cookies and sessions. Generate it locally; never commit it. |
 | `APP_URL` | `http://localhost:8000` | The only host name the application answers to (other `Host` headers get `400`). Set it to the address you open in the browser. |
 | `APP_NAME` | `morrow-glow` | Name in page titles (the framework's own default, `Laravel`, is replaced in `src/app.rs`). |
+| `CONTROL_PLANE_URL` | `http://127.0.0.1:8090` | Base URL of the Control Plane API. |
 | `SERVER_HOST`, `SERVER_PORT` | `127.0.0.1`, `8000` | Listening address. Keep it on loopback: the frame has no sign-in (D007). |
 | `APP_ENV`, `APP_DEBUG` | `production`, `false` | Keep `APP_DEBUG=false` outside development: it shows error details. |
 
@@ -43,6 +44,8 @@ cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo
 npm run check                                         # format, lint, type check (pre-commit: tools/web-check.sh)
 python3 ../../tools/npm_lockfile.py check package-lock.json
 ```
+
+The tests fake the Control Plane with the framework's HTTP client fake: its answer, an error status, invalid JSON and a failed connection.
 
 ## Provenance
 
