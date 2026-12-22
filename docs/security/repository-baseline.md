@@ -29,7 +29,7 @@ The CI workflow runs on pull requests and pushes to `main`. It can also be start
 | gitleaks | v8.30.1 (MIT) | `zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f` | `ci.yml`, `.pre-commit-config.yaml` |
 | actionlint | 1.7.12 (MIT) | `rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667` | `ci.yml`, `.pre-commit-config.yaml` |
 | zizmor | 1.33.1 (MIT) | hashes in `.github/requirements-ci.txt` (Dependabot); version in `.pre-commit-config.yaml` | both |
-| Rust toolchain | 1.97.0 (MIT OR Apache-2.0) | `channel` in `rust-toolchain.toml`; rustup verifies the SHA-256 of each component | `rust-toolchain.toml` (CI and local) |
+| Rust toolchain | 1.99.0 (MIT OR Apache-2.0) | `channel` in `rust-toolchain.toml`; rustup verifies the SHA-256 of each component | `rust-toolchain.toml` (CI and local) |
 
 Refresh monthly or on a security advisory:
 
