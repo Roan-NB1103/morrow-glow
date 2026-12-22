@@ -1,7 +1,7 @@
 //! The Control Plane over real HTTP on loopback.
 
 use morrow_glow_control_plane::{
-    Command, Config, OPENAPI, ROUTES, SECURITY_HEADERS, VERSION, parse, serve,
+    Command, Config, OPENAPI, ROUTES, SECURITY_HEADERS, VERSION, parse, probe, serve,
 };
 use serde_json::Value;
 use std::io::{Read, Write};
@@ -166,6 +166,7 @@ fn only_loopback_addresses_are_accepted() {
     }
     let Ok(Command::Serve(Config {
         listen,
+        container: false,
         allowed_hosts,
         sources,
     })) = parse(Vec::new())
@@ -200,4 +201,57 @@ fn openapi_describes_every_route_and_overview_answers() {
     let overview = request(addr, "GET", "/api/v1/overview", "localhost");
     assert_eq!(overview.status, 200);
     assert!(overview.json()["dbt"].is_null(), "no source configured");
+}
+
+#[test]
+fn container_mode_binds_the_unspecified_address_only() {
+    let args = |list: &[&str]| parse(list.iter().map(|a| (*a).to_owned()));
+    for ok in ["0.0.0.0:8090", "[::]:8090", "127.0.0.1:8090"] {
+        assert!(args(&["--container", "--listen", ok]).is_ok(), "{ok}");
+        assert!(args(&["--listen", ok, "--container"]).is_ok(), "{ok}");
+    }
+    for bad in ["10.0.0.1:8090", "192.168.1.10:80", "localhost:8090"] {
+        assert!(args(&["--container", "--listen", bad]).is_err(), "{bad}");
+    }
+    assert!(
+        args(&["--listen", "0.0.0.0:8090"]).is_err(),
+        "needs --container"
+    );
+
+    // serve() checks the bound socket again.
+    let Ok(Command::Serve(mut config)) = args(&["--container", "--listen", "0.0.0.0:0"]) else {
+        panic!("config")
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("rt");
+    runtime.block_on(async {
+        let listener = tokio::net::TcpListener::bind("0.0.0.0:0")
+            .await
+            .expect("bind");
+        config.container = false;
+        let refused = serve(listener, config, std::future::ready(())).await;
+        assert!(
+            refused
+                .expect_err("refused")
+                .to_string()
+                .contains("not a loopback")
+        );
+    });
+}
+
+#[test]
+fn health_command_probes_a_running_server() {
+    let addr = start(&[]);
+    let Ok(Command::Health(target)) = parse(["health".to_owned(), addr.to_string()]) else {
+        panic!("health")
+    };
+    assert_eq!(probe(target), Ok(()));
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let gone = closed.local_addr().expect("addr");
+    drop(closed);
+    assert!(probe(gone).is_err());
+    assert!(parse(["health".to_owned(), "0.0.0.0:8090".to_owned()]).is_err());
+    assert!(matches!(parse(["health".to_owned()]), Ok(Command::Health(a)) if a.port() == 8090));
 }

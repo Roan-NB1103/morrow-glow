@@ -1,6 +1,6 @@
 //! `morrow-glow-control-plane` (provisional name, D001).
 
-use morrow_glow_control_plane::{Command, VERSION, help, parse, serve};
+use morrow_glow_control_plane::{Command, VERSION, help, in_container, parse, probe, serve};
 use std::io::Write;
 use std::process::ExitCode;
 
@@ -9,7 +9,20 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|a| a.to_string_lossy().into_owned());
     let config = match parse(args) {
+        Ok(Command::Serve(config)) if config.container && !in_container() => {
+            eprintln!("error: --container is only for a process inside a container");
+            return ExitCode::from(2);
+        }
         Ok(Command::Serve(config)) => config,
+        Ok(Command::Health(addr)) => {
+            return probe(addr).map_or_else(
+                |e| {
+                    eprintln!("unhealthy: {e}");
+                    ExitCode::FAILURE
+                },
+                |()| ExitCode::SUCCESS,
+            );
+        }
         Ok(Command::Help) => return print(&help()),
         Ok(Command::Version) => return print(&format!("morrow-glow-control-plane {VERSION}\n")),
         Err(message) => {

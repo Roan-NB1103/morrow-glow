@@ -61,15 +61,48 @@ pub fn router(config: &Config) -> Router {
         .with_state(state)
 }
 
+/// True when this process runs in a Docker or Podman container (their marker
+/// files); `--container` is refused elsewhere.
+pub fn in_container() -> bool {
+    ["/.dockerenv", "/run/.containerenv"]
+        .iter()
+        .any(|marker| std::path::Path::new(marker).exists())
+}
+
+/// The `health` command: GET /api/v1/health on `addr` must answer 200.
+pub fn probe(addr: std::net::SocketAddr) -> Result<(), String> {
+    use std::io::{Read, Write};
+    let timeout = std::time::Duration::from_secs(3);
+    let mut stream =
+        std::net::TcpStream::connect_timeout(&addr, timeout).map_err(|e| format!("{addr}: {e}"))?;
+    stream
+        .set_read_timeout(Some(timeout))
+        .map_err(|e| e.to_string())?;
+    let request = "GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|e| e.to_string())?;
+    let mut head = [0u8; 12];
+    stream
+        .read_exact(&mut head)
+        .map_err(|e| format!("{addr}: {e}"))?;
+    if head == *b"HTTP/1.1 200" {
+        Ok(())
+    } else {
+        Err(format!("{addr}: {}", String::from_utf8_lossy(&head)))
+    }
+}
+
 /// Serves until `shutdown` completes. Refuses a listener that is not on
-/// loopback, whatever the caller checked before.
+/// loopback, whatever the caller checked before; with `--container`, the
+/// unspecified address is accepted too.
 pub async fn serve(
     listener: tokio::net::TcpListener,
     config: Config,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
     let local = listener.local_addr()?;
-    if !local.ip().is_loopback() {
+    if !(local.ip().is_loopback() || config.container && local.ip().is_unspecified()) {
         return Err(std::io::Error::other(format!(
             "{local} is not a loopback address"
         )));
