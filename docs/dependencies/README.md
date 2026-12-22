@@ -1,6 +1,6 @@
 # Dependency and license inventory
 
-[`inventory.toml`](inventory.toml) lists every upstream component this project uses or plans to use, the license recorded for the checked version, and how that license is re-checked (license watch, `GRAND_DESIGN.md` §2). It covers each Core concern of the component matrix, the pinned repository tooling and the demo data. Transitive dependencies are not listed here: Rust crates are checked with `cargo-deny`, npm packages with `tools/npm_lockfile.py` (below), and image contents with the SBOM in W14.
+[`inventory.toml`](inventory.toml) lists every upstream component this project uses or plans to use, the license recorded for the checked version, and how that license is re-checked (license watch, `GRAND_DESIGN.md` §2). It covers each Core concern of the component matrix, the pinned repository tooling and the demo data. Transitive dependencies are not listed here: Rust crates are checked with `cargo-deny` (the core workspace with `deny.toml`, which lists every crate; the web application `apps/web`, its own workspace, with `apps/web/deny.toml`: licenses, sources and advisories, ADR-0017), npm packages with `tools/npm_lockfile.py` (below), and image contents with the SBOM in W14.
 
 Status of an entry: `pinned` (exact version and digest or hash in this repository), `proposed` (pinned in an open pull request), `candidate` (named by the design, not integrated; the version is the one whose license was checked) or `project` (this repository's own code).
 
