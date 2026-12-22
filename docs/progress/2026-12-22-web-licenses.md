@@ -1,0 +1,8 @@
+# 2026-12-22: licenses of the web build's shipped packages (`apps/web`)
+
+- **What:** packages shipped in the web build may now be ISC or BSD-3-Clause as well as MIT and Apache-2.0 (`tools/npm_lockfile.py`), and the build ships their license texts: Vite's `build.license` writes `public/build/licenses.md`, served at `/build/licenses.md` and linked as "Third-party licenses" from the layout (desktop side navigation and the mobile menu). 0BSD stays allowed for build tools only.
+- **Founder decision 2026-12-22 (agent session):** ISC and BSD-3-Clause for shipped npm packages, after comparing them with the project's licensing concept (only OSS that, like MIT, can be used in one's own product): the same obligations as MIT (BSD-3-Clause adds "no endorsement"), permissive, no copyleft; needed for d3 under Recharts, which shadcn/ui's chart component is built on; MIT-only charts (Chart.js, uPlot) and hand-written SVG were the alternatives. 0BSD (`tslib`, from the Radix primitives) is not needed: shadcn/ui in its Base UI variant, whose dependencies are all MIT. Recorded in ADR-0017 (#92).
+- **Stacked on #96** (layout).
+- **Evidence:** `tools/npm_lockfile.py selftest` (new cases: a shipped "MIT AND ISC AND BSD-3-Clause" package passes, a shipped 0BSD package is refused, a 0BSD build tool passes); `check` on the web lock file: 0 findings. `vp build` writes `licenses.md` with the 7 bundled packages; in Chromium the link is visible and `/build/licenses.md` answers 200 (`text/markdown`).
+- **Known limitation:** the Rust binary's crate notices for a binary release are not generated yet; planned with the release's SBOM (W14).
+- **PR:** see the pull request that adds this file.

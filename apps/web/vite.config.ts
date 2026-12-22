@@ -26,6 +26,11 @@ export default defineConfig(({ isSsrBuild }) => ({
         tailwindcss(),
     ]),
     ssr: isSsrBuild ? { noExternal: true } : undefined,
+    build: {
+        // The license texts of every package bundled into the pages, served at
+        // /build/licenses.md and linked from the layout (ADR-0017).
+        license: { fileName: 'licenses.md' },
+    },
     server: {
         // The dev server stays on loopback (ADR-0017).
         host: '127.0.0.1',

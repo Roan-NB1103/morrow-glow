@@ -62,6 +62,9 @@ export default function AppLayout({ title, actions, children }: Props) {
                 <nav aria-label="Main">
                     <Navigation current={url} />
                 </nav>
+                <a href="/build/licenses.md" className="mt-6 block px-3 text-xs text-neutral-500 hover:underline">
+                    Third-party licenses
+                </a>
             </aside>
             <div className="min-w-0 flex-1">
                 <header className="flex items-center gap-3 border-b border-neutral-200 bg-white px-4 py-3 md:px-6 md:py-4">
@@ -87,6 +90,12 @@ export default function AppLayout({ title, actions, children }: Props) {
                         className="border-b border-neutral-200 bg-white p-4 md:hidden"
                     >
                         <Navigation current={url} onNavigate={() => setMenuOpen(false)} />
+                        <a
+                            href="/build/licenses.md"
+                            className="mt-4 block px-3 text-xs text-neutral-500 hover:underline"
+                        >
+                            Third-party licenses
+                        </a>
                     </nav>
                 )}
                 <main id="content" className="space-y-6 p-4 md:p-6">

@@ -20,12 +20,14 @@ import sys
 from pathlib import Path
 
 REGISTRY = "https://registry.npmjs.org/"
-# Shipped in the web build: as deny.toml for Rust.
-RUNTIME = {"MIT", "Apache-2.0"}
+# Shipped in the web build. ISC and BSD-3-Clause: founder decision 2026-12-22
+# (ADR-0017; d3 under Recharts), the same obligations as MIT. The build ships
+# the bundled packages' license texts (Vite build.license).
+RUNTIME = {"MIT", "Apache-2.0", "ISC", "BSD-3-Clause"}
 # Build and test tools only (never shipped). MPL-2.0: axe-core, lightningcss;
 # CC-BY-4.0: caniuse-lite's browser data; BlueOak-1.0.0 and Python-2.0 are
 # permissive. Founder review: the pull request that added the web app.
-DEV = RUNTIME | {"ISC", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "BlueOak-1.0.0",
+DEV = RUNTIME | {"BSD-2-Clause", "0BSD", "BlueOak-1.0.0",
                  "Python-2.0", "CC0-1.0", "CC-BY-4.0", "MPL-2.0"}
 # Optional, macOS only; its script never runs (ignore-scripts in .npmrc).
 SCRIPTS = {"fsevents"}
@@ -94,6 +96,8 @@ def selftest() -> int:
         "node_modules/fsevents": {**good, "dev": True, "optional": True, "hasInstallScript": True},
         "node_modules/i": {**good, "license": "MIT AND Apache-2.0"},
         "node_modules/i/node_modules/j": {"license": "MIT", "inBundle": True},
+        "node_modules/m": {**good, "license": "MIT AND ISC AND BSD-3-Clause"},
+        "node_modules/n": {**good, "license": "0BSD", "dev": True},
     }}
     assert findings(lock, "ignore-scripts=true\n") == [], findings(lock, "ignore-scripts=true\n")
     bad = {"lockfileVersion": 3, "packages": {
@@ -104,10 +108,11 @@ def selftest() -> int:
         "node_modules/h": {**good, "hasInstallScript": True},
         "node_modules/k": {**good, "license": "MIT AND MPL-2.0"},
         "node_modules/k/node_modules/l": {"license": "MPL-2.0", "inBundle": True},
+        "node_modules/o": {**good, "license": "0BSD"},
     }}
     got = findings(bad, "")
-    assert len(got) == 8 and got[0].startswith(".npmrc"), got
-    assert [g.split(":")[0] for g in got[1:]] == ["d", "e", "f", "g", "h", "k", "l"], got
+    assert len(got) == 9 and got[0].startswith(".npmrc"), got
+    assert [g.split(":")[0] for g in got[1:]] == ["d", "e", "f", "g", "h", "k", "l", "o"], got
     print("selftest ok")
     return 0
 
