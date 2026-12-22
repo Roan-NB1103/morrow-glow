@@ -1,0 +1,7 @@
+# 2026-12-22: web application front-end build (`apps/web`)
+
+- **What:** the front-end build of the Laravel Rust application (ADR-0017), from the same skeleton commit: Vite Plus 1.8.0, React 19.3.0, @inertiajs/react 3.11.0, Tailwind CSS 4.3.3, TypeScript 5.9.3 (strict). The skeleton's error page renders 404s and other errors through Inertia. The application name defaults to `morrow-glow` (the framework's default, `Laravel`, showed in page titles). Build tools moved to `devDependencies`; `nodemon` (online update check, and an advisory in its `semver`) and `concurrently` dropped; `.npmrc` turns install scripts off. Pre-commit hook `web-app` (`tools/web-check.sh`: `vp check`, format, lint, type check). Inventory: Inertia, Vite Plus, Tailwind CSS; React and TypeScript pinned. Telemetry inventory: a row for the build tools.
+- **Stacked on #93** (Rust side) and contains **#87** (npm lockfile check) merged in.
+- **Evidence:** `cargo test --locked` (unknown path: 404 with the Inertia component `Error`, `error.status` 404 and the name `morrow-glow`; `/up`); on the running server the 404 page loads only its own `/build/assets` and its title is "Not Found · morrow-glow"; `npm ci`; `npm audit`: 0 vulnerabilities; `tools/npm_lockfile.py check`: 216 packages, 13 shipped, 0 findings; `vp check` and `vp build` pass; under `strace`, no network connection during `vp build`, `vp check` and `tsc --noEmit`.
+- **Waiting on the founder:** review. Next: the Overview page from the Control Plane (stacked on this one).
+- **PR:** see the pull request that adds this file.

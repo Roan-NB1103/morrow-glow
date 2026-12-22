@@ -6,6 +6,12 @@ use crate::routes;
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
+        .with_config(|config, env| {
+            // Page titles carry the product's name, not the framework's default.
+            config.app.name = env
+                .get("APP_NAME")
+                .unwrap_or_else(|| "morrow-glow".to_owned());
+        })
         .with_routing(|routing, _| {
             routing.web(routes::web::routes).health("/up");
         })
