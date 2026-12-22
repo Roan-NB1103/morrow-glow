@@ -1,0 +1,7 @@
+/node_modules
+/public/build
+/public/hot
+/storage
+/target
+.env
+.env.*

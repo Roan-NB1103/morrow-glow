@@ -101,6 +101,13 @@ repos:
         pass_filenames: false
         files: ^tools/claude-hooks/
 
+      - id: cargo-deny-web
+        name: web app Rust dependencies (cargo-deny licenses, bans, sources; offline)
+        language: script
+        entry: tools/cargo-deny.sh --manifest-path apps/web/Cargo.toml
+        pass_filenames: false
+        files: ^(apps/web/(Cargo\.(toml|lock)|deny\.toml)|tools/cargo-deny\.sh)$
+
       - id: cargo-deny
         name: Rust dependencies (cargo-deny licenses, bans, sources; offline)
         # `script` runs the repository file as is (pre-commit 4.x also calls

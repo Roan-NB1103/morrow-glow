@@ -285,6 +285,38 @@ redistribution = "not-distributed"
 notes = "Build-time only."
 
 [[component]]
+name = "Laravel Rust"
+concern = "Web UI"
+tier = "Core"
+kind = "rust-crate"
+status = "pinned"
+version = "0.4.0"
+pin = "laravel-rust = \"=0.4.0\""
+pinned_in = ["apps/web/Cargo.toml"]
+license = "MIT"
+license_checked = 2026-12-22
+license_source = "crates.io version metadata (laravel-rust 0.4.0)"
+watch = { method = "crates", crate = "laravel-rust" }
+redistribution = "statically-linked"
+notes = "The web application's framework (ADR-0017, founder decision 2026-12-22): open beta since 2026-12-01, breaking changes possible before 1.0; needs Rust 1.99. Default features only (inertia, minijinja): no database, Redis, queues or OpenTelemetry. Built on Axum 0.8 and Tokio. Its graph (351 crates in apps/web/Cargo.lock) is checked by apps/web/deny.toml: licenses (the core's plus BSD-3-Clause, ISC and Zlib, founder decision 2026-12-22), sources and advisories, on Linux and macOS targets; no crate-by-crate allowlist (the core keeps its own)."
+
+[[component]]
+name = "Laravel Rust application skeleton"
+concern = "Web UI"
+tier = "Core"
+kind = "source"
+status = "pinned"
+version = "commit 8b885b91778d23800fe3cc73508d0e48315ad3b5 (2026-12-21)"
+pin = "8b885b91778d23800fe3cc73508d0e48315ad3b5"
+pinned_in = ["apps/web/README.md", "apps/web/THIRD_PARTY_NOTICES.md"]
+license = "MIT"
+license_checked = 2026-12-22
+license_source = "LICENSE.md of laravel/rust at that commit"
+watch = { method = "manual", url = "https://github.com/laravel/rust" }
+redistribution = "bundled"
+notes = "apps/web is derived from it (application builder, Inertia middleware, test setup, HTML view; the Vite configuration comes with the front-end build); what was removed is listed in apps/web/README.md. Its MIT notice is in apps/web/THIRD_PARTY_NOTICES.md. The skeleton's agent instruction files are not copied."
+
+[[component]]
 name = "Read-only MCP gateway"
 concern = "Agent interface"
 tier = "Core"
@@ -607,7 +639,7 @@ kind = "rust-crate"
 status = "pinned"
 version = "1.0.157"
 pin = "serde_json = \"=1.0.157\""
-pinned_in = ["Cargo.toml"]
+pinned_in = ["Cargo.toml", "apps/web/Cargo.toml"]
 license = "MIT OR Apache-2.0"
 license_checked = 2026-12-13
 license_source = "crates.io version metadata (serde_json 1.0.157)"
