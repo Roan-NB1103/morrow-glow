@@ -27,13 +27,15 @@ pub enum Command {
 pub fn help() -> String {
     format!(
         "Usage: morrow-glow-control-plane [--listen ADDR] [--allowed-host NAME]...\n\
-         \x20      [--dbt-runs DIR --dbt-catalogs FILE] [--dlt-runs DIR] [--environment NAME]\n\n\
+         \x20      [--dbt-runs DIR --dbt-catalogs FILE] [--dlt-runs DIR] [--metrics FILE]
+         \x20      [--environment NAME]\n\n\
          Serves the read API on ADDR (default {DEFAULT_LISTEN}; loopback only).\n\
          --allowed-host  a host name the Host header may name, besides {}\n\
          \x20               (repeat; for example a Codespaces forwarding host)\n\
          --dbt-runs      dagster-dbt's run directories (DBT_TARGET_PATH)\n\
          --dbt-catalogs  the dbt project's catalogs.yml\n\
          --dlt-runs      the dlt run reports (<pipeline>/<load id>/load.json)\n\
+         --metrics       a recorded metric result (demo/dbt/golden/*.json)
          --environment   environment name in canonical keys (default playground)\n",
         DEFAULT_HOSTS.join(", ")
     )
@@ -45,6 +47,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
     let mut sources = Sources {
         dbt: None,
         dlt_runs: None,
+        metrics: None,
         environment: "playground".to_owned(),
     };
     let mut hosts: Vec<String> = DEFAULT_HOSTS.iter().map(|h| (*h).to_owned()).collect();
@@ -67,6 +70,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
             "--dbt-runs" => dbt_runs = Some(path(args.next(), "--dbt-runs")?),
             "--dbt-catalogs" => dbt_catalogs = Some(path(args.next(), "--dbt-catalogs")?),
             "--dlt-runs" => sources.dlt_runs = Some(path(args.next(), "--dlt-runs")?),
+            "--metrics" => sources.metrics = Some(path(args.next(), "--metrics")?),
             "--environment" => {
                 sources.environment = args.next().ok_or("--environment needs a name")?;
             }

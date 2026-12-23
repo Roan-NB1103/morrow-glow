@@ -10,6 +10,7 @@
 
 pub mod catalog;
 mod config;
+pub mod metrics;
 pub mod overview;
 pub mod store;
 
@@ -29,9 +30,10 @@ use std::sync::Arc;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Every route; `openapi.json` describes exactly these paths.
-pub const ROUTES: [&str; 4] = [
+pub const ROUTES: [&str; 5] = [
     "/api/v1/catalog",
     "/api/v1/health",
+    "/api/v1/metrics",
     "/api/v1/openapi.json",
     "/api/v1/overview",
 ];
@@ -60,8 +62,9 @@ pub fn router(config: &Config) -> Router {
     Router::new()
         .route(ROUTES[0], get(catalog))
         .route(ROUTES[1], get(health))
-        .route(ROUTES[2], get(openapi))
-        .route(ROUTES[3], get(overview))
+        .route(ROUTES[2], get(metrics))
+        .route(ROUTES[3], get(openapi))
+        .route(ROUTES[4], get(overview))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -150,6 +153,18 @@ async fn overview(State(state): State<AppState>) -> Response {
 
 async fn catalog(State(state): State<AppState>) -> Response {
     from_snapshot(state, catalog::catalog).await
+}
+
+async fn metrics(State(state): State<AppState>) -> Response {
+    let store = Arc::clone(&state.store);
+    match tokio::task::spawn_blocking(move || metrics::metrics(store.sources())).await {
+        Ok(body) => axum::Json(body).into_response(),
+        Err(_) => problem(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Reading the metrics failed.",
+        ),
+    }
 }
 
 /// Answers from the store's snapshot, read off the async runtime.
