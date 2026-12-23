@@ -9,10 +9,15 @@
 //! sends reaches the engine. The child gets a fresh data directory, an empty
 //! environment and a time limit, and is killed when the answer is read. The
 //! answer is cached until the ontology file or the engine changes.
+//!
+//! Each answer is then checked against the newest dbt run (`check`): every
+//! class's Gold table and every property's column must exist there, so a
+//! mapping that names a table or column the project does not have shows up.
 
-use crate::store::Sources;
+use crate::overview::{records, str_at};
+use crate::store::{Snapshot, Sources};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -57,11 +62,142 @@ SELECT ?o ?label ?version WHERE {
   OPTIONAL { ?o owl:versionInfo ?version }
 } LIMIT 1";
 
+const NO_RUN: &str = "no dbt run to check against";
+
 /// The last answer, for this ontology file, engine and file modification time.
 type Key = (std::path::PathBuf, std::path::PathBuf, SystemTime);
 static CACHE: Mutex<Option<(Key, Value)>> = Mutex::new(None);
 
-pub fn ontology(sources: &Sources) -> Value {
+pub fn ontology(sources: &Sources, snapshot: &Snapshot) -> Value {
+    let mut value = engine_answer(sources);
+    check(&mut value, sources, snapshot);
+    value
+}
+
+/// Checks the ontology's mappings against the tables of the newest dbt run:
+/// `check` on each class with a table and each property with a column is
+/// `found`, `missing` or `unchecked` (with `check_reason`), and
+/// `catalog_check` sums them up.
+///
+/// A property's column is looked up in the table of its domain class or the
+/// nearest ancestor that has one. Columns are the ones the dbt project
+/// declares in YAML (the connector's `columns`); a table without declared
+/// columns leaves its properties `unchecked`.
+pub fn check(value: &mut Value, sources: &Sources, snapshot: &Snapshot) {
+    let run = sources.dbt.as_ref().and(snapshot.dbt_runs.first());
+    // "schema.name" -> declared columns, if any.
+    let tables: Option<BTreeMap<String, Option<BTreeSet<String>>>> = run.map(|run| {
+        records(run, "resource", "dbt-model")
+            .filter_map(|r| {
+                let a = &r["attributes"];
+                let name = str_at(a, "alias").or_else(|| str_at(a, "name"))?;
+                let columns = a["columns"].as_array().map(|c| {
+                    c.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                });
+                Some((format!("{}.{name}", str_at(a, "schema")?), columns))
+            })
+            .collect()
+    });
+    let classes: BTreeMap<String, (Vec<String>, Option<String>)> = value["classes"]
+        .as_array()
+        .map(|cs| {
+            cs.iter()
+                .filter_map(|c| {
+                    let parents = c["parents"]
+                        .as_array()
+                        .map(|p| {
+                            p.iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_owned)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    Some((
+                        str_at(c, "iri")?.to_owned(),
+                        (parents, str_at(c, "table").map(str::to_owned)),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    // The table of a class or its nearest ancestor (breadth first, cycle safe).
+    let table_of = |iri: &str| -> Option<String> {
+        let mut queue = std::collections::VecDeque::from([iri.to_owned()]);
+        let mut seen = BTreeSet::new();
+        while let Some(c) = queue.pop_front() {
+            if !seen.insert(c.clone()) {
+                continue;
+            }
+            let (parents, table) = classes.get(&c)?;
+            if table.is_some() {
+                return table.clone();
+            }
+            queue.extend(parents.iter().cloned());
+        }
+        None
+    };
+    let mut count = BTreeMap::<(&str, &str), usize>::new();
+    if let Some(cs) = value["classes"].as_array_mut() {
+        for c in cs {
+            let Some(table) = str_at(c, "table").map(str::to_owned) else {
+                continue;
+            };
+            let (status, reason) = match &tables {
+                None => ("unchecked", Some(NO_RUN)),
+                Some(t) if t.contains_key(&table) => ("found", None),
+                Some(_) => ("missing", Some("the newest dbt run has no such table")),
+            };
+            *count.entry(("tables", status)).or_default() += 1;
+            c["check"] = json!(status);
+            c["check_reason"] = json!(reason);
+        }
+    }
+    if let Some(ps) = value["properties"].as_array_mut() {
+        for p in ps {
+            let Some(column) = str_at(p, "column").map(str::to_owned) else {
+                continue;
+            };
+            let domain = str_at(p, "domain");
+            let table = domain.and_then(table_of);
+            let (status, reason) = match (&tables, domain, &table) {
+                (None, _, _) => ("unchecked", NO_RUN),
+                (_, None, _) => ("unchecked", "the property has no rdfs:domain"),
+                (_, _, None) => (
+                    "unchecked",
+                    "neither the domain class nor its ancestors map to a table",
+                ),
+                (Some(t), _, Some(table)) => match t.get(table) {
+                    Some(Some(columns)) if columns.contains(&column) => ("found", ""),
+                    Some(Some(_)) => ("missing", "the table declares no such column"),
+                    Some(None) => ("unchecked", "the table declares no columns"),
+                    None => ("unchecked", "the newest dbt run has no such table"),
+                },
+            };
+            *count.entry(("columns", status)).or_default() += 1;
+            p["table"] = json!(table);
+            p["check"] = json!(status);
+            p["check_reason"] = json!((!reason.is_empty()).then_some(reason));
+        }
+    }
+    let sum = |kind| {
+        json!({
+            "found": count.get(&(kind, "found")).copied().unwrap_or(0),
+            "missing": count.get(&(kind, "missing")).copied().unwrap_or(0),
+            "unchecked": count.get(&(kind, "unchecked")).copied().unwrap_or(0),
+        })
+    };
+    let job = run.and_then(|run| records(run, "resource", "job-run").next());
+    value["catalog_check"] = json!({
+        "run": job.map(|j| j["key"].clone()),
+        "tables": sum("tables"),
+        "columns": sum("columns"),
+    });
+}
+
+fn engine_answer(sources: &Sources) -> Value {
     let empty = |problem: Option<String>| {
         json!({"engine": null, "ontology": null, "classes": [], "properties": [],
                "problems": problem.map_or_else(Vec::new, |p| vec![p])})

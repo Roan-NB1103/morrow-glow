@@ -163,7 +163,7 @@ async fn metrics(State(state): State<AppState>) -> Response {
 }
 
 async fn ontology(State(state): State<AppState>) -> Response {
-    from_sources(state, ontology::ontology).await
+    from_snapshot(state, ontology::ontology).await
 }
 
 /// Answers from the configured sources alone, read off the async runtime.
