@@ -9,7 +9,7 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|a| a.to_string_lossy().into_owned());
     let config = match parse(args) {
-        Ok(Command::Serve(config)) => config,
+        Ok(Command::Serve(config)) => *config,
         Ok(Command::Help) => return print(&help()),
         Ok(Command::Version) => return print(&format!("morrow-glow-control-plane {VERSION}\n")),
         Err(message) => {

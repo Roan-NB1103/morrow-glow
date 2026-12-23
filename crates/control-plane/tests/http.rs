@@ -25,7 +25,7 @@ fn start(extra_args: &[&str]) -> SocketAddr {
             .expect("rt");
         runtime.block_on(async {
             let listener = tokio::net::TcpListener::from_std(listener).expect("listener");
-            serve(listener, config, std::future::pending())
+            serve(listener, *config, std::future::pending())
                 .await
                 .expect("serve");
         });
@@ -164,14 +164,14 @@ fn only_loopback_addresses_are_accepted() {
             "{bad}: {error}"
         );
     }
-    let Ok(Command::Serve(Config {
+    let Ok(Command::Serve(config)) = parse(Vec::new()) else {
+        panic!("default")
+    };
+    let Config {
         listen,
         allowed_hosts,
         sources,
-    })) = parse(Vec::new())
-    else {
-        panic!("default")
-    };
+    } = *config;
     assert_eq!(listen.to_string(), "127.0.0.1:8090");
     assert_eq!(allowed_hosts, ["localhost", "127.0.0.1", "[::1]"]);
     assert!(sources.dbt.is_none() && sources.dlt_runs.is_none());

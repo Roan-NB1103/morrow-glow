@@ -52,6 +52,9 @@ pub struct Node {
     /// The node a generic test is attached to (tests only).
     #[serde(default)]
     pub attached_node: Option<String>,
+    /// The columns declared in the project's YAML, by name; only the names are read.
+    #[serde(default)]
+    pub columns: std::collections::BTreeMap<String, serde::de::IgnoredAny>,
 }
 
 #[derive(Debug, Default, Deserialize)]
