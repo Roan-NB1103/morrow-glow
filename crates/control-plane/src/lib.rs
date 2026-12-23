@@ -8,6 +8,7 @@
 //! loopback (DNS rebinding). Every response carries the headers of the OWASP
 //! REST Security Cheat Sheet that apply to plain HTTP on loopback.
 
+pub mod catalog;
 mod config;
 pub mod overview;
 pub mod store;
@@ -22,13 +23,18 @@ use axum::http::{HeaderValue, Request, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::future::Future;
 use std::sync::Arc;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Every route; `openapi.json` describes exactly these paths.
-pub const ROUTES: [&str; 3] = ["/api/v1/health", "/api/v1/openapi.json", "/api/v1/overview"];
+pub const ROUTES: [&str; 4] = [
+    "/api/v1/catalog",
+    "/api/v1/health",
+    "/api/v1/openapi.json",
+    "/api/v1/overview",
+];
 pub const OPENAPI: &str = include_str!("openapi.json");
 
 /// Headers on every response (OWASP REST Security Cheat Sheet, "Security
@@ -52,9 +58,10 @@ pub fn router(config: &Config) -> Router {
         store: Arc::new(Store::new(config.sources.clone())),
     };
     Router::new()
-        .route(ROUTES[0], get(health))
-        .route(ROUTES[1], get(openapi))
-        .route(ROUTES[2], get(overview))
+        .route(ROUTES[0], get(catalog))
+        .route(ROUTES[1], get(health))
+        .route(ROUTES[2], get(openapi))
+        .route(ROUTES[3], get(overview))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -138,10 +145,21 @@ async fn openapi() -> Response {
 }
 
 async fn overview(State(state): State<AppState>) -> Response {
+    from_snapshot(state, overview::overview).await
+}
+
+async fn catalog(State(state): State<AppState>) -> Response {
+    from_snapshot(state, catalog::catalog).await
+}
+
+/// Answers from the store's snapshot, read off the async runtime.
+async fn from_snapshot(
+    state: AppState,
+    view: fn(&store::Sources, &store::Snapshot) -> Value,
+) -> Response {
     let store = Arc::clone(&state.store);
     let result =
-        tokio::task::spawn_blocking(move || overview::overview(store.sources(), &store.snapshot()))
-            .await;
+        tokio::task::spawn_blocking(move || view(store.sources(), &store.snapshot())).await;
     match result {
         Ok(body) => axum::Json(body).into_response(),
         Err(_) => problem(
