@@ -22,6 +22,10 @@ pub struct Sources {
     pub dlt_runs: Option<PathBuf>,
     /// A recorded metric result (`demo/dbt/golden/*.json`), until the metric layer exists.
     pub metrics: Option<PathBuf>,
+    /// The project's ontology (Turtle), read through Open Ontologies.
+    pub ontology: Option<PathBuf>,
+    /// The pinned `open-ontologies` binary.
+    pub open_ontologies: Option<PathBuf>,
     pub environment: String,
 }
 

@@ -71,10 +71,43 @@
           "default": {"$ref": "#/components/responses/Problem"}
         }
       }
+    },
+    "/api/v1/ontology": {
+      "get": {
+        "operationId": "getOntology",
+        "summary": "The project's ontology: classes and properties",
+        "description": "The project's ontology (--ontology), read through the pinned Open Ontologies engine (--open-ontologies, ADR-0003), started as a child process over stdio with only onto_load, onto_stats and onto_query enabled and fixed queries. Classes with their parents and Gold table, properties with domain, range and Gold column. Without the options, or when the engine fails, the lists are empty and problems says why.",
+        "responses": {
+          "200": {
+            "description": "The ontology.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Ontology"}}}
+          },
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "Ontology": {
+        "type": "object",
+        "required": ["engine", "ontology", "classes", "properties", "problems"],
+        "properties": {
+          "engine": {"oneOf": [{"type": "null"}, {"type": "object", "properties": {"name": {"type": "string"}, "version": {"type": "string"}}}]},
+          "ontology": {"oneOf": [{"type": "null"}, {"type": "object", "properties": {
+            "iri": {"type": ["string", "null"]}, "label": {"type": ["string", "null"]}, "version": {"type": ["string", "null"]},
+            "file": {"type": ["string", "null"]}, "triples": {"type": ["integer", "null"]}}}]},
+          "classes": {"type": "array", "items": {"type": "object", "required": ["iri", "name", "parents"], "properties": {
+            "iri": {"type": "string"}, "name": {"type": "string"}, "label": {"type": ["string", "null"]},
+            "comment": {"type": ["string", "null"]}, "parents": {"type": "array", "items": {"type": "string"}},
+            "table": {"type": ["string", "null"]}}}},
+          "properties": {"type": "array", "items": {"type": "object", "required": ["iri", "name", "kind"], "properties": {
+            "iri": {"type": "string"}, "name": {"type": "string"}, "kind": {"enum": ["relation", "attribute"]},
+            "label": {"type": ["string", "null"]}, "comment": {"type": ["string", "null"]},
+            "domain": {"type": ["string", "null"]}, "range": {"type": ["string", "null"]}, "column": {"type": ["string", "null"]}}}},
+          "problems": {"type": "array", "items": {"type": "string"}}
+        }
+      },
       "Metrics": {
         "type": "object",
         "required": ["definitions", "source", "daily", "totals", "truncated", "problems"],

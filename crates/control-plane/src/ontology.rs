@@ -1,0 +1,359 @@
+//! `GET /api/v1/ontology`: the project's ontology, read through Open
+//! Ontologies (ADR-0003).
+//!
+//! The adapter starts the pinned `open-ontologies` binary as a child process
+//! and speaks MCP to it over stdio (newline-delimited JSON-RPC), so the engine
+//! has no network port. Only three tools are enabled (`--tools-allow`):
+//! `onto_load` for the project's Turtle file, passed inline, and `onto_stats`
+//! and `onto_query` for fixed SPARQL queries written here; nothing a caller
+//! sends reaches the engine. The child gets a fresh data directory, an empty
+//! environment and a time limit, and is killed when the answer is read. The
+//! answer is cached until the ontology file changes.
+
+use crate::store::Sources;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+use std::sync::mpsc;
+use std::time::{Duration, SystemTime};
+
+/// Larger ontology files are refused.
+pub const MAX_BYTES: u64 = 2 * 1024 * 1024;
+/// The whole exchange with the engine must finish within this time.
+pub const TIMEOUT: Duration = Duration::from_secs(20);
+/// The only tools the engine offers to the adapter.
+pub const TOOLS: &str = "onto_load,onto_stats,onto_query";
+
+const CLASSES: &str = "PREFIX owl: <http://www.w3.org/2002/07/owl#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?c ?label ?comment ?parent ?table WHERE {
+  ?c a owl:Class . FILTER(isIRI(?c))
+  OPTIONAL { ?c rdfs:label ?label }
+  OPTIONAL { ?c rdfs:comment ?comment }
+  OPTIONAL { ?c rdfs:subClassOf ?parent . FILTER(isIRI(?parent)) }
+  OPTIONAL { ?c <https://example.org/morrow-glow/meta#table> ?table }
+} ORDER BY ?c LIMIT 2000";
+
+const PROPERTIES: &str = "PREFIX owl: <http://www.w3.org/2002/07/owl#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?p ?kind ?label ?comment ?domain ?range ?column WHERE {
+  VALUES ?kind { owl:ObjectProperty owl:DatatypeProperty }
+  ?p a ?kind .
+  OPTIONAL { ?p rdfs:label ?label }
+  OPTIONAL { ?p rdfs:comment ?comment }
+  OPTIONAL { ?p rdfs:domain ?domain }
+  OPTIONAL { ?p rdfs:range ?range }
+  OPTIONAL { ?p <https://example.org/morrow-glow/meta#column> ?column }
+} ORDER BY ?p LIMIT 2000";
+
+const HEADER: &str = "PREFIX owl: <http://www.w3.org/2002/07/owl#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?o ?label ?version WHERE {
+  ?o a owl:Ontology .
+  OPTIONAL { ?o rdfs:label ?label }
+  OPTIONAL { ?o owl:versionInfo ?version }
+} LIMIT 1";
+
+static CACHE: Mutex<Option<(SystemTime, Value)>> = Mutex::new(None);
+
+pub fn ontology(sources: &Sources) -> Value {
+    let empty = |problem: Option<String>| {
+        json!({"engine": null, "ontology": null, "classes": [], "properties": [],
+               "problems": problem.map_or_else(Vec::new, |p| vec![p])})
+    };
+    let (Some(file), Some(engine)) = (&sources.ontology, &sources.open_ontologies) else {
+        return empty(Some(
+            "the ontology is not configured (--ontology and --open-ontologies)".to_owned(),
+        ));
+    };
+    let modified = std::fs::metadata(file).and_then(|m| m.modified());
+    let Ok(modified) = modified else {
+        return empty(Some("the ontology file cannot be read".to_owned()));
+    };
+    let mut cache = CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((when, value)) = cache.as_ref()
+        && *when == modified
+    {
+        return value.clone();
+    }
+    match read(file, engine) {
+        Ok(value) => {
+            *cache = Some((modified, value.clone()));
+            value
+        }
+        Err(problem) => empty(Some(problem)),
+    }
+}
+
+fn read(file: &Path, engine: &Path) -> Result<Value, String> {
+    let size = std::fs::metadata(file).map_err(|e| e.to_string())?.len();
+    if size > MAX_BYTES {
+        return Err(format!(
+            "the ontology file is larger than {MAX_BYTES} bytes"
+        ));
+    }
+    let turtle = std::fs::read_to_string(file).map_err(|e| format!("the ontology file: {e}"))?;
+    let mut session = Session::start(engine)?;
+    let result = (|| {
+        let info = session.request(
+            "initialize",
+            json!({
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": {"name": "morrow-glow-control-plane", "version": crate::VERSION}}),
+        )?;
+        session.notify("notifications/initialized")?;
+        let loaded = session.tool("onto_load", json!({"turtle": turtle}))?;
+        if loaded["ok"] != true {
+            return Err(format!("the engine did not load the ontology: {loaded}"));
+        }
+        let stats = session.tool("onto_stats", json!({}))?;
+        let header = rows(&session.tool("onto_query", json!({"query": HEADER}))?);
+        let classes = classes(&rows(
+            &session.tool("onto_query", json!({"query": CLASSES}))?,
+        ));
+        let properties = properties(&rows(
+            &session.tool("onto_query", json!({"query": PROPERTIES}))?,
+        ));
+        let head = header.first().cloned().unwrap_or_default();
+        Ok(json!({
+            "engine": {"name": info["serverInfo"]["name"], "version": info["serverInfo"]["version"]},
+            "ontology": {
+                "iri": head.get("o"), "label": head.get("label"), "version": head.get("version"),
+                "file": file.file_name().map(|n| n.to_string_lossy()),
+                "triples": stats.get("triples").or_else(|| stats.get("triple_count")),
+            },
+            "classes": classes, "properties": properties, "problems": [],
+        }))
+    })();
+    session.stop();
+    result
+}
+
+/// The SELECT result's rows as variable → value (IRI or literal text).
+fn rows(result: &Value) -> Vec<BTreeMap<String, String>> {
+    let bindings = result["results"]
+        .as_array()
+        .or_else(|| result["results"]["bindings"].as_array())
+        .or_else(|| result["rows"].as_array())
+        .cloned()
+        .unwrap_or_default();
+    bindings
+        .iter()
+        .filter_map(Value::as_object)
+        .map(|row| {
+            row.iter()
+                .filter_map(|(k, v)| text(v).map(|t| (k.clone(), t)))
+                .collect()
+        })
+        .collect()
+}
+
+/// A binding's text: `<iri>` → iri, `"lit"@en` / `"lit"^^<type>` → lit.
+fn text(v: &Value) -> Option<String> {
+    let s = match v {
+        Value::String(s) => s.clone(),
+        Value::Object(o) => o.get("value")?.as_str()?.to_owned(),
+        _ => return None,
+    };
+    if let Some(iri) = s.strip_prefix('<').and_then(|r| r.strip_suffix('>')) {
+        return Some(iri.to_owned());
+    }
+    if let Some(rest) = s.strip_prefix('"')
+        && let Some(end) = rest.rfind('"')
+    {
+        return Some(rest[..end].replace("\\\"", "\"").replace("\\n", "\n"));
+    }
+    Some(s)
+}
+
+fn classes(rows: &[BTreeMap<String, String>]) -> Vec<Value> {
+    let mut by: BTreeMap<String, Value> = BTreeMap::new();
+    for row in rows {
+        let Some(iri) = row.get("c") else { continue };
+        let entry = by.entry(iri.clone()).or_insert_with(|| {
+            json!({"iri": iri, "name": local(iri), "label": row.get("label"),
+                   "comment": row.get("comment"), "parents": [], "table": row.get("table")})
+        });
+        if let Some(parent) = row.get("parent")
+            && let Some(parents) = entry["parents"].as_array_mut()
+            && !parents.iter().any(|p| p == parent.as_str())
+        {
+            parents.push(json!(parent));
+        }
+    }
+    by.into_values().collect()
+}
+
+fn properties(rows: &[BTreeMap<String, String>]) -> Vec<Value> {
+    let mut by: BTreeMap<String, Value> = BTreeMap::new();
+    for row in rows {
+        let Some(iri) = row.get("p") else { continue };
+        let kind = match row.get("kind").map(|k| local(k)) {
+            Some("ObjectProperty") => "relation",
+            _ => "attribute",
+        };
+        by.entry(iri.clone()).or_insert_with(|| {
+            json!({"iri": iri, "name": local(iri), "kind": kind, "label": row.get("label"),
+                   "comment": row.get("comment"), "domain": row.get("domain"),
+                   "range": row.get("range"), "column": row.get("column")})
+        });
+    }
+    by.into_values().collect()
+}
+
+/// The part of an IRI after `#` or the last `/`.
+fn local(iri: &str) -> &str {
+    iri.rsplit(['#', '/']).next().unwrap_or(iri)
+}
+
+/// One running engine: requests on its stdin, answers read off its stdout by
+/// a thread, so that every wait has a deadline.
+struct Session {
+    child: Child,
+    lines: mpsc::Receiver<String>,
+    next: u64,
+    deadline: std::time::Instant,
+    _dir: TempDir,
+}
+
+impl Session {
+    fn start(engine: &Path) -> Result<Self, String> {
+        let dir = TempDir::new()?;
+        let mut child = Command::new(engine)
+            .arg("--data-dir")
+            .arg(&dir.0)
+            .args(["serve", "--tools-allow", TOOLS])
+            .env_clear()
+            .env("HOME", &dir.0)
+            .current_dir(&dir.0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("Open Ontologies cannot be started: {e}"))?;
+        let stdout = child.stdout.take().ok_or("no stdout")?;
+        let (tx, lines) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(Self {
+            child,
+            lines,
+            next: 1,
+            deadline: std::time::Instant::now() + TIMEOUT,
+            _dir: dir,
+        })
+    }
+
+    fn send(&mut self, message: &Value) -> Result<(), String> {
+        let stdin = self.child.stdin.as_mut().ok_or("no stdin")?;
+        writeln!(stdin, "{message}")
+            .and_then(|()| stdin.flush())
+            .map_err(|e| e.to_string())
+    }
+
+    fn notify(&mut self, method: &str) -> Result<(), String> {
+        self.send(&json!({"jsonrpc": "2.0", "method": method}))
+    }
+
+    fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        let id = self.next;
+        self.next += 1;
+        self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))?;
+        loop {
+            let left = self
+                .deadline
+                .saturating_duration_since(std::time::Instant::now());
+            let line = self.lines.recv_timeout(left).map_err(|_| {
+                format!(
+                    "Open Ontologies did not answer {method} within {} s",
+                    TIMEOUT.as_secs()
+                )
+            })?;
+            let Ok(message) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
+            if message["id"] != json!(id) {
+                continue;
+            }
+            if let Some(error) = message.get("error") {
+                return Err(format!("Open Ontologies refused {method}: {error}"));
+            }
+            return Ok(message["result"].clone());
+        }
+    }
+
+    /// A tool call; the tools answer one text item holding JSON.
+    fn tool(&mut self, name: &str, arguments: Value) -> Result<Value, String> {
+        let result = self.request("tools/call", json!({"name": name, "arguments": arguments}))?;
+        let text = result["content"][0]["text"].as_str().unwrap_or("null");
+        let value: Value =
+            serde_json::from_str(text).map_err(|_| format!("{name} did not answer with JSON"))?;
+        if result["isError"] == true || value.get("error").is_some() {
+            return Err(format!(
+                "{name} failed: {}",
+                value.get("error").unwrap_or(&value)
+            ));
+        }
+        Ok(value)
+    }
+
+    fn stop(mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// A fresh directory under the system's temporary directory, removed when dropped.
+struct TempDir(std::path::PathBuf);
+
+impl TempDir {
+    fn new() -> Result<Self, String> {
+        let nanos = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let dir = std::env::temp_dir().join(format!("mg-ontology-{}-{nanos}", std::process::id()));
+        std::fs::create_dir(&dir).map_err(|e| format!("a data directory for the engine: {e}"))?;
+        Ok(Self(dir))
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bindings_become_text() {
+        assert_eq!(
+            text(&json!("<https://x/y#Z>")).as_deref(),
+            Some("https://x/y#Z")
+        );
+        assert_eq!(
+            text(&json!("\"Order line\"@en")).as_deref(),
+            Some("Order line")
+        );
+        assert_eq!(
+            text(&json!("\"0.1\"^^<http://www.w3.org/2001/XMLSchema#string>")).as_deref(),
+            Some("0.1")
+        );
+        assert_eq!(
+            local("https://example.org/morrow-glow/retail#OrderLine"),
+            "OrderLine"
+        );
+    }
+}
