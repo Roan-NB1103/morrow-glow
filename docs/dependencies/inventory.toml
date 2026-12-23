@@ -261,28 +261,32 @@ name = "React"
 concern = "Web UI"
 tier = "Core"
 kind = "npm-package"
-status = "candidate"
-version = "19.3.1"
+status = "pinned"
+version = "19.3.0"
+pin = "\"react\": \"19.3.0\""
+pinned_in = ["apps/web/package.json"]
 license = "MIT"
-license_checked = 2026-12-10
-license_source = "npm registry metadata"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (react 19.3.0, in apps/web/package-lock.json)"
 watch = { method = "npm", package = "react" }
 redistribution = "bundled"
-notes = "UI in W11; bundled into the web build, so its notice must ship with the UI."
+notes = "With react-dom 19.3.0, the pages of the Laravel Rust web application (ADR-0017); bundled into the web build, so its notice must ship with the UI. 19.3.0 is the skeleton's version. Every npm package is checked by tools/npm_lockfile.py (source, sha512 hash, licenses, install scripts)."
 
 [[component]]
 name = "TypeScript"
 concern = "Web UI"
 tier = "Core"
 kind = "npm-package"
-status = "candidate"
-version = "7.0.2"
+status = "pinned"
+version = "5.9.3"
+pin = "\"typescript\": \"5.9.3\""
+pinned_in = ["apps/web/package.json"]
 license = "Apache-2.0"
-license_checked = 2026-12-10
-license_source = "npm registry metadata"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (typescript 5.9.3, in apps/web/package-lock.json)"
 watch = { method = "npm", package = "typescript" }
 redistribution = "not-distributed"
-notes = "Build-time only."
+notes = "Build-time only (strict type check). 5.9 is the version of the Laravel Rust skeleton (ADR-0017)."
 
 [[component]]
 name = "Laravel Rust"
@@ -314,7 +318,55 @@ license_checked = 2026-12-22
 license_source = "LICENSE.md of laravel/rust at that commit"
 watch = { method = "manual", url = "https://github.com/laravel/rust" }
 redistribution = "bundled"
-notes = "apps/web is derived from it (application builder, Inertia middleware, test setup, HTML view; the Vite configuration comes with the front-end build); what was removed is listed in apps/web/README.md. Its MIT notice is in apps/web/THIRD_PARTY_NOTICES.md. The skeleton's agent instruction files are not copied."
+notes = "apps/web is derived from it (application builder, Inertia middleware, test setup, HTML view, error page, Vite configuration); what was removed is listed in apps/web/README.md. Its MIT notice is in apps/web/THIRD_PARTY_NOTICES.md. The skeleton's agent instruction files are not copied."
+
+[[component]]
+name = "Inertia.js React adapter"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "3.11.0"
+pin = "\"@inertiajs/react\": \"3.11.0\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (@inertiajs/react 3.11.0, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "@inertiajs/react" }
+redistribution = "bundled"
+notes = "Renders the server's page props as React pages (ADR-0017); bundled into the web build with @inertiajs/core. Build plugin @inertiajs/vite 3.11.0 (MIT) is build-time only."
+
+[[component]]
+name = "Vite Plus"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "1.8.0"
+pin = "\"vite-plus\": \"1.8.0\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (vite-plus 1.8.0, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "vite-plus" }
+redistribution = "not-distributed"
+notes = "Build tool of the Laravel Rust skeleton: `vp build` (Vite 8 core, @voidzero-dev/vite-plus-core 8.3.8001 as `vite`) and `vp check` (format, lint, type check). Build-time only; measured 2026-12-22: no network connection during `vp build`, `vp check` or `tsc` (docs/security/telemetry-inventory.md)."
+
+[[component]]
+name = "Tailwind CSS"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "4.3.3"
+pin = "\"tailwindcss\": \"4.3.3\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (tailwindcss 4.3.3, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "tailwindcss" }
+redistribution = "bundled"
+notes = "Generates the web build's stylesheet, which carries Tailwind's base styles and license comment (ADR-0017). With @tailwindcss/vite 4.3.3 (MIT), build-time only."
 
 [[component]]
 name = "Read-only MCP gateway"
