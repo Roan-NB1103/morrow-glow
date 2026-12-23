@@ -6,7 +6,16 @@ Status: frame skeleton (roadmap "Re-plan 2026-12-22"), built in small pull reque
 
 ## Run it
 
-Needs Rust 1.99.0 (from `rust-toolchain.toml` at the repository root) and Node.js 22.18 or later, to build the pages only. The Control Plane must be running on `127.0.0.1:8090` (`morrow-glow-control-plane`, open PRs #82–#86); without it the Overview page shows "Control Plane unavailable".
+One command from the repository root starts the Control Plane (`127.0.0.1:8090`) and this UI (`127.0.0.1:8000`) on sample runs, the connectors' committed demo fixtures; Ctrl-C stops both:
+
+```sh
+tools/frame/start.sh
+MG_DBT_RUNS=data/local/dbt-runs MG_DLT_RUNS=data/local/dlt-runs tools/frame/start.sh   # your exported Playground runs
+```
+
+It builds what is missing, generates `APP_KEY` for that start only (never printed or saved) and refuses to start if either port is busy. To run the parts by hand:
+
+Needs Rust 1.99.0 (from `rust-toolchain.toml` at the repository root) and Node.js 22.18 or later, to build the pages only. The Control Plane must be running on `127.0.0.1:8090` (`morrow-glow-control-plane`, `crates/control-plane`); without it the Overview page shows "Control Plane unavailable".
 
 ```sh
 cd apps/web
