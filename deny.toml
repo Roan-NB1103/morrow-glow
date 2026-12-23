@@ -19,6 +19,8 @@ ignore = []
 # on the list: adding one is a founder decision (AGENTS.md, license watch).
 allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
 confidence-threshold = 0.93
+# matchit (axum's routing) is "MIT AND BSD-3-Clause" (code from httprouter).
+exceptions = [{ crate = "matchit", allow = ["BSD-3-Clause"] }]
 
 [bans]
 multiple-versions = "deny"
@@ -26,20 +28,60 @@ wildcards = "deny"
 # Path dependencies between this workspace's own crates (publish = false).
 allow-wildcard-paths = true
 allow-workspace = true
+# Windows only (never built for Linux or macOS): tokio and windows-sys differ.
+skip = [{ crate = "windows-link@0.2.1", reason = "Windows-only; tokio uses 0.101" }]
 # Every third-party crate, direct or transitive. A crate not listed fails the
 # check: a new dependency is listed here, in docs/dependencies/inventory.toml
 # and in the pull request, for the founder's review.
 allow = [
+  "atomic-waker",         # hyper
+  "axum",
+  "axum-core",            # axum
+  "bytes",                # axum, hyper, http
+  "errno",                # signal-hook-registry
+  "form_urlencoded",      # axum
+  "futures-core",         # axum, hyper, tower
+  "futures-task",         # futures-util
+  "futures-util",         # axum, tower
+  "http",                 # axum, hyper
+  "http-body",            # axum, hyper
+  "http-body-util",       # axum
+  "httparse",             # hyper
+  "httpdate",             # hyper
+  "hyper",                # axum
+  "hyper-util",           # axum
   "itoa",          # serde_json
+  "libc",                 # tokio, mio, socket2
+  "matchit",              # axum (route matching)
   "memchr",        # serde_json
+  "mime",                 # axum
+  "mio",                  # tokio
+  "percent-encoding",     # axum
+  "pin-project-lite",     # tokio, axum, hyper
   "proc-macro2",   # serde_derive
   "quote",         # serde_derive
+  "ryu",                  # serde_urlencoded
   "serde",
   "serde_core",    # serde, serde_json
   "serde_derive",  # serde (feature "derive")
   "serde_json",
+  "serde_path_to_error",  # axum
+  "serde_urlencoded",     # axum (query strings)
+  "signal-hook-registry", # tokio (signals)
+  "slab",                 # futures-util
+  "smallvec",             # hyper
+  "socket2",              # tokio
   "syn",           # serde_derive
+  "sync_wrapper",         # axum, tower
+  "tokio",
+  "tokio-macros",         # tokio (feature "macros")
+  "tower",                # axum
+  "tower-layer",          # axum, tower
+  "tower-service",        # axum, hyper-util, tower
   "unicode-ident", # proc-macro2, syn
+  "wasi",                 # mio (WASI targets only)
+  "windows-link",         # tokio, windows-sys (Windows only)
+  "windows-sys",          # errno, mio, socket2 (Windows only)
   "zmij",          # serde_json (floating-point formatting)
 ]
 

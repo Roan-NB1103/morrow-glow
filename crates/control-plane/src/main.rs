@@ -1,0 +1,64 @@
+//! `morrow-glow-control-plane` (provisional name, D001).
+
+use morrow_glow_control_plane::{Command, VERSION, help, parse, serve};
+use std::io::Write;
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let args = std::env::args_os()
+        .skip(1)
+        .map(|a| a.to_string_lossy().into_owned());
+    let config = match parse(args) {
+        Ok(Command::Serve(config)) => config,
+        Ok(Command::Help) => return print(&help()),
+        Ok(Command::Version) => return print(&format!("morrow-glow-control-plane {VERSION}\n")),
+        Err(message) => {
+            eprintln!("error: {message}");
+            return ExitCode::from(2);
+        }
+    };
+    let result = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .and_then(|rt| {
+            rt.block_on(async {
+                let listener = tokio::net::TcpListener::bind(config.listen).await?;
+                eprintln!(
+                    "control-plane listening on http://{}",
+                    listener.local_addr()?
+                );
+                serve(listener, config, shutdown_signal()).await
+            })
+        });
+    if let Err(e) = result {
+        eprintln!("error: {e}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
+/// Writes to stdout without panicking when it is closed.
+fn print(text: &str) -> ExitCode {
+    match std::io::stdout().write_all(text.as_bytes()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
+    }
+}
+
+/// Ctrl-C, or SIGTERM from `docker stop`.
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    let terminate = async {
+        use tokio::signal::unix::{SignalKind, signal};
+        match signal(SignalKind::terminate()) {
+            Ok(mut term) => drop(term.recv().await),
+            Err(_) => std::future::pending().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {},
+        () = terminate => {},
+    }
+}

@@ -247,14 +247,32 @@ name = "Axum"
 concern = "Control Plane"
 tier = "Core"
 kind = "rust-crate"
-status = "candidate"
+status = "pinned"
 version = "0.8.9"
+pin = "axum = { version = \"=0.8.9\", default-features = false, features = [\"http1\", \"tokio\", \"json\", \"query\"] }"
+pinned_in = ["Cargo.toml"]
 license = "MIT"
-license_checked = 2026-12-10
-license_source = "crates.io version metadata"
+license_checked = 2026-12-21
+license_source = "crates.io version metadata (axum 0.8.9)"
 watch = { method = "crates", crate = "axum" }
 redistribution = "statically-linked"
-notes = "Added with the control plane in W10; transitive crates are checked by cargo-deny once dependencies exist."
+notes = "The Control Plane's HTTP server (roadmap \"Re-plan 2026-12-22\"), HTTP/1 only. Brings axum-core, http, http-body, http-body-util, hyper, hyper-util, tower, tower-layer, tower-service, bytes, mime, matchit, form_urlencoded, percent-encoding, serde_urlencoded, ryu, serde_path_to_error, futures-core, futures-task, futures-util, slab, pin-project-lite, sync_wrapper, atomic-waker, httparse, httpdate and smallvec: MIT, Apache-2.0 or a choice including one of them (ryu: Apache-2.0 OR BSL-1.0, accepted under Apache-2.0), except matchit 0.8.4, \"MIT AND BSD-3-Clause\" (code from httprouter), allowed for that crate only in deny.toml."
+
+[[component]]
+name = "Tokio"
+concern = "Control Plane"
+tier = "Core"
+kind = "rust-crate"
+status = "pinned"
+version = "1.55.0"
+pin = "tokio = { version = \"=1.55.0\", features = [\"rt\", \"net\", \"macros\", \"signal\", \"time\"] }"
+pinned_in = ["Cargo.toml"]
+license = "MIT"
+license_checked = 2026-12-21
+license_source = "crates.io version metadata (tokio 1.55.0)"
+watch = { method = "crates", crate = "tokio" }
+redistribution = "statically-linked"
+notes = "Async runtime under Axum; the Control Plane uses the current-thread runtime. Brings tokio-macros, mio, socket2, libc, signal-hook-registry and errno (MIT or MIT OR Apache-2.0), and on other targets only wasi, windows-sys and windows-link (two versions, Windows only; one skipped in deny.toml with its reason)."
 
 [[component]]
 name = "React"
