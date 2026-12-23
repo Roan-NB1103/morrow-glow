@@ -1,6 +1,11 @@
-//! Routes outside the pages: the health check and unknown paths.
+//! Routes outside the pages: the start page, the health check and unknown paths.
 
 use laravel::testing::prelude::*;
+
+#[laravel::test]
+async fn the_start_page_redirects_to_the_overview(app: Application) {
+    app.get("/").await.assert_redirect_to("/overview");
+}
 
 #[laravel::test]
 async fn the_health_check_answers(app: Application) {
