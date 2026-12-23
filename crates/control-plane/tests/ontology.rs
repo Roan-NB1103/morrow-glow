@@ -5,7 +5,9 @@
 
 mod common;
 
-use morrow_glow_control_plane::ontology::ontology;
+use morrow_glow_control_plane::ontology::{check, ontology};
+use morrow_glow_control_plane::store::{Run, Snapshot};
+use serde_json::json;
 use std::path::PathBuf;
 
 const FAKE: &str = concat!(
@@ -26,7 +28,7 @@ fn sources(file: &str, engine: &str) -> morrow_glow_control_plane::Sources {
 
 #[test]
 fn classes_and_properties_come_from_the_engine() {
-    let answer = ontology(&sources(RETAIL, FAKE));
+    let answer = ontology(&sources(RETAIL, FAKE), &Snapshot::default());
     assert_eq!(answer["problems"], serde_json::json!([]), "{answer}");
     assert_eq!(answer["engine"]["name"], "fake-open-ontologies");
     assert_eq!(answer["ontology"]["label"], "Fake");
@@ -48,7 +50,7 @@ fn classes_and_properties_come_from_the_engine() {
 
 #[test]
 fn without_the_options_the_ontology_is_not_configured() {
-    let answer = ontology(&common::no_sources());
+    let answer = ontology(&common::no_sources(), &Snapshot::default());
     assert_eq!(answer["classes"], serde_json::json!([]));
     assert!(
         answer["problems"][0]
@@ -60,7 +62,10 @@ fn without_the_options_the_ontology_is_not_configured() {
 
 #[test]
 fn an_engine_that_cannot_start_is_a_problem() {
-    let answer = ontology(&sources(RETAIL, "/nonexistent/open-ontologies"));
+    let answer = ontology(
+        &sources(RETAIL, "/nonexistent/open-ontologies"),
+        &Snapshot::default(),
+    );
     assert!(
         answer["problems"][0]
             .as_str()
@@ -83,8 +88,34 @@ fn the_pinned_engine_reads_the_project_ontology() {
         eprintln!("MG_OPEN_ONTOLOGIES not set: the real engine is not part of this run");
         return;
     };
-    let answer = ontology(&sources(RETAIL, &engine));
+    // Checked against the demo's successful dbt run.
+    let scratch = common::Scratch::new("ontology-real");
+    scratch.dbt_run("success", "dbt_build-bbbbbbb-0000002", 60);
+    let mut with = scratch.sources();
+    with.ontology = Some(PathBuf::from(RETAIL));
+    with.open_ontologies = Some(PathBuf::from(&engine));
+    let store = morrow_glow_control_plane::Store::new(with.clone());
+    let answer = ontology(&with, &store.snapshot());
     assert_eq!(answer["problems"], serde_json::json!([]), "{answer}");
+    let summary = &answer["catalog_check"];
+    assert_eq!(
+        summary["tables"],
+        json!({"found": 7, "missing": 0, "unchecked": 0}),
+        "{summary}"
+    );
+    assert_eq!(
+        summary["columns"],
+        json!({"found": 12, "missing": 0, "unchecked": 1}),
+        "{summary}"
+    );
+    let placed_at = answer["properties"]
+        .as_array()
+        .and_then(|p| p.iter().find(|p| p["name"] == "placedAt"))
+        .expect("placedAt");
+    assert_eq!(
+        placed_at["check"], "unchecked",
+        "Order has no table of its own"
+    );
     assert_eq!(answer["engine"]["name"], "open-ontologies");
     assert_eq!(answer["ontology"]["version"], "0.1.0-draft");
     assert_eq!(answer["classes"].as_array().map(Vec::len), Some(12));
@@ -94,4 +125,112 @@ fn the_pinned_engine_reads_the_project_ontology() {
         .and_then(|c| c.iter().find(|c| c["name"] == "OrderLine"))
         .expect("OrderLine");
     assert_eq!(line["table"], "gold.fct_order_items");
+}
+
+fn run(models: &[(&str, &str, Option<&[&str]>)]) -> Snapshot {
+    let mut records: Vec<_> = models
+        .iter()
+        .map(|(schema, name, columns)| {
+            let mut a = json!({"schema": schema, "name": name});
+            if let Some(c) = columns {
+                a["columns"] = json!(c);
+            }
+            json!({"record": "resource", "kind": "dbt-model", "key": name, "attributes": a})
+        })
+        .collect();
+    records.push(json!({"record": "resource", "kind": "job-run", "key": "job-run:v1:test"}));
+    Snapshot {
+        dbt_runs: vec![Run {
+            dir: "r".into(),
+            records,
+        }],
+        ..Snapshot::default()
+    }
+}
+
+fn answer() -> serde_json::Value {
+    json!({
+        "classes": [
+            {"iri": "A", "parents": [], "table": "gold.a"},
+            {"iri": "B", "parents": ["A"], "table": null},
+            {"iri": "C", "parents": [], "table": "gold.gone"},
+            {"iri": "D", "parents": [], "table": null},
+            {"iri": "E", "parents": [], "table": "gold.e"}
+        ],
+        "properties": [
+            {"name": "inherited", "domain": "B", "column": "x"},
+            {"name": "typo", "domain": "A", "column": "y"},
+            {"name": "on_gone", "domain": "C", "column": "x"},
+            {"name": "no_domain", "domain": null, "column": "x"},
+            {"name": "no_table", "domain": "D", "column": "x"},
+            {"name": "undeclared", "domain": "E", "column": "x"},
+            {"name": "relation_only", "domain": "A", "column": null}
+        ]
+    })
+}
+
+fn dbt_sources() -> morrow_glow_control_plane::Sources {
+    common::Scratch::new("ontology-check").sources()
+}
+
+#[test]
+fn mappings_are_checked_against_the_newest_dbt_run() {
+    let mut value = answer();
+    check(
+        &mut value,
+        &dbt_sources(),
+        &run(&[("gold", "a", Some(&["x"])), ("gold", "e", None)]),
+    );
+    let status = |kind: &str, i: usize| value[kind][i]["check"].clone();
+    assert_eq!(status("classes", 0), "found");
+    assert_eq!(
+        value["classes"][1].get("check"),
+        None,
+        "no table of its own"
+    );
+    assert_eq!(status("classes", 2), "missing");
+    assert_eq!(status("classes", 4), "found");
+    assert_eq!(
+        status("properties", 0),
+        "found",
+        "column of the parent's table"
+    );
+    assert_eq!(value["properties"][0]["table"], "gold.a");
+    assert_eq!(status("properties", 1), "missing");
+    for i in 2..6 {
+        assert_eq!(
+            status("properties", i),
+            "unchecked",
+            "{}",
+            value["properties"][i]
+        );
+        assert!(value["properties"][i]["check_reason"].is_string());
+    }
+    assert_eq!(
+        value["properties"][6].get("check"),
+        None,
+        "no column to check"
+    );
+    assert_eq!(
+        value["catalog_check"],
+        json!({"run": "job-run:v1:test",
+               "tables": {"found": 2, "missing": 1, "unchecked": 0},
+               "columns": {"found": 1, "missing": 1, "unchecked": 4}})
+    );
+}
+
+#[test]
+fn without_a_dbt_run_nothing_is_checked() {
+    let mut value = answer();
+    check(
+        &mut value,
+        &common::no_sources(),
+        &run(&[("gold", "a", Some(&["x"]))]),
+    );
+    assert_eq!(value["catalog_check"]["run"], json!(null));
+    assert_eq!(value["catalog_check"]["tables"]["unchecked"], 3);
+    assert_eq!(
+        value["classes"][0]["check_reason"],
+        "no dbt run to check against"
+    );
 }

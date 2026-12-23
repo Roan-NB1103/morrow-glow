@@ -100,14 +100,23 @@
           "classes": {"type": "array", "items": {"type": "object", "required": ["iri", "name", "parents"], "properties": {
             "iri": {"type": "string"}, "name": {"type": "string"}, "label": {"type": ["string", "null"]},
             "comment": {"type": ["string", "null"]}, "parents": {"type": "array", "items": {"type": "string"}},
-            "table": {"type": ["string", "null"]}}}},
+            "table": {"type": ["string", "null"]},
+            "check": {"$ref": "#/components/schemas/MappingCheck"}, "check_reason": {"type": ["string", "null"]}}}},
           "properties": {"type": "array", "items": {"type": "object", "required": ["iri", "name", "kind"], "properties": {
             "iri": {"type": "string"}, "name": {"type": "string"}, "kind": {"enum": ["relation", "attribute"]},
             "label": {"type": ["string", "null"]}, "comment": {"type": ["string", "null"]},
-            "domain": {"type": ["string", "null"]}, "range": {"type": ["string", "null"]}, "column": {"type": ["string", "null"]}}}},
+            "domain": {"type": ["string", "null"]}, "range": {"type": ["string", "null"]}, "column": {"type": ["string", "null"]},
+            "table": {"type": ["string", "null"], "description": "The Gold table of the domain class or its nearest ancestor."},
+            "check": {"$ref": "#/components/schemas/MappingCheck"}, "check_reason": {"type": ["string", "null"]}}}},
+          "catalog_check": {"type": "object", "description": "Tables and columns of the mappings checked against the newest dbt run (declared columns).", "properties": {
+            "run": {"type": ["string", "null"]},
+            "tables": {"$ref": "#/components/schemas/CheckCounts"}, "columns": {"$ref": "#/components/schemas/CheckCounts"}}},
           "problems": {"type": "array", "items": {"type": "string"}}
         }
       },
+      "MappingCheck": {"enum": ["found", "missing", "unchecked"], "description": "Present only where the class has a table or the property a column."},
+      "CheckCounts": {"type": "object", "required": ["found", "missing", "unchecked"], "properties": {
+        "found": {"type": "integer", "minimum": 0}, "missing": {"type": "integer", "minimum": 0}, "unchecked": {"type": "integer", "minimum": 0}}},
       "Metrics": {
         "type": "object",
         "required": ["definitions", "source", "daily", "totals", "truncated", "problems"],

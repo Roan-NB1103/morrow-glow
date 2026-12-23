@@ -98,7 +98,7 @@ mg:column a owl:AnnotationProperty ;
     rdfs:label "has line" ; rdfs:domain :Order ; rdfs:range :OrderLine .
 
 :partOf a owl:ObjectProperty, owl:FunctionalProperty ;
-    rdfs:label "part of" ; owl:inverseOf :hasLine ;
+    rdfs:label "part of" ; rdfs:domain :OrderLine ; rdfs:range :Order ; owl:inverseOf :hasLine ;
     mg:column "order_id" .
 
 :ofProduct a owl:ObjectProperty, owl:FunctionalProperty ;
