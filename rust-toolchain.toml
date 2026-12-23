@@ -2,6 +2,6 @@
 # use and verifies the SHA-256 of every downloaded component. Refresh
 # procedure: docs/security/repository-baseline.md ("Pinned tools").
 [toolchain]
-channel = "1.97.0"
+channel = "1.99.0"
 components = ["rustfmt", "clippy"]
 profile = "minimal"
