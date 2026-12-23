@@ -101,6 +101,20 @@ repos:
         pass_filenames: false
         files: ^tools/claude-hooks/
 
+      - id: npm-lockfile
+        name: npm lockfile (registry, sha512 integrity, licenses, install scripts; offline)
+        language: python
+        entry: python tools/npm_lockfile.py check
+        pass_filenames: false
+        files: ^(apps/web/(package(-lock)?\.json|\.npmrc)|tools/npm_lockfile\.py)$
+
+      - id: npm-lockfile-selftest
+        name: npm lockfile check (self-test)
+        language: python
+        entry: python tools/npm_lockfile.py selftest
+        pass_filenames: false
+        files: ^tools/npm_lockfile\.py$
+
       - id: cargo-deny-web
         name: web app Rust dependencies (cargo-deny licenses, bans, sources; offline)
         language: script
