@@ -15,7 +15,8 @@
         "class-variance-authority": "0.7.1",
         "cn": "0.5.2",
         "react": "19.3.0",
-        "react-dom": "19.3.0"
+        "react-dom": "19.3.0",
+        "recharts": "3.8.0"
     },
     "devDependencies": {
         "@inertiajs/vite": "3.11.0",

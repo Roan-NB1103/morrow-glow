@@ -9,6 +9,14 @@ export default defineConfig(({ isSsrBuild }) => ({
     lint: {
         ignorePatterns: ['public/**', 'bootstrap/ssr/**', 'storage/**', 'target/**'],
         options: { denyWarnings: true, typeAware: true, typeCheck: true },
+        // shadcn/ui components stay as its CLI writes them (README); its chart
+        // component builds keys from Recharts' loosely typed payload.
+        overrides: [
+            {
+                files: ['resources/js/components/ui/**'],
+                rules: { 'typescript/restrict-template-expressions': 'off' },
+            },
+        ],
     },
     fmt: {
         printWidth: 120,

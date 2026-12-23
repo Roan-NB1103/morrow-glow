@@ -435,6 +435,21 @@ redistribution = "bundled"
 notes = "Class-name merging used by the shadcn/ui components (shadcn/ui's replacement for clsx and tailwind-merge); no dependencies."
 
 [[component]]
+name = "Recharts"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "3.8.0"
+pin = "\"recharts\": \"3.8.0\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (recharts 3.8.0, in apps/web/package-lock.json); its d3 modules are ISC and BSD-3-Clause (founder decision 2026-12-22)"
+watch = { method = "npm", package = "recharts" }
+redistribution = "bundled"
+
+[[component]]
 name = "class-variance-authority"
 concern = "Web UI"
 tier = "Core"

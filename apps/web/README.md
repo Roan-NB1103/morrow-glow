@@ -36,7 +36,7 @@ The UI components in `resources/js/components/ui/` come from shadcn/ui in its Ba
 
 ```sh
 npx shadcn init -b base -p nova --no-monorepo   # once: components.json, lib/utils.ts, theme in app.css
-npx shadcn add card badge button table          # the components the pages use
+npx shadcn add card badge button table chart    # the components the pages use (chart pins Recharts)
 ```
 
 Changed after `init`, by the project's rules: the web font it adds (`@fontsource-variable/geist`, OFL-1.1) is removed, because the pages load no web fonts; `lucide-react` is removed until a component needs icons; `shadcn` and `tw-animate-css` are dev dependencies, as in shadcn/ui's own Base UI style definition. Add further components the same way; the CLI fetches them from `ui.shadcn.com`.
