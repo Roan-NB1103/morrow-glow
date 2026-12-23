@@ -1,6 +1,6 @@
 use laravel::prelude::*;
 
-use crate::http::handlers::{catalog, metrics, ontology, overview};
+use crate::http::handlers::{agent_audit, catalog, metrics, ontology, overview};
 
 pub fn routes(route: &mut Router) {
     route.redirect("/", "/overview");
@@ -9,6 +9,7 @@ pub fn routes(route: &mut Router) {
     route.get("/lineage", catalog::lineage);
     route.get("/metrics", metrics::show);
     route.get("/ontology", ontology::show);
+    route.get("/agent-audit", agent_audit::show);
 
     route.fallback(async || laravel::abort(404));
 }

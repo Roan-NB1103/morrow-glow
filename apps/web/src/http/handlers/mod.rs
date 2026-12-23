@@ -1,3 +1,4 @@
+pub mod agent_audit;
 pub mod catalog;
 pub mod control_plane;
 pub mod metrics;
