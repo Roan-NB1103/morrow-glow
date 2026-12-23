@@ -1,0 +1,7 @@
+# 2026-12-22: npm lockfile check
+
+- **What:** `tools/npm_lockfile.py`, the npm counterpart of `tools/cargo-deny.sh`, ahead of the web app (`apps/web`, frame day 1). It checks a `package-lock.json` offline: registry source, sha512 integrity, license allow lists (shipped vs build-only) and install scripts, and that `.npmrc` turns install scripts off. Two pre-commit hooks: the check (when a web lockfile changes) and its self-test.
+- **Evidence:** `python3 tools/npm_lockfile.py selftest`: ok. On the web app's lockfile (361 packages, 3 shipped: react, react-dom, scheduler): 0 findings. pre-commit passes.
+- **Update 2026-12-22 (Laravel Rust web app, ADR-0017):** a bundled package (`inBundle`, shipped inside its parent's tarball) is checked for its license only, since the parent's entry carries source and hash; an `AND` license ("MIT AND ISC") needs every term allowed. Self-test cases for both. On the Laravel Rust app's lockfile (329 packages) the only findings left are licenses of shipped packages outside MIT and Apache-2.0, for the founder (ISC and BSD-3-Clause of d3 via Recharts, 0BSD of tslib via Radix UI).
+- **Waiting on the founder:** the license lists. Shipped: MIT, Apache-2.0. Build and test tools only: also ISC, BSD-2/3-Clause, 0BSD, BlueOak-1.0.0, Python-2.0, CC0-1.0, CC-BY-4.0 (browser data in caniuse-lite) and MPL-2.0 (axe-core, lightningcss; file-level copyleft, never shipped).
+- **PR:** see the pull request that adds this file.
