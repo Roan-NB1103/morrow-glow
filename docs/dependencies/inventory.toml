@@ -369,6 +369,86 @@ redistribution = "bundled"
 notes = "Generates the web build's stylesheet, which carries Tailwind's base styles and license comment (ADR-0017). With @tailwindcss/vite 4.3.3 (MIT), build-time only."
 
 [[component]]
+name = "shadcn/ui CLI"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "4.24.1"
+pin = "\"shadcn\": \"4.24.1\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (shadcn 4.24.1, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "shadcn" }
+redistribution = "bundled"
+notes = "Dev dependency, as in shadcn/ui's Base UI style definition. Wrote components.json, resources/js/components/ui/, resources/js/lib/utils.ts and the theme in resources/css/app.css (style base-nova); the build bundles only its tailwind.css (notice in apps/web/THIRD_PARTY_NOTICES.md). The CLI fetches component definitions from ui.shadcn.com when run (init, add); builds do not run it. 228 packages, all on the dev license list (ADR-0017)."
+
+[[component]]
+name = "Base UI"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "1.10.0"
+pin = "\"@base-ui/react\": \"1.10.0\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (@base-ui/react 1.10.0, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "@base-ui/react" }
+redistribution = "bundled"
+notes = "Accessible unstyled primitives under the shadcn/ui components (Base UI variant, ADR-0017); its dependencies are MIT."
+
+[[component]]
+name = "cn"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "0.5.2"
+pin = "\"cn\": \"0.5.2\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (cn 0.5.2, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "cn" }
+redistribution = "bundled"
+notes = "Class-name merging used by the shadcn/ui components (shadcn/ui's replacement for clsx and tailwind-merge); no dependencies."
+
+[[component]]
+name = "class-variance-authority"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "0.7.1"
+pin = "\"class-variance-authority\": \"0.7.1\""
+pinned_in = ["apps/web/package.json"]
+license = "Apache-2.0"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (class-variance-authority 0.7.1, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "class-variance-authority" }
+redistribution = "bundled"
+notes = "Component variants (badge, button) in the shadcn/ui components."
+
+[[component]]
+name = "tw-animate-css"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "1.5.0"
+pin = "\"tw-animate-css\": \"1.5.0\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (tw-animate-css 1.5.0, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "tw-animate-css" }
+redistribution = "bundled"
+notes = "Animation utilities imported by the shadcn/ui theme; CSS only, bundled into the stylesheet (notice in apps/web/THIRD_PARTY_NOTICES.md). Dev dependency, as in shadcn/ui's Base UI style definition."
+
+[[component]]
 name = "Read-only MCP gateway"
 concern = "Agent interface"
 tier = "Core"

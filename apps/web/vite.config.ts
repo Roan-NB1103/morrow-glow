@@ -2,6 +2,7 @@ import inertia from '@inertiajs/vite';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import laravel from 'laravel-vite-plugin';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, lazyPlugins } from 'vite-plus';
 
 export default defineConfig(({ isSsrBuild }) => ({
@@ -13,7 +14,8 @@ export default defineConfig(({ isSsrBuild }) => ({
         printWidth: 120,
         tabWidth: 4,
         singleQuote: true,
-        ignorePatterns: ['**/*.md', '**/*.toml', 'resources/views/**'],
+        // shadcn/ui components stay as its CLI wrote them (README).
+        ignorePatterns: ['**/*.md', '**/*.toml', 'resources/views/**', 'resources/js/components/ui/**'],
     },
     plugins: lazyPlugins(() => [
         laravel({
@@ -25,6 +27,8 @@ export default defineConfig(({ isSsrBuild }) => ({
         react(),
         tailwindcss(),
     ]),
+    // `@/` as in tsconfig.json and components.json (shadcn/ui).
+    resolve: { alias: { '@': fileURLToPath(new URL('./resources/js', import.meta.url)) } },
     ssr: isSsrBuild ? { noExternal: true } : undefined,
     build: {
         // The license texts of every package bundled into the pages, served at
