@@ -14,6 +14,9 @@ path = "src/main.rs"
 
 [dependencies]
 axum.workspace = true
+morrow-glow-connector-dbt.workspace = true
+morrow-glow-connector-dlt.workspace = true
+morrow-glow-connector-sdk.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 
