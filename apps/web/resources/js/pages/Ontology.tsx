@@ -15,6 +15,15 @@ interface OntologyClass {
     comment: string | null;
     parents: string[];
     table: string | null;
+    check?: MappingCheck;
+    check_reason?: string | null;
+}
+// Checked against the newest dbt run (#111); absent from older Control Planes.
+type MappingCheck = 'found' | 'missing' | 'unchecked';
+interface CheckCounts {
+    found: number;
+    missing: number;
+    unchecked: number;
 }
 interface OntologyProperty {
     iri: string;
@@ -25,6 +34,9 @@ interface OntologyProperty {
     domain: string | null;
     range: string | null;
     column: string | null;
+    table?: string | null;
+    check?: MappingCheck;
+    check_reason?: string | null;
 }
 interface Ontology {
     engine: { name: string | null; version: string | null } | null;
@@ -37,8 +49,34 @@ interface Ontology {
     } | null;
     classes: OntologyClass[];
     properties: OntologyProperty[];
+    catalog_check?: { run: string | null; tables: CheckCounts; columns: CheckCounts };
     problems: string[];
 }
+
+// The reserved status colors, always beside the word.
+const CHECK = {
+    found: { label: 'in catalog', dot: 'bg-[#0aac23]' },
+    missing: { label: 'not in catalog', dot: 'bg-[#dc3c3d]' },
+    unchecked: { label: 'unchecked', dot: 'bg-muted-foreground/50' },
+} as const;
+
+function Check({ value, reason }: { value?: MappingCheck; reason?: string | null }) {
+    if (!value) return null;
+    return (
+        <span
+            className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground"
+            title={reason ?? undefined}
+        >
+            <span aria-hidden="true" className={`size-2 rounded-full ${CHECK[value].dot}`} />
+            {CHECK[value].label}
+        </span>
+    );
+}
+
+const counts = (c: CheckCounts) =>
+    [`${c.found} found`, c.missing > 0 && `${c.missing} missing`, c.unchecked > 0 && `${c.unchecked} unchecked`]
+        .filter(Boolean)
+        .join(', ');
 
 const local = (iri: string | null) => (iri ? (iri.split(/[#/]/).pop() ?? iri) : '—');
 
@@ -89,7 +127,10 @@ export default function OntologyPage({
                     >
                         <span>{c.label ?? c.name}</span>
                         {c.table && (
-                            <span className="truncate text-xs text-muted-foreground">
+                            <span className="inline-flex items-center gap-1 truncate text-xs text-muted-foreground">
+                                {c.check === 'missing' && (
+                                    <span aria-label="not in catalog" className="size-2 rounded-full bg-[#dc3c3d]" />
+                                )}
                                 {c.table.replace('gold.', '')}
                             </span>
                         )}
@@ -132,6 +173,19 @@ export default function OntologyPage({
                             {ontology.engine?.name ?? 'the engine'} {ontology.engine?.version ?? ''}
                         </p>
                     )}
+                    {ontology.catalog_check && (
+                        <p className="text-sm text-muted-foreground">
+                            {ontology.catalog_check.run ? (
+                                <>
+                                    Mappings checked against the newest dbt run: tables{' '}
+                                    {counts(ontology.catalog_check.tables)}; columns{' '}
+                                    {counts(ontology.catalog_check.columns)}.
+                                </>
+                            ) : (
+                                'Mappings not checked: no dbt run.'
+                            )}
+                        </p>
+                    )}
                     {classes.length > 0 && (
                         <div className="grid gap-4 lg:grid-cols-[18rem_1fr]">
                             <Card size="sm">
@@ -150,11 +204,14 @@ export default function OntologyPage({
                                         <CardTitle>
                                             {current.label ?? current.name}{' '}
                                             {tableFrom?.table ? (
-                                                <Badge variant="secondary">
-                                                    {tableFrom.table}
-                                                    {tableFrom !== current &&
-                                                        ` (from ${tableFrom.label ?? tableFrom.name})`}
-                                                </Badge>
+                                                <>
+                                                    <Badge variant="secondary">
+                                                        {tableFrom.table}
+                                                        {tableFrom !== current &&
+                                                            ` (from ${tableFrom.label ?? tableFrom.name})`}
+                                                    </Badge>{' '}
+                                                    <Check value={tableFrom.check} reason={tableFrom.check_reason} />
+                                                </>
                                             ) : (
                                                 <Badge variant="outline">no table</Badge>
                                             )}
@@ -219,8 +276,15 @@ export default function OntologyPage({
                                                                 )}
                                                                 {p.column && (
                                                                     <code className="ml-2 text-xs">{p.column}</code>
-                                                                )}
+                                                                )}{' '}
+                                                                <Check value={p.check} reason={p.check_reason} />
                                                             </span>
+                                                            {p.check && p.check !== 'found' && p.check_reason && (
+                                                                <span className="w-full text-xs text-muted-foreground">
+                                                                    {p.check_reason}
+                                                                    {p.table && ` (${p.table})`}
+                                                                </span>
+                                                            )}
                                                         </li>
                                                     ))}
                                                 </ul>
