@@ -2,24 +2,53 @@
 //! platform's read API for the UI and agents. This is the frame of the
 //! application (roadmap "Re-plan 2026-12-22"): local demo mode only, read
 //! only, served on loopback, without sign-in (ADR-0011 comes later).
+//!
+//! A request whose `Host` header names a host that is not allowed is refused,
+//! so a web page cannot reach the API through a DNS name that resolves to
+//! loopback (DNS rebinding). Every response carries the headers of the OWASP
+//! REST Security Cheat Sheet that apply to plain HTTP on loopback.
 
 mod config;
 
-pub use config::{Command, Config, DEFAULT_LISTEN, help, listen_addr, parse};
+pub use config::{Command, Config, DEFAULT_HOSTS, DEFAULT_LISTEN, help, listen_addr, parse};
 
 use axum::Router;
-use axum::http::{StatusCode, header};
+use axum::body::Body;
+use axum::extract::State;
+use axum::http::{HeaderValue, Request, StatusCode, header};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use serde_json::json;
 use std::future::Future;
+use std::sync::Arc;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub fn router(_config: &Config) -> Router {
+/// Headers on every response (OWASP REST Security Cheat Sheet, "Security
+/// headers"; HSTS does not apply to plain HTTP on loopback).
+pub const SECURITY_HEADERS: [(header::HeaderName, &str); 4] = [
+    (header::CACHE_CONTROL, "no-store"),
+    (header::CONTENT_SECURITY_POLICY, "frame-ancestors 'none'"),
+    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+    (header::X_FRAME_OPTIONS, "DENY"),
+];
+
+#[derive(Clone)]
+struct AppState {
+    allowed_hosts: Arc<Vec<String>>,
+}
+
+pub fn router(config: &Config) -> Router {
+    let state = AppState {
+        allowed_hosts: Arc::new(config.allowed_hosts.clone()),
+    };
     Router::new()
         .route("/api/v1/health", get(health))
         .fallback(not_found)
+        .method_not_allowed_fallback(method_not_allowed)
+        .layer(middleware::from_fn_with_state(state.clone(), guard))
+        .with_state(state)
 }
 
 /// Serves until `shutdown` completes. Refuses a listener that is not on
@@ -57,6 +86,38 @@ pub fn problem(status: StatusCode, code: &str, detail: &str) -> Response {
         .into_response()
 }
 
+async fn guard(State(state): State<AppState>, request: Request<Body>, next: Next) -> Response {
+    let host = request
+        .headers()
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok());
+    let mut response = match host {
+        Some(host) if host_allowed(host, &state.allowed_hosts) => next.run(request).await,
+        _ => problem(
+            StatusCode::FORBIDDEN,
+            "host_not_allowed",
+            "The Host header does not name a host that this server serves.",
+        ),
+    };
+    for (name, value) in SECURITY_HEADERS {
+        response
+            .headers_mut()
+            .insert(name, HeaderValue::from_static(value));
+    }
+    response
+}
+
+/// `host` is a Host header value: a name or a bracketed IPv6 address, then an
+/// optional `:port`.
+fn host_allowed(host: &str, allowed: &[String]) -> bool {
+    let host = host.to_ascii_lowercase();
+    let name = match host.strip_prefix('[') {
+        Some(rest) => rest.split_once(']').map(|(ip, _)| format!("[{ip}]")),
+        None => host.split(':').next().map(str::to_owned),
+    };
+    name.is_some_and(|name| allowed.contains(&name))
+}
+
 async fn health() -> Response {
     let body = json!({"status": "ok", "service": "control-plane", "mode": "local-demo", "version": VERSION});
     axum::Json(body).into_response()
@@ -67,5 +128,13 @@ async fn not_found() -> Response {
         StatusCode::NOT_FOUND,
         "not_found",
         "No resource at this path.",
+    )
+}
+
+async fn method_not_allowed() -> Response {
+    problem(
+        StatusCode::METHOD_NOT_ALLOWED,
+        "method_not_allowed",
+        "The API is read only.",
     )
 }

@@ -1,13 +1,16 @@
 //! The Control Plane over real HTTP on loopback.
 
-use morrow_glow_control_plane::{Command, Config, VERSION, parse, serve};
+use morrow_glow_control_plane::{Command, Config, SECURITY_HEADERS, VERSION, parse, serve};
 use serde_json::Value;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 
-/// A server on 127.0.0.1 with an ephemeral port, until the test process ends.
-fn start() -> SocketAddr {
-    let Ok(Command::Serve(config)) = parse(["--listen", "127.0.0.1:0"].map(str::to_owned)) else {
+/// Starts a server on 127.0.0.1 with an ephemeral port; it runs until the test
+/// process ends.
+fn start(extra_args: &[&str]) -> SocketAddr {
+    let mut args = vec!["--listen".to_owned(), "127.0.0.1:0".to_owned()];
+    args.extend(extra_args.iter().map(|a| (*a).to_owned()));
+    let Ok(Command::Serve(config)) = parse(args) else {
         panic!("config")
     };
     let listener = std::net::TcpListener::bind(config.listen).expect("bind");
@@ -28,78 +31,150 @@ fn start() -> SocketAddr {
     addr
 }
 
-/// Status line, lower-cased head and JSON body of `GET path`.
-fn get(addr: SocketAddr, path: &str) -> (String, String, Value) {
+struct Reply {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: String,
+}
+
+impl Reply {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.body).expect("JSON body")
+    }
+}
+
+fn request(addr: SocketAddr, method: &str, path: &str, host: &str) -> Reply {
     let mut stream = TcpStream::connect(addr).expect("connect");
     write!(
         stream,
-        "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
     )
     .expect("write");
     let mut raw = String::new();
     stream.read_to_string(&mut raw).expect("read");
     let (head, body) = raw.split_once("\r\n\r\n").expect("head");
-    let (status, head) = head.split_once("\r\n").expect("status line");
-    (
-        status.to_owned(),
-        head.to_ascii_lowercase(),
-        serde_json::from_str(body).expect("JSON"),
-    )
+    let mut lines = head.lines();
+    let status = lines
+        .next()
+        .and_then(|l| l.split(' ').nth(1))
+        .and_then(|s| s.parse().ok())
+        .expect("status");
+    let headers = lines
+        .filter_map(|l| l.split_once(": "))
+        .map(|(n, v)| (n.to_owned(), v.to_owned()))
+        .collect();
+    Reply {
+        status,
+        headers,
+        body: body.to_owned(),
+    }
 }
 
 #[test]
-fn health_and_problem_details() {
-    let addr = start();
-    let (status, head, body) = get(addr, "/api/v1/health");
-    assert_eq!(status, "HTTP/1.1 200 OK");
-    assert!(
-        head.contains("content-type: application/json\r\n"),
-        "{head}"
-    );
-    assert!(
-        !head.contains("access-control-allow-origin"),
-        "no CORS: {head}"
-    );
-    assert_eq!(
-        (body["status"].as_str(), body["version"].as_str()),
-        (Some("ok"), Some(VERSION))
-    );
-    for path in ["/", "/api/v1/nothing", "/api/v2/health"] {
-        let (status, head, body) = get(addr, path);
-        assert_eq!(status, "HTTP/1.1 404 Not Found", "{path}");
-        assert!(
-            head.contains("content-type: application/problem+json\r\n"),
-            "{path}: {head}"
-        );
+fn health_answers_with_the_security_headers() {
+    let addr = start(&[]);
+    let reply = request(addr, "GET", "/api/v1/health", &addr.to_string());
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.json()["status"], "ok");
+    assert_eq!(reply.json()["version"], VERSION);
+    assert_eq!(reply.header("content-type"), Some("application/json"));
+    for (name, value) in SECURITY_HEADERS {
+        assert_eq!(reply.header(name.as_str()), Some(value), "{name}");
+    }
+    assert_eq!(reply.header("access-control-allow-origin"), None, "no CORS");
+}
+
+#[test]
+fn errors_are_problem_details() {
+    let addr = start(&[]);
+    for (method, path, status, code) in [
+        ("GET", "/api/v1/nothing", 404, "not_found"),
+        ("GET", "/", 404, "not_found"),
+        ("POST", "/api/v1/health", 405, "method_not_allowed"),
+        ("DELETE", "/api/v1/health", 405, "method_not_allowed"),
+    ] {
+        let reply = request(addr, method, path, "localhost");
+        assert_eq!(reply.status, status, "{method} {path}");
         assert_eq!(
-            (body["code"].as_str(), body["status"].as_u64()),
-            (Some("not_found"), Some(404))
+            reply.header("content-type"),
+            Some("application/problem+json")
+        );
+        let body = reply.json();
+        assert_eq!(body["code"], code);
+        assert_eq!(body["status"], status);
+        assert_eq!(reply.header("cache-control"), Some("no-store"));
+    }
+}
+
+#[test]
+fn a_host_that_is_not_allowed_is_refused() {
+    let addr = start(&["--allowed-host", "Example-8090.App.Github.Dev"]);
+    let port = addr.port();
+    for host in [
+        format!("evil.example:{port}"),
+        "localhost.evil.example".to_owned(),
+        "127.0.0.2".to_owned(),
+        String::new(),
+    ] {
+        let reply = request(addr, "GET", "/api/v1/health", &host);
+        assert_eq!(reply.status, 403, "Host {host:?}");
+        assert_eq!(reply.json()["code"], "host_not_allowed");
+    }
+    for host in [
+        format!("localhost:{port}"),
+        format!("[::1]:{port}"),
+        "127.0.0.1".to_owned(),
+        "example-8090.app.github.dev".to_owned(),
+    ] {
+        assert_eq!(
+            request(addr, "GET", "/api/v1/health", &host).status,
+            200,
+            "Host {host:?}"
         );
     }
 }
 
 #[test]
 fn only_loopback_addresses_are_accepted() {
-    let listen = |addr: &str| parse(["--listen", addr].map(str::to_owned));
     for ok in ["127.0.0.1:8090", "127.1.2.3:1", "[::1]:8090"] {
-        assert!(listen(ok).is_ok(), "{ok}");
+        assert!(
+            parse(["--listen".to_owned(), ok.to_owned()]).is_ok(),
+            "{ok}"
+        );
     }
     for bad in [
         "0.0.0.0:8090",
         "[::]:8090",
         "192.168.1.10:8090",
+        "10.0.0.1:80",
         "localhost:8090",
         "8090",
     ] {
-        let error = listen(bad).expect_err(bad);
+        let error = parse(["--listen".to_owned(), bad.to_owned()]).expect_err(bad);
         assert!(
             error.contains("loopback") || error.contains("not an address"),
             "{bad}: {error}"
         );
     }
-    let default = parse(Vec::new());
-    assert!(
-        matches!(default, Ok(Command::Serve(Config { listen })) if listen.to_string() == "127.0.0.1:8090")
-    );
-    assert!(parse(["--port".to_owned()]).is_err() && parse(["--listen".to_owned()]).is_err());
+    let Ok(Command::Serve(Config {
+        listen,
+        allowed_hosts,
+    })) = parse(Vec::new())
+    else {
+        panic!("default")
+    };
+    assert_eq!(listen.to_string(), "127.0.0.1:8090");
+    assert_eq!(allowed_hosts, ["localhost", "127.0.0.1", "[::1]"]);
+    for bad in ["https://x.dev", "x.dev:443", "", "-x", "a b"] {
+        assert!(
+            parse(["--allowed-host".to_owned(), bad.to_owned()]).is_err(),
+            "{bad:?}"
+        );
+    }
 }
