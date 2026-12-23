@@ -20,6 +20,8 @@ pub struct Sources {
     pub dbt: Option<DbtSource>,
     /// The dlt run reports: `<pipeline>/<load id>/load.json`.
     pub dlt_runs: Option<PathBuf>,
+    /// A recorded metric result (`demo/dbt/golden/*.json`), until the metric layer exists.
+    pub metrics: Option<PathBuf>,
     pub environment: String,
 }
 

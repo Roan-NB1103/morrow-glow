@@ -57,10 +57,60 @@
           "default": {"$ref": "#/components/responses/Problem"}
         }
       }
+    },
+    "/api/v1/metrics": {
+      "get": {
+        "operationId": "getMetrics",
+        "summary": "Metric definitions and their values per day and in total",
+        "description": "The proposed revenue metric definitions and, until the metric layer exists, the recorded result of the metric golden query given with --metrics (source.kind golden-result). At most 1000 daily rows; truncated says when more exist. A file that cannot be read is reported in problems.",
+        "responses": {
+          "200": {
+            "description": "The metrics.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Metrics"}}}
+          },
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "Metrics": {
+        "type": "object",
+        "required": ["definitions", "source", "daily", "totals", "truncated", "problems"],
+        "properties": {
+          "definitions": {"type": "array", "items": {
+            "type": "object",
+            "required": ["name", "label", "unit", "definition", "grain", "status"],
+            "properties": {
+              "name": {"type": "string"}, "label": {"type": "string"},
+              "unit": {"enum": ["currency", "count"]}, "definition": {"type": "string"},
+              "grain": {"type": "string"}, "status": {"enum": ["proposed", "approved"]}
+            }
+          }},
+          "source": {"oneOf": [{"type": "null"}, {
+            "type": "object",
+            "required": ["kind", "description", "through_batch"],
+            "properties": {"kind": {"const": "golden-result"}, "description": {"type": "string"}, "through_batch": {"type": "string"}}
+          }]},
+          "daily": {"type": "array", "items": {"$ref": "#/components/schemas/MetricRow"}},
+          "totals": {"type": "array", "items": {"$ref": "#/components/schemas/MetricRow"}},
+          "truncated": {"type": "boolean"},
+          "problems": {"type": "array", "items": {"type": "string"}}
+        }
+      },
+      "MetricRow": {
+        "type": "object",
+        "description": "One row of the golden query: amounts are decimal strings in the row's currency.",
+        "required": ["currency", "grain", "order_date_local", "gross_revenue", "returned_amount", "total_revenue", "order_count", "average_order_value"],
+        "properties": {
+          "currency": {"type": "string"}, "grain": {"enum": ["day", "total"]},
+          "order_date_local": {"type": ["string", "null"], "format": "date"},
+          "gross_revenue": {"type": "string"}, "returned_amount": {"type": "string"},
+          "total_revenue": {"type": "string"}, "order_count": {"type": "integer"},
+          "average_order_value": {"type": "string"}
+        }
+      },
       "Health": {
         "type": "object",
         "required": ["status", "service", "mode", "version"],

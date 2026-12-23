@@ -76,6 +76,7 @@ wait_for() { # url, name
 
 "$root/target/debug/morrow-glow-control-plane" --listen "127.0.0.1:$cp_port" \
   --dbt-runs "$dbt_runs" --dbt-catalogs "$root/demo/dbt/catalogs.yml" --dlt-runs "$dlt_runs" \
+  --metrics "$root/demo/dbt/golden/demo.json" \
   > "$work/control-plane.log" 2>&1 &
 pids+=($!)
 wait_for "http://127.0.0.1:$cp_port/api/v1/health" "Control Plane"

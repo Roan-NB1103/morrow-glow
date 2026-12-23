@@ -30,6 +30,7 @@ impl Scratch {
                 catalogs: PathBuf::from(CATALOGS),
             }),
             dlt_runs: Some(self.0.join("dlt-runs")),
+            metrics: None,
             environment: "playground".to_owned(),
         }
     }
@@ -65,6 +66,7 @@ pub fn no_sources() -> Sources {
     Sources {
         dbt: None,
         dlt_runs: None,
+        metrics: None,
         environment: "playground".to_owned(),
     }
 }
