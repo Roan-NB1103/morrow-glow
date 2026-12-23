@@ -43,6 +43,20 @@
           "default": {"$ref": "#/components/responses/Problem"}
         }
       }
+    },
+    "/api/v1/catalog": {
+      "get": {
+        "operationId": "getCatalog",
+        "summary": "Tables and their table-level lineage",
+        "description": "Every dbt source and model of the newest dbt run (the dbt connector's records, ADR-0014) with its layer (its schema), and one edge per dbt depends_on, from upstream to downstream. At most 500 tables; truncated says when more exist. No query on the data.",
+        "responses": {
+          "200": {
+            "description": "The catalog.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Catalog"}}}
+          },
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
     }
   },
   "components": {
@@ -132,6 +146,45 @@
               }
             }
           }
+        }
+      },
+      "Catalog": {
+        "type": "object",
+        "required": ["run", "tables", "edges", "truncated"],
+        "properties": {
+          "run": {
+            "type": ["object", "null"],
+            "description": "The dbt run the catalog comes from; null without one.",
+            "properties": {"key": {"type": "string"}, "generated_at": {"type": ["string", "null"]}}
+          },
+          "tables": {
+            "type": "array",
+            "maxItems": 500,
+            "description": "Ordered by layer (bronze, silver, gold, then others) and name.",
+            "items": {
+              "type": "object",
+              "required": ["key", "name", "layer", "kind", "upstream", "downstream"],
+              "properties": {
+                "key": {"type": "string"},
+                "name": {"type": "string"},
+                "layer": {"type": ["string", "null"]},
+                "kind": {"type": ["string", "null"], "description": "The dbt resource type: source or model."},
+                "materialized": {"type": ["string", "null"]},
+                "path": {"type": ["string", "null"]},
+                "upstream": {"type": "array", "items": {"type": "string"}},
+                "downstream": {"type": "array", "items": {"type": "string"}}
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["from", "to"],
+              "properties": {"from": {"type": "string"}, "to": {"type": "string"}}
+            }
+          },
+          "truncated": {"type": "boolean"}
         }
       }
     },
