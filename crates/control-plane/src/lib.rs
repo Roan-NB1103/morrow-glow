@@ -9,6 +9,7 @@
 //! REST Security Cheat Sheet that apply to plain HTTP on loopback.
 
 mod config;
+pub mod overview;
 pub mod store;
 
 pub use config::{Command, Config, DEFAULT_HOSTS, DEFAULT_LISTEN, help, listen_addr, parse};
@@ -26,6 +27,9 @@ use std::future::Future;
 use std::sync::Arc;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Every route; `openapi.json` describes exactly these paths.
+pub const ROUTES: [&str; 3] = ["/api/v1/health", "/api/v1/openapi.json", "/api/v1/overview"];
+pub const OPENAPI: &str = include_str!("openapi.json");
 
 /// Headers on every response (OWASP REST Security Cheat Sheet, "Security
 /// headers"; HSTS does not apply to plain HTTP on loopback).
@@ -39,14 +43,18 @@ pub const SECURITY_HEADERS: [(header::HeaderName, &str); 4] = [
 #[derive(Clone)]
 struct AppState {
     allowed_hosts: Arc<Vec<String>>,
+    store: Arc<Store>,
 }
 
 pub fn router(config: &Config) -> Router {
     let state = AppState {
         allowed_hosts: Arc::new(config.allowed_hosts.clone()),
+        store: Arc::new(Store::new(config.sources.clone())),
     };
     Router::new()
-        .route("/api/v1/health", get(health))
+        .route(ROUTES[0], get(health))
+        .route(ROUTES[1], get(openapi))
+        .route(ROUTES[2], get(overview))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -123,6 +131,25 @@ fn host_allowed(host: &str, allowed: &[String]) -> bool {
 async fn health() -> Response {
     let body = json!({"status": "ok", "service": "control-plane", "mode": "local-demo", "version": VERSION});
     axum::Json(body).into_response()
+}
+
+async fn openapi() -> Response {
+    ([(header::CONTENT_TYPE, "application/json")], OPENAPI).into_response()
+}
+
+async fn overview(State(state): State<AppState>) -> Response {
+    let store = Arc::clone(&state.store);
+    let result =
+        tokio::task::spawn_blocking(move || overview::overview(store.sources(), &store.snapshot()))
+            .await;
+    match result {
+        Ok(body) => axum::Json(body).into_response(),
+        Err(_) => problem(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Reading the metadata failed.",
+        ),
+    }
 }
 
 async fn not_found() -> Response {

@@ -1,7 +1,9 @@
 //! Command line of the Control Plane. The local demo mode serves on loopback
 //! only (decision D007): a listen address that is not loopback is refused.
 
+use crate::store::{DbtSource, Sources};
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:8090";
 /// Host names served when no `--allowed-host` is given.
@@ -12,6 +14,7 @@ pub struct Config {
     pub listen: SocketAddr,
     /// Host names (without port) accepted in the `Host` header, lower case.
     pub allowed_hosts: Vec<String>,
+    pub sources: Sources,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -23,16 +26,27 @@ pub enum Command {
 
 pub fn help() -> String {
     format!(
-        "Usage: morrow-glow-control-plane [--listen ADDR] [--allowed-host NAME]...\n\n\
+        "Usage: morrow-glow-control-plane [--listen ADDR] [--allowed-host NAME]...\n\
+         \x20      [--dbt-runs DIR --dbt-catalogs FILE] [--dlt-runs DIR] [--environment NAME]\n\n\
          Serves the read API on ADDR (default {DEFAULT_LISTEN}; loopback only).\n\
          --allowed-host  a host name the Host header may name, besides {}\n\
-         \x20               (repeat; for example a Codespaces forwarding host)\n",
+         \x20               (repeat; for example a Codespaces forwarding host)\n\
+         --dbt-runs      dagster-dbt's run directories (DBT_TARGET_PATH)\n\
+         --dbt-catalogs  the dbt project's catalogs.yml\n\
+         --dlt-runs      the dlt run reports (<pipeline>/<load id>/load.json)\n\
+         --environment   environment name in canonical keys (default playground)\n",
         DEFAULT_HOSTS.join(", ")
     )
 }
 
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
     let mut listen = None;
+    let (mut dbt_runs, mut dbt_catalogs) = (None, None);
+    let mut sources = Sources {
+        dbt: None,
+        dlt_runs: None,
+        environment: "playground".to_owned(),
+    };
     let mut hosts: Vec<String> = DEFAULT_HOSTS.iter().map(|h| (*h).to_owned()).collect();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -50,6 +64,12 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
                     hosts.push(host);
                 }
             }
+            "--dbt-runs" => dbt_runs = Some(path(args.next(), "--dbt-runs")?),
+            "--dbt-catalogs" => dbt_catalogs = Some(path(args.next(), "--dbt-catalogs")?),
+            "--dlt-runs" => sources.dlt_runs = Some(path(args.next(), "--dlt-runs")?),
+            "--environment" => {
+                sources.environment = args.next().ok_or("--environment needs a name")?;
+            }
             other => return Err(format!("unknown argument {other:?}; see --help")),
         }
     }
@@ -57,9 +77,15 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         Some(addr) => addr,
         None => listen_addr(DEFAULT_LISTEN)?,
     };
+    sources.dbt = match (dbt_runs, dbt_catalogs) {
+        (Some(runs), Some(catalogs)) => Some(DbtSource { runs, catalogs }),
+        (None, None) => None,
+        _ => return Err("--dbt-runs and --dbt-catalogs go together".to_owned()),
+    };
     Ok(Command::Serve(Config {
         listen,
         allowed_hosts: hosts,
+        sources,
     }))
 }
 
@@ -91,4 +117,11 @@ fn host_name(text: &str) -> Result<String, String> {
     } else {
         Err(format!("{text:?} is not a host name (no port, no scheme)"))
     }
+}
+
+fn path(value: Option<String>, flag: &str) -> Result<PathBuf, String> {
+    value
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .ok_or_else(|| format!("{flag} needs a path"))
 }
