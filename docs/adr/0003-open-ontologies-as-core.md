@@ -27,9 +27,9 @@ Keep Open Ontologies as a **core** component for v0.1.0, with these conditions:
 | License | MIT | GitHub repository metadata, 2026-12-10 |
 | Repository | `fabio-rovai/open-ontologies`, personal account, created 2026-03-09, last push 2026-12-07, ~3.2k stars | GitHub repository metadata, 2026-12-10 |
 | Description at check time | "Plan, apply and roll back changes to a production ontology, with a blast radius report and a proof an auditor can re-check." | GitHub repository metadata, 2026-12-10 |
-| Release / image / pinned commit | To select | W8 |
-| Persistence and write model | To evaluate (Oxigraph-backed) | W8 (D006) |
-| Telemetry / outbound calls | To verify | W8 |
+| Release / image / pinned commit | Proposed for the frame: tag v2.2.0, commit `fa0a10f2`, built from source with its lockfile (`tools/frame/open-ontologies.sh`); no image | 2026-12-23, `docs/progress/2026-12-23-ontology-api.md` |
+| Persistence and write model | To evaluate (Oxigraph-backed); the frame uses a fresh data directory per read | W8 (D006) |
+| Telemetry / outbound calls | Read path verified: the frame's exchange (load, stats, query) gives the same answer with the engine in an empty network namespace, and the engine opens no listening socket; other tools not verified | 2026-12-23; rest W8 |
 
 The documentation paths referenced in earlier drafts (`docs/architecture.md`, `docs/data-pipeline.md`, `docs/lifecycle.md`, `docs/tool-reference.md`) must be re-checked at the pinned commit; they may have moved.
 

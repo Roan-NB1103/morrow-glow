@@ -19,7 +19,7 @@ pub struct Config {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
-    Serve(Config),
+    Serve(Box<Config>),
     Help,
     Version,
 }
@@ -28,6 +28,7 @@ pub fn help() -> String {
     format!(
         "Usage: morrow-glow-control-plane [--listen ADDR] [--allowed-host NAME]...\n\
          \x20      [--dbt-runs DIR --dbt-catalogs FILE] [--dlt-runs DIR] [--metrics FILE]
+         \x20      [--ontology FILE --open-ontologies BINARY]
          \x20      [--environment NAME]\n\n\
          Serves the read API on ADDR (default {DEFAULT_LISTEN}; loopback only).\n\
          --allowed-host  a host name the Host header may name, besides {}\n\
@@ -36,6 +37,8 @@ pub fn help() -> String {
          --dbt-catalogs  the dbt project's catalogs.yml\n\
          --dlt-runs      the dlt run reports (<pipeline>/<load id>/load.json)\n\
          --metrics       a recorded metric result (demo/dbt/golden/*.json)
+         --ontology      the project's ontology (Turtle)
+         --open-ontologies  the pinned open-ontologies binary that reads it
          --environment   environment name in canonical keys (default playground)\n",
         DEFAULT_HOSTS.join(", ")
     )
@@ -48,6 +51,8 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         dbt: None,
         dlt_runs: None,
         metrics: None,
+        ontology: None,
+        open_ontologies: None,
         environment: "playground".to_owned(),
     };
     let mut hosts: Vec<String> = DEFAULT_HOSTS.iter().map(|h| (*h).to_owned()).collect();
@@ -71,6 +76,10 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
             "--dbt-catalogs" => dbt_catalogs = Some(path(args.next(), "--dbt-catalogs")?),
             "--dlt-runs" => sources.dlt_runs = Some(path(args.next(), "--dlt-runs")?),
             "--metrics" => sources.metrics = Some(path(args.next(), "--metrics")?),
+            "--ontology" => sources.ontology = Some(path(args.next(), "--ontology")?),
+            "--open-ontologies" => {
+                sources.open_ontologies = Some(path(args.next(), "--open-ontologies")?);
+            }
             "--environment" => {
                 sources.environment = args.next().ok_or("--environment needs a name")?;
             }
@@ -86,11 +95,14 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         (None, None) => None,
         _ => return Err("--dbt-runs and --dbt-catalogs go together".to_owned()),
     };
-    Ok(Command::Serve(Config {
+    if sources.ontology.is_some() != sources.open_ontologies.is_some() {
+        return Err("--ontology and --open-ontologies go together".to_owned());
+    }
+    Ok(Command::Serve(Box::new(Config {
         listen,
         allowed_hosts: hosts,
         sources,
-    }))
+    })))
 }
 
 /// A socket address on loopback (127.0.0.0/8 or ::1).

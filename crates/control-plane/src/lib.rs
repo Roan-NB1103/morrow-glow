@@ -11,6 +11,7 @@
 pub mod catalog;
 mod config;
 pub mod metrics;
+pub mod ontology;
 pub mod overview;
 pub mod store;
 
@@ -30,10 +31,11 @@ use std::sync::Arc;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Every route; `openapi.json` describes exactly these paths.
-pub const ROUTES: [&str; 5] = [
+pub const ROUTES: [&str; 6] = [
     "/api/v1/catalog",
     "/api/v1/health",
     "/api/v1/metrics",
+    "/api/v1/ontology",
     "/api/v1/openapi.json",
     "/api/v1/overview",
 ];
@@ -63,8 +65,9 @@ pub fn router(config: &Config) -> Router {
         .route(ROUTES[0], get(catalog))
         .route(ROUTES[1], get(health))
         .route(ROUTES[2], get(metrics))
-        .route(ROUTES[3], get(openapi))
-        .route(ROUTES[4], get(overview))
+        .route(ROUTES[3], get(ontology))
+        .route(ROUTES[4], get(openapi))
+        .route(ROUTES[5], get(overview))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -156,13 +159,22 @@ async fn catalog(State(state): State<AppState>) -> Response {
 }
 
 async fn metrics(State(state): State<AppState>) -> Response {
+    from_sources(state, metrics::metrics).await
+}
+
+async fn ontology(State(state): State<AppState>) -> Response {
+    from_sources(state, ontology::ontology).await
+}
+
+/// Answers from the configured sources alone, read off the async runtime.
+async fn from_sources(state: AppState, view: fn(&store::Sources) -> Value) -> Response {
     let store = Arc::clone(&state.store);
-    match tokio::task::spawn_blocking(move || metrics::metrics(store.sources())).await {
+    match tokio::task::spawn_blocking(move || view(store.sources())).await {
         Ok(body) => axum::Json(body).into_response(),
         Err(_) => problem(
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal",
-            "Reading the metrics failed.",
+            "Reading the sources failed.",
         ),
     }
 }
