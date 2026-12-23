@@ -24,11 +24,12 @@ REGISTRY = "https://registry.npmjs.org/"
 # (ADR-0017; d3 under Recharts), the same obligations as MIT. The build ships
 # the bundled packages' license texts (Vite build.license).
 RUNTIME = {"MIT", "Apache-2.0", "ISC", "BSD-3-Clause"}
-# Build and test tools only (never shipped). MPL-2.0: axe-core, lightningcss;
-# CC-BY-4.0: caniuse-lite's browser data; BlueOak-1.0.0 and Python-2.0 are
-# permissive. Founder review: the pull request that added the web app.
-DEV = RUNTIME | {"BSD-2-Clause", "0BSD", "BlueOak-1.0.0",
-                 "Python-2.0", "CC0-1.0", "CC-BY-4.0", "MPL-2.0"}
+# Build and test tools only (never shipped, never committed). Founder decision
+# 2026-12-22 (agent session): MPL-2.0 (lightningcss; file-level copyleft, not
+# modified), CC-BY-4.0 (caniuse-lite's browser data), the permissive ISC,
+# BSD-2/3-Clause, BlueOak-1.0.0 and 0BSD. Python-2.0 and CC0-1.0 are not on the
+# list: no package needs them.
+DEV = RUNTIME | {"BSD-2-Clause", "0BSD", "BlueOak-1.0.0", "CC-BY-4.0", "MPL-2.0"}
 # Optional, macOS only; its script never runs (ignore-scripts in .npmrc).
 SCRIPTS = {"fsevents"}
 DEFAULT = Path("apps/web/package-lock.json")
