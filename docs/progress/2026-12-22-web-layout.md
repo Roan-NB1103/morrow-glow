@@ -1,0 +1,8 @@
+# 2026-12-22: web application common layout with a mobile menu (`apps/web`)
+
+- **What:** `AppLayout`, the frame of every page: brand and the screen list on the left from the `md` breakpoint (768 px); below it a header with a **Menu** button that opens the list as a drawer (`aria-expanded`, `aria-controls`; Escape and choosing a screen close it); a header with the page's title and actions; a "Skip to content" link; `aria-current="page"` on the current screen. The screen list (`navigation.ts`) holds the frame's six screens; the five not built yet are shown disabled and labelled "planned", so the layout can be judged with the full set. The Overview page moves into it. Plain Tailwind until the founder's design; no component library yet.
+- **Stacked on #95** (Overview page).
+- **Evidence:** `vp check`, `vp build`, `cargo test --locked` (7). Playwright against the running app and Control Plane (`layout-check.cjs` in the session's scratch space): desktop 1440×900 — side navigation visible, current screen Overview, 5 planned entries, Menu button hidden, first Tab reaches "Skip to content"; iPhone 15 — side navigation hidden, Menu `aria-expanded` false → true, drawer visible, Escape closes it, choosing Overview closes it; no console error, no request to another host.
+- **Known limitation:** no front-end component tests yet (no test runner in the build); the browser check above is not in CI. To be added with the design iteration.
+- **Waiting on the founder:** review. Next: the one-command start of the Control Plane and the web application.
+- **PR:** see the pull request that adds this file.
