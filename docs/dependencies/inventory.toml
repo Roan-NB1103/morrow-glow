@@ -220,13 +220,13 @@ concern = "Ontology"
 tier = "Core"
 kind = "source"
 status = "candidate"
-version = "unreleased (commit pinned in W8)"
+version = "v2.2.0 (commit fa0a10f2f8bdbd0d1d1b0f8863907576abe2a24c), built from source with its lockfile"
 license = "MIT"
-license_checked = 2026-12-10
-license_source = "GitHub repository metadata of fabio-rovai/open-ontologies (ADR-0003)"
+license_checked = 2026-12-23
+license_source = "LICENSE file at the pinned commit (ADR-0003)"
 watch = { method = "manual", url = "https://github.com/fabio-rovai/open-ontologies" }
 redistribution = "undecided"
-notes = "Single-owner repository created 2026-03; not published to crates.io or PyPI (checked 2026-12-10). How it is built and shipped (and so redistribution) is decided with the pin in W8 (ADR-0003). Uses Oxigraph (crate oxigraph 0.5.14, MIT OR Apache-2.0)."
+notes = "Single-owner repository created 2026-03. Pin proposed 2026-12-23 for the frame: tools/frame/open-ontologies.sh clones tag v2.2.0, checks the commit and builds the binary locally (default features, about 20 minutes); the project does not ship the binary, so redistribution stays undecided. Its 377 normal and build dependencies are all under MIT, Apache-2.0, ISC, Unicode-3.0 or Unlicense (cargo metadata, 2026-12-23). The Oxigraph crates (oxigraph 0.5.13 and its parsers, MIT OR Apache-2.0) come from the author's fork as a git dependency pinned to rev 0a5c00d2, and RocksDB and OpenSSL are compiled or linked in. Read only, as a child process over stdio with three tools enabled (crates/control-plane/src/ontology.rs)."
 
 [[component]]
 name = "MetricFlow"

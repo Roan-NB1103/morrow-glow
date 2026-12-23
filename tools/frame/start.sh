@@ -5,6 +5,10 @@
 #   tools/frame/start.sh            # sample runs: the connectors' committed demo fixtures
 #   MG_DBT_RUNS=dir MG_DLT_RUNS=dir tools/frame/start.sh   # your exported Playground runs
 #
+# The Ontology screen needs the pinned Open Ontologies binary: built once by
+# tools/frame/open-ontologies.sh (about 20 minutes) and found in its cache, or
+# named by MG_OPEN_ONTOLOGIES. Without it the screen says it is not configured.
+#
 # Ctrl-C stops both. APP_KEY is generated for this start, kept in the
 # environment of the web process only, and never printed or written to disk.
 set -euo pipefail
@@ -57,6 +61,18 @@ else
   source_note="sample runs (committed demo fixtures)"
 fi
 
+ontology=()
+oo=${MG_OPEN_ONTOLOGIES:-}
+if [[ -z $oo ]]; then
+  oo=$(sed -n 's/^COMMIT=//p' "$root/tools/frame/open-ontologies.sh")
+  oo=${XDG_CACHE_HOME:-$HOME/.cache}/morrow-glow/open-ontologies-$oo/target/release/open-ontologies
+fi
+if [[ -x $oo ]]; then
+  ontology=(--ontology "$root/demo/ontology/retail.ttl" --open-ontologies "$oo")
+else
+  echo "start: no Open Ontologies binary; the Ontology screen stays empty (build it: tools/frame/open-ontologies.sh)"
+fi
+
 echo "start: building (first run takes a few minutes)"
 (cd "$root" && cargo build --locked --quiet -p morrow-glow-control-plane)
 (
@@ -76,7 +92,7 @@ wait_for() { # url, name
 
 "$root/target/debug/morrow-glow-control-plane" --listen "127.0.0.1:$cp_port" \
   --dbt-runs "$dbt_runs" --dbt-catalogs "$root/demo/dbt/catalogs.yml" --dlt-runs "$dlt_runs" \
-  --metrics "$root/demo/dbt/golden/demo.json" \
+  --metrics "$root/demo/dbt/golden/demo.json" ${ontology[@]+"${ontology[@]}"} \
   > "$work/control-plane.log" 2>&1 &
 pids+=($!)
 wait_for "http://127.0.0.1:$cp_port/api/v1/health" "Control Plane"

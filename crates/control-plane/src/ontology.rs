@@ -8,7 +8,7 @@
 //! and `onto_query` for fixed SPARQL queries written here; nothing a caller
 //! sends reaches the engine. The child gets a fresh data directory, an empty
 //! environment and a time limit, and is killed when the answer is read. The
-//! answer is cached until the ontology file changes.
+//! answer is cached until the ontology file or the engine changes.
 
 use crate::store::Sources;
 use serde_json::{Value, json};
@@ -57,7 +57,9 @@ SELECT ?o ?label ?version WHERE {
   OPTIONAL { ?o owl:versionInfo ?version }
 } LIMIT 1";
 
-static CACHE: Mutex<Option<(SystemTime, Value)>> = Mutex::new(None);
+/// The last answer, for this ontology file, engine and file modification time.
+type Key = (std::path::PathBuf, std::path::PathBuf, SystemTime);
+static CACHE: Mutex<Option<(Key, Value)>> = Mutex::new(None);
 
 pub fn ontology(sources: &Sources) -> Value {
     let empty = |problem: Option<String>| {
@@ -76,14 +78,15 @@ pub fn ontology(sources: &Sources) -> Value {
     let mut cache = CACHE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some((when, value)) = cache.as_ref()
-        && *when == modified
+    let key = (file.clone(), engine.clone(), modified);
+    if let Some((cached, value)) = cache.as_ref()
+        && *cached == key
     {
         return value.clone();
     }
     match read(file, engine) {
         Ok(value) => {
-            *cache = Some((modified, value.clone()));
+            *cache = Some((key, value.clone()));
             value
         }
         Err(problem) => empty(Some(problem)),
