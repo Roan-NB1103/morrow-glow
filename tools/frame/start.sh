@@ -26,6 +26,7 @@ done
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/mg-frame.XXXXXX")
 pids=()
+# shellcheck disable=SC2329 # called by the EXIT trap
 stop() {
   trap - EXIT INT TERM
   for pid in "${pids[@]}"; do kill "$pid" 2> /dev/null || true; done
