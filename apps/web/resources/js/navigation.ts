@@ -8,8 +8,8 @@ export interface Screen {
 
 export const screens: Screen[] = [
     { label: 'Overview', href: '/overview' },
-    { label: 'Catalog' },
-    { label: 'Lineage' },
+    { label: 'Catalog', href: '/catalog' },
+    { label: 'Lineage', href: '/lineage' },
     { label: 'Ontology' },
     { label: 'Metrics' },
     { label: 'Agent audit' },
