@@ -3,6 +3,7 @@ import { router } from '@inertiajs/react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import DbtRunChart from '@/components/DbtRunChart';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import AppLayout from '@/layouts/AppLayout';
 
@@ -59,6 +60,15 @@ export default function OverviewPage({ overview, error, source }: Props) {
                             ))}
                         </ul>
                     </section>
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Last dbt run</CardTitle>
+                            <CardDescription>Results per resource type</CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            <DbtRunChart results={overview.dbt.last_run?.attributes.results ?? null} />
+                        </CardContent>
+                    </Card>
                     <Card>
                         <CardHeader>
                             <CardTitle>Runs recorded</CardTitle>
