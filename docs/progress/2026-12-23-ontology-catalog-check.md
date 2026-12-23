@@ -8,6 +8,6 @@ Founder request in the session (2026-12-23): make the ontology screen's link to 
 
 Result on the demo's successful run, with the real Open Ontologies v2.2.0: tables 7 found of 7; columns 12 found, 0 missing, 1 unchecked: `placedAt` (Order → Store, `store_id`), because Order has no table of its own (orders live in the lines of `gold.fct_order_items`). Left as is: how Order maps is a modelling question for the founder's review of the draft ontology.
 
-Limit: columns are the declared ones, not read from the tables; a column that exists but is not declared in YAML would show as missing. All Gold columns of the demo are declared.
+Reference: the dbt project's YAML (through the manifest), not the built tables. The models are the contract the data is built to, and Silver and Gold enforce it (`contract: enforced` in `dbt_project.yml`), so dbt fails any build whose table differs from the YAML; checking the ontology against the YAML needs no query engine and follows the founder's direction (2026-12-23) that a dbt-modelled platform is checked against its dbt YAML. A column not declared in YAML shows as missing, which is the intended result.
 
 Evidence: workspace `cargo test` 143 passed with `MG_OPEN_ONTOLOGIES` set (2 new tests on synthetic mappings: found, missing, inherited, each unchecked reason, no dbt run; the real-engine test checks the demo counts above); clippy clean.
