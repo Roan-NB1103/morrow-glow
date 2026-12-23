@@ -45,11 +45,21 @@ Always human: merging, marking PRs ready for review, repository settings, public
 ### Pull requests (founder decision 2026-12-21)
 
 - One purpose per PR. Aim for about 100 changed lines and split above 400, tests and docs included, generated files and lockfiles not (Google Engineering Practices, "Small CLs"; SmartBear's code review study).
-- The description has at most 1,000 characters and only the template's "What and why" and "Evidence" sections: what and why in two or three lines; "Related", an index of related PRs (number and a few words), the main files and the progress file, instead of prose; at most three review points; an evidence summary of two or three lines.
+- The description has at most 1,000 characters and only the template's "What and why" and "Evidence" sections: what and why in two or three lines; "Related", an index of related PRs (number and a few words), the main files and the progress file, instead of prose; exactly one **Decision:** line, the one thing the founder decides by reviewing it, with its reason (founder decision 2026-12-22); an evidence summary of two or three lines.
 - No checklist, AI-assistance section or generated-by footer: the `claude/*` branch, the GitHub App label on the PR, and each commit's author and `Co-Authored-By` trailer already show the agent's work (`CONTRIBUTING.md`, "AI-assisted contributions"). The template stays as it is for other contributors.
 - When the design changes, rewrite the description to the current state; history goes to the progress file and the commits. Findings outside the PR's purpose go into their own small PR.
+- A stacked PR says so in its first line, and its base is set to `main` before its review is requested, so that it cannot be merged into the branch below it.
+
+### Review rounds and the agent's own checks (founder decisions 2026-12-21 to 2026-12-23)
+
+- **Rounds:** each report to the founder opens with a short roadmap, then hands over at most about three items in all (PR reviews plus questions), in merge order, foundational ones first. When a round is merged, the next follows at once. While more than about six agent PRs wait for review, the agent opens no new ones.
+- **Decision questions** carry what the decision needs: the project concept or policy it is weighed against, what exactly changes (measured), obligations and impact against the benefits, the alternatives and their cost, and a recommendation with reasons.
+- **Conflict check first:** before requesting reviews, and after every merge, trial-merge every open agent PR on the latest `main` in the proposed order; fix a conflict by merging `main` (or the PR below) into the branch, re-run its checks, push, and only then request.
+- **Data checks:** the agent checks data with SQL run by the project's pinned DuckDB and takes back only the result; committed checks on warehouse data are dbt tests. Repeated commands (tests, pre-commit, trial merges) are wrapped so that the full log goes to a file and one summary line comes back.
 
 ### Scheduled runs
+
+**Paused since 2026-12-16 at the founder's request:** the four scheduled tasks are disabled; if a run fires anyway it does no work and says in one line that runs are paused. Only the founder, in the agent session, resumes them.
 
 Scheduled tasks resume the agent session four times a day, spaced about 5 h 5 min apart so that each run starts just after the Claude plan's 5-hour usage window resets (JST 04:57, 10:02, 15:07, 20:12, every day). A run that is cut off by the usage limit is simply continued by the next one. Each run:
 
