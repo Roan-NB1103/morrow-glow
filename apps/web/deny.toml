@@ -1,0 +1,45 @@
+# cargo-deny for the web application (ADR-0017, decision 4): licenses,
+# sources and advisories. No crate-by-crate allowlist here; the core
+# workspace keeps its own (../../deny.toml).
+
+[graph]
+all-features = false
+# Platforms the application is built and run on: Linux (containers,
+# Codespaces) and macOS. Windows is not supported; its crates (for example
+# winx, Apache-2.0 WITH LLVM-exception) are outside this check.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+]
+
+[licenses]
+# The core's list, plus licenses the founder approved for this application
+# on 2026-12-22: BSD-3-Clause (subtle, matchit, encoding_rs, deunicode,
+# aws-lc-sys), ISC (rustls, rustls-webpki, untrusted, aws-lc-rs) and Zlib
+# (foldhash). CDLA-Permissive-2.0, also approved, is not needed by this graph
+# and stays off the list until a crate needs it.
+allow = [
+    "Apache-2.0",
+    "MIT",
+    "Unicode-3.0",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+]
+confidence-threshold = 0.93
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+
+[advisories]
+version = 2
+yanked = "deny"

@@ -1,0 +1,32 @@
+[package]
+name = "morrow-glow-web"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+license = "Apache-2.0"
+publish = false
+description = "The web UI: a Laravel Rust application, a client of the Control Plane API (ADR-0017)"
+
+# Its own workspace and lock file: the framework's dependency graph stays out
+# of the core workspace and its crate-by-crate allowlist (ADR-0017, decision 1).
+[workspace]
+
+# The framework's test macro and generated code expect the library name `app`.
+[lib]
+name = "app"
+
+[dependencies]
+# Default features only (inertia, minijinja): no database, Redis, queues,
+# mail or OpenTelemetry (ADR-0017, decisions 2 and 3).
+laravel-rust = "=0.4.0"
+serde_json = "=1.0.157"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+# Line tables keep panic locations while keeping debug builds small.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
