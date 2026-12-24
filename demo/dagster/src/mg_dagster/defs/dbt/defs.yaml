@@ -21,3 +21,9 @@ attributes:
   # default).
   translation_settings:
     enable_source_tests_as_checks: true
+  # One asset group per layer, named as the layer: a model's configured schema
+  # (silver or gold, without a rebuild's suffix); a dbt source, which has no
+  # configured schema, its schema (bronze), as the Bronze assets'
+  # (src/mg_dagster/bronze.py).
+  translation:
+    group_name: "{{ node.config.schema | default(node.schema) }}"

@@ -16,8 +16,10 @@ page.on("request", (request) => {
   const url = new URL(request.url());
   if (url.protocol !== "data:" && url.protocol !== "blob:") origins.add(url.origin);
 });
-await page.goto(`${base}/asset-groups`, { waitUntil: "networkidle", timeout: 60000 });
-// The graph draws one node per asset; wait for a model name to appear.
+// The gold group's lineage (code location "demo"; the UI writes a location's
+// only repository, __repository__, as the location's name).
+await page.goto(`${base}/locations/demo/asset-groups/gold`, { waitUntil: "networkidle", timeout: 60000 });
+// The graph draws one node per asset; wait for a Gold model's name to appear.
 let rendered = true;
 try {
   await page.getByText("fct_order_items").first().waitFor({ timeout: 30000 });

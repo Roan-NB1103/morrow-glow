@@ -31,6 +31,7 @@ import urllib.request
 GRAPH_QUERY = """{
   assetNodes {
     assetKey { path }
+    groupName
     isExecutable
     isMaterializable
     dependencyKeys { path }
@@ -119,6 +120,7 @@ def graph(url, out):
     for node in nodes:
         checks = node["assetChecksOrError"].get("checks", [])
         assets[key(node["assetKey"]["path"])] = {
+            "group": node["groupName"],
             "executable": node["isExecutable"],
             "materializable": node["isMaterializable"],
             "deps": sorted(key(dep["path"]) for dep in node["dependencyKeys"]),
@@ -147,6 +149,8 @@ def expected_from_manifest(manifest):
         node = manifest["nodes"].get(unique_id)
         is_model = node is not None
         assets[asset] = {
+            # One group per layer, named as the layer: bronze, silver, gold.
+            "group": asset.split("/")[0],
             "executable": True,
             "materializable": True,
             "deps": sorted(keys[dep] for dep in node["depends_on"]["nodes"]) if is_model else [],
@@ -219,6 +223,14 @@ def compare(manifest_path, graph_path):
         ),
         "models (dbt) and Bronze tables (the dlt ingestion) are materializable assets; none is external",
     )
+    groups = sorted({asset["group"] for asset in expected.values()})
+    report(
+        all(actual[name]["group"] == expected[name]["group"] for name in common),
+        f"each asset is in the group of its layer ({', '.join(groups)})",
+    )
+    for name in common:
+        if actual[name]["group"] != expected[name]["group"]:
+            print(f"#   {name}: group {actual[name]['group']}, expected {expected[name]['group']}")
     report(
         all(actual[name]["checks"] == expected[name]["checks"] for name in common),
         f"each of the manifest's {tests} tests is an asset check on the model it tests",
