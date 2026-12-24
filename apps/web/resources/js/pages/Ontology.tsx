@@ -51,8 +51,45 @@ interface Ontology {
     classes: OntologyClass[];
     properties: OntologyProperty[];
     catalog_check?: { run: string | null; tables: CheckCounts; columns: CheckCounts };
+    // Reasoning, quality checks and SHACL (absent from older Control Planes).
+    reasoning?: {
+        profile: string;
+        inferred_count: number | null;
+        fixpoint_reached: boolean | null;
+        error: string | null;
+    } | null;
+    inferred?: { subject: string; predicate: string; object: string }[];
+    findings?: Finding[];
+    validation?: {
+        shapes: string;
+        conforms: boolean | null;
+        focus_nodes: number | null;
+        violations: number | null;
+        error: string | null;
+    } | null;
     problems: string[];
 }
+interface Finding {
+    source: 'lint' | 'enforce' | 'shacl' | 'catalog';
+    severity: string;
+    rule: string;
+    entity: string | null;
+    message: string;
+}
+const RDFS = 'http://www.w3.org/2000/01/rdf-schema#';
+const SOURCE_LABEL: Record<Finding['source'], string> = {
+    catalog: 'Catalog check',
+    shacl: 'SHACL rules',
+    lint: 'Quality checks',
+    enforce: 'Design patterns',
+};
+// Reserved status colors, always beside a word.
+const SEVERITY_DOT = (severity: string) =>
+    severity === 'violation' || severity === 'error'
+        ? 'bg-[#dc3c3d]'
+        : severity === 'warning'
+          ? 'bg-[#fbb315]'
+          : 'bg-muted-foreground/50';
 
 // The reserved status colors, always beside the word.
 const CHECK = {
@@ -103,7 +140,8 @@ export default function OntologyPage({
     const [chosen, setChosenRaw] = useState<string | null>(
         classes.find((c) => c.name === 'OrderLine')?.iri ?? classes[0]?.iri ?? null,
     );
-    const [tab, setTab] = useState<'inspector' | 'classes'>('inspector');
+    const [tab, setTab] = useState<'inspector' | 'findings' | 'classes'>('inspector');
+    const [showInferred, setShowInferred] = useState(true);
     const [showAttributes, setShowAttributes] = useState(true);
     const [query, setQuery] = useState('');
     const setChosen = (iri: string | null) => {
@@ -114,6 +152,46 @@ export default function OntologyPage({
     const chosenProperty = chosen ? propByIri.get(chosen) : undefined;
     const current = chosen ? (byIri.get(chosen) ?? byIri.get(chosenProperty?.domain ?? '')) : undefined;
 
+    // Every finding in one list: the engine's, then the catalog check's.
+    const findings: Finding[] = useMemo(
+        () => [
+            ...classes
+                .filter((c) => c.check === 'missing')
+                .map((c) => ({
+                    source: 'catalog' as const,
+                    severity: 'violation',
+                    rule: 'table',
+                    entity: c.iri,
+                    message: `${c.table} is not in the newest dbt run.`,
+                })),
+            ...properties
+                .filter((p) => p.check === 'missing')
+                .map((p) => ({
+                    source: 'catalog' as const,
+                    severity: 'violation',
+                    rule: 'column',
+                    entity: p.iri,
+                    message: p.check_reason ?? `${p.column} is not declared on ${p.table}.`,
+                })),
+            ...(ontology?.findings ?? []),
+        ],
+        [classes, properties, ontology?.findings],
+    );
+    // The worst finding per entity, for the graph's rings.
+    const issueOf = useMemo(() => {
+        const out = new Map<string, 'violation' | 'warning'>();
+        for (const f of findings) {
+            if (!f.entity) continue;
+            const s =
+                f.severity === 'violation' || f.severity === 'error'
+                    ? 'violation'
+                    : f.severity === 'warning'
+                      ? 'warning'
+                      : null;
+            if (s && out.get(f.entity) !== 'violation') out.set(f.entity, s);
+        }
+        return out;
+    }, [findings]);
     const graph = useMemo(() => {
         const ids = new Set(classes.map((c) => c.iri));
         const edges: GraphEdge[] = [];
@@ -140,6 +218,52 @@ export default function OntologyPage({
             else if (p.kind === 'attribute' && showAttributes)
                 edges.push({ id: `attr:${p.iri}`, kind: 'attribute', source: p.domain, target: p.iri, label: null });
         }
+        // Inferred edges between nodes already drawn: a subclass link, or a
+        // relation's domain or range widened by the reasoner.
+        if (showInferred)
+            for (const [i, x] of (ontology?.inferred ?? []).entries()) {
+                const prop = propByIri.get(x.subject);
+                const id = `inf:${i}`;
+                if (x.predicate === `${RDFS}subClassOf` && ids.has(x.subject) && ids.has(x.object))
+                    edges.push({
+                        id,
+                        kind: 'subclass',
+                        source: x.subject,
+                        target: x.object,
+                        label: null,
+                        inferred: true,
+                    });
+                else if (
+                    prop?.kind === 'relation' &&
+                    x.predicate === `${RDFS}range` &&
+                    prop.domain &&
+                    ids.has(prop.domain) &&
+                    ids.has(x.object)
+                )
+                    edges.push({
+                        id,
+                        kind: 'relation',
+                        source: prop.domain,
+                        target: x.object,
+                        label: prop.label ?? prop.name,
+                        inferred: true,
+                    });
+                else if (
+                    prop?.kind === 'relation' &&
+                    x.predicate === `${RDFS}domain` &&
+                    prop.range &&
+                    ids.has(prop.range) &&
+                    ids.has(x.object)
+                )
+                    edges.push({
+                        id,
+                        kind: 'relation',
+                        source: x.object,
+                        target: prop.range,
+                        label: prop.label ?? prop.name,
+                        inferred: true,
+                    });
+            }
         const degree = new Map<string, number>();
         for (const e of edges) for (const id of [e.source, e.target]) degree.set(id, (degree.get(id) ?? 0) + 1);
         const nodes: GraphNode[] = [
@@ -149,6 +273,7 @@ export default function OntologyPage({
                 label: c.label ?? c.name,
                 detail: c.table,
                 check: c.table ? c.check : undefined,
+                issue: issueOf.get(c.iri),
                 weight: degree.get(c.iri) ?? 0,
             })),
             ...(showAttributes
@@ -160,12 +285,15 @@ export default function OntologyPage({
                           label: p.label ?? p.name,
                           detail: p.column,
                           check: p.check,
+                          issue: issueOf.get(p.iri),
                           weight: 1,
                       }))
                 : []),
         ];
         return { nodes, edges };
-    }, [classes, properties, showAttributes]);
+    }, [classes, properties, showAttributes, showInferred, ontology?.inferred, issueOf]);
+    const nameOf = (iri: string | null) =>
+        iri ? (byIri.get(iri)?.label ?? propByIri.get(iri)?.label ?? local(iri)) : '—';
     const matches = query.trim()
         ? graph.nodes.filter((n) => n.label.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 8)
         : [];
@@ -305,6 +433,14 @@ export default function OntologyPage({
                                         />
                                         Attributes
                                     </label>
+                                    <label className="flex items-center gap-1.5 text-sm">
+                                        <input
+                                            type="checkbox"
+                                            checked={showInferred}
+                                            onChange={(e) => setShowInferred(e.target.checked)}
+                                        />
+                                        Inferred
+                                    </label>
                                     <span className="ml-auto text-xs text-muted-foreground">
                                         {graph.nodes.length} nodes · {graph.edges.length} edges · drag to move, wheel to
                                         zoom
@@ -328,6 +464,7 @@ export default function OntologyPage({
                                     {(
                                         [
                                             ['inspector', 'Inspector'],
+                                            ['findings', `Findings (${findings.length})`],
                                             ['classes', `Classes (${classes.length})`],
                                         ] as const
                                     ).map(([id, text]) => (
@@ -348,6 +485,98 @@ export default function OntologyPage({
                                         </button>
                                     ))}
                                 </div>
+                                {tab === 'findings' && (
+                                    <Card size="sm">
+                                        <CardContent className="space-y-4">
+                                            <p className="text-sm text-muted-foreground">
+                                                {ontology.validation
+                                                    ? ontology.validation.conforms === true
+                                                        ? `Conforms to ${ontology.validation.shapes}.`
+                                                        : `${ontology.validation.violations ?? '?'} violations of ${ontology.validation.shapes} on ${ontology.validation.focus_nodes ?? '?'} checked nodes.`
+                                                    : 'No SHACL shapes beside the ontology.'}{' '}
+                                                {ontology.reasoning &&
+                                                    `${ontology.reasoning.profile.toUpperCase()} reasoning: ${ontology.reasoning.inferred_count ?? 0} inferred${ontology.reasoning.fixpoint_reached ? '' : ' (no fixpoint)'}.`}
+                                            </p>
+                                            {findings.length === 0 && <p className="text-sm">No findings.</p>}
+                                            {(['catalog', 'shacl', 'lint', 'enforce'] as const).map((source) => {
+                                                const list = findings.filter((f) => f.source === source);
+                                                if (list.length === 0) return null;
+                                                return (
+                                                    <section key={source} aria-label={SOURCE_LABEL[source]}>
+                                                        <h3 className="mb-1 text-sm font-medium">
+                                                            {SOURCE_LABEL[source]} ({list.length})
+                                                        </h3>
+                                                        <ul className="divide-y rounded-md border">
+                                                            {list.map((f, i) => (
+                                                                <li key={i} className="px-3 py-2 text-sm">
+                                                                    <span className="flex items-center gap-2">
+                                                                        <span
+                                                                            aria-hidden="true"
+                                                                            className={`size-2 shrink-0 rounded-full ${SEVERITY_DOT(f.severity)}`}
+                                                                        />
+                                                                        <span className="text-xs text-muted-foreground">
+                                                                            {f.severity}
+                                                                        </span>
+                                                                        {f.entity &&
+                                                                        (byIri.has(f.entity) ||
+                                                                            propByIri.has(f.entity)) ? (
+                                                                            <Button
+                                                                                size="sm"
+                                                                                variant="link"
+                                                                                className="h-auto p-0"
+                                                                                onClick={() => setChosen(f.entity)}
+                                                                            >
+                                                                                {nameOf(f.entity)}
+                                                                            </Button>
+                                                                        ) : (
+                                                                            <span className="font-medium">
+                                                                                {nameOf(f.entity)}
+                                                                            </span>
+                                                                        )}
+                                                                        <code className="ml-auto text-xs text-muted-foreground">
+                                                                            {f.rule}
+                                                                        </code>
+                                                                    </span>
+                                                                    <span className="mt-0.5 block text-muted-foreground">
+                                                                        {f.message.replace(
+                                                                            /<([^>]+)>/g,
+                                                                            (_, iri: string) => nameOf(iri),
+                                                                        )}
+                                                                    </span>
+                                                                </li>
+                                                            ))}
+                                                        </ul>
+                                                    </section>
+                                                );
+                                            })}
+                                            {(ontology.inferred ?? []).length > 0 && (
+                                                <section aria-label="Inferred">
+                                                    <h3 className="mb-1 text-sm font-medium">
+                                                        Inferred ({ontology.inferred!.length})
+                                                    </h3>
+                                                    <ul className="divide-y rounded-md border">
+                                                        {ontology.inferred!.map((x, i) => (
+                                                            <li
+                                                                key={i}
+                                                                className="flex flex-wrap items-baseline gap-x-1.5 px-3 py-2 text-sm"
+                                                            >
+                                                                <span
+                                                                    aria-hidden="true"
+                                                                    className="size-2 self-center rounded-full bg-[#0aac23]"
+                                                                />
+                                                                <span className="font-medium">{nameOf(x.subject)}</span>
+                                                                <code className="text-xs text-muted-foreground">
+                                                                    {local(x.predicate)}
+                                                                </code>
+                                                                <span className="font-medium">{nameOf(x.object)}</span>
+                                                            </li>
+                                                        ))}
+                                                    </ul>
+                                                </section>
+                                            )}
+                                        </CardContent>
+                                    </Card>
+                                )}
                                 {tab === 'classes' && (
                                     <Card size="sm">
                                         <CardContent>

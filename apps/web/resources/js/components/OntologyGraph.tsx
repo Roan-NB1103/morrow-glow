@@ -17,9 +17,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 // the project's own SVG; d3-force only computes positions. Pan by dragging
 // the background, zoom with the wheel or the buttons, drag a node to move it,
 // click (or Enter) to select. Colors: the validated default palette's dark
-// steps (class blue, attribute orange); a mapping missing from the catalog
-// gets the reserved critical red as a ring, named in the legend and the
-// inspector (the found case is the norm and is not marked on the canvas).
+// steps (class blue, attribute orange); a node with findings gets a ring in
+// the reserved status colors (critical red for a violation, warning amber),
+// named in the legend and listed in the Findings panel.
 
 export type GraphCheck = 'found' | 'missing' | 'unchecked';
 export interface GraphNode {
@@ -28,6 +28,7 @@ export interface GraphNode {
     label: string;
     detail: string | null; // the Gold table of a class, the column of an attribute
     check?: GraphCheck;
+    issue?: 'violation' | 'warning'; // the worst finding on this node
     weight: number; // number of edges, for the node size
 }
 export interface GraphEdge {
@@ -50,6 +51,8 @@ export const GRAPH_COLORS = {
     inferred: '#0aac23',
     found: '#0aac23',
     missing: '#dc3c3d',
+    violation: '#dc3c3d',
+    warning: '#fbb315',
     text: '#e6e6e6',
     muted: '#a3a3a3',
 } as const;
@@ -117,7 +120,7 @@ export default function OntologyGraph({
                 forceLink<SimNode, SimEdge>(simEdges)
                     .id((n) => n.id)
                     .distance((e) => (e.kind === 'attribute' ? 62 : e.kind === 'subclass' ? 90 : 150))
-                    .strength((e) => (e.kind === 'attribute' ? 0.9 : 0.5)),
+                    .strength((e) => (e.inferred ? 0.05 : e.kind === 'attribute' ? 0.9 : 0.5)),
             )
             .force(
                 'charge',
@@ -361,8 +364,8 @@ export default function OntologyGraph({
                             >
                                 {/* Larger hit target than the mark. */}
                                 <circle r={r + 8} fill="transparent" />
-                                {n.check === 'missing' && (
-                                    <circle r={r + 4} fill="none" stroke={GRAPH_COLORS[n.check]} strokeWidth={2} />
+                                {n.issue && (
+                                    <circle r={r + 4} fill="none" stroke={GRAPH_COLORS[n.issue]} strokeWidth={2} />
                                 )}
                                 <circle
                                     r={r}
@@ -372,7 +375,7 @@ export default function OntologyGraph({
                                 />
                                 {showLabel && (
                                     <text
-                                        y={r + (n.check === 'missing' ? 18 : 14)}
+                                        y={r + (n.issue ? 18 : 14)}
                                         textAnchor="middle"
                                         fontSize={n.kind === 'class' ? 13 : 10}
                                         fontWeight={n.kind === 'class' ? 600 : 400}
@@ -475,11 +478,20 @@ function Legend() {
                 subclass of
             </span>
             <span className={item}>
-                <svg width="14" height="14" aria-hidden="true">
-                    <circle cx="7" cy="7" r="5.5" fill="none" stroke={GRAPH_COLORS.missing} strokeWidth="2" />
+                <svg width="24" height="10" aria-hidden="true">
+                    <line x1="1" y1="5" x2="17" y2="5" stroke={GRAPH_COLORS.inferred} strokeWidth="1.5" />
+                    <path d="M17,1 L23,5 L17,9 z" fill={GRAPH_COLORS.inferred} />
                 </svg>
-                not in catalog
+                inferred
             </span>
+            {(['violation', 'warning'] as const).map((s) => (
+                <span key={s} className={item}>
+                    <svg width="14" height="14" aria-hidden="true">
+                        <circle cx="7" cy="7" r="5.5" fill="none" stroke={GRAPH_COLORS[s]} strokeWidth="2" />
+                    </svg>
+                    {s === 'violation' ? 'has violations' : 'has warnings'}
+                </span>
+            ))}
         </div>
     );
 }
