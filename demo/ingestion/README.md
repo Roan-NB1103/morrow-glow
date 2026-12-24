@@ -18,6 +18,8 @@ State: implemented and tested on linux/amd64 (unit tests and the end-to-end test
 
 ## Usage
 
+In operation, Bronze is loaded by the retail daily load pipeline (on its schedule or with Run now on the web app's Pipelines screen, [`demo/dagster/README.md`](../dagster/README.md)), which runs `ingest.py sync` one run at a time; nobody runs the commands below to operate the platform. They are **for developers**: to try a change to the loader or its configuration on its own, and in tests ([ADR-0018](../../docs/adr/0018-operations-surface.md)). Do not run `load` or `sync` while a pipeline run is queued or running (see "One load at a time").
+
 The Playground stack must be running ([`deployments/compose/README.md`](../../deployments/compose/README.md)): `deployments/compose/scripts/init-secrets.sh` once, then `deployments/compose/scripts/compose.sh up -d --wait`.
 
 ```sh
