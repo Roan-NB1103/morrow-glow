@@ -21,6 +21,7 @@ async fn the_overview_shows_the_control_planes_answer(app: Application) {
     let http = client::fake().with(OVERVIEW, sample());
 
     app.get("/overview")
+        .with_session(json!({ "signed_in": true }))
         .await
         .assert_ok()
         .assert_inertia()
@@ -37,6 +38,7 @@ async fn an_error_status_is_shown_as_an_error(app: Application) {
     let _http = client::fake().with(OVERVIEW, 503);
 
     app.get("/overview")
+        .with_session(json!({ "signed_in": true }))
         .await
         .assert_ok()
         .assert_inertia()
@@ -49,6 +51,7 @@ async fn invalid_json_is_shown_as_an_error(app: Application) {
     let _http = client::fake().with(OVERVIEW, "not json");
 
     app.get("/overview")
+        .with_session(json!({ "signed_in": true }))
         .await
         .assert_inertia()
         .equals("overview", serde_json::Value::Null)
@@ -60,6 +63,7 @@ async fn an_unreachable_control_plane_is_shown_as_an_error(app: Application) {
     let _http = client::fake().with(OVERVIEW, client::failed_connection());
 
     app.get("/overview")
+        .with_session(json!({ "signed_in": true }))
         .await
         .assert_inertia()
         .equals("overview", serde_json::Value::Null)

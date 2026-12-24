@@ -1,7 +1,8 @@
 //! Control Plane (`GRAND_DESIGN.md`, "Rust Control Plane (Axum)"): the
 //! platform's read API for the UI and agents. This is the frame of the
 //! application (roadmap "Re-plan 2026-12-22"): local demo mode only, read
-//! only, served on loopback, without sign-in (ADR-0011 comes later).
+//! only, served on loopback. Every route but the health check needs the
+//! per-install access token (`token`; ADR-0011, Local mode).
 //!
 //! A request whose `Host` header names a host that is not allowed is refused,
 //! so a web page cannot reach the API through a DNS name that resolves to
@@ -14,9 +15,11 @@ pub mod metrics;
 pub mod ontology;
 pub mod overview;
 pub mod store;
+pub mod token;
 
 pub use config::{Command, Config, DEFAULT_HOSTS, DEFAULT_LISTEN, help, listen_addr, parse};
 pub use store::{DbtSource, Sources, Store};
+pub use token::Token;
 
 use axum::Router;
 use axum::body::Body;
@@ -53,12 +56,14 @@ pub const SECURITY_HEADERS: [(header::HeaderName, &str); 4] = [
 #[derive(Clone)]
 struct AppState {
     allowed_hosts: Arc<Vec<String>>,
+    token: Option<Arc<Token>>,
     store: Arc<Store>,
 }
 
 pub fn router(config: &Config) -> Router {
     let state = AppState {
         allowed_hosts: Arc::new(config.allowed_hosts.clone()),
+        token: config.token.clone().map(Arc::new),
         store: Arc::new(Store::new(config.sources.clone())),
     };
     Router::new()
@@ -147,13 +152,25 @@ async fn guard(State(state): State<AppState>, request: Request<Body>, next: Next
         .headers()
         .get(header::HOST)
         .and_then(|v| v.to_str().ok());
-    let mut response = match host {
-        Some(host) if host_allowed(host, &state.allowed_hosts) => next.run(request).await,
-        _ => problem(
+    let mut response = if !host.is_some_and(|host| host_allowed(host, &state.allowed_hosts)) {
+        problem(
             StatusCode::FORBIDDEN,
             "host_not_allowed",
             "The Host header does not name a host that this server serves.",
-        ),
+        )
+    } else if !authorized(&state, &request) {
+        let mut response = problem(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "This route needs the access token as `Authorization: Bearer <token>`.",
+        );
+        response.headers_mut().insert(
+            header::WWW_AUTHENTICATE,
+            HeaderValue::from_static("Bearer realm=\"morrow-glow\""),
+        );
+        response
+    } else {
+        next.run(request).await
     };
     for (name, value) in SECURITY_HEADERS {
         response
@@ -161,6 +178,23 @@ async fn guard(State(state): State<AppState>, request: Request<Body>, next: Next
             .insert(name, HeaderValue::from_static(value));
     }
     response
+}
+
+/// The health check is open (Compose and the `health` command probe it);
+/// every other route needs the token, when the server has one.
+fn authorized(state: &AppState, request: &Request<Body>) -> bool {
+    let Some(token) = &state.token else {
+        return true;
+    };
+    if request.uri().path() == ROUTES[1] {
+        return true;
+    }
+    request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(Token::bearer)
+        .is_some_and(|presented| token.matches(presented))
 }
 
 /// `host` is a Host header value: a name or a bracketed IPv6 address, then an

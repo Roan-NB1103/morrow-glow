@@ -11,6 +11,7 @@ async fn the_ontology_shows_the_control_planes_answer(app: Application) {
                          "problems": ["the ontology is not configured"] });
     let http = client::fake().with(ONTOLOGY, answer.clone());
     app.get("/ontology")
+        .with_session(json!({ "signed_in": true }))
         .await
         .assert_ok()
         .assert_inertia()
@@ -24,6 +25,7 @@ async fn the_ontology_shows_the_control_planes_answer(app: Application) {
 async fn an_unreachable_control_plane_is_shown_as_an_error(app: Application) {
     let _http = client::fake().with(ONTOLOGY, client::failed_connection());
     app.get("/ontology")
+        .with_session(json!({ "signed_in": true }))
         .await
         .assert_ok()
         .assert_inertia()

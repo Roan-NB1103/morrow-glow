@@ -4,6 +4,13 @@
 #
 #   tools/frame/start.sh            # sample runs: the connectors' committed demo fixtures
 #   MG_DBT_RUNS=dir MG_DLT_RUNS=dir tools/frame/start.sh   # your exported Playground runs
+#   MG_PLAYGROUND=1 tools/frame/start.sh   # the web UI only, on the Playground's Control
+#                                          # Plane (deployments/compose/scripts/control-plane.sh up)
+#
+# Sign in with the install's access token (ADR-0011, Local mode). For the
+# frame it is generated once into ~/.config/morrow-glow/frame-token (mode
+# 0600, kept across starts); on the Playground, scripts/control-plane.sh token
+# prints it. The token is never printed by this script.
 #
 # The Ontology screen needs the pinned Open Ontologies binary: built once by
 # tools/frame/open-ontologies.sh (about 20 minutes) and found in its cache, or
@@ -22,7 +29,10 @@ die() { echo "start: $*" >&2; exit 1; }
 for tool in cargo npm curl; do
   command -v "$tool" > /dev/null || die "$tool not found (README: Rust 1.99.0, Node.js 22.18 or later)"
 done
-for port in "$cp_port" "$web_port"; do
+playground=${MG_PLAYGROUND:-}
+ports=("$web_port")
+[[ -n $playground ]] || ports+=("$cp_port")
+for port in "${ports[@]}"; do
   if curl -s -o /dev/null --max-time 1 "http://127.0.0.1:$port/"; then
     die "port $port on 127.0.0.1 is in use; stop what runs there first"
   fi
@@ -39,6 +49,23 @@ stop() {
 }
 trap stop EXIT
 trap 'exit 130' INT TERM
+
+# The access token: the Playground's, or one generated once for the frame.
+if [[ -n $playground ]]; then
+  cp_port=${MG_CONTROL_PLANE_PORT:-8090}
+  token_file=$work/token
+  (umask 077 && "$root/deployments/compose/scripts/control-plane.sh" token > "$token_file")
+  [[ -s $token_file ]] || die "no Playground token; run deployments/compose/scripts/init-secrets.sh and control-plane.sh up"
+  token_note="the Playground's token (deployments/compose/scripts/control-plane.sh token)"
+else
+  token_dir=${XDG_CONFIG_HOME:-$HOME/.config}/morrow-glow
+  token_file=$token_dir/frame-token
+  if [[ ! -s $token_file ]]; then
+    (umask 077 && mkdir -p "$token_dir" && LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 43 > "$token_file")
+  fi
+  chmod 600 "$token_file"
+  token_note="the token in $token_file"
+fi
 
 # Runs to show: exported Playground runs, else sample runs laid out from the
 # connectors' fixtures (the same layout as the Control Plane's tests).
@@ -90,24 +117,30 @@ wait_for() { # url, name
   die "$2 did not answer at $1"
 }
 
-"$root/target/debug/morrow-glow-control-plane" --listen "127.0.0.1:$cp_port" \
-  --dbt-runs "$dbt_runs" --dbt-catalogs "$root/demo/dbt/catalogs.yml" --dlt-runs "$dlt_runs" \
-  --metrics "$root/demo/dbt/golden/demo.json" ${ontology[@]+"${ontology[@]}"} \
-  > "$work/control-plane.log" 2>&1 &
-pids+=($!)
+if [[ -z $playground ]]; then
+  "$root/target/debug/morrow-glow-control-plane" --listen "127.0.0.1:$cp_port" --token-file "$token_file" \
+    --dbt-runs "$dbt_runs" --dbt-catalogs "$root/demo/dbt/catalogs.yml" --dlt-runs "$dlt_runs" \
+    --metrics "$root/demo/dbt/golden/demo.json" ${ontology[@]+"${ontology[@]}"} \
+    > "$work/control-plane.log" 2>&1 &
+  pids+=($!)
+else
+  : > "$work/control-plane.log"
+fi
 wait_for "http://127.0.0.1:$cp_port/api/v1/health" "Control Plane"
 
 (
   cd "$root/apps/web"
   APP_KEY="base64:$(head -c 32 /dev/urandom | base64)" \
     APP_URL="http://127.0.0.1:$web_port" SERVER_HOST=127.0.0.1 SERVER_PORT=$web_port \
-    CONTROL_PLANE_URL="http://127.0.0.1:$cp_port" \
+    CONTROL_PLANE_URL="http://127.0.0.1:$cp_port" CONTROL_PLANE_TOKEN_FILE="$token_file" \
     exec ./target/debug/morrow-glow-web
 ) > "$work/web.log" 2>&1 &
 pids+=($!)
 wait_for "http://127.0.0.1:$web_port/up" "web UI"
 
-echo "start: open http://127.0.0.1:$web_port  (data: $source_note; Ctrl-C stops)"
+[[ -z $playground ]] || source_note="the Playground's live runs"
+echo "start: open http://127.0.0.1:$web_port and sign in with $token_note"
+echo "start: data: $source_note; Ctrl-C stops"
 wait -n "${pids[@]}" || true
 echo "start: a process ended; logs:" >&2
 tail -n 20 "$work/control-plane.log" "$work/web.log" >&2

@@ -3,13 +3,15 @@
   "info": {
     "title": "morrow-glow Control Plane API",
     "version": "0.0.0",
-    "description": "Read API of the platform for the UI and agents, local demo mode: loopback only, no sign-in, read only. Every response carries Cache-Control: no-store, Content-Security-Policy: frame-ancestors 'none', X-Content-Type-Options: nosniff and X-Frame-Options: DENY. The name is provisional (D001)."
+    "description": "Read API of the platform for the UI and agents, local demo mode: loopback only, read only. Every route but /api/v1/health needs the per-install access token as a bearer token (ADR-0011, Local mode). Every response carries Cache-Control: no-store, Content-Security-Policy: frame-ancestors 'none', X-Content-Type-Options: nosniff and X-Frame-Options: DENY. The name is provisional (D001)."
   },
   "servers": [{"url": "http://127.0.0.1:8090"}],
+  "security": [{"localToken": []}],
   "paths": {
     "/api/v1/health": {
       "get": {
         "operationId": "getHealth",
+        "security": [],
         "summary": "Whether the Control Plane is up",
         "responses": {
           "200": {
@@ -26,6 +28,7 @@
         "summary": "This document",
         "responses": {
           "200": {"description": "The OpenAPI document.", "content": {"application/json": {}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
           "default": {"$ref": "#/components/responses/Problem"}
         }
       }
@@ -40,6 +43,7 @@
             "description": "The overview.",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Overview"}}}
           },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
           "default": {"$ref": "#/components/responses/Problem"}
         }
       }
@@ -54,6 +58,7 @@
             "description": "The catalog.",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Catalog"}}}
           },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
           "default": {"$ref": "#/components/responses/Problem"}
         }
       }
@@ -68,6 +73,7 @@
             "description": "The metrics.",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Metrics"}}}
           },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
           "default": {"$ref": "#/components/responses/Problem"}
         }
       }
@@ -82,6 +88,7 @@
             "description": "The ontology.",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Ontology"}}}
           },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
           "default": {"$ref": "#/components/responses/Problem"}
         }
       }
@@ -280,7 +287,18 @@
         }
       }
     },
+    "securitySchemes": {
+      "localToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The per-install access token from the token file (deployments/compose/scripts/control-plane.sh token prints it). The web UI exchanges it for a session cookie."
+      }
+    },
     "responses": {
+      "Unauthorized": {
+        "description": "The access token is missing or wrong (code unauthorized); the response carries WWW-Authenticate: Bearer.",
+        "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}
+      },
       "Problem": {
         "description": "An error: unknown path (404), a method other than GET (405), a Host header that is not allowed (403), or a failure while reading the metadata (500).",
         "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}

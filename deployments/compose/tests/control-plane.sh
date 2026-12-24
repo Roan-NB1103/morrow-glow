@@ -11,7 +11,8 @@
 # 3. without restarting it, the Control Plane shows that dlt load and that dbt
 #    run (Overview, catalog and lineage, ontology check), then a second run as soon as it ends;
 # 4. checks its container: non-root, read-only root file system, no
-#    capabilities, the run volumes read-only, the port on 127.0.0.1 only.
+#    capabilities, the run volumes read-only, the port on 127.0.0.1 only;
+#    every route but the health check refuses a request without the token.
 # Needs Docker, about 1.5 GB of packages (installed from recorded hashes as
 # for the Dagster test) and 20 to 40 minutes. MG_DAGSTER_SITE, MG_DBT_RUNTIME
 # and MG_INGEST_SITE reuse installed packages; MG_BUILD_CA_BUNDLE as for
@@ -39,7 +40,8 @@ dc() {
 ok() { echo "ok - $1"; }
 not_ok() { echo "not ok - $1"; failures=$((failures + 1)); }
 show() { sed 's/^/#   /' "$@"; }
-get() { curl -sf --max-time 30 "$api/$1"; }
+# The token goes to curl in a header file, never in its argument list.
+get() { curl -sf --max-time 30 -H "@$work/auth" "$api/$1"; }
 # json PATH EXPR: evaluates EXPR on the answer of GET PATH (python, d = answer).
 json() { get "$1" | python3 -I -c "import json,sys; d=json.load(sys.stdin); print($2)"; }
 
@@ -66,6 +68,7 @@ python3 "$repo/demo/generator/generate.py" generate --config "$repo/demo/generat
   --out "$MG_LANDING_DIR" >/dev/null
 chmod -R a+rX "$work"
 "$compose_dir/scripts/init-secrets.sh" >/dev/null
+(umask 077 && printf 'Authorization: Bearer %s\n' "$("$compose_dir/scripts/control-plane.sh" token)" >"$work/auth")
 
 start=$(date +%s)
 if "$compose_dir/scripts/control-plane.sh" build >"$work/build.log" 2>&1; then
@@ -83,6 +86,10 @@ else
   dc logs control-plane 2>&1 | tail -20 | show; exit 1
 fi
 runs=$(json overview 'd["dbt"]["runs"]' 2>&1)
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$api/overview")
+[ "$code" = 401 ] && ok "without the token the API answers 401" || not_ok "without the token the API answers 401 (got $code)"
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$api/health")
+[ "$code" = 200 ] && ok "the health check needs no token" || not_ok "the health check needs no token (got $code)"
 [ "$runs" = 0 ] && ok "before any run the Overview shows no dbt run" || not_ok "no dbt run before any run (found: $runs)"
 
 if dc run --rm --no-deps ingest sync >"$work/sync.out" 2>&1; then ok "Bronze loaded with dlt"; else not_ok "Bronze loaded"; show "$work/sync.out"; fi
