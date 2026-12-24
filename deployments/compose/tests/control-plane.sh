@@ -206,6 +206,14 @@ case "$mounts" in
   *:true*) not_ok "run volumes mounted read-only (found: $mounts)" ;;
   *) ok "run volumes mounted read-only ($mounts)" ;;
 esac
+# The token is in no container's configuration (environment, command, labels).
+token=$(sed -n 's/^Authorization: Bearer //p' "$work/auth")
+if docker inspect "$c" "$(dc ps -aq control-plane-secrets)" | grep -qF "$token"; then
+  not_ok "the token is in no container's configuration"
+else
+  ok "the token is in no container's configuration"
+fi
+token=
 
 echo "# $failures failure(s)"
 [ "$failures" = 0 ]
