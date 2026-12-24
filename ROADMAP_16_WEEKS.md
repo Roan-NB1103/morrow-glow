@@ -29,6 +29,8 @@ Founder decisions in the agent session on 2026-12-24 (JST), after the frame was 
 - **Decision 2, the ontology engine's tools:** `onto_reason`, `onto_lint`, `onto_enforce` (pack `generic`) and `onto_shacl` join `onto_load`, `onto_stats` and `onto_query` on the allowlist, each verified first to work on the in-memory store only, without network or file writes. They are called only by the Control Plane with fixed arguments, never offered to agents.
 - **Decision 3, the query editor's credential:** a read-only RustFS identity limited to the catalog's prefix (TM-E6), with DuckDB's external access off, its configuration locked and only pre-fetched extensions, as the threat model recommends.
 
+- **The yardstick is the finished product, not the tests (founder, same session).** Each screen and API is designed against how the established cloud data platforms do the same thing (for example Databricks Unity Catalog, Snowflake, dbt Cloud, Dagster+): their behaviour, terms and operation feel, with specifications that are sound and idempotent. Where the frame or earlier work differs, it is rebuilt rather than patched; tests follow the product's behaviour and are not the goal.
+
 The release gates, the guardrails and the PR rules are unchanged. The weekly table stays the backlog of the later iterations.
 
 ## Re-plan 2026-12-22: the application frame first
