@@ -12,8 +12,9 @@
 # 3. without restarting it, the Control Plane shows that dlt load and that dbt
 #    run (Overview, catalog and lineage, ontology check);
 # 4. starts a second run through the Control Plane's runs API (A4), twice with
-#    one idempotency key, and sees one run succeed; starts and cancels a
-#    third; finds each in the audit log; the published Dagster webserver
+#    one idempotency key, and sees one run succeed; reads its log (events and
+#    raw output, whole and from each cursor on); starts and cancels a third
+#    and reads its log; finds each in the audit log; the published Dagster webserver
 #    refuses to start runs and the internal one publishes no port;
 # 5. checks its container: non-root, read-only root file system, no
 #    capabilities, the run volumes read-only, the port on 127.0.0.1 only;
@@ -128,6 +129,55 @@ post() { # path, JSON body → status code; the body in $work/post.json
     -H 'Content-Type: application/json' --data "$2" "$api/$1"
 }
 field() { python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))$1)" "$work/post.json"; }
+# logs RUN_ID MODE: reads the run's log through the runs API and prints one
+# line. MODE "pages" also reads the events again 7 at a time after each
+# cursor and compares, and reads every captured file's output twice: whole,
+# and from each answer's cursor on (no line lost, none repeated).
+logs() {
+  python3 -I - "$api" "$work/auth" "$1" "$2" <<'PY'
+import json, sys, urllib.parse, urllib.request
+api, auth, run, mode = sys.argv[1:]
+header = open(auth).read().strip().split(": ", 1)
+def get(path, **params):
+    query = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
+    req = urllib.request.Request(f"{api}/runs/{run}/{path}?{query}", headers={header[0]: header[1]})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+def events(limit):
+    out, after = [], None
+    while True:
+        page = get("events", after=after, limit=limit)
+        out += page["events"]; after = page["cursor"]
+        if not page["has_more"]:
+            return out, page["status"]
+def output(file):
+    page = get("output", file=file)
+    return page["stdout"] + page["stderr"]
+whole, status = events(500)
+kinds = {e["kind"] for e in whole}
+files = sorted({e["file"] for e in whole if e["file"]})
+raw = {f: output(f) for f in files}
+text = "".join(raw.values())
+escapes = any(c in text + "".join(e["message"] for e in whole) for c in "\r\x07") or "\x1b]" in text
+result = {"status": status, "events": len(whole), "files": len(files), "escapes": escapes,
+          "dlt": '"loaded"' in text, "dbt": "fct_order_items" in text,
+          "kinds": sorted(k for k in kinds if k in ("run_start", "step_start", "asset_materialization", "run_success", "run_canceled", "run_canceling"))}
+if mode == "pages":
+    paged, _ = events(7)
+    result["paged_same"] = [json.dumps(e, sort_keys=True) for e in paged] == [json.dumps(e, sort_keys=True) for e in whole]
+    stepped = {f: "" for f in files}
+    for f in files:
+        cursor = None
+        while True:
+            page = get("output", file=f, cursor=cursor)
+            chunk = page["stdout"] + page["stderr"]
+            if not chunk or page["cursor"] == cursor:
+                break
+            stepped[f] += chunk; cursor = page["cursor"]
+    result["output_same"] = all(stepped[f] == raw[f] for f in files)
+print(json.dumps(result, sort_keys=True))
+PY
+}
 
 # Run 1 from the command line, as before the runs API.
 if run_id=$("$dagster/scripts/dagster.sh" launch 2>"$work/launch-1.err"); then
@@ -163,6 +213,15 @@ by=$(json runs "[(r['pipeline']['title'], r['trigger'], r['launched_by']) for r 
 first=$(json runs "sorted(r['trigger'] for r in d['runs'] if r['retry_of'] is None)[0]" 2>&1)
 [ "$first" = command_line ] && ok "run 1 shows the command line as its trigger" || not_ok "run 1's trigger (found: $first)"
 overview_after 2
+log=$(logs "$run_id" pages 2>&1)
+check() { python3 -I -c "import json,sys; d=json.loads(sys.argv[1]); sys.exit(0 if ($1) else 1)" "$log" 2>/dev/null; }
+check 'd["events"] > 20 and {"run_start", "step_start", "asset_materialization", "run_success"} <= set(d["kinds"])' &&
+  ok "run 2's events are in the runs API: run start, steps, materializations, success" || not_ok "run 2's events (found: $log)"
+check 'd["files"] >= 1 and d["dlt"] and d["dbt"]' &&
+  ok "run 2's raw output holds dlt's load summary and dbt's model lines" || not_ok "run 2's raw output (found: $log)"
+check 'd["paged_same"] and d["output_same"]' &&
+  ok "read again from each cursor, the events and the output have no gap and no repeat" || not_ok "reading from cursors (found: $log)"
+check 'not d["escapes"]' && ok "the log text has no control sequence but colours" || not_ok "control sequences removed (found: $log)"
 
 # Run 3 is canceled while it waits in the queue or runs.
 code=$(post runs '{}')
@@ -176,6 +235,9 @@ while [ "$i" -lt 300 ]; do
   sleep 2; i=$((i + 2))
 done
 [ "$status" = canceled ] && ok "run 3 is canceled" || not_ok "run 3 is canceled (status ${status:-none})"
+log=$(logs "$run_id" whole 2>&1)
+check 'd["status"] == "canceled" and "run_canceled" in d["kinds"]' &&
+  ok "the canceled run's log is readable and ends with its cancellation" || not_ok "the canceled run's log (found: $log)"
 dc logs control-plane 2>&1 | grep -c '"audit":"run\.' >"$work/audits" || true
 [ "$(cat "$work/audits")" -ge 4 ] && ok "every start and cancel is in the audit log ($(cat "$work/audits") lines)" ||
   not_ok "every start and cancel is in the audit log (found $(cat "$work/audits"))"

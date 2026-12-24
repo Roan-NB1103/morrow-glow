@@ -13,6 +13,7 @@ in the dlt-runs volume.
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import tomllib
 from collections.abc import Iterator
@@ -73,6 +74,12 @@ def _ingest(context: dg.AssetExecutionContext, command: str) -> dict:
             timeout=TIMEOUT,
             check=False,
         )
+    # The step's raw output (the run page's "Raw output"): what ingest.py
+    # reported, as it wrote it; its last lines also become events.
+    sys.stdout.write(f"$ ingest.py {command}\n{result.stdout}")
+    sys.stderr.write(result.stderr)
+    sys.stdout.flush()
+    sys.stderr.flush()
     for line in result.stderr.strip().splitlines()[-20:]:
         context.log.info(line)
     if result.returncode != 0:
