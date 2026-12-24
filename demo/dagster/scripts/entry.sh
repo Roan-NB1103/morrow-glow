@@ -69,6 +69,12 @@ python3 -s -c 'import sys; sys.argv[0] = "dg"; from dagster_dg_cli.cli import ma
   cat /tmp/refresh-defs-state.log >&2
   exit 1
 }
+# From here on, what the code location writes may be read by its group:
+# dbt's run directories in the dbt-runs volume, which the Control Plane reads
+# through that group (deployments/compose/compose.control-plane.yaml). The
+# profile above stays 0600 in a 0700 directory; nothing else holds a secret
+# (the integration test searches the volume for every secret value).
+umask 027
 if [ "$#" -eq 0 ]; then
   exec python3 -s -m dagster api grpc --host 0.0.0.0 --port 4000 --module-name mg_dagster.definitions \
     --working-directory /tmp/dagster --location-name demo
