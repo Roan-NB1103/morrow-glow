@@ -14,6 +14,23 @@
 - **M5 (W12–13):** educational reference demo and docs.
 - **M6 (W14–16):** release supply chain, release and portfolio publication.
 
+## Re-plan 2026-12-24: operate from the screens, then the look
+
+Founder decisions in the agent session on 2026-12-24 (JST), after the frame was finished and merged (#81–#112, two days instead of five):
+
+- **First, make the screens operate the pipeline**, in this order; screen layout and visual design come after it:
+  - A1. Live data: the Control Plane in the Playground's Compose, on the running dbt and dlt records (the work paused on 2026-12-22).
+  - A2. Local-mode sign-in: the per-install secret, loopback only (ADR-0011, L2; already decided).
+  - A3. Editing the dbt project from the screens: the pipeline repository, change sets, forms for YAML, a SQL editor with the compiled SQL, checks, diff, apply. Local mode only, as ADR-0012 allows ("editing that only one person on one device can do could come earlier"): no approval, the user confirms after the checks and the diff. Team mode keeps its v1.0.0 timing.
+  - A4. Running: a run started from the screens and its result shown there; the code location reloaded after an apply.
+  - A5. Editing the dlt configuration, then a SQL query editor.
+- **Except the ontology screen**, the centerpiece, which is built up now, in parallel: a graph view of classes and relations (2D, d3-force with the project's own SVG; d3's ISC license was approved on 2026-12-22); asserted and inferred edges told apart; a findings panel (quality checks, SHACL, the catalog check); the link from each class to its Gold table, the catalog and the lineage. Proof certificates and an AI chat, as in the upstream Studio, are out of scope: the first needs the prover toolchain, the second would hand write tools to an agent (ADR-0003).
+- **Decision 1, how a run is started:** a second Dagster webserver that is not read-only, on the internal network with no published port, reached by the Control Plane only, which launches runs through Dagster's GraphQL API (`launchRun`). The published webserver stays read-only. Rejected: a launcher container of our own (more custom code, run state to rebuild); making the published webserver writable (anyone on the machine could start runs past the Control Plane, ADR-0001).
+- **Decision 2, the ontology engine's tools:** `onto_reason`, `onto_lint`, `onto_enforce` (pack `generic`) and `onto_shacl` join `onto_load`, `onto_stats` and `onto_query` on the allowlist, each verified first to work on the in-memory store only, without network or file writes. They are called only by the Control Plane with fixed arguments, never offered to agents.
+- **Decision 3, the query editor's credential:** a read-only RustFS identity limited to the catalog's prefix (TM-E6), with DuckDB's external access off, its configuration locked and only pre-fetched extensions, as the threat model recommends.
+
+The release gates, the guardrails and the PR rules are unchanged. The weekly table stays the backlog of the later iterations.
+
 ## Re-plan 2026-12-22: the application frame first
 
 Founder decision in the agent session on 2026-12-22 (JST): build the whole application frame first, every screen of M3–M6 on the pipeline's metadata; then the founder's design proposals (logo, screen drafts, colour palette) for the UI and features; then the application, backend and service layers, deepened together with the founder in short iterations. The weekly table below becomes the backlog of those iterations. The release gates are unchanged.
