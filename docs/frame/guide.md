@@ -25,7 +25,7 @@ Open http://127.0.0.1:8000. Ctrl-C stops both servers and removes the temporary 
 | Overview | Layers and table counts, the last dbt run (results per resource type as a chart and a table), dlt loads | `GET /api/v1/overview`: the dbt and dlt connector records of the sample runs |
 | Catalog | Tables of the newest dbt run by layer, filter by layer and name | `GET /api/v1/catalog` |
 | Lineage | Table-level lineage as a left-to-right graph; choosing a table follows it upstream and downstream | `GET /api/v1/catalog` (dbt `depends_on`) |
-| Ontology | Class tree, each class's Gold table, properties with their Gold columns | `GET /api/v1/ontology`: `demo/ontology/retail.ttl` (draft) read by Open Ontologies over stdio |
+| Ontology | Class tree, each class's Gold table, properties with their Gold columns, each mapping checked against the dbt project's YAML (in catalog, not in catalog, unchecked) | `GET /api/v1/ontology`: `demo/ontology/retail.ttl` (draft) read by Open Ontologies over stdio |
 | Metrics | Revenue metrics over all days, one metric per day, definitions | `GET /api/v1/metrics`: the **recorded golden result** of the demo data (labelled on the page) |
 | Agent audit | Tool calls of agents with decision and reason | **Sample data** written by hand, labelled on the page; no API |
 
