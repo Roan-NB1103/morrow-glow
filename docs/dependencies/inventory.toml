@@ -875,3 +875,35 @@ license_source = "PyPI license_expression (uv 0.13.4)"
 watch = { method = "pypi", package = "uv" }
 redistribution = "not-distributed"
 notes = "Installs the hash-pinned package sets of the demo in the codespace (.devcontainer/install-tools.sh, wheels for linux x86_64 and aarch64 with hashes). The install scripts prefer uv; their pip fallback cannot install the Dagster set (cffi 2.1.1 has manylinux_2_17 wheels only, which the fallback's --platform manylinux_2_28 rejects). Raised from 0.11.32 on 2026-12-22 for GHSA-hq85-5cpj-mr62 (PYSEC-2026-4321: the vendored TLS roots included the emSign ECC Root CA - G3, whose intermediates' keys are compromised); 0.13.4 is the lowest release without it, as Dependabot security updates choose. The demo's three package sets install byte-identical with both versions."
+
+[[component]]
+name = "Rust 1.99.0 image (Control Plane build stage)"
+concern = "Tooling"
+tier = "Tooling"
+kind = "container-image"
+status = "pinned"
+version = "1.99.0-slim-trixie"
+pin = "sha256:2752b332db73fdbb7dc576f06c82ed1f312005784ef913d7e04a28f5f55dc581"
+pinned_in = ["deployments/compose/control-plane/Dockerfile"]
+license = "MIT OR Apache-2.0"
+license_checked = 2026-12-24
+license_source = "Docker official image rust:1.99.0-slim-trixie (index digest read 2026-12-24); Rust is MIT OR Apache-2.0, the Debian packages in the image carry their own licenses"
+watch = { method = "manual", url = "https://hub.docker.com/_/rust" }
+redistribution = "not-distributed"
+notes = "Build stage only: compiles the Control Plane and the pinned Open Ontologies; nothing of it is in the runtime image. The same toolchain as rust-toolchain.toml."
+
+[[component]]
+name = "Distroless cc Debian 13 image (Control Plane runtime)"
+concern = "Tooling"
+tier = "Tooling"
+kind = "container-image"
+status = "pinned"
+version = "cc-debian13:nonroot"
+pin = "sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd"
+pinned_in = ["deployments/compose/control-plane/Dockerfile"]
+license = "Apache-2.0"
+license_checked = 2026-12-24
+license_source = "GoogleContainerTools/distroless (Apache-2.0); the image holds Debian packages (glibc, libgcc, libstdc++, ca-certificates, tzdata) under their own licenses, as the Debian images already used"
+watch = { method = "manual", url = "https://github.com/GoogleContainerTools/distroless" }
+redistribution = "not-distributed"
+notes = "Runtime of the Control Plane image, built locally by deployments/compose/scripts/control-plane.sh and never published; it also holds the Open Ontologies binary built from the pinned source, which stays local (ADR-0003)."

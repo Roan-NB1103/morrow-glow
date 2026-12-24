@@ -1,0 +1,9 @@
+# Build context is the repository root; send only what the Rust build needs.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!crates/**
+!connectors/**
+!apps/cli/**
+**/target

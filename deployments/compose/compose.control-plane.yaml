@@ -1,0 +1,76 @@
+# The Control Plane on the Playground (roadmap "Re-plan 2026-12-24", A1),
+# added to the stack as a further Compose file by
+# scripts/control-plane.sh, after demo/dagster/compose.dagster.yaml and
+# demo/ingestion/compose.ingest.yaml, whose run volumes it reads.
+#
+# - Reads what the pipeline records as it runs, not exported copies: dbt's
+#   run directories (dbt-runs, written by dagster-code) and the dlt run
+#   reports (dlt-runs, written by ingest), both mounted read-only. It reads
+#   them through the volumes' groups (group_add), which their init jobs give
+#   read and search permission (0750); nothing else of those services.
+# - Image built from control-plane/Dockerfile: the Control Plane and the
+#   pinned Open Ontologies compiled from source on pinned images, run on
+#   distroless (no shell); nothing is downloaded at run time.
+# - Non-root, no capabilities, read-only root file system, /tmp in memory
+#   (Open Ontologies gets a fresh data directory there for each answer).
+# - Published on the host's 127.0.0.1 only. Inside the container it binds
+#   0.0.0.0, which `--container` allows only in a container; any other
+#   non-loopback address is refused (D007, ADR-0011). It holds no secret.
+# - Network: `published` only, as RustFS: Docker publishes no port from an
+#   internal network, and a container on `published` could reach the outside
+#   (README.md, "Known limitations"). The Control Plane opens no outbound
+#   connection, and Open Ontologies runs as its child on stdio with no
+#   network use (ADR-0003, verified 2026-12-23).
+services:
+  control-plane:
+    build:
+      context: ../..
+      dockerfile: deployments/compose/control-plane/Dockerfile
+    pull_policy: build
+    profiles: [control-plane]
+    user: "10030:10030"
+    # dbt-runs belongs to 10021 (dagster-data-init), dlt-runs to 10010 (dlt-runs-init).
+    group_add: ["10021", "10010"]
+    read_only: true
+    tmpfs: ["/tmp:size=256m,uid=10030,gid=10030,mode=0700"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      HOME: /tmp
+      TMPDIR: /tmp
+    command:
+      - --container
+      - --listen
+      - 0.0.0.0:8090
+      - --dbt-runs
+      - /var/lib/mg-dbt-runs
+      - --dbt-catalogs
+      - /opt/morrow-glow/dbt/catalogs.yml
+      - --dlt-runs
+      - /var/lib/mg-dlt-runs
+      - --metrics
+      - /opt/morrow-glow/dbt/golden/demo.json
+      - --ontology
+      - /opt/morrow-glow/ontology/retail.ttl
+      - --open-ontologies
+      - /usr/local/bin/open-ontologies
+    volumes:
+      - ../../demo/dbt/catalogs.yml:/opt/morrow-glow/dbt/catalogs.yml:ro
+      - ../../demo/dbt/golden:/opt/morrow-glow/dbt/golden:ro
+      - ../../demo/ontology:/opt/morrow-glow/ontology:ro
+      - dbt-runs:/var/lib/mg-dbt-runs:ro
+      - dlt-runs:/var/lib/mg-dlt-runs:ro
+    ports:
+      - "127.0.0.1:${MG_CONTROL_PLANE_PORT:-8090}:8090"
+    networks: [published]
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/morrow-glow-control-plane", "health", "127.0.0.1:8090"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+      start_interval: 1s
+
+volumes:
+  dbt-runs: {}
+  dlt-runs: {}

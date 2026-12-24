@@ -46,9 +46,13 @@ x-environment: &environment
 services:
   dagster-data-init:
     # One-shot job: gives the dagster-data and dbt-runs volumes to the
-    # containers' user. The only root process of this file, with the one
-    # capability it needs and no network. Once a volume is the user's, it
-    # changes nothing (root has no CAP_FOWNER here, so it could not).
+    # containers' user. dagster-data is the user's alone (0700); dbt-runs is
+    # also readable by the user's group (0750), which the Control Plane joins
+    # to read dbt's run directories (deployments/compose/compose.control-plane.yaml).
+    # The only root process of this file, with no network and the two
+    # capabilities it needs: CHOWN, and FOWNER to set the mode of a volume
+    # that is already the user's (from an earlier version). It is idempotent:
+    # a volume with the right owner and mode is left as it is.
     image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
     profiles: [dagster]
     user: "0:0"
@@ -56,9 +60,10 @@ services:
       - /bin/sh
       - -c
       - >-
-        for d in /var/lib/dagster /var/lib/mg-dbt-runs; do
-        [ "$$(stat -c %u:%g:%a "$$d")" = 10021:10021:700 ] ||
-        { chmod 0700 "$$d" && chown 10021:10021 "$$d"; } || exit 1;
+        for dm in /var/lib/dagster:700 /var/lib/mg-dbt-runs:750; do
+        d=$${dm%:*}; m=$${dm#*:};
+        [ "$$(stat -c %u:%g:%a "$$d")" = 10021:10021:$$m ] ||
+        { chown 10021:10021 "$$d" && chmod "0$$m" "$$d"; } || exit 1;
         done
     volumes:
       - dagster-data:/var/lib/dagster
@@ -66,7 +71,7 @@ services:
     network_mode: none
     restart: "no"
     cap_drop: [ALL]
-    cap_add: [CHOWN]
+    cap_add: [CHOWN, FOWNER]
     security_opt: ["no-new-privileges:true"]
     labels:
       morrow-glow.role: job
