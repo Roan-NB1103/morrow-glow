@@ -278,6 +278,14 @@ impl ArtifactSource for DbtArtifacts {
             put(&mut a, "alias", &node.alias);
             put(&mut a, "relation_name", &node.relation_name);
             put(&mut a, "materialized", &node.config.materialized);
+            if !node.columns.is_empty() {
+                // Declared (documented) columns, sorted: what the project says
+                // the table has, not a reading of the table itself.
+                a.insert(
+                    "columns".into(),
+                    json!(node.columns.keys().collect::<Vec<_>>()),
+                );
+            }
             if let Some(c) = &node.checksum {
                 a.insert(
                     "checksum".into(),

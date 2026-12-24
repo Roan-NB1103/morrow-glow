@@ -108,7 +108,7 @@ Follows `GRAND_DESIGN.md` §7. A directory is created only when its first real c
 
 | Path | Purpose | State |
 |---|---|---|
-| `apps/web/` | React + TypeScript UI, calls only the control plane API | Planned (W11) |
+| `apps/web/` | React + TypeScript UI in a Laravel Rust application (ADR-0017), calls only the control plane API | Planned (W11) |
 | `apps/cli/` | CLI (`init`, `doctor`, `up`, ...); binary name provisional (D001) | Skeleton with `doctor` (#4, #11); other commands planned |
 | `crates/control-plane/` | Axum service, REST/OpenAPI, MCP gateway | Planned (W10) |
 | `crates/metadata-core/` | Canonical IDs, resource graph, provenance | Started: registry IDs and canonical keys ([ADR-0007](0007-canonical-resource-ids.md), proposed); resource graph and provenance planned |

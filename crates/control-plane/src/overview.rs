@@ -76,12 +76,16 @@ fn job_run(run: &Run) -> Option<Value> {
     Some(Value::Object(out))
 }
 
-fn records<'a>(run: &'a Run, record: &'a str, kind: &'a str) -> impl Iterator<Item = &'a Value> {
+pub(crate) fn records<'a>(
+    run: &'a Run,
+    record: &'a str,
+    kind: &'a str,
+) -> impl Iterator<Item = &'a Value> {
     run.records
         .iter()
         .filter(move |r| r["record"] == record && r["kind"] == kind)
 }
 
-fn str_at<'a>(value: &'a Value, field: &str) -> Option<&'a str> {
+pub(crate) fn str_at<'a>(value: &'a Value, field: &str) -> Option<&'a str> {
     value.get(field).and_then(Value::as_str)
 }

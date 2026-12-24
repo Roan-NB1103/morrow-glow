@@ -1,0 +1,107 @@
+import { Link, usePage } from '@inertiajs/react';
+import { type ReactNode, useEffect, useState } from 'react';
+
+import { screens } from '../navigation';
+
+interface Props {
+    title: string;
+    actions?: ReactNode;
+    children: ReactNode;
+}
+
+function Navigation({ current, onNavigate }: { current: string; onNavigate?: () => void }) {
+    return (
+        <ul className="space-y-1">
+            {screens.map((screen) => (
+                <li key={screen.label}>
+                    {screen.href === undefined ? (
+                        <span
+                            aria-disabled="true"
+                            className="flex items-center justify-between rounded-md px-3 py-2 text-sm text-neutral-400"
+                        >
+                            {screen.label}
+                            <span className="text-xs">planned</span>
+                        </span>
+                    ) : (
+                        <Link
+                            href={screen.href}
+                            onClick={onNavigate}
+                            aria-current={current.startsWith(screen.href) ? 'page' : undefined}
+                            className="block rounded-md px-3 py-2 text-sm hover:bg-neutral-100 aria-[current=page]:bg-neutral-200 aria-[current=page]:font-medium"
+                        >
+                            {screen.label}
+                        </Link>
+                    )}
+                </li>
+            ))}
+        </ul>
+    );
+}
+
+// Common frame of every page: navigation on the left from the md breakpoint,
+// a menu button with a drawer below it, and a header with the page's title and
+// actions. Plain Tailwind until the founder's design (ADR-0017).
+export default function AppLayout({ title, actions, children }: Props) {
+    const { url, props } = usePage<{ name: string }>();
+    const [menuOpen, setMenuOpen] = useState(false);
+
+    useEffect(() => {
+        if (!menuOpen) return;
+        const close = (event: KeyboardEvent) => event.key === 'Escape' && setMenuOpen(false);
+        document.addEventListener('keydown', close);
+        return () => document.removeEventListener('keydown', close);
+    }, [menuOpen]);
+
+    return (
+        <div className="min-h-screen bg-neutral-50 text-neutral-900 md:flex">
+            <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:m-2 focus:bg-white focus:p-2">
+                Skip to content
+            </a>
+            <aside className="hidden w-56 shrink-0 border-r border-neutral-200 bg-white p-4 md:block">
+                <p className="mb-4 px-3 font-semibold">{props.name}</p>
+                <nav aria-label="Main">
+                    <Navigation current={url} />
+                </nav>
+                <a href="/build/licenses.md" className="mt-6 block px-3 text-xs text-neutral-500 hover:underline">
+                    Third-party licenses
+                </a>
+            </aside>
+            <div className="min-w-0 flex-1">
+                <header className="flex items-center gap-3 border-b border-neutral-200 bg-white px-4 py-3 md:px-6 md:py-4">
+                    <button
+                        type="button"
+                        aria-expanded={menuOpen}
+                        aria-controls="mobile-menu"
+                        onClick={() => setMenuOpen(!menuOpen)}
+                        className="rounded-md border border-neutral-300 px-2.5 py-1.5 text-sm md:hidden"
+                    >
+                        Menu
+                    </button>
+                    <div className="min-w-0 flex-1">
+                        <p className="text-sm text-neutral-500 md:hidden">{props.name}</p>
+                        <h1 className="truncate text-xl font-semibold">{title}</h1>
+                    </div>
+                    {actions}
+                </header>
+                {menuOpen && (
+                    <nav
+                        id="mobile-menu"
+                        aria-label="Main"
+                        className="border-b border-neutral-200 bg-white p-4 md:hidden"
+                    >
+                        <Navigation current={url} onNavigate={() => setMenuOpen(false)} />
+                        <a
+                            href="/build/licenses.md"
+                            className="mt-4 block px-3 text-xs text-neutral-500 hover:underline"
+                        >
+                            Third-party licenses
+                        </a>
+                    </nav>
+                )}
+                <main id="content" className="space-y-6 p-4 md:p-6">
+                    {children}
+                </main>
+            </div>
+        </div>
+    );
+}

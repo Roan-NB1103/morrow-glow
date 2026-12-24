@@ -13,7 +13,7 @@ fn main() -> ExitCode {
             eprintln!("error: --container is only for a process inside a container");
             return ExitCode::from(2);
         }
-        Ok(Command::Serve(config)) => config,
+        Ok(Command::Serve(config)) => *config,
         Ok(Command::Health(addr)) => {
             return probe(addr).map_or_else(
                 |e| {

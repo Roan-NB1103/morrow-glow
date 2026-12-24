@@ -101,6 +101,34 @@ repos:
         pass_filenames: false
         files: ^tools/claude-hooks/
 
+      - id: npm-lockfile
+        name: npm lockfile (registry, sha512 integrity, licenses, install scripts; offline)
+        language: python
+        entry: python tools/npm_lockfile.py check
+        pass_filenames: false
+        files: ^(apps/web/(package(-lock)?\.json|\.npmrc)|tools/npm_lockfile\.py)$
+
+      - id: npm-lockfile-selftest
+        name: npm lockfile check (self-test)
+        language: python
+        entry: python tools/npm_lockfile.py selftest
+        pass_filenames: false
+        files: ^tools/npm_lockfile\.py$
+
+      - id: cargo-deny-web
+        name: web app Rust dependencies (cargo-deny licenses, bans, sources; offline)
+        language: script
+        entry: tools/cargo-deny.sh --manifest-path apps/web/Cargo.toml
+        pass_filenames: false
+        files: ^(apps/web/(Cargo\.(toml|lock)|deny\.toml)|tools/cargo-deny\.sh)$
+
+      - id: web-app
+        name: web app front end (format, lint, type check)
+        language: script
+        entry: tools/web-check.sh
+        pass_filenames: false
+        files: ^(apps/web/(resources/|package(-lock)?\.json$|tsconfig\.json$|vite\.config\.ts$)|tools/web-check\.sh$)
+
       - id: cargo-deny
         name: Rust dependencies (cargo-deny licenses, bans, sources; offline)
         # `script` runs the repository file as is (pre-commit 4.x also calls

@@ -76,7 +76,7 @@ Tier: **Core** = required for v0.1.0 and covered by the demo and CI; **Optional*
 
 | Concern | Default | Tier | Boundary / caveat |
 |---|---|---|---|
-| Web UI | React + TypeScript | Core | API-driven, not coupled to upstream internal UI |
+| Web UI | React + TypeScript pages (Inertia, shadcn/ui) in a Laravel Rust application (ADR-0017) | Core | API-driven: calls only the Control Plane; not coupled to upstream internal UI |
 | Control Plane | Rust / Axum | Core | Product identity, policies, orchestration and unified read APIs |
 | Registry and state | PostgreSQL | Core | Stable IDs, sync cursors, approvals, user metadata, not bulk lineage events |
 | Catalog | Apache Polaris | Core | Iceberg REST Catalog; not business ontology. Credential vending disabled or scoped to the demo bucket |
@@ -375,7 +375,7 @@ Mutations require scoped authorization, CSRF protections as applicable, audit, d
 ## 7. Repository and decision governance
 
 ```text
-apps/web/                 # React UI
+apps/web/                 # Laravel Rust web application, React pages (ADR-0017)
 apps/cli/                 # Rust CLI
 crates/control-plane/     # Axum service
 crates/metadata-core/     # IDs, schema, provenance

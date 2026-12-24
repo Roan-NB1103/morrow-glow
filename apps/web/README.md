@@ -1,0 +1,72 @@
+# Web UI (`apps/web`)
+
+The web UI of the application frame: a [Laravel Rust](https://github.com/laravel/rust-framework) application whose pages are React components rendered through Inertia (ADR-0017). It is a **client of the Control Plane**: each page handler calls the Control Plane's REST API and passes the answer to the page as props. It reads no other system and writes no platform data.
+
+Status: frame skeleton (roadmap "Re-plan 2026-12-22"), built in small pull requests: the Rust application, the front-end build (Vite Plus, React, Tailwind CSS), then the Overview page, the layout and the other screens. Every page sits in a common layout (`resources/js/layouts/AppLayout.tsx`): the screen list on the left from the `md` width, a menu button with a drawer below it; screens not built yet are listed as planned (`resources/js/navigation.ts`). Pages: **Overview** (`/overview`, `/` redirects to it), **Catalog** (`/catalog`), **Lineage** (`/lineage`), **Ontology** (`/ontology`) and **Metrics** (`/metrics`), each from its Control Plane endpoint with an error state when the Control Plane cannot answer, and **Agent audit** (`/agent-audit`) with labelled sample data. See the [operating guide](../../docs/frame/guide.md). The visual design comes from the founder later.
+
+## Run it
+
+One command from the repository root starts the Control Plane (`127.0.0.1:8090`) and this UI (`127.0.0.1:8000`) on sample runs, the connectors' committed demo fixtures; Ctrl-C stops both:
+
+```sh
+tools/frame/start.sh
+MG_DBT_RUNS=data/local/dbt-runs MG_DLT_RUNS=data/local/dlt-runs tools/frame/start.sh   # your exported Playground runs
+```
+
+It builds what is missing, generates `APP_KEY` for that start only (never printed or saved) and refuses to start if either port is busy. To run the parts by hand:
+
+Needs Rust 1.99.0 (from `rust-toolchain.toml` at the repository root) and Node.js 22.18 or later, to build the pages only. The Control Plane must be running on `127.0.0.1:8090` (`morrow-glow-control-plane`, `crates/control-plane`); without it the Overview page shows "Control Plane unavailable".
+
+```sh
+cd apps/web
+npm ci                      # locked packages; install scripts are off (.npmrc)
+npm run build               # pages into public/build
+export APP_KEY="base64:$(head -c 32 /dev/urandom | base64)"
+export APP_URL=http://127.0.0.1:8000
+cargo run --locked          # serves http://127.0.0.1:8000
+```
+
+## Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `APP_KEY` | none; the application does not start without it | Key for encrypted cookies and sessions. Generate it locally; never commit it. |
+| `APP_URL` | `http://localhost:8000` | The only host name the application answers to (other `Host` headers get `400`). Set it to the address you open in the browser. |
+| `APP_NAME` | `morrow-glow` | Name in page titles (the framework's own default, `Laravel`, is replaced in `src/app.rs`). |
+| `CONTROL_PLANE_URL` | `http://127.0.0.1:8090` | Base URL of the Control Plane API. |
+| `SERVER_HOST`, `SERVER_PORT` | `127.0.0.1`, `8000` | Listening address. Keep it on loopback: the frame has no sign-in (D007). |
+| `APP_ENV`, `APP_DEBUG` | `production`, `false` | Keep `APP_DEBUG=false` outside development: it shows error details. |
+
+Sessions are encrypted cookies; there is no database, queue or cache service.
+
+## Components (shadcn/ui)
+
+The UI components in `resources/js/components/ui/` come from shadcn/ui in its Base UI variant, written by its CLI and kept as written (the formatter skips them, so a later `npx shadcn add --diff` compares cleanly):
+
+```sh
+npx shadcn init -b base -p nova --no-monorepo   # once: components.json, lib/utils.ts, theme in app.css
+npx shadcn add card badge button table chart    # the components the pages use (chart pins Recharts)
+```
+
+Changed after `init`, by the project's rules: the web font it adds (`@fontsource-variable/geist`, OFL-1.1) is removed, because the pages load no web fonts; `lucide-react` is removed until a component needs icons; `shadcn` and `tw-animate-css` are dev dependencies, as in shadcn/ui's own Base UI style definition. Add further components the same way; the CLI fetches them from `ui.shadcn.com`.
+
+## Guardrails (ADR-0017)
+
+- Loopback only by default; `APP_URL` limits the accepted `Host` header.
+- Pages load nothing from other hosts: the skeleton's web-font links are removed from `resources/views/app.html`; the stylesheet uses the system font stack. The Vite development server binds `127.0.0.1`.
+- No telemetry: OpenTelemetry is an optional framework feature and is not compiled in (`docs/security/telemetry-inventory.md`).
+- Rust dependencies: own workspace, lock file and `deny.toml` (licenses, sources, advisories; Linux and macOS targets), checked with `tools/cargo-deny.sh --manifest-path apps/web/Cargo.toml` from the repository root (pre-commit runs the offline checks). npm: `apps/web/.npmrc` turns install scripts off and pins exact versions; `tools/npm_lockfile.py` checks the lock file (registry, SHA-512 hashes, licenses, install scripts). Build tools are `devDependencies`; only the packages bundled into the pages are `dependencies`. Bundled packages may be MIT, Apache-2.0, ISC or BSD-3-Clause (founder decision 2026-12-22); the build writes their license texts to `public/build/licenses.md` (Vite `build.license`), served at `/build/licenses.md` and linked from the layout.
+
+## Checks
+
+```sh
+cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
+npm run check                                         # format, lint, type check (pre-commit: tools/web-check.sh)
+python3 ../../tools/npm_lockfile.py check package-lock.json
+```
+
+The tests fake the Control Plane with the framework's HTTP client fake: its answer, an error status, invalid JSON and a failed connection.
+
+## Provenance
+
+Derived from the Laravel Rust application skeleton, [`laravel/rust`](https://github.com/laravel/rust) at commit `8b885b91778d23800fe3cc73508d0e48315ad3b5` (MIT; notice in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)). Kept: the application builder, the Inertia middleware, the test setup, the HTML view, the error page and the Vite configuration. Removed: database, migrations, models, authentication, events, queues, scheduled tasks, broadcasting, the API route, the welcome page and its artwork, the favicon, the web-font links, `mimalloc`, the development scripts with `nodemon` and `concurrently` (`nodemon` checks for updates online), and the agent instruction files that ship with the skeleton.

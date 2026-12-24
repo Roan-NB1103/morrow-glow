@@ -1,0 +1,150 @@
+# The demo's business ontology: the concepts of the synthetic retail data and
+# the Gold tables that hold them (ADR-0003; frame day 4). Draft: written for the
+# application frame, to be reviewed with the metric definitions.
+#
+# Namespace: example.org (RFC 2606) is a placeholder until the project's IRI
+# namespace is decided (D001); the terms keep their local names when it moves.
+# Synthetic, CC0-1.0, like the demo data.
+
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix mg:   <https://example.org/morrow-glow/meta#> .
+@prefix :     <https://example.org/morrow-glow/retail#> .
+
+<https://example.org/morrow-glow/retail> a owl:Ontology ;
+    rdfs:label "Retail demo ontology" ;
+    rdfs:comment "Concepts of the synthetic retail demo and the Gold tables that hold them." ;
+    owl:versionInfo "0.1.0-draft" .
+
+mg:table a owl:AnnotationProperty ;
+    rdfs:label "Gold table" ;
+    rdfs:comment "The Gold table (schema.table) whose rows are instances of the class." .
+
+mg:column a owl:AnnotationProperty ;
+    rdfs:label "column" ;
+    rdfs:comment "The Gold column that holds the property's value." .
+
+# Classes
+
+:Party a owl:Class ;
+    rdfs:label "Party" ;
+    rdfs:comment "Someone the business deals with." .
+
+:Customer a owl:Class ;
+    rdfs:subClassOf :Party ;
+    rdfs:label "Customer" ;
+    rdfs:comment "A person who places orders. Their segment and city change over time; each change is a customer version." ;
+    mg:table "gold.dim_customer_scd2" .
+
+:CustomerVersion a owl:Class ;
+    rdfs:label "Customer version" ;
+    rdfs:comment "The attributes of a customer valid from one instant (inclusive) to the next (exclusive)." ;
+    mg:table "gold.dim_customer_scd2" .
+
+:Store a owl:Class ;
+    rdfs:label "Store" ;
+    rdfs:comment "Where an order is placed: the online store or a physical store with its own time zone." ;
+    mg:table "gold.dim_store" .
+
+:OnlineStore a owl:Class ;
+    rdfs:subClassOf :Store ;
+    rdfs:label "Online store" .
+
+:PhysicalStore a owl:Class ;
+    rdfs:subClassOf :Store ;
+    rdfs:label "Physical store" ;
+    owl:disjointWith :OnlineStore .
+
+:Product a owl:Class ;
+    rdfs:label "Product" ;
+    rdfs:comment "Something sold. A deleted product keeps its past sales." ;
+    mg:table "gold.dim_product" .
+
+:Order a owl:Class ;
+    rdfs:label "Order" ;
+    rdfs:comment "A customer's purchase in a store, with one or more lines. Its latest status decides whether it counts in revenue." .
+
+:OrderLine a owl:Class ;
+    rdfs:label "Order line" ;
+    rdfs:comment "One product in an order, with quantity, amount and any refund." ;
+    mg:table "gold.fct_order_items" .
+
+:Payment a owl:Class ;
+    rdfs:label "Payment" ;
+    rdfs:comment "Money moved for an order: a payment at checkout, or a refund on cancellation or return." ;
+    mg:table "gold.fct_payments" .
+
+:Refund a owl:Class ;
+    rdfs:subClassOf :Payment ;
+    rdfs:label "Refund" .
+
+:CalendarDay a owl:Class ;
+    rdfs:label "Calendar day" ;
+    rdfs:comment "A local date, in the store's time zone." ;
+    mg:table "gold.dim_date" .
+
+# Relations
+
+:placedBy a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "placed by" ; rdfs:domain :Order ; rdfs:range :Customer .
+
+:placedAt a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "placed at" ; rdfs:domain :Order ; rdfs:range :Store ;
+    mg:column "store_id" .
+
+:hasLine a owl:ObjectProperty ;
+    rdfs:label "has line" ; rdfs:domain :Order ; rdfs:range :OrderLine .
+
+:partOf a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "part of" ; rdfs:domain :OrderLine ; rdfs:range :Order ; owl:inverseOf :hasLine ;
+    mg:column "order_id" .
+
+:ofProduct a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "of product" ; rdfs:domain :OrderLine ; rdfs:range :Product ;
+    mg:column "product_id" .
+
+:customerVersionAtOrder a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "customer version at order time" ; rdfs:domain :OrderLine ; rdfs:range :CustomerVersion ;
+    mg:column "customer_version_id" .
+
+:versionOf a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "version of" ; rdfs:domain :CustomerVersion ; rdfs:range :Customer ;
+    mg:column "customer_id" .
+
+:forOrder a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "for order" ; rdfs:domain :Payment ; rdfs:range :Order ;
+    mg:column "order_id" .
+
+:orderedOn a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "ordered on" ; rdfs:domain :OrderLine ; rdfs:range :CalendarDay ;
+    mg:column "order_date_local" .
+
+# Attributes
+
+:lineAmount a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "line amount" ; rdfs:domain :OrderLine ; rdfs:range xsd:decimal ;
+    mg:column "line_amount" .
+
+:refundAmount a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "refund amount" ; rdfs:domain :OrderLine ; rdfs:range xsd:decimal ;
+    mg:column "refund_amount" .
+
+:orderStatus a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "order status" ; rdfs:domain :OrderLine ; rdfs:range xsd:string ;
+    rdfs:comment "The order's latest status: placed, shipped, delivered or cancelled." ;
+    mg:column "order_status" .
+
+:segment a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "segment" ; rdfs:domain :CustomerVersion ; rdfs:range xsd:string ;
+    mg:column "segment" .
+
+:category a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "category" ; rdfs:domain :Product ; rdfs:range xsd:string ;
+    mg:column "category" .
+
+:timeZone a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "time zone" ; rdfs:domain :Store ; rdfs:range xsd:string ;
+    rdfs:comment "An IANA time zone; UTC for the online store." ;
+    mg:column "timezone" .

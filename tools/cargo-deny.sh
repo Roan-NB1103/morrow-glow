@@ -4,6 +4,9 @@
 #   tools/cargo-deny.sh                  offline checks: licenses bans sources
 #   tools/cargo-deny.sh CHECK...         the given checks, e.g. advisories
 #                                        (fetches the RustSec database)
+#   tools/cargo-deny.sh --manifest-path apps/web/Cargo.toml [CHECK...]
+#                                        the same for a project with its own
+#                                        workspace and deny.toml (ADR-0017)
 #
 # If the pinned version is missing, it is built once with
 # `cargo install --locked` from crates.io (about three minutes) into
@@ -19,9 +22,27 @@ bin=$root/bin/cargo-deny
 
 cd "$(dirname "$0")/.."
 
+# A project outside the core workspace is checked with the deny.toml next to
+# its Cargo.toml.
+project=
+if [ "${1:-}" = "--manifest-path" ]; then
+  [ $# -ge 2 ] || { echo "usage: $0 --manifest-path PATH [CHECK...]" >&2; exit 2; }
+  project=$2
+  shift 2
+fi
+
 if ! [ -x "$bin" ] || [ "$("$bin" --version 2>/dev/null)" != "cargo-deny $version" ]; then
   echo "cargo-deny $version not found; installing it into $root (cargo install --locked, once)" >&2
   cargo install cargo-deny --version "=$version" --locked --root "$root" --quiet
+fi
+
+if [ -n "$project" ]; then
+  config=$(dirname "$project")/deny.toml
+  if [ $# -eq 0 ]; then
+    cargo fetch --locked --quiet --manifest-path "$project"
+    exec "$bin" --offline --manifest-path "$project" --config "$config" check licenses bans sources
+  fi
+  exec "$bin" --manifest-path "$project" --config "$config" check "$@"
 fi
 
 if [ $# -eq 0 ]; then

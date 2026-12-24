@@ -220,13 +220,13 @@ concern = "Ontology"
 tier = "Core"
 kind = "source"
 status = "candidate"
-version = "unreleased (commit pinned in W8)"
+version = "v2.2.0 (commit fa0a10f2f8bdbd0d1d1b0f8863907576abe2a24c), built from source with its lockfile"
 license = "MIT"
-license_checked = 2026-12-10
-license_source = "GitHub repository metadata of fabio-rovai/open-ontologies (ADR-0003)"
+license_checked = 2026-12-23
+license_source = "LICENSE file at the pinned commit (ADR-0003)"
 watch = { method = "manual", url = "https://github.com/fabio-rovai/open-ontologies" }
 redistribution = "undecided"
-notes = "Single-owner repository created 2026-03; not published to crates.io or PyPI (checked 2026-12-10). How it is built and shipped (and so redistribution) is decided with the pin in W8 (ADR-0003). Uses Oxigraph (crate oxigraph 0.5.14, MIT OR Apache-2.0)."
+notes = "Single-owner repository created 2026-03. Pin proposed 2026-12-23 for the frame: tools/frame/open-ontologies.sh clones tag v2.2.0, checks the commit and builds the binary locally (default features, about 20 minutes); the project does not ship the binary, so redistribution stays undecided. Its 377 normal and build dependencies are all under MIT, Apache-2.0, ISC, Unicode-3.0 or Unlicense (cargo metadata, 2026-12-23). The Oxigraph crates (oxigraph 0.5.13 and its parsers, MIT OR Apache-2.0) come from the author's fork as a git dependency pinned to rev 0a5c00d2, and RocksDB and OpenSSL are compiled or linked in. Read only, as a child process over stdio with three tools enabled (crates/control-plane/src/ontology.rs)."
 
 [[component]]
 name = "MetricFlow"
@@ -279,28 +279,207 @@ name = "React"
 concern = "Web UI"
 tier = "Core"
 kind = "npm-package"
-status = "candidate"
-version = "19.3.1"
+status = "pinned"
+version = "19.3.0"
+pin = "\"react\": \"19.3.0\""
+pinned_in = ["apps/web/package.json"]
 license = "MIT"
-license_checked = 2026-12-10
-license_source = "npm registry metadata"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (react 19.3.0, in apps/web/package-lock.json)"
 watch = { method = "npm", package = "react" }
 redistribution = "bundled"
-notes = "UI in W11; bundled into the web build, so its notice must ship with the UI."
+notes = "With react-dom 19.3.0, the pages of the Laravel Rust web application (ADR-0017); bundled into the web build, so its notice must ship with the UI. 19.3.0 is the skeleton's version. Every npm package is checked by tools/npm_lockfile.py (source, sha512 hash, licenses, install scripts)."
 
 [[component]]
 name = "TypeScript"
 concern = "Web UI"
 tier = "Core"
 kind = "npm-package"
-status = "candidate"
-version = "7.0.2"
+status = "pinned"
+version = "5.9.3"
+pin = "\"typescript\": \"5.9.3\""
+pinned_in = ["apps/web/package.json"]
 license = "Apache-2.0"
-license_checked = 2026-12-10
-license_source = "npm registry metadata"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (typescript 5.9.3, in apps/web/package-lock.json)"
 watch = { method = "npm", package = "typescript" }
 redistribution = "not-distributed"
-notes = "Build-time only."
+notes = "Build-time only (strict type check). 5.9 is the version of the Laravel Rust skeleton (ADR-0017)."
+
+[[component]]
+name = "Laravel Rust"
+concern = "Web UI"
+tier = "Core"
+kind = "rust-crate"
+status = "pinned"
+version = "0.4.0"
+pin = "laravel-rust = \"=0.4.0\""
+pinned_in = ["apps/web/Cargo.toml"]
+license = "MIT"
+license_checked = 2026-12-22
+license_source = "crates.io version metadata (laravel-rust 0.4.0)"
+watch = { method = "crates", crate = "laravel-rust" }
+redistribution = "statically-linked"
+notes = "The web application's framework (ADR-0017, founder decision 2026-12-22): open beta since 2026-12-01, breaking changes possible before 1.0; needs Rust 1.99. Default features only (inertia, minijinja): no database, Redis, queues or OpenTelemetry. Built on Axum 0.8 and Tokio. Its graph (351 crates in apps/web/Cargo.lock) is checked by apps/web/deny.toml: licenses (the core's plus BSD-3-Clause, ISC and Zlib, founder decision 2026-12-22), sources and advisories, on Linux and macOS targets; no crate-by-crate allowlist (the core keeps its own)."
+
+[[component]]
+name = "Laravel Rust application skeleton"
+concern = "Web UI"
+tier = "Core"
+kind = "source"
+status = "pinned"
+version = "commit 8b885b91778d23800fe3cc73508d0e48315ad3b5 (2026-12-21)"
+pin = "8b885b91778d23800fe3cc73508d0e48315ad3b5"
+pinned_in = ["apps/web/README.md", "apps/web/THIRD_PARTY_NOTICES.md"]
+license = "MIT"
+license_checked = 2026-12-22
+license_source = "LICENSE.md of laravel/rust at that commit"
+watch = { method = "manual", url = "https://github.com/laravel/rust" }
+redistribution = "bundled"
+notes = "apps/web is derived from it (application builder, Inertia middleware, test setup, HTML view, error page, Vite configuration); what was removed is listed in apps/web/README.md. Its MIT notice is in apps/web/THIRD_PARTY_NOTICES.md. The skeleton's agent instruction files are not copied."
+
+[[component]]
+name = "Inertia.js React adapter"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "3.11.0"
+pin = "\"@inertiajs/react\": \"3.11.0\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (@inertiajs/react 3.11.0, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "@inertiajs/react" }
+redistribution = "bundled"
+notes = "Renders the server's page props as React pages (ADR-0017); bundled into the web build with @inertiajs/core. Build plugin @inertiajs/vite 3.11.0 (MIT) is build-time only."
+
+[[component]]
+name = "Vite Plus"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "1.8.0"
+pin = "\"vite-plus\": \"1.8.0\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (vite-plus 1.8.0, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "vite-plus" }
+redistribution = "not-distributed"
+notes = "Build tool of the Laravel Rust skeleton: `vp build` (Vite 8 core, @voidzero-dev/vite-plus-core 8.3.8001 as `vite`) and `vp check` (format, lint, type check). Build-time only; measured 2026-12-22: no network connection during `vp build`, `vp check` or `tsc` (docs/security/telemetry-inventory.md)."
+
+[[component]]
+name = "Tailwind CSS"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "4.3.3"
+pin = "\"tailwindcss\": \"4.3.3\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (tailwindcss 4.3.3, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "tailwindcss" }
+redistribution = "bundled"
+notes = "Generates the web build's stylesheet, which carries Tailwind's base styles and license comment (ADR-0017). With @tailwindcss/vite 4.3.3 (MIT), build-time only."
+
+[[component]]
+name = "shadcn/ui CLI"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "4.24.1"
+pin = "\"shadcn\": \"4.24.1\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (shadcn 4.24.1, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "shadcn" }
+redistribution = "bundled"
+notes = "Dev dependency, as in shadcn/ui's Base UI style definition. Wrote components.json, resources/js/components/ui/, resources/js/lib/utils.ts and the theme in resources/css/app.css (style base-nova); the build bundles only its tailwind.css (notice in apps/web/THIRD_PARTY_NOTICES.md). The CLI fetches component definitions from ui.shadcn.com when run (init, add); builds do not run it. 228 packages, all on the dev license list (ADR-0017)."
+
+[[component]]
+name = "Base UI"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "1.10.0"
+pin = "\"@base-ui/react\": \"1.10.0\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (@base-ui/react 1.10.0, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "@base-ui/react" }
+redistribution = "bundled"
+notes = "Accessible unstyled primitives under the shadcn/ui components (Base UI variant, ADR-0017); its dependencies are MIT."
+
+[[component]]
+name = "cn"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "0.5.2"
+pin = "\"cn\": \"0.5.2\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (cn 0.5.2, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "cn" }
+redistribution = "bundled"
+notes = "Class-name merging used by the shadcn/ui components (shadcn/ui's replacement for clsx and tailwind-merge); no dependencies."
+
+[[component]]
+name = "Recharts"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "3.8.0"
+pin = "\"recharts\": \"3.8.0\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (recharts 3.8.0, in apps/web/package-lock.json); its d3 modules are ISC and BSD-3-Clause (founder decision 2026-12-22)"
+watch = { method = "npm", package = "recharts" }
+redistribution = "bundled"
+
+[[component]]
+name = "class-variance-authority"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "0.7.1"
+pin = "\"class-variance-authority\": \"0.7.1\""
+pinned_in = ["apps/web/package.json"]
+license = "Apache-2.0"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (class-variance-authority 0.7.1, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "class-variance-authority" }
+redistribution = "bundled"
+notes = "Component variants (badge, button) in the shadcn/ui components."
+
+[[component]]
+name = "tw-animate-css"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "1.5.0"
+pin = "\"tw-animate-css\": \"1.5.0\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-22
+license_source = "npm registry metadata (tw-animate-css 1.5.0, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "tw-animate-css" }
+redistribution = "bundled"
+notes = "Animation utilities imported by the shadcn/ui theme; CSS only, bundled into the stylesheet (notice in apps/web/THIRD_PARTY_NOTICES.md). Dev dependency, as in shadcn/ui's Base UI style definition."
 
 [[component]]
 name = "Read-only MCP gateway"
@@ -481,15 +660,15 @@ concern = "Tooling"
 tier = "Tooling"
 kind = "toolchain"
 status = "pinned"
-version = "1.97.0"
-pin = "1.97.0"
+version = "1.99.0"
+pin = "1.99.0"
 pinned_in = ["rust-toolchain.toml"]
 license = "MIT OR Apache-2.0"
-license_checked = 2026-12-10
+license_checked = 2026-12-22
 license_source = "https://www.rust-lang.org/policies/licenses"
 watch = { method = "manual", url = "https://www.rust-lang.org/policies/licenses" }
 redistribution = "not-distributed"
-notes = "Pinned since #4 (merged 2026-12-11)."
+notes = "Pinned since #4 (merged 2026-12-11); 1.97.0 -> 1.99.0 on 2026-12-22, the minimum of Laravel Rust 0.4 (ADR-0017, founder decision 2026-12-22)."
 
 [[component]]
 name = "Docker Compose"
@@ -625,7 +804,7 @@ kind = "rust-crate"
 status = "pinned"
 version = "1.0.157"
 pin = "serde_json = \"=1.0.157\""
-pinned_in = ["Cargo.toml"]
+pinned_in = ["Cargo.toml", "apps/web/Cargo.toml"]
 license = "MIT OR Apache-2.0"
 license_checked = 2026-12-13
 license_source = "crates.io version metadata (serde_json 1.0.157)"
@@ -687,12 +866,12 @@ concern = "Tooling"
 tier = "Tooling"
 kind = "python-package"
 status = "pinned"
-version = "0.11.32"
-pin = "uv==0.11.32"
+version = "0.13.4"
+pin = "uv==0.13.4"
 pinned_in = [".devcontainer/requirements-tools.txt"]
 license = "MIT OR Apache-2.0"
-license_checked = 2026-12-13
-license_source = "PyPI license_expression (uv 0.11.32)"
+license_checked = 2026-12-21
+license_source = "PyPI license_expression (uv 0.13.4)"
 watch = { method = "pypi", package = "uv" }
 redistribution = "not-distributed"
-notes = "Installs the hash-pinned package sets of the demo in the codespace (.devcontainer/install-tools.sh, wheels for linux x86_64 and aarch64 with hashes). The install scripts prefer uv; their pip fallback cannot install the Dagster set (cffi 2.1.1 has manylinux_2_17 wheels only, which the fallback's --platform manylinux_2_28 rejects)."
+notes = "Installs the hash-pinned package sets of the demo in the codespace (.devcontainer/install-tools.sh, wheels for linux x86_64 and aarch64 with hashes). The install scripts prefer uv; their pip fallback cannot install the Dagster set (cffi 2.1.1 has manylinux_2_17 wheels only, which the fallback's --platform manylinux_2_28 rejects). Raised from 0.11.32 on 2026-12-22 for GHSA-hq85-5cpj-mr62 (PYSEC-2026-4321: the vendored TLS roots included the emSign ECC Root CA - G3, whose intermediates' keys are compromised); 0.13.4 is the lowest release without it, as Dependabot security updates choose. The demo's three package sets install byte-identical with both versions."

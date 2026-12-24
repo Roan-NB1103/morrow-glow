@@ -24,7 +24,7 @@ pub struct Config {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
-    Serve(Config),
+    Serve(Box<Config>),
     /// `health [ADDR]`: asks a running server on loopback for its health.
     Health(SocketAddr),
     Help,
@@ -34,7 +34,8 @@ pub enum Command {
 pub fn help() -> String {
     format!(
         "Usage: morrow-glow-control-plane [--listen ADDR] [--container] [--allowed-host NAME]...\n\
-         \x20      [--dbt-runs DIR --dbt-catalogs FILE] [--dlt-runs DIR] [--environment NAME]\n\
+         \x20      [--dbt-runs DIR --dbt-catalogs FILE] [--dlt-runs DIR] [--metrics FILE]\n\
+         \x20      [--ontology FILE --open-ontologies BINARY] [--environment NAME]\n\
          \x20      morrow-glow-control-plane health [ADDR]\n\n\
          Serves the read API on ADDR (default {DEFAULT_LISTEN}; loopback only).\n\
          --container     inside a container only: ADDR may also be 0.0.0.0 or [::]\n\
@@ -44,6 +45,9 @@ pub fn help() -> String {
          --dbt-runs      dagster-dbt's run directories (DBT_TARGET_PATH)\n\
          --dbt-catalogs  the dbt project's catalogs.yml\n\
          --dlt-runs      the dlt run reports (<pipeline>/<load id>/load.json)\n\
+         --metrics       a recorded metric result (demo/dbt/golden/*.json)\n\
+         --ontology      the project's ontology (Turtle)\n\
+         --open-ontologies  the pinned open-ontologies binary that reads it\n\
          --environment   environment name in canonical keys (default playground)\n\
          health          exits 0 if the server on ADDR answers its health check\n",
         DEFAULT_HOSTS.join(", ")
@@ -57,6 +61,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
     let mut sources = Sources {
         dbt: None,
         dlt_runs: None,
+        metrics: None,
+        ontology: None,
+        open_ontologies: None,
         environment: "playground".to_owned(),
     };
     let mut hosts: Vec<String> = DEFAULT_HOSTS.iter().map(|h| (*h).to_owned()).collect();
@@ -84,6 +91,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
             "--dbt-runs" => dbt_runs = Some(path(args.next(), "--dbt-runs")?),
             "--dbt-catalogs" => dbt_catalogs = Some(path(args.next(), "--dbt-catalogs")?),
             "--dlt-runs" => sources.dlt_runs = Some(path(args.next(), "--dlt-runs")?),
+            "--metrics" => sources.metrics = Some(path(args.next(), "--metrics")?),
+            "--ontology" => sources.ontology = Some(path(args.next(), "--ontology")?),
+            "--open-ontologies" => {
+                sources.open_ontologies = Some(path(args.next(), "--open-ontologies")?);
+            }
             "--environment" => {
                 sources.environment = args.next().ok_or("--environment needs a name")?;
             }
@@ -107,12 +119,15 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         (None, None) => None,
         _ => return Err("--dbt-runs and --dbt-catalogs go together".to_owned()),
     };
-    Ok(Command::Serve(Config {
+    if sources.ontology.is_some() != sources.open_ontologies.is_some() {
+        return Err("--ontology and --open-ontologies go together".to_owned());
+    }
+    Ok(Command::Serve(Box::new(Config {
         listen,
         container,
         allowed_hosts: hosts,
         sources,
-    }))
+    })))
 }
 
 /// A socket address on loopback (127.0.0.0/8 or ::1).
