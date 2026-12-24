@@ -2,7 +2,9 @@
 # one external asset per source table (Bronze), one asset check per test. The
 # assets and their dependencies come from dbt's manifest, which dagster-dbt
 # generates with `dbt parse` when the code location starts (scripts/entry.sh).
-type: dagster_dbt.DbtProjectComponent
+# WarehouseDbtProject (src/mg_dagster/components.py) is the upstream
+# DbtProjectComponent that first keeps dbt's run directories to 50.
+type: mg_dagster.components.WarehouseDbtProject
 
 attributes:
   project:

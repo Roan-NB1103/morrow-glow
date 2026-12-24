@@ -46,12 +46,13 @@ case "${1:-}" in
     # the daemon starts it through the same gRPC server and run launcher that
     # a webserver would use. A retry materializes only the assets this run
     # did not (README.md, "Runs, failures and retries").
-    # The code location keeps the newest 50 dbt target directories after
-    # every run that ends (src/mg_dagster/definitions.py; ADR-0014, decision 6).
+    # Before dbt runs, the code location keeps the newest 49 dbt target
+    # directories, 50 with the run's own (src/mg_dagster/components.py;
+    # ADR-0014, decision 6).
     run_id=$(python3 -I -c 'import uuid; print(uuid.uuid4())')
-    dc exec -T dagster-code python3 -s -m dagster job launch --job __ASSET_JOB \
+    dc exec -T dagster-code python3 -s -m dagster job launch --job refresh_warehouse \
       --workspace /opt/morrow-glow/dagster/workspace.yaml --run-id "$run_id" \
-      --tags '{"dagster/retry_strategy": "FROM_ASSET_FAILURE"}' >&2
+      --tags '{"dagster/retry_strategy": "FROM_ASSET_FAILURE", "morrow-glow/trigger": "command_line"}' >&2
     echo "$run_id"
     ;;
   stop)

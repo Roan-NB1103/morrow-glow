@@ -34,8 +34,8 @@
 #  11. the run history and dbt's run directories survive stopping and
 #      starting Dagster's containers;
 #  12. scripts/dagster.sh export-runs copies only manifest.json and
-#      run_results.json of each run directory; the code location (after a run
-#      ends) and prune-runs keep the newest 50 run directories and leave every
+#      run_results.json of each run directory; each run (before dbt starts)
+#      and prune-runs keep the newest 50 run directories and leave every
 #      other entry alone.
 #
 # Needs on the host: docker with compose, python3 3.11+, uv (or pip), curl,
@@ -419,7 +419,7 @@ capture dagster-daemon
 #    failed after its maximum runtime, here shortened to 40 s with the tag
 #    dagster/max_runtime. The daemon then retries it like any other failed run.
 killed_run=$(python3 -I -c 'import uuid; print(uuid.uuid4())')
-if dc exec -T dagster-code python3 -s -m dagster job launch --job __ASSET_JOB \
+if dc exec -T dagster-code python3 -s -m dagster job launch --job refresh_warehouse \
   --workspace /opt/morrow-glow/dagster/workspace.yaml --run-id "$killed_run" \
   --tags '{"dagster/retry_strategy": "FROM_ASSET_FAILURE", "dagster/max_runtime": "40"}' >"$work/launch-killed.log" 2>&1 &&
   assets progress "$url" "$killed_run" 120 2 | grep -q '"status": "STARTED"' &&
@@ -635,26 +635,22 @@ EOF
 run_dirs() {
   volume "find . -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex './[A-Za-z0-9_]+-[0-9a-f]{7}-[0-9a-f]{7}' | wc -l"
 }
-# After a run ends, the code location's sensor keeps the newest 50: the real
-# ones and the newest fakes stay; the oldest fakes go. However the run was
-# started (here from the command line; the Control Plane's runs API too).
-over=$((real_count + 55 + 1 - 50))
+# Before dbt runs, the code location keeps the newest 49, so 50 remain with
+# the run's own: the real ones and the newest fakes stay; the oldest fakes
+# go. However the run was started (here from the command line; the Control
+# Plane's runs API too).
+over=$((real_count + 55 - 49))
 pruned=
 if run_id=$("$dir/scripts/dagster.sh" launch 2>"$work/launch-6.err") &&
   assets wait "$url" "$run_id" 600 | grep -q '"status": "SUCCESS"'; then
-  i=0
-  while [ "$i" -lt 180 ]; do
-    [ "$(run_dirs)" -eq 50 ] && { pruned=1; break; }
-    sleep 5; i=$((i + 5))
-  done
+  [ "$(run_dirs)" -eq 50 ] && pruned=1
 fi
 left_old=$(volume "ls -1d old_run-* 2>/dev/null | wc -l")
 if [ -n "$pruned" ] && [ "$left_old" -eq $((55 - over)) ]; then
-  ok "after the run, the code location keeps the newest 50 run directories: removed the $over oldest, all of them old"
+  ok "the run kept the newest 50 run directories: removed the $over oldest, all of them old"
 else
-  not_ok "after the run, the code location keeps the newest 50 run directories ($(run_dirs) left, $left_old old)"
+  not_ok "the run kept the newest 50 run directories ($(run_dirs) left, $left_old old)"
   show "$work/fake.log" "$work/launch-6.err"
-  dc logs dagster-daemon 2>&1 | grep -i 'prune\|sensor' | tail -20 | show
 fi
 after=$(volume 'ls -1' | sort)
 missing=$(printf '%s\n' "$real_dirs" | while read -r d; do printf '%s\n' "$after" | grep -qxF -- "$d" || echo "$d"; done)

@@ -176,7 +176,7 @@ dc logs control-plane 2>&1 | grep -c '"audit":"run\.' >"$work/audits" || true
 
 # Only the internal webserver accepts mutations, and it has no published port.
 refused=$(curl -s --max-time 10 -H 'Content-Type: application/json' \
-  --data '{"query":"mutation { launchRun(executionParams: {selector: {repositoryLocationName: \"demo\", repositoryName: \"__repository__\", jobName: \"__ASSET_JOB\"}}) { __typename } }"}' \
+  --data '{"query":"mutation { launchRun(executionParams: {selector: {repositoryLocationName: \"demo\", repositoryName: \"__repository__\", jobName: \"refresh_warehouse\"}}) { __typename } }"}' \
   "http://127.0.0.1:$MG_DAGSTER_PORT/graphql")
 case "$refused" in
   *LaunchRunSuccess*) not_ok "the published webserver refuses to start runs" ;;

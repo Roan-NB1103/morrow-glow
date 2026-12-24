@@ -84,7 +84,7 @@ LATEST_QUERY = """{
 
 # A mutation that would launch a run of every asset if it were accepted.
 LAUNCH = (
-    'mutation { launchRun(executionParams: {selector: {jobName: "__ASSET_JOB", '
+    'mutation { launchRun(executionParams: {selector: {jobName: "refresh_warehouse", '
     'repositoryName: "__repository__", repositoryLocationName: "demo"}}) { __typename } }'
 )
 
