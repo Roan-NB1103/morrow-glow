@@ -1,15 +1,16 @@
 #!/bin/sh
 # Dagster on the Playground stack (compose.dagster.yaml).
-# Usage: demo/dagster/scripts/dagster.sh up       # start the code location, the daemon and the read-only webserver
-#        demo/dagster/scripts/dagster.sh launch   # queue a run of every asset (dbt build); prints the run ID
-#        demo/dagster/scripts/dagster.sh stop     # stop all three; run history stays in the dagster-data volume
+# Usage: demo/dagster/scripts/dagster.sh up       # start the code location, the daemon, the read-only webserver
+#                                                   # and the internal one the Control Plane starts runs through
+#        demo/dagster/scripts/dagster.sh launch   # queue a run of refresh_warehouse ("Warehouse refresh"); prints the run ID
+#        demo/dagster/scripts/dagster.sh stop     # stop all four; run history stays in the dagster-data volume
 #        demo/dagster/scripts/dagster.sh export-runs DIR
 #            # copy manifest.json and run_results.json of each kept dbt run
 #            # from the dbt-runs volume into DIR (new or empty), for the
 #            # metadata extractor (apps/cli: extract dbt)
 #        demo/dagster/scripts/dagster.sh prune-runs [--keep N] [--dry-run]
 #            # keep the newest N dbt run directories (default 50), remove the
-#            # others; launch does this with the default first
+#            # others; every run does this with the default before dbt starts
 # The webserver is at http://127.0.0.1:${MG_DAGSTER_PORT:-3000}, on this machine only.
 # Environment: MG_DAGSTER_SITE (default data/local/dagster-site, from
 # scripts/install-packages.sh) and MG_DBT_RUNTIME (default

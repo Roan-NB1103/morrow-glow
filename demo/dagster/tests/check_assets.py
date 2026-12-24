@@ -240,14 +240,32 @@ def wait(url, run_id, seconds, statuses=TERMINAL):
         time.sleep(1)
 
 
+ERRORS_QUERY = """query Errors($runId: ID!) { logsForRun(runId: $runId, limit: 1000) {
+  ... on EventConnection { events { __typename
+    ... on MessageEvent { message stepKey }
+    ... on ErrorEvent { error { message } } } } } }"""
+
+
+def errors(url, run_id):
+    """The run's failure events, as '# ' lines for the test log."""
+    events = post(url, ERRORS_QUERY, {"runId": run_id})["logsForRun"].get("events") or []
+    for event in events:
+        if event["__typename"] in ("ExecutionStepFailureEvent", "RunFailureEvent", "EngineEvent") and (
+            event.get("error") or event["__typename"] != "EngineEvent"
+        ):
+            message = ((event.get("error") or {}).get("message") or event.get("message") or "").strip()
+            for line in [f"{event['__typename']} {event.get('stepKey') or ''}"] + message.splitlines()[:12]:
+                print(f"#   {line}")
+
+
 def run(url, run_id):
     status = run_status(url, run_id)
     stats = status.get("stats") or {}
     seconds = (status.get("endTime") or 0) - (status.get("startTime") or 0)
-    report(
-        status.get("status") == "SUCCESS" and stats.get("stepsFailed") == 0,
-        f"run {run_id} succeeded in {seconds:.0f} s",
-    )
+    succeeded = status.get("status") == "SUCCESS" and stats.get("stepsFailed") == 0
+    report(succeeded, f"run {run_id} succeeded in {seconds:.0f} s ({status.get('status')})")
+    if not succeeded:
+        errors(url, run_id)
     nodes = post(url, LATEST_QUERY)["assetNodes"]
     models = [node for node in nodes if node["isMaterializable"]]
     by_run = [node for node in models if [m["runId"] for m in node["assetMaterializations"]] == [run_id]]
