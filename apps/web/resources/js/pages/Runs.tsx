@@ -20,10 +20,12 @@ type Status =
     | 'failure'
     | 'canceling'
     | 'canceled';
+type Trigger = 'manual' | 'command_line' | 'retry' | 'other';
 interface Run {
     id: string;
+    pipeline: { name: string | null; title: string | null };
+    trigger: Trigger;
     status: Status | null;
-    job: string | null;
     created_at: string | null;
     started_at: string | null;
     ended_at: string | null;
@@ -65,6 +67,13 @@ function StatusBadge({ status }: { status: Status | null }) {
         </Badge>
     );
 }
+
+const TRIGGER: Record<Trigger, string> = {
+    manual: 'Manual',
+    command_line: 'Command line',
+    retry: 'Automatic retry',
+    other: 'Other',
+};
 
 function time(value: string | null): string {
     if (value === null) return '—';
@@ -115,14 +124,14 @@ export default function RunsPage({
 
     return (
         <AppLayout
-            title="Runs"
+            title="Pipeline runs"
             actions={
                 <>
                     <Button variant="outline" onClick={() => router.reload()}>
-                        Refresh
+                        Reload
                     </Button>
                     <Button onClick={launch} disabled={form.processing || error !== null}>
-                        {form.processing ? 'Starting…' : 'Run pipeline'}
+                        {form.processing ? 'Starting…' : 'Refresh warehouse'}
                     </Button>
                 </>
             }
@@ -136,13 +145,13 @@ export default function RunsPage({
             )}
             {flash?.kind === 'started' && (
                 <p role="status" className="rounded-md border px-3 py-2 text-sm">
-                    Run <code className="font-mono text-xs">{flash.run.slice(0, 8)}</code> is queued. The orchestrator
-                    runs one at a time.
+                    Warehouse refresh queued (run ID <code className="font-mono text-xs">{flash.run.slice(0, 8)}</code>
+                    ). The orchestrator runs one at a time.
                 </p>
             )}
             {flash?.kind === 'cancel' && (
                 <p role="status" className="rounded-md border px-3 py-2 text-sm">
-                    Stopping run <code className="font-mono text-xs">{flash.run.slice(0, 8)}</code> was requested.
+                    Stopping run ID <code className="font-mono text-xs">{flash.run.slice(0, 8)}</code> was requested.
                 </p>
             )}
             <div className="grid gap-4 sm:grid-cols-3">
@@ -165,7 +174,7 @@ export default function RunsPage({
                 </Card>
                 <Card>
                     <CardHeader>
-                        <CardDescription>What a run does</CardDescription>
+                        <CardDescription>What Warehouse refresh does</CardDescription>
                     </CardHeader>
                     <CardContent className="text-xs text-muted-foreground">
                         Builds Silver and Gold with dbt from the Bronze tables already loaded, and runs every dbt test
@@ -176,26 +185,28 @@ export default function RunsPage({
             </div>
             <Card>
                 <CardHeader>
-                    <CardTitle>Runs</CardTitle>
+                    <CardTitle>History</CardTitle>
                     <CardDescription>
-                        The newest 25 runs of the orchestrator, including those started elsewhere.
+                        The newest 25 runs of every pipeline, however they were started.
                         {active.length > 0 && ' Updating every 3 seconds.'}
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
                     {list.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">No run yet. Run pipeline starts the first one.</p>
+                        <p className="text-sm text-muted-foreground">
+                            No run yet. Refresh warehouse starts the first one.
+                        </p>
                     ) : (
                         <Table>
                             <TableHeader>
                                 <TableRow>
-                                    <TableHead>Run</TableHead>
+                                    <TableHead>Pipeline</TableHead>
                                     <TableHead>Status</TableHead>
                                     <TableHead>Created</TableHead>
                                     <TableHead>Duration</TableHead>
                                     <TableHead className="text-right">Steps ok / failed</TableHead>
                                     <TableHead className="text-right">Materializations</TableHead>
-                                    <TableHead>Started by</TableHead>
+                                    <TableHead>Trigger</TableHead>
                                     <TableHead>
                                         <span className="sr-only">Actions</span>
                                     </TableHead>
@@ -205,14 +216,15 @@ export default function RunsPage({
                                 {list.map((run) => (
                                     <TableRow key={run.id} data-run={run.id}>
                                         <TableCell>
-                                            <code className="font-mono text-xs" title={run.id}>
-                                                {run.id.slice(0, 8)}
-                                            </code>
-                                            {run.retry_of !== null && (
-                                                <span className="ml-2 text-xs text-muted-foreground">
-                                                    retry of {run.retry_of.slice(0, 8)}
-                                                </span>
-                                            )}
+                                            <div className="font-medium">
+                                                {run.pipeline.title ?? run.pipeline.name ?? 'Unknown pipeline'}
+                                            </div>
+                                            <div className="text-xs text-muted-foreground">
+                                                Run ID{' '}
+                                                <code className="font-mono" title={run.id}>
+                                                    {run.id.slice(0, 8)}
+                                                </code>
+                                            </div>
                                         </TableCell>
                                         <TableCell>
                                             <StatusBadge status={run.status} />
@@ -227,12 +239,16 @@ export default function RunsPage({
                                         <TableCell className="text-right tabular-nums">
                                             {run.materializations ?? '—'}
                                         </TableCell>
-                                        <TableCell className="text-muted-foreground">
-                                            {run.launched_by === null
-                                                ? 'elsewhere'
-                                                : run.launched_by === 'local'
-                                                  ? 'this install'
-                                                  : run.launched_by}
+                                        <TableCell>
+                                            {TRIGGER[run.trigger]}
+                                            {run.retry_of !== null && (
+                                                <div className="text-xs text-muted-foreground">
+                                                    of run{' '}
+                                                    <code className="font-mono" title={run.retry_of}>
+                                                        {run.retry_of.slice(0, 8)}
+                                                    </code>
+                                                </div>
+                                            )}
                                         </TableCell>
                                         <TableCell className="text-right">
                                             {run.status !== null &&

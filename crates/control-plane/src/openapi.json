@@ -111,7 +111,7 @@
       },
       "post": {
         "operationId": "startRun",
-        "summary": "Start a run of every asset",
+        "summary": "Start a run of the warehouse refresh pipeline",
         "description": "With an idempotency_key, a repeated request answers the run that the first request with this key started (200) instead of starting another; the key is stored as a tag of the run. Written to the audit log.",
         "requestBody": {
           "required": false,
@@ -157,9 +157,10 @@
         "type": "object",
         "required": ["id", "status"],
         "properties": {
-          "id": {"type": "string", "format": "uuid"},
+          "id": {"type": "string", "format": "uuid", "description": "The orchestrator's run id; people read pipeline and trigger."},
+          "pipeline": {"type": "object", "required": ["name", "title"], "properties": {"name": {"type": ["string", "null"], "description": "The orchestrator's job name, e.g. refresh_warehouse."}, "title": {"type": ["string", "null"], "description": "The pipeline's name for people, e.g. Warehouse refresh."}}},
+          "trigger": {"type": "string", "enum": ["manual", "command_line", "retry", "other"], "description": "How the run was started: through this API, from the command line, as an automatic retry of a failed run, or otherwise."},
           "status": {"type": "string", "enum": ["queued", "not_started", "managed", "starting", "started", "suspended", "success", "failure", "canceling", "canceled"]},
-          "job": {"type": ["string", "null"]},
           "created_at": {"type": ["string", "null"], "format": "date-time"},
           "started_at": {"type": ["string", "null"], "format": "date-time"},
           "ended_at": {"type": ["string", "null"], "format": "date-time"},

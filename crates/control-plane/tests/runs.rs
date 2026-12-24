@@ -15,7 +15,7 @@ fn dagster_run(status: &str, key: Option<&str>) -> Value {
         tags.push(json!({"key": runs::TAG_IDEMPOTENCY, "value": key}));
     }
     json!({
-        "runId": RUN_ID, "status": status, "jobName": "__ASSET_JOB",
+        "runId": RUN_ID, "status": status, "jobName": "refresh_warehouse",
         "creationTime": 1_798_115_400.0, "startTime": 1_798_115_401.0, "endTime": 1_798_115_461.25,
         "parentRunId": null, "rootRunId": null, "tags": tags,
         "stats": {"stepsSucceeded": 30, "stepsFailed": 0, "materializations": 22, "expectations": 0}
@@ -167,6 +167,10 @@ async fn a_run_is_launched_with_its_tags_and_found_again_by_its_key() {
         Some(format!("/api/v1/runs/{RUN_ID}").as_str())
     );
     assert_eq!(run["status"], "queued");
+    assert_eq!(
+        run["pipeline"],
+        json!({"name": "refresh_warehouse", "title": "Warehouse refresh"})
+    );
     assert_eq!(run["started_at"], "2026-12-24T12:30:01.000Z");
     assert_eq!(run["duration_seconds"], 60.3);
     assert_eq!(run["materializations"], 22);

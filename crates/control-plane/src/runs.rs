@@ -19,13 +19,20 @@ use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-/// The asset job of the demo code location (demo/dagster).
+/// The code location of the demo (demo/dagster) and its pipeline.
 pub const LOCATION: &str = "demo";
 pub const REPOSITORY: &str = "__repository__";
-pub const JOB: &str = "__ASSET_JOB";
-/// Tags of a run started here.
+/// The pipeline the API starts: dbt builds Silver and Gold from Bronze and
+/// runs every test (demo/dagster/src/mg_dagster/definitions.py).
+pub const JOB: &str = "refresh_warehouse";
+/// Pipelines by job name, with the name people read.
+const PIPELINES: [(&str, &str); 1] = [(JOB, "Warehouse refresh")];
+/// Tags of a run: who started it here, the request's idempotency key, and
+/// how it was started (`manual` through this API, `command_line` through
+/// demo/dagster/scripts/dagster.sh).
 pub const TAG_LAUNCHED_BY: &str = "morrow-glow/launched_by";
 pub const TAG_IDEMPOTENCY: &str = "morrow-glow/idempotency_key";
+pub const TAG_TRIGGER: &str = "morrow-glow/trigger";
 const TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_RESPONSE: usize = 4 << 20;
 
@@ -262,6 +269,7 @@ pub async fn launch(
     let mut tags = vec![
         json!({"key": "dagster/retry_strategy", "value": "FROM_ASSET_FAILURE"}),
         json!({"key": TAG_LAUNCHED_BY, "value": principal}),
+        json!({"key": TAG_TRIGGER, "value": "manual"}),
     ];
     if let Some(key) = key {
         tags.push(json!({"key": TAG_IDEMPOTENCY, "value": key}));
@@ -328,10 +336,28 @@ pub fn run(r: &Value) -> Value {
         _ => Value::Null,
     };
     let stats = &r["stats"];
+    let job = r["jobName"].as_str();
+    let title = job.map(|job| {
+        PIPELINES
+            .iter()
+            .find(|(name, _)| *name == job)
+            .map_or(job, |(_, title)| title)
+    });
+    // A run the orchestrator started again after a failure has a parent run.
+    let trigger = if r["parentRunId"].is_string() {
+        "retry".to_owned()
+    } else {
+        match tag(TAG_TRIGGER).as_deref() {
+            Some("manual") => "manual".to_owned(),
+            Some("command_line") => "command_line".to_owned(),
+            _ => "other".to_owned(),
+        }
+    };
     json!({
         "id": r["runId"],
+        "pipeline": {"name": job, "title": title},
+        "trigger": trigger,
         "status": r["status"].as_str().map(str::to_ascii_lowercase),
-        "job": r["jobName"],
         "created_at": time("creationTime"),
         "started_at": time("startTime"),
         "ended_at": time("endTime"),
@@ -388,6 +414,28 @@ mod tests {
         assert_eq!(rfc3339(0.0), "1970-01-01T00:00:00.000Z");
         assert_eq!(rfc3339(1_798_115_400.5), "2026-12-24T12:30:00.500Z");
         assert_eq!(rfc3339(951_782_400.0), "2000-02-29T00:00:00.000Z");
+    }
+
+    #[test]
+    fn runs_name_their_pipeline_and_trigger() {
+        let tagged = |key: &str, value: &str| json!({"jobName": JOB, "tags": [{"key": key, "value": value}]});
+        let r = run(&tagged(TAG_TRIGGER, "command_line"));
+        assert_eq!(
+            (r["pipeline"]["title"].as_str(), r["trigger"].as_str()),
+            (Some("Warehouse refresh"), Some("command_line"))
+        );
+        assert_eq!(run(&tagged(TAG_TRIGGER, "manual"))["trigger"], "manual");
+        assert_eq!(run(&tagged(TAG_TRIGGER, "anything"))["trigger"], "other");
+        let retry = json!({"jobName": JOB, "parentRunId": "x", "tags": [{"key": TAG_TRIGGER, "value": "manual"}]});
+        assert_eq!(run(&retry)["trigger"], "retry");
+        let other = run(&json!({"jobName": "some_job"}));
+        assert_eq!(
+            (
+                other["pipeline"]["title"].as_str(),
+                other["trigger"].as_str()
+            ),
+            (Some("some_job"), Some("other"))
+        );
     }
 
     #[test]
