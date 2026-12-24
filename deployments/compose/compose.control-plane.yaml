@@ -26,6 +26,36 @@
 #   connection, and Open Ontologies runs as its child on stdio with no
 #   network use (ADR-0003, verified 2026-12-23).
 services:
+  control-plane-secrets:
+    # One-shot job: copies the access token into a volume, as a file of the
+    # Control Plane's user with mode 0400. Compose can hand a secret from the environment only to a
+    # container with a writable root file system, and the Control Plane's is
+    # read-only. Runs before every start; no network, and only the
+    # capabilities that chown and chmod need.
+    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    profiles: [control-plane]
+    user: "0:0"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        umask 077 &&
+        cp /run/secrets/control_plane_token /run/mg-control-plane/token.new &&
+        chown 10030:10030 /run/mg-control-plane/token.new &&
+        chmod 0400 /run/mg-control-plane/token.new &&
+        mv -f /run/mg-control-plane/token.new /run/mg-control-plane/token &&
+        chown 10030:10030 /run/mg-control-plane && chmod 0500 /run/mg-control-plane
+    secrets: [control_plane_token]
+    volumes:
+      - control-plane-secrets:/run/mg-control-plane
+    network_mode: none
+    restart: "no"
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER, DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    labels:
+      morrow-glow.role: job
+
   control-plane:
     # Built locally by scripts/control-plane.sh (docker build, with the
     # optional proxy CA as a build secret); Compose starts it and never pulls
@@ -49,7 +79,7 @@ services:
     command:
       - --container
       - --token-file
-      - /run/secrets/control_plane_token
+      - /run/mg-control-plane/token
       - --listen
       - 0.0.0.0:8090
       - --dbt-runs
@@ -70,11 +100,10 @@ services:
       - ../../demo/ontology:/opt/morrow-glow/ontology:ro
       - dbt-runs:/var/lib/mg-dbt-runs:ro
       - dlt-runs:/var/lib/mg-dlt-runs:ro
-    secrets:
-      - source: control_plane_token
-        uid: "10030"
-        gid: "10030"
-        mode: 0400
+      - control-plane-secrets:/run/mg-control-plane:ro
+    depends_on:
+      control-plane-secrets:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:${MG_CONTROL_PLANE_PORT:-8090}:8090"
     networks: [published]
@@ -93,3 +122,8 @@ secrets:
 volumes:
   dbt-runs: {}
   dlt-runs: {}
+  # The token as a file of the Control Plane's user, rewritten by
+  # control-plane-secrets before every start. On the Docker host's disk, as
+  # secrets/compose.env already is. A tmpfs volume would not do: Docker
+  # unmounts it, and drops its files, when the job that wrote them exits.
+  control-plane-secrets: {}
