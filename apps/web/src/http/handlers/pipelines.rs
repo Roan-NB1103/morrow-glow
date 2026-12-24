@@ -61,6 +61,12 @@ pub async fn start(Valid(input): Valid<Start>) -> laravel::Result<Redirect> {
 }
 
 pub async fn cancel(Params(id): Params<String>) -> laravel::Result<Redirect> {
+    request_cancel(&id).await?;
+    Ok(Redirect::to("/pipelines"))
+}
+
+/// Asks the Control Plane to stop the run and flashes what it answered.
+pub async fn request_cancel(id: &str) -> laravel::Result<()> {
     let well_formed = id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
     if !well_formed {
         return Err(laravel::abort(404));
@@ -70,5 +76,5 @@ pub async fn cancel(Params(id): Params<String>) -> laravel::Result<Redirect> {
         Err(error) => json!({ "kind": "error", "message": error }),
     };
     inertia::flash("run", flash)?;
-    Ok(Redirect::to("/pipelines"))
+    Ok(())
 }

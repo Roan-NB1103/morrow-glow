@@ -1,42 +1,14 @@
-import { router, useForm, usePage } from '@inertiajs/react';
+import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { useEffect } from 'react';
 
 import ControlPlaneError from '@/components/ControlPlaneError';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import AppLayout from '@/layouts/AppLayout';
+import { ACTIVE, duration, type Run, StatusBadge, time, TRIGGER } from '@/lib/runs';
 
 // The Control Plane's pipelines and runs APIs (GET /api/v1/pipelines, /api/v1/runs).
-type Status =
-    | 'queued'
-    | 'not_started'
-    | 'managed'
-    | 'starting'
-    | 'started'
-    | 'suspended'
-    | 'success'
-    | 'failure'
-    | 'canceling'
-    | 'canceled';
-type Trigger = 'manual' | 'command_line' | 'schedule' | 'retry' | 'other';
-interface Run {
-    id: string;
-    pipeline: { name: string | null; title: string | null };
-    trigger: Trigger;
-    status: Status | null;
-    created_at: string | null;
-    started_at: string | null;
-    ended_at: string | null;
-    duration_seconds: number | null;
-    launched_by: string | null;
-    idempotency_key: string | null;
-    retry_of: string | null;
-    steps_succeeded: number | null;
-    steps_failed: number | null;
-    materializations: number | null;
-}
 interface Pipeline {
     name: string;
     title: string;
@@ -56,50 +28,7 @@ type Flash =
 
 // The pipeline that people may start at once (POST /api/v1/runs).
 const STARTABLE = 'retail_daily';
-const ACTIVE: Status[] = ['queued', 'not_started', 'starting', 'started', 'canceling'];
 const POLL_MS = 3000;
-
-// State colours are the reserved status colours, always with a text label.
-const STATUS: Record<Status, { label: string; className: string }> = {
-    queued: { label: 'Queued', className: 'border-neutral-300 text-neutral-700' },
-    not_started: { label: 'Not started', className: 'border-neutral-300 text-neutral-700' },
-    managed: { label: 'Managed', className: 'border-neutral-300 text-neutral-700' },
-    starting: { label: 'Starting', className: 'border-sky-300 bg-sky-50 text-sky-800' },
-    started: { label: 'Running', className: 'border-sky-300 bg-sky-50 text-sky-800' },
-    suspended: { label: 'Suspended', className: 'border-amber-300 bg-amber-50 text-amber-900' },
-    success: { label: 'Succeeded', className: 'border-green-300 bg-green-50 text-green-800' },
-    failure: { label: 'Failed', className: 'border-red-300 bg-red-50 text-red-800' },
-    canceling: { label: 'Canceling', className: 'border-amber-300 bg-amber-50 text-amber-900' },
-    canceled: { label: 'Canceled', className: 'border-neutral-300 bg-neutral-100 text-neutral-700' },
-};
-
-function StatusBadge({ status }: { status: Status | null }) {
-    const s = status === null ? undefined : STATUS[status];
-    return (
-        <Badge variant="outline" className={s?.className}>
-            {ACTIVE.includes(status as Status) && (
-                <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-current" />
-            )}
-            {s?.label ?? 'Unknown'}
-        </Badge>
-    );
-}
-
-const TRIGGER: Record<Trigger, string> = {
-    manual: 'Manual',
-    command_line: 'Command line',
-    schedule: 'Schedule',
-    retry: 'Automatic retry',
-    other: 'Other',
-};
-
-function time(value: string | null): string {
-    if (value === null) return '—';
-    return new Date(value).toLocaleString('en-GB', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-    });
-}
 
 // "M H * * *" reads as a daily time; anything else is shown as the cron expression.
 function cadence(cron: string, timezone: string | null): string {
@@ -108,18 +37,6 @@ function cadence(cron: string, timezone: string | null): string {
     if (daily === null) return `Cron ${cron} (${zone})`;
     const [, minute, hour] = daily;
     return `Every day at ${hour.padStart(2, '0')}:${minute.padStart(2, '0')} ${zone}`;
-}
-
-function duration(run: Run): string {
-    const seconds =
-        run.duration_seconds ??
-        (run.started_at !== null && run.ended_at === null
-            ? (Date.now() - new Date(run.started_at).getTime()) / 1000
-            : null);
-    if (seconds === null) return '—';
-    const m = Math.floor(seconds / 60);
-    const s = Math.round(seconds % 60);
-    return m > 0 ? `${m} min ${s} s` : `${s} s`;
 }
 
 export default function PipelinesPage({
@@ -171,7 +88,10 @@ export default function PipelinesPage({
                 <p role="status" className="rounded-md border px-3 py-2 text-sm">
                     {flash.pipeline ?? 'The pipeline'} queued (run ID{' '}
                     <code className="font-mono text-xs">{flash.run.slice(0, 8)}</code>). The orchestrator runs one at a
-                    time.
+                    time.{' '}
+                    <Link className="underline" href={`/pipelines/runs/${flash.run}`}>
+                        Watch its log
+                    </Link>
                 </p>
             )}
             {flash?.kind === 'cancel' && (
@@ -269,9 +189,12 @@ export default function PipelinesPage({
                                 {list.map((run) => (
                                     <TableRow key={run.id} data-run={run.id}>
                                         <TableCell>
-                                            <div className="font-medium">
+                                            <Link
+                                                href={`/pipelines/runs/${run.id}`}
+                                                className="font-medium underline-offset-2 hover:underline"
+                                            >
                                                 {run.pipeline.title ?? run.pipeline.name ?? 'Unknown pipeline'}
-                                            </div>
+                                            </Link>
                                             <div className="text-xs text-muted-foreground">
                                                 Run ID{' '}
                                                 <code className="font-mono" title={run.id}>

@@ -3,6 +3,7 @@
 //! for the page's error state, not an error response.
 
 use laravel::http::client;
+use laravel::prelude::StatusCode;
 use serde_json::Value;
 
 /// The Control Plane's base URL (`CONTROL_PLANE_URL`); loopback by default.
@@ -67,4 +68,62 @@ pub async fn post(path: &str, body: Value) -> Result<Value, String> {
         "the Control Plane answered {}: {detail}",
         response.status()
     ))
+}
+
+/// `GET <base>/<path>` for a JSON route that the browser polls: the JSON
+/// value, or the status to answer with and an error message. A 400 or 404
+/// from the Control Plane passes through; anything else is a 502.
+pub async fn fetch(path: &str) -> Result<Value, (StatusCode, String)> {
+    let url = format!("{}{path}", control_plane_url().trim_end_matches('/'));
+    let token = crate::http::token::read().map_err(|error| {
+        (
+            StatusCode::BAD_GATEWAY,
+            format!("no access token for the Control Plane: {error}"),
+        )
+    })?;
+    let response = client::get(&url).token(&token).await.map_err(|error| {
+        (
+            StatusCode::BAD_GATEWAY,
+            format!("the Control Plane is not reachable: {error}"),
+        )
+    })?;
+    let value = response.json::<Value>().ok();
+    if response.successful() {
+        return value.ok_or_else(|| {
+            (
+                StatusCode::BAD_GATEWAY,
+                "the Control Plane sent invalid JSON".to_owned(),
+            )
+        });
+    }
+    let status = response.status();
+    let detail = value
+        .as_ref()
+        .and_then(|v| v.get("detail"))
+        .and_then(Value::as_str)
+        .unwrap_or("no detail")
+        .to_owned();
+    let passed = if status == StatusCode::NOT_FOUND || status == StatusCode::BAD_REQUEST {
+        status
+    } else {
+        StatusCode::BAD_GATEWAY
+    };
+    Err((
+        passed,
+        format!("the Control Plane answered {status}: {detail}"),
+    ))
+}
+
+/// Percent-encodes a query parameter's value (RFC 3986 unreserved bytes stay).
+pub fn encode(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
 }
