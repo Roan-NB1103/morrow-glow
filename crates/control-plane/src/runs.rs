@@ -22,14 +22,27 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 /// The code location of the demo (demo/dagster) and its pipeline.
 pub const LOCATION: &str = "demo";
 pub const REPOSITORY: &str = "__repository__";
-/// The pipeline the API starts: dbt builds Silver and Gold from Bronze and
-/// runs every test (demo/dagster/src/mg_dagster/definitions.py).
-pub const JOB: &str = "refresh_warehouse";
-/// Pipelines by job name, with the name people read.
-const PIPELINES: [(&str, &str); 1] = [(JOB, "Warehouse refresh")];
+/// The pipeline the API starts: the dlt ingestion loads the new landing
+/// batches into Bronze, dbt builds Silver and Gold and runs every test
+/// (demo/dagster/src/mg_dagster/definitions.py). Its schedule runs it daily.
+pub const JOB: &str = "retail_daily";
+/// The jobs of the code location by name: the name people read, and what
+/// it does.
+pub const PIPELINES: [(&str, &str, &str); 2] = [
+    (
+        JOB,
+        "Retail daily load",
+        "Loads the new landing batches into Bronze (dlt), builds Silver and Gold (dbt) and runs every dbt test.",
+    ),
+    (
+        "run_history_maintenance",
+        "Run history maintenance",
+        "Keeps the newest dbt run records and removes the others.",
+    ),
+];
 /// Tags of a run: who started it here, the request's idempotency key, and
 /// how it was started (`manual` through this API, `command_line` through
-/// demo/dagster/scripts/dagster.sh).
+/// demo/dagster/scripts/dagster.sh, `schedule` by a schedule).
 pub const TAG_LAUNCHED_BY: &str = "morrow-glow/launched_by";
 pub const TAG_IDEMPOTENCY: &str = "morrow-glow/idempotency_key";
 pub const TAG_TRIGGER: &str = "morrow-glow/trigger";
@@ -236,6 +249,44 @@ pub async fn list(dagster: &Dagster, limit: u32) -> Result<Value, Failure> {
     Ok(json!({"runs": runs}))
 }
 
+/// The code location's jobs with their schedules: when each runs next.
+pub async fn pipelines(dagster: &Dagster) -> Result<Value, Failure> {
+    let query = format!(
+        "query Schedules {{ schedulesOrError(repositorySelector: \
+         {{repositoryLocationName: \"{LOCATION}\", repositoryName: \"{REPOSITORY}\"}}) {{ __typename \
+         ... on Schedules {{ results {{ name cronSchedule executionTimezone pipelineName \
+         scheduleState {{ status }} futureTicks(limit: 1) {{ results {{ timestamp }} }} }} }} \
+         ... on PythonError {{ message }} ... on RepositoryNotFoundError {{ message }} }} }}"
+    );
+    let data = dagster.graphql(&query, json!({})).await?;
+    let schedules = result(&data["schedulesOrError"], "Schedules")?;
+    let schedules = schedules["results"].as_array().cloned().unwrap_or_default();
+    let pipelines: Vec<Value> = PIPELINES
+        .iter()
+        .map(|(name, title, description)| {
+            let schedule = schedules
+                .iter()
+                .find(|s| s["pipelineName"] == *name)
+                .map_or(Value::Null, |s| {
+                    let running = s["scheduleState"]["status"] == "RUNNING";
+                    json!({
+                        "name": s["name"],
+                        "cron": s["cronSchedule"],
+                        "timezone": s["executionTimezone"],
+                        "running": running,
+                        "next_run_at": if running {
+                            s["futureTicks"]["results"][0]["timestamp"].as_f64().map(rfc3339)
+                        } else {
+                            None
+                        },
+                    })
+                });
+            json!({"name": name, "title": title, "description": description, "schedule": schedule})
+        })
+        .collect();
+    Ok(json!({"pipelines": pipelines}))
+}
+
 pub async fn get(dagster: &Dagster, id: &str) -> Result<Value, Failure> {
     let query = format!(
         "query Run($id: ID!) {{ runOrError(runId: $id) {{ __typename \
@@ -245,8 +296,8 @@ pub async fn get(dagster: &Dagster, id: &str) -> Result<Value, Failure> {
     Ok(run(result(&data["runOrError"], "Run")?))
 }
 
-/// Starts a run of every asset, or finds the run an earlier request with the
-/// same key started. `Ok((run, true))` when this call started it.
+/// Starts a run of the pipeline (JOB), or finds the run an earlier request
+/// with the same key started. `Ok((run, true))` when this call started it.
 pub async fn launch(
     dagster: &Dagster,
     key: Option<&str>,
@@ -340,17 +391,20 @@ pub fn run(r: &Value) -> Value {
     let title = job.map(|job| {
         PIPELINES
             .iter()
-            .find(|(name, _)| *name == job)
-            .map_or(job, |(_, title)| title)
+            .find(|(name, _, _)| *name == job)
+            .map_or(job, |(_, title, _)| title)
     });
-    // A run the orchestrator started again after a failure has a parent run.
+    // A run the orchestrator started again after a failure has a parent run;
+    // one a schedule started has the schedule's name.
     let trigger = if r["parentRunId"].is_string() {
-        "retry".to_owned()
+        "retry"
     } else {
         match tag(TAG_TRIGGER).as_deref() {
-            Some("manual") => "manual".to_owned(),
-            Some("command_line") => "command_line".to_owned(),
-            _ => "other".to_owned(),
+            Some("manual") => "manual",
+            Some("command_line") => "command_line",
+            Some("schedule") => "schedule",
+            _ if tag("dagster/schedule_name").is_some() => "schedule",
+            _ => "other",
         }
     };
     json!({
@@ -419,10 +473,15 @@ mod tests {
     #[test]
     fn runs_name_their_pipeline_and_trigger() {
         let tagged = |key: &str, value: &str| json!({"jobName": JOB, "tags": [{"key": key, "value": value}]});
+        assert_eq!(run(&tagged(TAG_TRIGGER, "schedule"))["trigger"], "schedule");
+        assert_eq!(
+            run(&tagged("dagster/schedule_name", "s"))["trigger"],
+            "schedule"
+        );
         let r = run(&tagged(TAG_TRIGGER, "command_line"));
         assert_eq!(
             (r["pipeline"]["title"].as_str(), r["trigger"].as_str()),
-            (Some("Warehouse refresh"), Some("command_line"))
+            (Some("Retail daily load"), Some("command_line"))
         );
         assert_eq!(run(&tagged(TAG_TRIGGER, "manual"))["trigger"], "manual");
         assert_eq!(run(&tagged(TAG_TRIGGER, "anything"))["trigger"], "other");

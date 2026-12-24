@@ -317,7 +317,11 @@ fn every_route_but_health_needs_the_token() {
             Some(&format!("bearer {TOKEN}")),
         );
         assert_ne!(ok.status, 401, "{path}: the scheme is case-insensitive");
-        if !path.starts_with("/api/v1/runs") {
+        // No orchestrator is configured here: its routes answer 503 (or 404
+        // and 405 for a run path with no run id and a POST-only path).
+        if *path == "/api/v1/pipelines" {
+            assert_eq!(ok.status, 503, "{path}");
+        } else if !path.starts_with("/api/v1/runs") {
             assert_eq!(ok.status, 200, "{path}");
         }
     }

@@ -87,9 +87,21 @@ services:
   dagster-code:
     <<: *dagster
     entrypoint: ["/opt/morrow-glow/dagster/scripts/entry.sh"]
+    # The dlt-runs volume's group: the Bronze ingestion (src/mg_dagster/bronze.py)
+    # writes its run reports there, as demo/ingestion/scripts/ingest.sh does.
+    group_add: ["10010"]
     environment:
       <<: *environment
       MG_POLARIS_PRINCIPAL: mg_writer
+      # The Bronze ingestion: demo/ingestion, its packages, the landing batches.
+      MG_INGESTION_DIR: /opt/morrow-glow/ingestion
+      MG_INGEST_SITE_DIR: /opt/morrow-glow/ingest-site
+      MG_LANDING_DIR: /data/landing
+      MG_DLT_RUNS_DIR: /var/lib/mg-dlt-runs
+      # Schedules (src/mg_dagster/definitions.py, maintenance.py): cron, in this time zone.
+      MG_PIPELINE_SCHEDULE: ${MG_PIPELINE_SCHEDULE:-0 6 * * *}
+      MG_MAINTENANCE_SCHEDULE: ${MG_MAINTENANCE_SCHEDULE:-30 5 * * *}
+      MG_SCHEDULE_TIMEZONE: ${MG_SCHEDULE_TIMEZONE:-UTC}
       # dagster-dbt puts each dbt invocation's target directory under this
       # path; dbt parse at start-up keeps the project's own target/ (ADR-0014).
       DBT_TARGET_PATH: /var/lib/mg-dbt-runs
@@ -118,9 +130,15 @@ services:
       - ${MG_DBT_RUNTIME:?}/extensions:/tmp/.duckdb/extensions:ro
       - dagster-data:/var/lib/dagster
       - dbt-runs:/var/lib/mg-dbt-runs
+      - ${MG_INGESTION_DIR:?}:/opt/morrow-glow/ingestion:ro
+      - ${MG_INGEST_SITE:?}:/opt/morrow-glow/ingest-site:ro
+      - ${MG_LANDING_DIR:?}:/data/landing:ro
+      - dlt-runs:/var/lib/mg-dlt-runs
     networks: [internal]
     depends_on:
       dagster-data-init:
+        condition: service_completed_successfully
+      dlt-runs-init:
         condition: service_completed_successfully
       lakehouse-bootstrap:
         condition: service_completed_successfully
@@ -254,3 +272,5 @@ networks:
 volumes:
   dagster-data: {}
   dbt-runs: {}
+  # Declared in demo/ingestion/compose.ingest.yaml too: the same volume.
+  dlt-runs: {}

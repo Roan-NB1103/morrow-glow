@@ -7,8 +7,8 @@
 #
 # 1. builds the image; starts the Playground, the Dagster services and the
 #    Control Plane, which finds no run yet;
-# 2. loads Bronze with dlt and runs every asset with Dagster, from the command
-#    line;
+# 2. lists the pipelines with their daily schedules; runs the retail daily
+#    load (dlt into Bronze, dbt, every test) from the command line;
 # 3. without restarting it, the Control Plane shows that dlt load and that dbt
 #    run (Overview, catalog and lineage, ontology check);
 # 4. starts a second run through the Control Plane's runs API (A4), twice with
@@ -97,10 +97,10 @@ code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$api/health")
 [ "$code" = 200 ] && ok "the health check needs no token" || not_ok "the health check needs no token (got $code)"
 [ "$runs" = 0 ] && ok "before any run the Overview shows no dbt run" || not_ok "no dbt run before any run (found: $runs)"
 
-if dc run --rm --no-deps ingest sync >"$work/sync.out" 2>&1; then ok "Bronze loaded with dlt"; else not_ok "Bronze loaded"; show "$work/sync.out"; fi
-batch=$(json overview 'd["dlt"]["last_load"]["attributes"]["batch"]["date"]' 2>&1)
-[ -n "$batch" ] && [ "$batch" != None ] && ok "the dlt load shows up without a restart (last batch $batch)" ||
-  not_ok "the dlt load shows up without a restart (found: $batch)"
+schedules=$(json pipelines "[(p['name'], p['schedule']['cron'], p['schedule']['running'], p['schedule']['next_run_at'] is not None) for p in d['pipelines']]" 2>&1)
+[ "$schedules" = "[('retail_daily', '0 6 * * *', True, True), ('run_history_maintenance', '30 5 * * *', True, True)]" ] &&
+  ok "the pipelines API lists both pipelines, each with a running daily schedule and its next run" ||
+  not_ok "the pipelines API lists both schedules (found: $schedules)"
 
 run_status() { # run id → status, from the read-only webserver's GraphQL API
   curl -sf --max-time 10 -H 'Content-Type: application/json' \
@@ -137,6 +137,9 @@ else
   not_ok "Dagster run 1 launched"; show "$work/launch-1.err"
 fi
 overview_after 1
+batch=$(json overview 'd["dlt"]["last_load"]["attributes"]["batch"]["date"]' 2>&1)
+[ -n "$batch" ] && [ "$batch" != None ] && ok "run 1 loaded Bronze with dlt; the load shows up without a restart (last batch $batch)" ||
+  not_ok "run 1's dlt load shows up without a restart (found: $batch)"
 
 # Run 2 through the Control Plane's runs API, twice with the same key.
 key="e2e-$project"
@@ -154,8 +157,11 @@ while [ "$i" -lt 900 ]; do
   sleep 5; i=$((i + 5))
 done
 [ "$status" = success ] && ok "run 2 succeeded, as the runs API reports it" || not_ok "run 2 succeeded (status ${status:-none})"
-by=$(json runs "[r['launched_by'] for r in d['runs'] if r['id'] == '$run_id']" 2>&1)
-[ "$by" = "['local']" ] && ok "the run list names who started run 2" || not_ok "the run list names who started run 2 (found: $by)"
+by=$(json runs "[(r['pipeline']['title'], r['trigger'], r['launched_by']) for r in d['runs'] if r['id'] == '$run_id']" 2>&1)
+[ "$by" = "[('Retail daily load', 'manual', 'local')]" ] && ok "the run list names run 2's pipeline, trigger and who started it" ||
+  not_ok "the run list names run 2's pipeline, trigger and starter (found: $by)"
+first=$(json runs "sorted(r['trigger'] for r in d['runs'] if r['retry_of'] is None)[0]" 2>&1)
+[ "$first" = command_line ] && ok "run 1 shows the command line as its trigger" || not_ok "run 1's trigger (found: $first)"
 overview_after 2
 
 # Run 3 is canceled while it waits in the queue or runs.
@@ -176,7 +182,7 @@ dc logs control-plane 2>&1 | grep -c '"audit":"run\.' >"$work/audits" || true
 
 # Only the internal webserver accepts mutations, and it has no published port.
 refused=$(curl -s --max-time 10 -H 'Content-Type: application/json' \
-  --data '{"query":"mutation { launchRun(executionParams: {selector: {repositoryLocationName: \"demo\", repositoryName: \"__repository__\", jobName: \"refresh_warehouse\"}}) { __typename } }"}' \
+  --data '{"query":"mutation { launchRun(executionParams: {selector: {repositoryLocationName: \"demo\", repositoryName: \"__repository__\", jobName: \"retail_daily\"}}) { __typename } }"}' \
   "http://127.0.0.1:$MG_DAGSTER_PORT/graphql")
 case "$refused" in
   *LaunchRunSuccess*) not_ok "the published webserver refuses to start runs" ;;

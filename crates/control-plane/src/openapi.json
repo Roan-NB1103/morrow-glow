@@ -93,6 +93,21 @@
         }
       }
     },
+    "/api/v1/pipelines": {
+      "get": {
+        "operationId": "listPipelines",
+        "summary": "The pipelines and their schedules",
+        "description": "The orchestrator's jobs that this platform defines, each with its schedule and the time of its next scheduled run.",
+        "responses": {
+          "200": {
+            "description": "The pipelines.",
+            "content": {"application/json": {"schema": {"type": "object", "required": ["pipelines"], "properties": {"pipelines": {"type": "array", "items": {"$ref": "#/components/schemas/Pipeline"}}}}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
     "/api/v1/runs": {
       "get": {
         "operationId": "listRuns",
@@ -111,7 +126,7 @@
       },
       "post": {
         "operationId": "startRun",
-        "summary": "Start a run of the warehouse refresh pipeline",
+        "summary": "Start a run of the retail daily load pipeline",
         "description": "With an idempotency_key, a repeated request answers the run that the first request with this key started (200) instead of starting another; the key is stored as a tag of the run. Written to the audit log.",
         "requestBody": {
           "required": false,
@@ -153,13 +168,33 @@
   },
   "components": {
     "schemas": {
+      "Pipeline": {
+        "type": "object",
+        "required": ["name", "title", "description", "schedule"],
+        "properties": {
+          "name": {"type": "string", "description": "The orchestrator's job name, e.g. retail_daily."},
+          "title": {"type": "string", "description": "The pipeline's name for people, e.g. Retail daily load."},
+          "description": {"type": "string"},
+          "schedule": {
+            "type": ["object", "null"],
+            "required": ["name", "cron", "timezone", "running", "next_run_at"],
+            "properties": {
+              "name": {"type": "string"},
+              "cron": {"type": "string", "description": "Cron expression, in timezone."},
+              "timezone": {"type": ["string", "null"]},
+              "running": {"type": "boolean", "description": "Whether the schedule starts runs."},
+              "next_run_at": {"type": ["string", "null"], "format": "date-time", "description": "The next scheduled run; null while the schedule is stopped."}
+            }
+          }
+        }
+      },
       "Run": {
         "type": "object",
         "required": ["id", "status"],
         "properties": {
           "id": {"type": "string", "format": "uuid", "description": "The orchestrator's run id; people read pipeline and trigger."},
           "pipeline": {"type": "object", "required": ["name", "title"], "properties": {"name": {"type": ["string", "null"], "description": "The orchestrator's job name, e.g. refresh_warehouse."}, "title": {"type": ["string", "null"], "description": "The pipeline's name for people, e.g. Warehouse refresh."}}},
-          "trigger": {"type": "string", "enum": ["manual", "command_line", "retry", "other"], "description": "How the run was started: through this API, from the command line, as an automatic retry of a failed run, or otherwise."},
+          "trigger": {"type": "string", "enum": ["manual", "command_line", "schedule", "retry", "other"], "description": "How the run was started: through this API, from the command line, by a schedule, as an automatic retry of a failed run, or otherwise."},
           "status": {"type": "string", "enum": ["queued", "not_started", "managed", "starting", "started", "suspended", "success", "failure", "canceling", "canceled"]},
           "created_at": {"type": ["string", "null"], "format": "date-time"},
           "started_at": {"type": ["string", "null"], "format": "date-time"},

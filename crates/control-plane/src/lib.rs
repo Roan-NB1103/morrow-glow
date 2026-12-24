@@ -36,13 +36,14 @@ use std::sync::Arc;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Every route; `openapi.json` describes exactly these paths.
-pub const ROUTES: [&str; 9] = [
+pub const ROUTES: [&str; 10] = [
     "/api/v1/catalog",
     "/api/v1/health",
     "/api/v1/metrics",
     "/api/v1/ontology",
     "/api/v1/openapi.json",
     "/api/v1/overview",
+    "/api/v1/pipelines",
     "/api/v1/runs",
     "/api/v1/runs/{id}",
     "/api/v1/runs/{id}/cancel",
@@ -82,9 +83,10 @@ pub fn router(config: &Config) -> Router {
         .route(ROUTES[3], get(ontology))
         .route(ROUTES[4], get(openapi))
         .route(ROUTES[5], get(overview))
-        .route(ROUTES[6], get(runs_list).post(runs_launch))
-        .route(ROUTES[7], get(runs_get))
-        .route(ROUTES[8], post(runs_cancel))
+        .route(ROUTES[6], get(pipelines))
+        .route(ROUTES[7], get(runs_list).post(runs_launch))
+        .route(ROUTES[8], get(runs_get))
+        .route(ROUTES[9], post(runs_cancel))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -446,6 +448,17 @@ async fn runs_launch(
             runs::audit("run.launch", LOCAL_PRINCIPAL, &Value::Null, "failed");
             failure(f)
         }
+    }
+}
+
+async fn pipelines(State(state): State<AppState>) -> Response {
+    let dagster = match dagster(&state) {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
+    match runs::pipelines(&dagster).await {
+        Ok(body) => axum::Json(body).into_response(),
+        Err(f) => failure(f),
     }
 }
 

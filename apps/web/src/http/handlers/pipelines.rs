@@ -1,7 +1,9 @@
-//! The Runs page: pipeline runs of the orchestrator through the Control
-//! Plane's runs API (roadmap re-plan 2026-12-24, A4). A person starts a run
-//! of every asset, watches it (the page reloads the runs while one is queued
-//! or running) and may cancel it.
+//! The Pipelines page (roadmap re-plan 2026-12-24, A4): the platform's
+//! pipelines with their schedules, and the newest runs of every pipeline,
+//! through the Control Plane's pipelines and runs APIs. Runs normally start
+//! on their schedule; a person may start the retail daily load at once (after
+//! changing a model, or once a failure is repaired), watch it (the page
+//! reloads the runs while one is queued or running) and cancel it.
 //!
 //! Every form carries an idempotency key that the server made when it
 //! rendered the page, so a second click or a resubmitted form answers the
@@ -16,21 +18,29 @@ use serde_json::json;
 
 #[laravel::input]
 #[validate(anyone)]
-pub struct Launch {
+pub struct Start {
     #[validate(required, max_length(64))]
     pub idempotency_key: String,
 }
 
 pub async fn show() -> Page {
-    let (runs, error, source) = control_plane::get("/api/v1/runs?limit=25").await;
+    let (pipelines, pipelines_error, _) = control_plane::get("/api/v1/pipelines").await;
+    let (runs, runs_error, source) = control_plane::get("/api/v1/runs?limit=25").await;
     let next_key = format!("ui-{}", laravel::str::uuid());
     inertia::render(
-        "Runs",
-        props! { runs => runs, error => error, source => source, next_key => next_key },
+        "Pipelines",
+        props! {
+            pipelines => pipelines,
+            runs => runs,
+            error => runs_error.or(pipelines_error),
+            source => source,
+            next_key => next_key
+        },
     )
 }
 
-pub async fn store(Valid(input): Valid<Launch>) -> laravel::Result<Redirect> {
+/// Starts a run of the retail daily load now.
+pub async fn start(Valid(input): Valid<Start>) -> laravel::Result<Redirect> {
     let key = input.idempotency_key;
     let well_formed = key.len() <= 64
         && !key.is_empty()
@@ -41,11 +51,13 @@ pub async fn store(Valid(input): Valid<Launch>) -> laravel::Result<Redirect> {
         invalid!(idempotency_key => "The form is out of date: reload the page.");
     }
     let flash = match control_plane::post("/api/v1/runs", json!({ "idempotency_key": key })).await {
-        Ok(run) => json!({ "kind": "started", "run": run["id"] }),
+        Ok(run) => {
+            json!({ "kind": "started", "run": run["id"], "pipeline": run["pipeline"]["title"] })
+        }
         Err(error) => json!({ "kind": "error", "message": error }),
     };
     inertia::flash("run", flash)?;
-    Ok(Redirect::to("/runs"))
+    Ok(Redirect::to("/pipelines"))
 }
 
 pub async fn cancel(Params(id): Params<String>) -> laravel::Result<Redirect> {
@@ -58,5 +70,5 @@ pub async fn cancel(Params(id): Params<String>) -> laravel::Result<Redirect> {
         Err(error) => json!({ "kind": "error", "message": error }),
     };
     inertia::flash("run", flash)?;
-    Ok(Redirect::to("/runs"))
+    Ok(Redirect::to("/pipelines"))
 }

@@ -15,7 +15,7 @@ fn dagster_run(status: &str, key: Option<&str>) -> Value {
         tags.push(json!({"key": runs::TAG_IDEMPOTENCY, "value": key}));
     }
     json!({
-        "runId": RUN_ID, "status": status, "jobName": "refresh_warehouse",
+        "runId": RUN_ID, "status": status, "jobName": "retail_daily",
         "creationTime": 1_798_115_400.0, "startTime": 1_798_115_401.0, "endTime": 1_798_115_461.25,
         "parentRunId": null, "rootRunId": null, "tags": tags,
         "stats": {"stepsSucceeded": 30, "stepsFailed": 0, "materializations": 22, "expectations": 0}
@@ -45,6 +45,15 @@ fn answer(body: &Value, existing: bool) -> Value {
         } else {
             json!({"data": {"runOrError": {"__typename": "RunNotFoundError", "message": "not found"}}})
         }
+    } else if query.starts_with("query Schedules") {
+        json!({"data": {"schedulesOrError": {"__typename": "Schedules", "results": [
+            {"name": "retail_daily_schedule", "cronSchedule": "0 6 * * *", "executionTimezone": "UTC",
+             "pipelineName": "retail_daily", "scheduleState": {"status": "RUNNING"},
+             "futureTicks": {"results": [{"timestamp": 1_798_178_400.0}]}},
+            {"name": "run_history_maintenance_daily", "cronSchedule": "30 5 * * *", "executionTimezone": "UTC",
+             "pipelineName": "run_history_maintenance", "scheduleState": {"status": "STOPPED"},
+             "futureTicks": {"results": [{"timestamp": 1_798_176_600.0}]}}
+        ]}}})
     } else if query.starts_with("mutation Cancel") {
         json!({"data": {"terminateRun": {"__typename": "TerminateRunSuccess", "run": dagster_run("CANCELING", None)}}})
     } else {
@@ -169,7 +178,7 @@ async fn a_run_is_launched_with_its_tags_and_found_again_by_its_key() {
     assert_eq!(run["status"], "queued");
     assert_eq!(
         run["pipeline"],
-        json!({"name": "refresh_warehouse", "title": "Warehouse refresh"})
+        json!({"name": "retail_daily", "title": "Retail daily load"})
     );
     assert_eq!(run["started_at"], "2026-12-24T12:30:01.000Z");
     assert_eq!(run["duration_seconds"], 60.3);
@@ -221,6 +230,30 @@ async fn a_run_is_launched_with_its_tags_and_found_again_by_its_key() {
     assert_eq!(status, 200, "the same key answers the run it started");
     assert_eq!(run["idempotency_key"], "k1");
     assert_eq!(seen.lock().unwrap().len(), 1, "no second launch");
+}
+
+#[tokio::test]
+async fn pipelines_show_their_schedule_and_next_run() {
+    let (url, _) = fake_dagster(false).await;
+    let (status, body, _) = call(&config(Some(&url)), "GET", "/api/v1/pipelines", None).await;
+    assert_eq!(status, 200, "{body}");
+    let daily = &body["pipelines"][0];
+    assert_eq!(
+        (daily["name"].as_str(), daily["title"].as_str()),
+        (Some("retail_daily"), Some("Retail daily load"))
+    );
+    assert_eq!(
+        daily["schedule"],
+        json!({"name": "retail_daily_schedule", "cron": "0 6 * * *", "timezone": "UTC",
+               "running": true, "next_run_at": "2026-12-25T06:00:00.000Z"})
+    );
+    let maintenance = &body["pipelines"][1];
+    assert_eq!(maintenance["schedule"]["running"], false);
+    assert_eq!(
+        maintenance["schedule"]["next_run_at"],
+        Value::Null,
+        "a stopped schedule has no next run"
+    );
 }
 
 #[tokio::test]

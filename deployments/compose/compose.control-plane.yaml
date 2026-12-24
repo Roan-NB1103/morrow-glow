@@ -5,9 +5,11 @@
 #
 # - Reads what the pipeline records as it runs, not exported copies: dbt's
 #   run directories (dbt-runs, written by dagster-code) and the dlt run
-#   reports (dlt-runs, written by ingest), both mounted read-only. It reads
-#   them through the volumes' groups (group_add), which their init jobs give
-#   read and search permission (0750); nothing else of those services.
+#   reports (dlt-runs, written by ingest and by the retail daily load in
+#   dagster-code), both mounted read-only. It reads them through the volumes'
+#   groups (group_add): dbt-runs gives its group read and search (0750),
+#   dlt-runs read, search and write (2770, for its two writers); the
+#   read-only mount takes the write away here. Nothing else of those services.
 # - Image built from control-plane/Dockerfile: the Control Plane and the
 #   pinned Open Ontologies compiled from source on pinned images, run on
 #   distroless (no shell); nothing is downloaded at run time.

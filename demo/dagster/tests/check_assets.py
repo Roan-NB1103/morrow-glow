@@ -19,6 +19,7 @@ Used by tests/integration.sh; standard library only. Prints TAP-style lines
     check_assets.py exhausted URL RUN_ID RETRIES SECONDS QUIET
                                                a run whose fault stays is retried RETRIES times, then no more
     check_assets.py mutations URL              the read-only webserver refuses mutations in each request form
+    check_assets.py schedules URL              the pipeline and the maintenance job have running daily schedules
 """
 
 import json
@@ -130,7 +131,11 @@ def graph(url, out):
 
 
 def expected_from_manifest(manifest):
-    """The asset graph that dbt's manifest implies, derived independently of dagster-dbt."""
+    """The asset graph that dbt's manifest implies, derived independently of dagster-dbt.
+
+    dbt's sources are the Bronze tables, which the dlt ingestion materializes
+    (src/mg_dagster/bronze.py): assets with no upstream asset.
+    """
     keys = {}
     for unique_id, source in manifest["sources"].items():
         keys[unique_id] = key([source["source_name"], source["name"]])
@@ -142,8 +147,8 @@ def expected_from_manifest(manifest):
         node = manifest["nodes"].get(unique_id)
         is_model = node is not None
         assets[asset] = {
-            "executable": is_model,
-            "materializable": is_model,
+            "executable": True,
+            "materializable": True,
             "deps": sorted(keys[dep] for dep in node["depends_on"]["nodes"]) if is_model else [],
             "checks": [],
         }
@@ -188,8 +193,8 @@ def compare(manifest_path, graph_path):
     with open(graph_path, encoding="utf-8") as handle:
         actual = json.load(handle)
     expected = expected_from_manifest(manifest)
-    models = sum(1 for asset in expected.values() if asset["materializable"])
-    sources = len(expected) - models
+    sources = sum(1 for name in expected if name.startswith("bronze/"))
+    models = len(expected) - sources
     tests = sum(len(asset["checks"]) for asset in expected.values())
     report(
         sorted(actual) == sorted(expected),
@@ -212,7 +217,7 @@ def compare(manifest_path, graph_path):
             == (expected[name]["executable"], expected[name]["materializable"])
             for name in common
         ),
-        "models are materializable assets; Bronze sources are external assets that Dagster does not run",
+        "models (dbt) and Bronze tables (the dlt ingestion) are materializable assets; none is external",
     )
     report(
         all(actual[name]["checks"] == expected[name]["checks"] for name in common),
@@ -224,6 +229,25 @@ def compare(manifest_path, graph_path):
             declared = {json.dumps(check) for check in expected[name]["checks"]}
             print(f"#   {name}: checks differ")
             print(f"#     only served: {sorted(served - declared)}; only declared: {sorted(declared - served)}")
+
+
+SCHEDULES_QUERY = """{ schedulesOrError(repositorySelector: {repositoryLocationName: "demo", repositoryName: "__repository__"}) {
+  ... on Schedules { results { name cronSchedule executionTimezone pipelineName scheduleState { status } } } } }"""
+
+
+def schedules(url):
+    found = {s["name"]: s for s in post(url, SCHEDULES_QUERY)["schedulesOrError"].get("results", [])}
+    for name, job, cron in (
+        ("retail_daily_schedule", "retail_daily", "0 6 * * *"),
+        ("run_history_maintenance_daily", "run_history_maintenance", "30 5 * * *"),
+    ):
+        s = found.get(name) or {}
+        report(
+            (s.get("pipelineName"), s.get("cronSchedule"), s.get("executionTimezone"), (s.get("scheduleState") or {}).get("status"))
+            == (job, cron, "UTC", "RUNNING"),
+            f"schedule {name} starts {job} at {cron} UTC and is running ({s.get('cronSchedule')}, "
+            f"{(s.get('scheduleState') or {}).get('status')})",
+        )
 
 
 def run_status(url, run_id):
@@ -268,10 +292,12 @@ def run(url, run_id):
         errors(url, run_id)
     nodes = post(url, LATEST_QUERY)["assetNodes"]
     models = [node for node in nodes if node["isMaterializable"]]
+    bronze = [node for node in models if node["assetKey"]["path"][0] == "bronze"]
     by_run = [node for node in models if [m["runId"] for m in node["assetMaterializations"]] == [run_id]]
     report(
         len(by_run) == len(models) == stats.get("materializations"),
-        f"the latest materialization of each of the {len(models)} models is from this run",
+        f"the latest materialization of each of the {len(models)} assets ({len(bronze)} Bronze tables, "
+        f"{len(models) - len(bronze)} models) is from this run",
     )
     executions = [
         check["executionForLatestMaterialization"] for node in nodes for check in node["assetChecksOrError"].get("checks", [])
@@ -343,6 +369,7 @@ def failed(url, run_id):
     """The run that met the injected fault (Polaris refuses the writer's Gold commits)."""
     run = settled(url, run_id)
     names = models(url)
+    bronze = [name for name in names if name.startswith("bronze/")]
     silver = [name for name in names if name.startswith("silver/")]
     gold = [name for name in names if name.startswith("gold/")]
     reason = run["tags"].get("dagster/failure_reason")
@@ -351,8 +378,9 @@ def failed(url, run_id):
         f"run {run_id} failed on a step ({run['status']}, dagster/failure_reason {reason})",
     )
     report(
-        run["materialized"] == silver and not set(run["materialized"]) & set(gold),
-        f"it materialized the {len(silver)} Silver models and none of the {len(gold)} Gold models",
+        run["materialized"] == sorted(bronze + silver) and not set(run["materialized"]) & set(gold),
+        f"it materialized the {len(bronze)} Bronze tables and the {len(silver)} Silver models, "
+        f"none of the {len(gold)} Gold models",
     )
     report(
         run["tags"].get("dagster/will_retry") == "true" and run["tags"].get("dagster/retry_strategy") == "FROM_ASSET_FAILURE",
@@ -560,6 +588,8 @@ def main(argv):
         exhausted(args[0], args[1], int(args[2]), float(args[3]), float(args[4]))
     elif command == "mutations":
         mutations(*args)
+    elif command == "schedules":
+        schedules(*args)
     else:
         sys.exit(__doc__)
     return 1 if failures else 0

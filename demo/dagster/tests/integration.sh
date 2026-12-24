@@ -1,18 +1,22 @@
 #!/bin/sh
 # End-to-end test of the Dagster assets (README.md, "Tests"): a throwaway
 # Playground stack, the batches of the small generator configuration with change
-# logs (small-cdc.toml, which the shipped bronze.toml fits) loaded into Bronze by
-# the dlt ingestion, and the demo's dbt project materialized through
-# Dagster:
+# logs (small-cdc.toml, which the shipped bronze.toml fits) in the landing
+# directory, and the pipeline retail_daily (src/mg_dagster/definitions.py):
+# the dlt ingestion loads them into Bronze, dbt builds Silver and Gold:
 #
 #   1. the definitions load with no network at all (`dg check defs`);
 #   2. the code location, the daemon and the read-only webserver start
 #      (scripts/dagster.sh up); the webserver is published on loopback only;
 #      neither it nor the daemon holds a secret or the dbt project;
 #   3. the asset graph that the webserver serves equals what dbt's manifest
-#      declares: assets, dependency edges and one asset check per dbt test;
-#   4. a run launched with scripts/dagster.sh materializes every model, every
-#      check passes, and Silver and Gold equal the landing files and the
+#      declares: assets (the Bronze tables materialized by the ingestion),
+#      dependency edges and one asset check per dbt test; the pipeline and
+#      the maintenance job have running daily schedules;
+#   4. a run launched with scripts/dagster.sh loads every batch into Bronze
+#      (its run reports in the dlt-runs volume, shared through its group),
+#      materializes every asset, every check passes, and Silver and Gold
+#      equal the landing files and the
 #      generator's ground truth (demo/dbt/tests/check_silver.py and
 #      check_gold.py, read as mg_reader); dbt's files of the run are in the
 #      dbt-runs volume, not in the code location's /tmp;
@@ -34,9 +38,9 @@
 #  11. the run history and dbt's run directories survive stopping and
 #      starting Dagster's containers;
 #  12. scripts/dagster.sh export-runs copies only manifest.json and
-#      run_results.json of each run directory; each run (before dbt starts)
-#      and prune-runs keep the newest 50 run directories and leave every
-#      other entry alone.
+#      run_results.json of each run directory; the maintenance job
+#      run_history_maintenance and prune-runs keep the newest 50 run
+#      directories and leave every other entry alone.
 #
 # Needs on the host: docker with compose, python3 3.11+, uv (or pip), curl,
 # gzip and sha256sum. With root, tcpdump and nsenter it also captures the
@@ -130,6 +134,7 @@ docker run --rm --network none --user 10021:10021 --tmpfs /tmp:uid=10021,gid=100
   -e HOME=/tmp -e PYTHONPATH=/opt/morrow-glow/site -e PYTHONDONTWRITEBYTECODE=1 -e DAGSTER_HOME=/tmp/home \
   -e DAGSTER_DG_UPDATE_CHECK_ENABLED=false -e DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false -e DO_NOT_TRACK=1 \
   -v "$MG_DAGSTER_SITE:/opt/morrow-glow/site:ro" -v "$dbt:/opt/morrow-glow/dbt:ro" -v "$dir:/opt/morrow-glow/dagster:ro" \
+  -v "$ingestion:/opt/morrow-glow/ingestion:ro" -e MG_INGESTION_DIR=/opt/morrow-glow/ingestion \
   --entrypoint sh "$image" -c '
     set -e
     mkdir -p /tmp/home /tmp/d/dbt /tmp/p
@@ -153,7 +158,7 @@ else
 fi
 
 # 3. Landing batches of the small configuration with change logs (every day), the stack with
-#    generated secrets, Dagster's three services, and Bronze.
+#    generated secrets and Dagster's services. Bronze stays empty: the pipeline loads it.
 python3 "$repo/demo/generator/generate.py" generate --config "$repo/demo/generator/tests/small-cdc.toml" \
   --out "$MG_LANDING_DIR" >/dev/null
 chmod -R a+rX "$work"
@@ -166,17 +171,6 @@ else
   not_ok "Playground stack, code location, daemon and read-only webserver start"
   show "$work/up.log"
   dc logs dagster-code dagster-daemon dagster-webserver 2>&1 | tail -40 | show
-  exit 1
-fi
-# The ingestion writes a run report per load to the dlt-runs volume, which
-# dlt-runs-init gives to its user first, as scripts/ingest.sh does (`--no-deps`
-# does not start it).
-if dc run --rm --no-deps dlt-runs-init >"$work/sync.out" 2>"$work/sync.err" &&
-  dc run --rm --no-deps ingest sync >"$work/sync.out" 2>"$work/sync.err"; then
-  ok "Bronze: all 9 days loaded"
-else
-  not_ok "Bronze: all 9 days loaded"
-  show "$work/sync.err"
   exit 1
 fi
 
@@ -243,6 +237,8 @@ dc exec -T dagster-code cat "$state/target/manifest.json" >"$work/manifest.json"
 assets graph "$url" "$work/graph.json" >"$work/graph.err" 2>&1 || show "$work/graph.err"
 assets compare "$work/manifest.json" "$work/graph.json" >"$work/compare.out" 2>&1
 tap "$work/compare.out"
+assets schedules "$url" >"$work/schedules.out" 2>&1
+tap "$work/schedules.out"
 
 # 6. A run of every asset, launched from the code location's container.
 first_run=none
@@ -291,6 +287,27 @@ else
   not_ok "scripts/dagster.sh prune-runs --dry-run counts the run's directory and nothing else"
   show "$work/prune-1.json"
 fi
+
+# Bronze, through the ingestion's own status (as mg_writer): the run loaded every
+# batch. Its run reports are in the dlt-runs volume, which the code location
+# shares with the ingest container through the volume's group (2770, setgid).
+if dc run --rm --no-deps ingest status >"$work/bronze-status.json" 2>"$work/bronze-status.err" &&
+  python3 -I - "$work/bronze-status.json" <<'EOF'; then
+import json, sys
+r = json.load(open(sys.argv[1]))
+assert len(r["batches"]) == 9 and all(b["state"] == "loaded" for b in r["batches"]), r["batches"]
+assert not r["unknown_source_files"], r
+EOF
+  ok "Bronze: the run loaded all 9 batches (ingest.py status)"
+else
+  not_ok "Bronze: the run loaded all 9 batches (ingest.py status)"
+  show "$work/bronze-status.json" "$work/bronze-status.err"
+fi
+dlt_runs=$(dc exec -T dagster-code sh -c 'stat -c %a:%g /var/lib/mg-dlt-runs; find /var/lib/mg-dlt-runs -mindepth 2 -maxdepth 2 -type d ! -name ".*" | wc -l' 2>&1 | tr '\n' ' ')
+case $dlt_runs in
+  "2770:10010 "[1-9]*) ok "the run wrote its dlt run reports to the dlt-runs volume (mode:group, count: $dlt_runs)" ;;
+  *) not_ok "the run wrote its dlt run reports to the dlt-runs volume, mode 2770, group 10010 (found: $dlt_runs)" ;;
+esac
 
 # Silver and Gold, read as mg_reader, against the landing files and the ground truth.
 reader() { dc run --rm --no-deps dbt-reader "$@"; }
@@ -419,7 +436,7 @@ capture dagster-daemon
 #    failed after its maximum runtime, here shortened to 40 s with the tag
 #    dagster/max_runtime. The daemon then retries it like any other failed run.
 killed_run=$(python3 -I -c 'import uuid; print(uuid.uuid4())')
-if dc exec -T dagster-code python3 -s -m dagster job launch --job refresh_warehouse \
+if dc exec -T dagster-code python3 -s -m dagster job launch --job retail_daily \
   --workspace /opt/morrow-glow/dagster/workspace.yaml --run-id "$killed_run" \
   --tags '{"dagster/retry_strategy": "FROM_ASSET_FAILURE", "dagster/max_runtime": "40"}' >"$work/launch-killed.log" 2>&1 &&
   assets progress "$url" "$killed_run" 120 2 | grep -q '"status": "STARTED"' &&
@@ -635,21 +652,20 @@ EOF
 run_dirs() {
   volume "find . -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex './[A-Za-z0-9_]+-[0-9a-f]{7}-[0-9a-f]{7}' | wc -l"
 }
-# Before dbt runs, the code location keeps the newest 49, so 50 remain with
-# the run's own: the real ones and the newest fakes stay; the oldest fakes
-# go. However the run was started (here from the command line; the Control
-# Plane's runs API too).
-over=$((real_count + 55 - 49))
+# The maintenance job (run here from the command line, as its daily schedule
+# does) keeps the newest 50: the real ones and the newest fakes stay; the
+# oldest fakes go.
+over=$((real_count + 55 - 50))
 pruned=
-if run_id=$("$dir/scripts/dagster.sh" launch 2>"$work/launch-6.err") &&
-  assets wait "$url" "$run_id" 600 | grep -q '"status": "SUCCESS"'; then
+if run_id=$("$dir/scripts/dagster.sh" maintain 2>"$work/launch-6.err") &&
+  assets wait "$url" "$run_id" 300 | grep -q '"status": "SUCCESS"'; then
   [ "$(run_dirs)" -eq 50 ] && pruned=1
 fi
 left_old=$(volume "ls -1d old_run-* 2>/dev/null | wc -l")
 if [ -n "$pruned" ] && [ "$left_old" -eq $((55 - over)) ]; then
-  ok "the run kept the newest 50 run directories: removed the $over oldest, all of them old"
+  ok "run_history_maintenance kept the newest 50 run directories: removed the $over oldest, all of them old"
 else
-  not_ok "the run kept the newest 50 run directories ($(run_dirs) left, $left_old old)"
+  not_ok "run_history_maintenance kept the newest 50 run directories ($(run_dirs) left, $left_old old)"
   show "$work/fake.log" "$work/launch-6.err"
 fi
 after=$(volume 'ls -1' | sort)

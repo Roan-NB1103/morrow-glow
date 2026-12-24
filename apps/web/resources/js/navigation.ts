@@ -10,7 +10,7 @@ export const screens: Screen[] = [
     { label: 'Overview', href: '/overview' },
     { label: 'Catalog', href: '/catalog' },
     { label: 'Lineage', href: '/lineage' },
-    { label: 'Pipeline runs', href: '/runs' },
+    { label: 'Pipelines', href: '/pipelines' },
     { label: 'Ontology', href: '/ontology' },
     { label: 'Metrics', href: '/metrics' },
     { label: 'Agent audit', href: '/agent-audit' },

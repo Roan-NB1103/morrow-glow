@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import AppLayout from '@/layouts/AppLayout';
 
-// The Control Plane's runs API (GET /api/v1/runs).
+// The Control Plane's pipelines and runs APIs (GET /api/v1/pipelines, /api/v1/runs).
 type Status =
     | 'queued'
     | 'not_started'
@@ -20,7 +20,7 @@ type Status =
     | 'failure'
     | 'canceling'
     | 'canceled';
-type Trigger = 'manual' | 'command_line' | 'retry' | 'other';
+type Trigger = 'manual' | 'command_line' | 'schedule' | 'retry' | 'other';
 interface Run {
     id: string;
     pipeline: { name: string | null; title: string | null };
@@ -37,8 +37,25 @@ interface Run {
     steps_failed: number | null;
     materializations: number | null;
 }
-type Flash = { kind: 'started' | 'cancel'; run: string } | { kind: 'error'; message: string };
+interface Pipeline {
+    name: string;
+    title: string;
+    description: string;
+    schedule: {
+        name: string;
+        cron: string;
+        timezone: string | null;
+        running: boolean;
+        next_run_at: string | null;
+    } | null;
+}
+type Flash =
+    | { kind: 'started'; run: string; pipeline: string | null }
+    | { kind: 'cancel'; run: string }
+    | { kind: 'error'; message: string };
 
+// The pipeline that people may start at once (POST /api/v1/runs).
+const STARTABLE = 'retail_daily';
 const ACTIVE: Status[] = ['queued', 'not_started', 'starting', 'started', 'canceling'];
 const POLL_MS = 3000;
 
@@ -71,6 +88,7 @@ function StatusBadge({ status }: { status: Status | null }) {
 const TRIGGER: Record<Trigger, string> = {
     manual: 'Manual',
     command_line: 'Command line',
+    schedule: 'Schedule',
     retry: 'Automatic retry',
     other: 'Other',
 };
@@ -79,8 +97,17 @@ function time(value: string | null): string {
     if (value === null) return '—';
     return new Date(value).toLocaleString('en-GB', {
         dateStyle: 'medium',
-        timeStyle: 'medium',
+        timeStyle: 'short',
     });
+}
+
+// "M H * * *" reads as a daily time; anything else is shown as the cron expression.
+function cadence(cron: string, timezone: string | null): string {
+    const daily = /^(\d{1,2}) (\d{1,2}) \* \* \*$/.exec(cron);
+    const zone = timezone ?? 'UTC';
+    if (daily === null) return `Cron ${cron} (${zone})`;
+    const [, minute, hour] = daily;
+    return `Every day at ${hour.padStart(2, '0')}:${minute.padStart(2, '0')} ${zone}`;
 }
 
 function duration(run: Run): string {
@@ -95,12 +122,14 @@ function duration(run: Run): string {
     return m > 0 ? `${m} min ${s} s` : `${s} s`;
 }
 
-export default function RunsPage({
+export default function PipelinesPage({
+    pipelines,
     runs,
     error,
     source,
     next_key,
 }: {
+    pipelines: { pipelines: Pipeline[] } | null;
     runs: { runs: Run[] } | null;
     error: string | null;
     source: string;
@@ -119,21 +148,16 @@ export default function RunsPage({
         return () => window.clearTimeout(timer);
     }, [runs]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const launch = () => form.post('/runs', { preserveScroll: true });
+    const start = () => form.post('/runs', { preserveScroll: true });
     const cancel = (id: string) => router.post(`/runs/${id}/cancel`, {}, { preserveScroll: true });
 
     return (
         <AppLayout
-            title="Pipeline runs"
+            title="Pipelines"
             actions={
-                <>
-                    <Button variant="outline" onClick={() => router.reload()}>
-                        Reload
-                    </Button>
-                    <Button onClick={launch} disabled={form.processing || error !== null}>
-                        {form.processing ? 'Starting…' : 'Refresh warehouse'}
-                    </Button>
-                </>
+                <Button variant="outline" onClick={() => router.reload()}>
+                    Reload
+                </Button>
             }
         >
             <p className="text-xs text-muted-foreground">Source: {source}</p>
@@ -145,8 +169,9 @@ export default function RunsPage({
             )}
             {flash?.kind === 'started' && (
                 <p role="status" className="rounded-md border px-3 py-2 text-sm">
-                    Warehouse refresh queued (run ID <code className="font-mono text-xs">{flash.run.slice(0, 8)}</code>
-                    ). The orchestrator runs one at a time.
+                    {flash.pipeline ?? 'The pipeline'} queued (run ID{' '}
+                    <code className="font-mono text-xs">{flash.run.slice(0, 8)}</code>). The orchestrator runs one at a
+                    time.
                 </p>
             )}
             {flash?.kind === 'cancel' && (
@@ -154,38 +179,68 @@ export default function RunsPage({
                     Stopping run ID <code className="font-mono text-xs">{flash.run.slice(0, 8)}</code> was requested.
                 </p>
             )}
-            <div className="grid gap-4 sm:grid-cols-3">
-                <Card>
-                    <CardHeader>
-                        <CardDescription>Active runs</CardDescription>
-                        <CardTitle className="text-2xl tabular-nums">{active.length}</CardTitle>
-                    </CardHeader>
-                </Card>
-                <Card>
-                    <CardHeader>
-                        <CardDescription>Last run</CardDescription>
-                        <CardTitle className="text-base">
-                            {list[0] ? <StatusBadge status={list[0].status} /> : '—'}
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent className="text-xs text-muted-foreground">
-                        {list[0] ? time(list[0].created_at) : 'No run yet'}
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader>
-                        <CardDescription>What Warehouse refresh does</CardDescription>
-                    </CardHeader>
-                    <CardContent className="text-xs text-muted-foreground">
-                        Builds Silver and Gold with dbt from the Bronze tables already loaded, and runs every dbt test
-                        as a check. A failed run is retried up to twice, from the assets that failed. Loading Bronze is
-                        a separate step (dlt) for now.
-                    </CardContent>
-                </Card>
+            <div className="grid gap-4 lg:grid-cols-2">
+                {(pipelines?.pipelines ?? []).map((pipeline) => {
+                    const last = list.find((run) => run.pipeline.name === pipeline.name);
+                    const busy = list.some(
+                        (run) =>
+                            run.pipeline.name === pipeline.name && run.status !== null && ACTIVE.includes(run.status),
+                    );
+                    return (
+                        <Card key={pipeline.name} data-pipeline={pipeline.name}>
+                            <CardHeader>
+                                <CardTitle>{pipeline.title}</CardTitle>
+                                <CardDescription>{pipeline.description}</CardDescription>
+                            </CardHeader>
+                            <CardContent className="grid gap-3 text-sm">
+                                <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1">
+                                    <dt className="text-muted-foreground">Schedule</dt>
+                                    <dd>
+                                        {pipeline.schedule === null
+                                            ? 'None'
+                                            : cadence(pipeline.schedule.cron, pipeline.schedule.timezone)}
+                                        {pipeline.schedule !== null && !pipeline.schedule.running && ' (paused)'}
+                                    </dd>
+                                    <dt className="text-muted-foreground">Next run</dt>
+                                    <dd>{time(pipeline.schedule?.next_run_at ?? null)}</dd>
+                                    <dt className="text-muted-foreground">Last run</dt>
+                                    <dd className="flex flex-wrap items-center gap-2">
+                                        {last === undefined ? (
+                                            'None yet'
+                                        ) : (
+                                            <>
+                                                <StatusBadge status={last.status} />
+                                                <span className="text-muted-foreground">
+                                                    {time(last.created_at)} · {TRIGGER[last.trigger]}
+                                                </span>
+                                            </>
+                                        )}
+                                    </dd>
+                                </dl>
+                                {pipeline.name === STARTABLE && (
+                                    <div className="flex flex-wrap items-center gap-3">
+                                        <Button
+                                            onClick={start}
+                                            disabled={form.processing || error !== null}
+                                            aria-label={`Run ${pipeline.title} now`}
+                                        >
+                                            {form.processing ? 'Starting…' : 'Run now'}
+                                        </Button>
+                                        <span className="text-xs text-muted-foreground">
+                                            {busy
+                                                ? 'A run is in progress; a new one waits in the queue.'
+                                                : 'For a change that should not wait for the schedule. A failed run is retried up to twice from the assets that failed.'}
+                                        </span>
+                                    </div>
+                                )}
+                            </CardContent>
+                        </Card>
+                    );
+                })}
             </div>
             <Card>
                 <CardHeader>
-                    <CardTitle>History</CardTitle>
+                    <CardTitle>Run history</CardTitle>
                     <CardDescription>
                         The newest 25 runs of every pipeline, however they were started.
                         {active.length > 0 && ' Updating every 3 seconds.'}
@@ -193,9 +248,7 @@ export default function RunsPage({
                 </CardHeader>
                 <CardContent>
                     {list.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">
-                            No run yet. Refresh warehouse starts the first one.
-                        </p>
+                        <p className="text-sm text-muted-foreground">No run yet.</p>
                     ) : (
                         <Table>
                             <TableHeader>
