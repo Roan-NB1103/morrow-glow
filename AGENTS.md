@@ -102,6 +102,7 @@ Scheduled tasks resume the agent session four times a day, spaced about 5 h 5 mi
 - Rust: `cargo fmt`, `cargo clippy`, unit/integration tests, lockfile, `cargo-deny` once dependencies exist.
 - Python data tooling: pinned dependencies with hashes (`uv.lock` or `--require-hashes`), deterministic fixtures, type/lint checks where practical.
 - TypeScript: strict types, lint, component tests, accessibility checks.
+- Operations surface (ADR-0018): people operate the platform through the web UI (buttons, schedules, events that start named workflows) and administrators through the `morrow-glow` CLI on the same Control Plane API. Add no script that users are told to run: add a UI action or a CLI command. Shell scripts are developer tools and READMEs list them under "For developers". No terminal in the web app; run logs are screens for reading.
 - SQL/dbt: explicit grain, tests for unique/not-null/relationships, time-zone and SCD2 edge cases; dbt packages vendored, no runtime fetch.
 - APIs: versioned, OpenAPI, bounded pagination, structured errors, provenance, authorization tests.
 - Containers: non-root where feasible, health checks, pinned digests, no embedded credentials.
