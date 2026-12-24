@@ -168,8 +168,9 @@ export default function RunsPage({
                         <CardDescription>What a run does</CardDescription>
                     </CardHeader>
                     <CardContent className="text-xs text-muted-foreground">
-                        Materializes every asset: the dlt load into Bronze, then the dbt build of Silver and Gold with
-                        its tests. A failed run is retried once, from the failed assets.
+                        Builds Silver and Gold with dbt from the Bronze tables already loaded, and runs every dbt test
+                        as a check. A failed run is retried up to twice, from the assets that failed. Loading Bronze is
+                        a separate step (dlt) for now.
                     </CardContent>
                 </Card>
             </div>

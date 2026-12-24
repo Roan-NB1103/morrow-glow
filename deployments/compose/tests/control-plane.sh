@@ -127,7 +127,7 @@ post() { # path, JSON body → status code; the body in $work/post.json
   curl -s -o "$work/post.json" -w '%{http_code}' --max-time 30 -H "@$work/auth" \
     -H 'Content-Type: application/json' --data "$2" "$api/$1"
 }
-field() { python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))$2)" "$work/post.json"; }
+field() { python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))$1)" "$work/post.json"; }
 
 # Run 1 from the command line, as before the runs API.
 if run_id=$("$dagster/scripts/dagster.sh" launch 2>"$work/launch-1.err"); then
@@ -145,7 +145,7 @@ run_id=$(field '["id"]' 2>/dev/null)
 [ "$code" = 201 ] && ok "the runs API started run 2 (201, ${run_id%%-*})" || { not_ok "the runs API started run 2 (got $code)"; show "$work/post.json"; }
 code=$(post runs "{\"idempotency_key\":\"$key\"}")
 again=$(field '["id"]' 2>/dev/null)
-[ "$code" = 200 ] && [ "$again" = "$run_id" ] && ok "the same idempotency key answers the same run (200)" ||
+[ "$code" = 200 ] && [ -n "$run_id" ] && [ "$again" = "$run_id" ] && ok "the same idempotency key answers the same run (200)" ||
   not_ok "the same idempotency key answers the same run (got $code, ${again:-none})"
 i=0; status=
 while [ "$i" -lt 900 ]; do
