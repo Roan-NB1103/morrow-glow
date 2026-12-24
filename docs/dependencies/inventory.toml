@@ -907,3 +907,19 @@ license_source = "GoogleContainerTools/distroless (Apache-2.0); the image holds 
 watch = { method = "manual", url = "https://github.com/GoogleContainerTools/distroless" }
 redistribution = "not-distributed"
 notes = "Runtime of the Control Plane image, built locally by deployments/compose/scripts/control-plane.sh and never published; it also holds the Open Ontologies binary built from the pinned source, which stays local (ADR-0003)."
+
+[[component]]
+name = "Ubuntu 24.04 image (Open Ontologies build stage)"
+concern = "Tooling"
+tier = "Tooling"
+kind = "container-image"
+status = "pinned"
+version = "24.04"
+pin = "sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09"
+pinned_in = ["deployments/compose/control-plane/Dockerfile"]
+license = "LicenseRef-Ubuntu-archive"
+license_checked = 2026-12-24
+license_source = "Docker official image ubuntu:24.04 (index digest read 2026-12-24); each Ubuntu package carries its own license"
+watch = { method = "manual", url = "https://hub.docker.com/_/ubuntu" }
+redistribution = "not-distributed"
+notes = "Build stage only: git, libclang and OpenSSL headers to compile the pinned Open Ontologies with the Rust stage's toolchain; nothing of it is in the runtime image."

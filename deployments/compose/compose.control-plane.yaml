@@ -23,10 +23,14 @@
 #   network use (ADR-0003, verified 2026-12-23).
 services:
   control-plane:
+    # Built locally by scripts/control-plane.sh (docker build, with the
+    # optional proxy CA as a build secret); Compose starts it and never pulls
+    # it. Its base images are pinned in the Dockerfile.
+    image: morrow-glow-control-plane:local
     build:
       context: ../..
       dockerfile: deployments/compose/control-plane/Dockerfile
-    pull_policy: build
+    pull_policy: never
     profiles: [control-plane]
     user: "10030:10030"
     # dbt-runs belongs to 10021 (dagster-data-init), dlt-runs to 10010 (dlt-runs-init).
