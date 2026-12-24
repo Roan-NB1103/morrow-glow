@@ -46,9 +46,8 @@ case "${1:-}" in
     # the daemon starts it through the same gRPC server and run launcher that
     # a webserver would use. A retry materializes only the assets this run
     # did not (README.md, "Runs, failures and retries").
-    # Each run adds a dbt target directory to the dbt-runs volume; keep the
-    # newest 50 (ADR-0014, decision 6). Export them first to keep more.
-    runs prune >&2
+    # The code location keeps the newest 50 dbt target directories after
+    # every run that ends (src/mg_dagster/definitions.py; ADR-0014, decision 6).
     run_id=$(python3 -I -c 'import uuid; print(uuid.uuid4())')
     dc exec -T dagster-code python3 -s -m dagster job launch --job __ASSET_JOB \
       --workspace /opt/morrow-glow/dagster/workspace.yaml --run-id "$run_id" \

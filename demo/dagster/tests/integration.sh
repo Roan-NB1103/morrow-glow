@@ -34,8 +34,9 @@
 #  11. the run history and dbt's run directories survive stopping and
 #      starting Dagster's containers;
 #  12. scripts/dagster.sh export-runs copies only manifest.json and
-#      run_results.json of each run directory; prune-runs and launch keep the
-#      newest 50 run directories and leave every other entry alone.
+#      run_results.json of each run directory; the code location (after a run
+#      ends) and prune-runs keep the newest 50 run directories and leave every
+#      other entry alone.
 #
 # Needs on the host: docker with compose, python3 3.11+, uv (or pip), curl,
 # gzip and sha256sum. With root, tcpdump and nsenter it also captures the
@@ -631,17 +632,29 @@ assert r["ignored"] == ["keep-me", "link_run-0000000-0000000", "notes.txt"], r["
 assert r["dry_run"] is (dry_run == "true"), r["dry_run"]
 EOF
 }
-# launch removes all but the newest 50 before its run: the real ones and the
-# newest fakes stay; the oldest fakes go.
-over=$((real_count + 55 - 50))
+run_dirs() {
+  volume "find . -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex './[A-Za-z0-9_]+-[0-9a-f]{7}-[0-9a-f]{7}' | wc -l"
+}
+# After a run ends, the code location's sensor keeps the newest 50: the real
+# ones and the newest fakes stay; the oldest fakes go. However the run was
+# started (here from the command line; the Control Plane's runs API too).
+over=$((real_count + 55 + 1 - 50))
+pruned=
 if run_id=$("$dir/scripts/dagster.sh" launch 2>"$work/launch-6.err") &&
-  sed -n '/^{/,/^}/p' "$work/launch-6.err" >"$work/prune-launch.json" &&
-  prune_check "$work/prune-launch.json" 50 old_run- "$over" false 2>"$work/prune-check.err" &&
   assets wait "$url" "$run_id" 600 | grep -q '"status": "SUCCESS"'; then
-  ok "scripts/dagster.sh launch first keeps the newest 50 run directories: removes the $over oldest, all of them old"
+  i=0
+  while [ "$i" -lt 180 ]; do
+    [ "$(run_dirs)" -eq 50 ] && { pruned=1; break; }
+    sleep 5; i=$((i + 5))
+  done
+fi
+left_old=$(volume "ls -1d old_run-* 2>/dev/null | wc -l")
+if [ -n "$pruned" ] && [ "$left_old" -eq $((55 - over)) ]; then
+  ok "after the run, the code location keeps the newest 50 run directories: removed the $over oldest, all of them old"
 else
-  not_ok "scripts/dagster.sh launch first keeps the newest 50 run directories"
-  show "$work/fake.log" "$work/launch-6.err" "$work/prune-check.err"
+  not_ok "after the run, the code location keeps the newest 50 run directories ($(run_dirs) left, $left_old old)"
+  show "$work/fake.log" "$work/launch-6.err"
+  dc logs dagster-daemon 2>&1 | grep -i 'prune\|sensor' | tail -20 | show
 fi
 after=$(volume 'ls -1' | sort)
 missing=$(printf '%s\n' "$real_dirs" | while read -r d; do printf '%s\n' "$after" | grep -qxF -- "$d" || echo "$d"; done)
@@ -651,11 +664,9 @@ if [ -z "$missing" ] && volume 'test -f notes.txt && test -d keep-me && test -L 
 else
   not_ok "every real run directory and every other entry is still there (missing: $missing)"
 fi
-# prune-runs: 51 run directories now (50 and the launched run); --dry-run
-# removes nothing, then the oldest remaining fake goes.
-run_dirs() {
-  volume "find . -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex './[A-Za-z0-9_]+-[0-9a-f]{7}-[0-9a-f]{7}' | wc -l"
-}
+# prune-runs: one more old run directory makes 51; --dry-run removes
+# nothing, then the old one goes.
+volume 'd=old_run-fffffff-fffffff; mkdir "$d" && echo "{}" >"$d/manifest.json" && touch -d "2020-01-02 00:00:00" "$d"' >>"$work/fake.log" 2>&1
 if "$dir/scripts/dagster.sh" prune-runs --dry-run >"$work/prune-dry.json" 2>&1 &&
   prune_check "$work/prune-dry.json" 50 old_run- 1 true 2>"$work/prune-check.err" &&
   [ "$(run_dirs)" -eq 51 ] &&

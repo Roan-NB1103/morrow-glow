@@ -7,10 +7,15 @@
 #
 # 1. builds the image; starts the Playground, the Dagster services and the
 #    Control Plane, which finds no run yet;
-# 2. loads Bronze with dlt and runs every asset with Dagster;
+# 2. loads Bronze with dlt and runs every asset with Dagster, from the command
+#    line;
 # 3. without restarting it, the Control Plane shows that dlt load and that dbt
-#    run (Overview, catalog and lineage, ontology check), then a second run as soon as it ends;
-# 4. checks its container: non-root, read-only root file system, no
+#    run (Overview, catalog and lineage, ontology check);
+# 4. starts a second run through the Control Plane's runs API (A4), twice with
+#    one idempotency key, and sees one run succeed; starts and cancels a
+#    third; finds each in the audit log; the published Dagster webserver
+#    refuses to start runs and the internal one publishes no port;
+# 5. checks its container: non-root, read-only root file system, no
 #    capabilities, the run volumes read-only, the port on 127.0.0.1 only;
 #    every route but the health check refuses a request without the token.
 # Needs Docker, about 1.5 GB of packages (installed from recorded hashes as
@@ -111,19 +116,78 @@ wait_run() { # run id, seconds
   done
   echo timeout
 }
-for n in 1 2; do
-  if run_id=$("$dagster/scripts/dagster.sh" launch 2>"$work/launch-$n.err"); then
-    status=$(wait_run "$run_id" 900)
-    [ "$status" = SUCCESS ] && ok "Dagster run $n succeeded" || not_ok "Dagster run $n succeeded (status $status)"
-  else
-    not_ok "Dagster run $n launched"; show "$work/launch-$n.err"
-  fi
+overview_after() { # run number
   runs=$(json overview 'd["dbt"]["runs"]' 2>&1)
   outcome=$(json overview 'd["dbt"]["last_run"]["attributes"]["outcome"]' 2>&1)
-  [ "$runs" -ge "$n" ] 2>/dev/null && [ "$outcome" = success ] &&
-    ok "after run $n the Overview shows $runs dbt runs, the newest a success, without a restart" ||
-    not_ok "after run $n the Overview shows the new dbt run (runs $runs, outcome $outcome)"
+  [ "$runs" -ge "$1" ] 2>/dev/null && [ "$outcome" = success ] &&
+    ok "after run $1 the Overview shows $runs dbt runs, the newest a success, without a restart" ||
+    not_ok "after run $1 the Overview shows the new dbt run (runs $runs, outcome $outcome)"
+}
+post() { # path, JSON body → status code; the body in $work/post.json
+  curl -s -o "$work/post.json" -w '%{http_code}' --max-time 30 -H "@$work/auth" \
+    -H 'Content-Type: application/json' --data "$2" "$api/$1"
+}
+field() { python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))$2)" "$work/post.json"; }
+
+# Run 1 from the command line, as before the runs API.
+if run_id=$("$dagster/scripts/dagster.sh" launch 2>"$work/launch-1.err"); then
+  status=$(wait_run "$run_id" 900)
+  [ "$status" = SUCCESS ] && ok "Dagster run 1 (command line) succeeded" || not_ok "Dagster run 1 succeeded (status $status)"
+else
+  not_ok "Dagster run 1 launched"; show "$work/launch-1.err"
+fi
+overview_after 1
+
+# Run 2 through the Control Plane's runs API, twice with the same key.
+key="e2e-$project"
+code=$(post runs "{\"idempotency_key\":\"$key\"}")
+run_id=$(field '["id"]' 2>/dev/null)
+[ "$code" = 201 ] && ok "the runs API started run 2 (201, ${run_id%%-*})" || { not_ok "the runs API started run 2 (got $code)"; show "$work/post.json"; }
+code=$(post runs "{\"idempotency_key\":\"$key\"}")
+again=$(field '["id"]' 2>/dev/null)
+[ "$code" = 200 ] && [ "$again" = "$run_id" ] && ok "the same idempotency key answers the same run (200)" ||
+  not_ok "the same idempotency key answers the same run (got $code, ${again:-none})"
+i=0; status=
+while [ "$i" -lt 900 ]; do
+  status=$(json "runs/$run_id" 'd["status"]' 2>/dev/null)
+  case "$status" in success | failure | canceled) break ;; esac
+  sleep 5; i=$((i + 5))
 done
+[ "$status" = success ] && ok "run 2 succeeded, as the runs API reports it" || not_ok "run 2 succeeded (status ${status:-none})"
+by=$(json runs "[r['launched_by'] for r in d['runs'] if r['id'] == '$run_id']" 2>&1)
+[ "$by" = "['local']" ] && ok "the run list names who started run 2" || not_ok "the run list names who started run 2 (found: $by)"
+overview_after 2
+
+# Run 3 is canceled while it waits in the queue or runs.
+code=$(post runs '{}')
+run_id=$(field '["id"]' 2>/dev/null)
+code=$(post "runs/$run_id/cancel" '{}')
+[ "$code" = 202 ] && ok "stopping run 3 was accepted (202)" || { not_ok "stopping run 3 was accepted (got $code)"; show "$work/post.json"; }
+i=0
+while [ "$i" -lt 300 ]; do
+  status=$(json "runs/$run_id" 'd["status"]' 2>/dev/null)
+  case "$status" in canceled | success | failure) break ;; esac
+  sleep 2; i=$((i + 2))
+done
+[ "$status" = canceled ] && ok "run 3 is canceled" || not_ok "run 3 is canceled (status ${status:-none})"
+dc logs control-plane 2>&1 | grep -c '"audit":"run\.' >"$work/audits" || true
+[ "$(cat "$work/audits")" -ge 4 ] && ok "every start and cancel is in the audit log ($(cat "$work/audits") lines)" ||
+  not_ok "every start and cancel is in the audit log (found $(cat "$work/audits"))"
+
+# Only the internal webserver accepts mutations, and it has no published port.
+refused=$(curl -s --max-time 10 -H 'Content-Type: application/json' \
+  --data '{"query":"mutation { launchRun(executionParams: {selector: {repositoryLocationName: \"demo\", repositoryName: \"__repository__\", jobName: \"__ASSET_JOB\"}}) { __typename } }"}' \
+  "http://127.0.0.1:$MG_DAGSTER_PORT/graphql")
+case "$refused" in
+  *LaunchRunSuccess*) not_ok "the published webserver refuses to start runs" ;;
+  *) ok "the published webserver refuses to start runs" ;;
+esac
+ops=$(dc ps -q dagster-webserver-ops)
+ports=$(docker inspect -f '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}{{.HostIp}}:{{.HostPort}} {{end}}{{end}}' "$ops")
+[ -z "$ports" ] && ok "the internal webserver publishes no port" || not_ok "the internal webserver publishes no port (found: $ports)"
+nets=$(docker inspect -f '{{range $n, $v := .NetworkSettings.Networks}}{{$n}} {{end}}' "$ops")
+case "$nets" in *published*) not_ok "the internal webserver is not on the published network ($nets)" ;;
+  *) ok "the internal webserver is on internal networks only ($nets)" ;; esac
 tables=$(json catalog 'len(d["tables"])' 2>&1)
 [ "$tables" -gt 10 ] 2>/dev/null && ok "the catalog lists the run's $tables tables" || not_ok "the catalog lists the run's tables (found: $tables)"
 edges=$(json catalog 'len(d["edges"])' 2>&1)
