@@ -54,6 +54,21 @@ fn answer(body: &Value, existing: bool) -> Value {
              "pipelineName": "run_history_maintenance", "scheduleState": {"status": "STOPPED"},
              "futureTicks": {"results": [{"timestamp": 1_798_176_600.0}]}}
         ]}}})
+    } else if query.starts_with("query Events") {
+        json!({"data": {
+            "runOrError": {"__typename": "Run", "status": "STARTED"},
+            "logsForRun": {"__typename": "EventConnection", "cursor": "eyJ0eXBlIjoib2Zmc2V0IiwidmFsdWUiOjJ9", "hasMore": false, "events": [
+                {"__typename": "ExecutionStepStartEvent", "message": "Started execution of step \"bronze_ingestion\".",
+                 "timestamp": "1798115401250", "level": "DEBUG", "stepKey": "bronze_ingestion", "eventType": "STEP_START"},
+                {"__typename": "LogsCapturedEvent", "message": "Started capturing logs.", "timestamp": "1798115401300",
+                 "level": "DEBUG", "stepKey": null, "eventType": "LOGS_CAPTURED", "fileKey": "bronze_ingestion", "stepKeys": ["bronze_ingestion"]},
+                {"__typename": "ExecutionStepFailureEvent", "message": "\u{1b}]0;title\u{7}\u{1b}[2J\u{1b}[31mdbt failed\u{1b}[0m\r\n",
+                 "timestamp": "1798115461000", "level": "ERROR", "stepKey": "dbt", "eventType": "STEP_FAILURE",
+                 "error": {"message": "Failure: dbt build exited 1", "cause": {"message": "Database Error in model fct_orders"}}}
+            ]}
+        }})
+    } else if query.starts_with("query Output") {
+        json!({"data": {"capturedLogs": {"stdout": "loaded 2026-04-05\r\n\u{1b}[32mok\u{1b}[0m\n", "stderr": "", "cursor": "38:0"}}})
     } else if query.starts_with("mutation Cancel") {
         json!({"data": {"terminateRun": {"__typename": "TerminateRunSuccess", "run": dagster_run("CANCELING", None)}}})
     } else {
@@ -356,4 +371,134 @@ async fn a_missing_or_unreachable_orchestrator_is_reported() {
         (status, body["code"].as_str()),
         (503, Some("orchestrator_unavailable"))
     );
+}
+
+#[tokio::test]
+async fn a_runs_events_are_read_after_a_cursor_and_cleaned_of_control_sequences() {
+    let (url, seen) = fake_dagster(false).await;
+    let config = config(Some(&url));
+    // A cursor with "+" "/" "=" arrives percent-encoded.
+    let path = format!("/api/v1/runs/{RUN_ID}/events?after=eyJ0%2Bc%2Fs%3D&limit=50");
+    let (status, page, _) = call(&config, "GET", &path, None).await;
+    assert_eq!(status, 200, "{page}");
+    let sent = seen.lock().unwrap().clone();
+    assert_eq!(
+        sent[0]["variables"],
+        json!({"id": RUN_ID, "after": "eyJ0+c/s=", "limit": 50})
+    );
+    assert_eq!(page["status"], "started");
+    assert_eq!(page["cursor"], "eyJ0eXBlIjoib2Zmc2V0IiwidmFsdWUiOjJ9");
+    assert_eq!(page["has_more"], false);
+    let events = page["events"].as_array().unwrap();
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[0]["time"], "2026-12-24T12:30:01.250Z");
+    assert_eq!(events[0]["kind"], "step_start");
+    assert_eq!(events[0]["step"], "bronze_ingestion");
+    assert_eq!(events[1]["file"], "bronze_ingestion");
+    // The window title and the screen clear go; the colour stays.
+    assert_eq!(events[2]["message"], "\u{1b}[31mdbt failed\u{1b}[0m\n");
+    assert_eq!(events[2]["level"], "error");
+    assert_eq!(
+        events[2]["error"],
+        "Failure: dbt build exited 1\nCaused by: Database Error in model fct_orders"
+    );
+
+    // Without parameters: from the start, 200 at most.
+    let (status, _, _) = call(
+        &config,
+        "GET",
+        &format!("/api/v1/runs/{RUN_ID}/events"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    let sent = seen.lock().unwrap().clone();
+    assert_eq!(
+        sent[1]["variables"],
+        json!({"id": RUN_ID, "after": null, "limit": 200})
+    );
+}
+
+#[tokio::test]
+async fn a_runs_output_is_read_by_file_and_cursor() {
+    let (url, seen) = fake_dagster(false).await;
+    let config = config(Some(&url));
+    let path = format!("/api/v1/runs/{RUN_ID}/output?file=bronze_ingestion&cursor=10%3A0");
+    let (status, out, _) = call(&config, "GET", &path, None).await;
+    assert_eq!(status, 200, "{out}");
+    assert_eq!(out["stdout"], "loaded 2026-04-05\n\u{1b}[32mok\u{1b}[0m\n");
+    assert_eq!(out["cursor"], "38:0");
+    let sent = seen.lock().unwrap().clone();
+    assert!(
+        sent[0]["query"].as_str().unwrap().starts_with("query Run("),
+        "the run is checked first"
+    );
+    assert_eq!(
+        sent[1]["variables"],
+        json!({"key": [RUN_ID, "compute_logs", "bronze_ingestion"], "cursor": "10:0", "limit": runs::MAX_OUTPUT_BYTES})
+    );
+    // A run the orchestrator does not know: 404, and no output is read.
+    let other = "1f8c3f1e-5b8a-4c1e-9a43-2a1b3c4d5e6f";
+    let (status, _, _) = call(
+        &config,
+        "GET",
+        &format!("/api/v1/runs/{other}/output?file=dbt"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 404);
+    assert_eq!(seen.lock().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn bad_log_parameters_are_refused_before_the_orchestrator_is_asked() {
+    let (url, seen) = fake_dagster(false).await;
+    let config = config(Some(&url));
+    for query in [
+        "events?after=a%20b",
+        "events?after=%7B%7D",
+        "events?limit=0",
+        "events?limit=501",
+        "events?limit=x",
+        "events?page=2",
+        "events?after=%ZZ",
+        "output",
+        "output?file=..%2Fsecrets",
+        "output?file=a%2Fb",
+        "output?file=dbt&cursor=1%3B2",
+        "output?file=dbt&tail=1",
+    ] {
+        let (status, body, _) = call(
+            &config,
+            "GET",
+            &format!("/api/v1/runs/{RUN_ID}/{query}"),
+            None,
+        )
+        .await;
+        assert_eq!(status, 400, "{query}: {body}");
+        assert_eq!(body["code"], "invalid_parameter", "{query}");
+    }
+    let (status, _, _) = call(&config, "GET", "/api/v1/runs/not-a-run/events", None).await;
+    assert_eq!(status, 404);
+    assert!(seen.lock().unwrap().is_empty());
+}
+
+#[test]
+fn clean_text_keeps_colours_and_drops_every_other_control() {
+    assert_eq!(runs::clean_text("a\rb\r\nc"), "a\nb\nc");
+    assert_eq!(
+        runs::clean_text("\u{1b}[1;32mok\u{1b}[0m"),
+        "\u{1b}[1;32mok\u{1b}[0m"
+    );
+    assert_eq!(runs::clean_text("x\u{1b}[2Ky\u{1b}[10;5Hz"), "xyz");
+    assert_eq!(
+        runs::clean_text("\u{1b}]8;;http://e.x\u{1b}\\link\u{1b}]8;;\u{7}"),
+        "link"
+    );
+    assert_eq!(
+        runs::clean_text("bell\u{7} c1\u{9b}31m del\u{7f}"),
+        "bell c131m del"
+    );
+    assert_eq!(runs::clean_text("\u{1b}[?25l\u{1b}(Bhidden"), "hidden");
+    assert_eq!(runs::clean_text("tab\there\u{1b}"), "tab\there");
 }

@@ -356,6 +356,179 @@ pub async fn cancel(dagster: &Dagster, id: &str) -> Result<Value, Failure> {
 }
 
 /// The value of a GraphQL union when it has the expected type.
+/// The most events one call returns, and the most bytes of each output stream.
+pub const MAX_EVENTS: u32 = 500;
+pub const MAX_OUTPUT_BYTES: u32 = 256 << 10;
+
+/// A cursor the orchestrator gave out, passed back as is: base64 for events
+/// (Dagster's EventLogCursor), two byte offsets `stdout:stderr` for output.
+pub fn valid_cursor(cursor: &str) -> bool {
+    (1..=256).contains(&cursor.len())
+        && cursor
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"+/=:".contains(&b))
+}
+
+/// The key of a run's captured output file, as a LogsCapturedEvent names it.
+pub fn valid_file_key(key: &str) -> bool {
+    (1..=128).contains(&key.len())
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
+}
+
+/// The run's events after `after` (from the start without it), oldest first,
+/// with the run's status so that a reader knows when to stop following.
+pub async fn events(
+    dagster: &Dagster,
+    id: &str,
+    after: Option<&str>,
+    limit: u32,
+) -> Result<Value, Failure> {
+    let query = "query Events($id: ID!, $after: String, $limit: Int) { \
+         runOrError(runId: $id) { __typename ... on Run { status } ... on RunNotFoundError { message } ... on PythonError { message } } \
+         logsForRun(runId: $id, afterCursor: $after, limit: $limit) { __typename \
+         ... on EventConnection { cursor hasMore events { __typename \
+         ... on MessageEvent { message timestamp level stepKey eventType } \
+         ... on ErrorEvent { error { message cause { message } } } \
+         ... on LogsCapturedEvent { fileKey stepKeys } } } \
+         ... on RunNotFoundError { message } ... on PythonError { message } } }";
+    let data = dagster
+        .graphql(query, json!({"id": id, "after": after, "limit": limit}))
+        .await?;
+    let run = result(&data["runOrError"], "Run")?;
+    let connection = result(&data["logsForRun"], "EventConnection")?;
+    let events: Vec<Value> = connection["events"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(event)
+        .collect();
+    Ok(json!({
+        "status": run["status"].as_str().map(str::to_ascii_lowercase),
+        "events": events,
+        "cursor": connection["cursor"],
+        "has_more": connection["hasMore"],
+    }))
+}
+
+/// One event as the API shows it: text only, cleaned of control sequences.
+pub fn event(e: &Value) -> Value {
+    let text = |v: &Value| v.as_str().map(clean_text);
+    let error = e["error"]["message"].as_str().map(|message| {
+        let mut message = clean_text(message);
+        if let Some(cause) = e["error"]["cause"]["message"].as_str() {
+            message.push_str("\nCaused by: ");
+            message.push_str(&clean_text(cause));
+        }
+        message
+    });
+    let time = e["timestamp"]
+        .as_str()
+        .and_then(|t| t.parse::<f64>().ok())
+        .map(|ms| rfc3339(ms / 1000.0));
+    json!({
+        "time": time,
+        "level": e["level"].as_str().map(str::to_ascii_lowercase),
+        "kind": e["eventType"].as_str().map(str::to_ascii_lowercase),
+        "step": text(&e["stepKey"]),
+        "message": text(&e["message"]).unwrap_or_default(),
+        "error": error,
+        "file": e["fileKey"].as_str().filter(|k| valid_file_key(k)),
+    })
+}
+
+/// The output that a run's steps wrote to stdout and stderr in the file
+/// `file`, after `cursor` (from the start without it).
+pub async fn output(
+    dagster: &Dagster,
+    id: &str,
+    file: &str,
+    cursor: Option<&str>,
+) -> Result<Value, Failure> {
+    let query = "query Output($key: [String!]!, $cursor: String, $limit: Int) { \
+         capturedLogs(logKey: $key, cursor: $cursor, limit: $limit) { stdout stderr cursor } }";
+    let data = dagster
+        .graphql(
+            query,
+            json!({"key": [id, "compute_logs", file], "cursor": cursor, "limit": MAX_OUTPUT_BYTES}),
+        )
+        .await?;
+    let logs = &data["capturedLogs"];
+    let text = |v: &Value| v.as_str().map(clean_text).unwrap_or_default();
+    Ok(json!({
+        "file": file,
+        "stdout": text(&logs["stdout"]),
+        "stderr": text(&logs["stderr"]),
+        "cursor": logs["cursor"],
+    }))
+}
+
+/// Text that a page may show as is: line feeds and tabs stay, colour
+/// sequences (ESC [ digits and semicolons m) stay for the log view to draw,
+/// every other control character and escape sequence (cursor moves, screen
+/// clears, window titles) goes. A carriage return ends a line.
+pub fn clean_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\n' | '\t' => out.push(c),
+            '\r' => {
+                if chars.peek() != Some(&'\n') {
+                    out.push('\n');
+                }
+            }
+            '\u{1b}' => match chars.peek() {
+                Some('[') => {
+                    chars.next();
+                    let mut body = String::new();
+                    let mut last = None;
+                    for c in chars.by_ref() {
+                        if ('\u{40}'..='\u{7e}').contains(&c) {
+                            last = Some(c);
+                            break;
+                        }
+                        body.push(c);
+                    }
+                    if last == Some('m') && body.chars().all(|c| c.is_ascii_digit() || c == ';') {
+                        out.push_str("\u{1b}[");
+                        out.push_str(&body);
+                        out.push('m');
+                    }
+                }
+                Some(']') => {
+                    // Operating system command: up to BEL or ESC \.
+                    chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\u{7}' {
+                            break;
+                        }
+                        if c == '\u{1b}' && chars.peek() == Some(&'\\') {
+                            chars.next();
+                            break;
+                        }
+                    }
+                }
+                Some(_) => {
+                    // Other escape sequences: intermediate bytes, then one final byte.
+                    while chars
+                        .peek()
+                        .is_some_and(|c| ('\u{20}'..='\u{2f}').contains(c))
+                    {
+                        chars.next();
+                    }
+                    chars.next();
+                }
+                None => {}
+            },
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 fn result<'a>(value: &'a Value, expected: &str) -> Result<&'a Value, Failure> {
     match value["__typename"].as_str() {
         Some(t) if t == expected => Ok(value),

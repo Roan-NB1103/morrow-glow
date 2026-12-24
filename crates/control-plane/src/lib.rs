@@ -36,7 +36,7 @@ use std::sync::Arc;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Every route; `openapi.json` describes exactly these paths.
-pub const ROUTES: [&str; 10] = [
+pub const ROUTES: [&str; 12] = [
     "/api/v1/catalog",
     "/api/v1/health",
     "/api/v1/metrics",
@@ -47,6 +47,8 @@ pub const ROUTES: [&str; 10] = [
     "/api/v1/runs",
     "/api/v1/runs/{id}",
     "/api/v1/runs/{id}/cancel",
+    "/api/v1/runs/{id}/events",
+    "/api/v1/runs/{id}/output",
 ];
 /// The only principal of the local mode: whoever holds the install's token.
 pub const LOCAL_PRINCIPAL: &str = "local";
@@ -87,6 +89,8 @@ pub fn router(config: &Config) -> Router {
         .route(ROUTES[7], get(runs_list).post(runs_launch))
         .route(ROUTES[8], get(runs_get))
         .route(ROUTES[9], post(runs_cancel))
+        .route(ROUTES[10], get(runs_events))
+        .route(ROUTES[11], get(runs_output))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -476,6 +480,125 @@ async fn runs_get(State(state): State<AppState>, Path(id): Path<String>) -> Resp
     }
     match runs::get(&dagster, &id).await {
         Ok(run) => axum::Json(run).into_response(),
+        Err(f) => failure(f),
+    }
+}
+
+/// The query string's parameters, percent-decoded; None when one is not
+/// valid percent-encoded UTF-8.
+fn query_params(raw: Option<&str>) -> Option<Vec<(String, String)>> {
+    fn decode(s: &str) -> Option<String> {
+        let bytes = s.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            match bytes[i] {
+                b'%' => {
+                    let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+                    out.push(u8::from_str_radix(hex, 16).ok()?);
+                    i += 3;
+                }
+                b'+' => {
+                    out.push(b' ');
+                    i += 1;
+                }
+                b => {
+                    out.push(b);
+                    i += 1;
+                }
+            }
+        }
+        String::from_utf8(out).ok()
+    }
+    raw.unwrap_or("")
+        .split('&')
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            let (k, v) = p.split_once('=').unwrap_or((p, ""));
+            Some((decode(k)?, decode(v)?))
+        })
+        .collect()
+}
+
+fn bad_parameter(detail: &str) -> Response {
+    problem(StatusCode::BAD_REQUEST, "invalid_parameter", detail)
+}
+
+async fn runs_events(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    axum::extract::RawQuery(query): axum::extract::RawQuery,
+) -> Response {
+    let dagster = match dagster(&state) {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
+    if !runs::valid_run_id(&id) {
+        return problem(
+            StatusCode::NOT_FOUND,
+            "run_not_found",
+            "No run has this id.",
+        );
+    }
+    let Some(params) = query_params(query.as_deref()) else {
+        return bad_parameter("The query string is not valid.");
+    };
+    let (mut after, mut limit) = (None, 200);
+    for (name, value) in params {
+        match name.as_str() {
+            "after" if runs::valid_cursor(&value) => after = Some(value),
+            "after" => return bad_parameter("after is a cursor that this API returned."),
+            "limit" => match value.parse::<u32>() {
+                Ok(n) if (1..=runs::MAX_EVENTS).contains(&n) => limit = n,
+                _ => return bad_parameter("limit is 1 to 500."),
+            },
+            _ => return bad_parameter("Unknown parameter: the parameters are after and limit."),
+        }
+    }
+    match runs::events(&dagster, &id, after.as_deref(), limit).await {
+        Ok(events) => axum::Json(events).into_response(),
+        Err(f) => failure(f),
+    }
+}
+
+async fn runs_output(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    axum::extract::RawQuery(query): axum::extract::RawQuery,
+) -> Response {
+    let dagster = match dagster(&state) {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
+    if !runs::valid_run_id(&id) {
+        return problem(
+            StatusCode::NOT_FOUND,
+            "run_not_found",
+            "No run has this id.",
+        );
+    }
+    let Some(params) = query_params(query.as_deref()) else {
+        return bad_parameter("The query string is not valid.");
+    };
+    let (mut file, mut cursor) = (None, None);
+    for (name, value) in params {
+        match name.as_str() {
+            "file" if runs::valid_file_key(&value) => file = Some(value),
+            "file" => return bad_parameter("file is a key that the run's events name."),
+            "cursor" if runs::valid_cursor(&value) => cursor = Some(value),
+            "cursor" => return bad_parameter("cursor is a cursor that this API returned."),
+            _ => return bad_parameter("Unknown parameter: the parameters are file and cursor."),
+        }
+    }
+    let Some(file) = file else {
+        return bad_parameter("file is required: a key that the run's events name.");
+    };
+    // The run must exist: the output store answers empty for any key.
+    if let Err(f) = runs::get(&dagster, &id).await {
+        return failure(f);
+    }
+    match runs::output(&dagster, &id, &file, cursor.as_deref()).await {
+        Ok(output) => axum::Json(output).into_response(),
         Err(f) => failure(f),
     }
 }

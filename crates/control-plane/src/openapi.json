@@ -164,10 +164,76 @@
           "default": {"$ref": "#/components/responses/Problem"}
         }
       }
+    },
+    "/api/v1/runs/{id}/events": {
+      "get": {
+        "operationId": "listRunEvents",
+        "summary": "A run's events, oldest first, from a cursor on",
+        "description": "Step starts and ends, materializations, check results and failures with their cause. Poll with the cursor of the last answer to follow a run; stop when status is final and has_more is false. Text is cleaned: colour sequences stay, every other control sequence is removed.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "after", "in": "query", "required": false, "schema": {"type": "string", "maxLength": 256, "pattern": "^[A-Za-z0-9+/=:]+$"}, "description": "The cursor of an earlier answer; from the first event without it."},
+          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 500, "default": 200}}
+        ],
+        "responses": {
+          "200": {"description": "Events after the cursor.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RunEvents"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
+    "/api/v1/runs/{id}/output": {
+      "get": {
+        "operationId": "getRunOutput",
+        "summary": "What a run's steps wrote to stdout and stderr",
+        "description": "The output of one captured file (an event of kind logs_captured names it), after a cursor, at most 256 KiB of each stream per answer. Cleaned as the events are.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "file", "in": "query", "required": true, "schema": {"type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9_.-]+$"}},
+          {"name": "cursor", "in": "query", "required": false, "schema": {"type": "string", "maxLength": 256, "pattern": "^[A-Za-z0-9+/=:]+$"}}
+        ],
+        "responses": {
+          "200": {"description": "The output after the cursor.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RunOutput"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "RunEvents": {
+        "type": "object",
+        "required": ["status", "events", "cursor", "has_more"],
+        "properties": {
+          "status": {"type": ["string", "null"], "description": "The run's status now, as in Run."},
+          "cursor": {"type": "string", "description": "Pass as after to read the events that follow."},
+          "has_more": {"type": "boolean", "description": "More events are stored after this answer."},
+          "events": {"type": "array", "items": {
+            "type": "object",
+            "required": ["time", "level", "kind", "step", "message", "error", "file"],
+            "properties": {
+              "time": {"type": ["string", "null"], "format": "date-time"},
+              "level": {"type": ["string", "null"], "description": "critical, error, warning, info or debug."},
+              "kind": {"type": ["string", "null"], "description": "Dagster's event type in lower case, e.g. step_start, asset_materialization, step_failure."},
+              "step": {"type": ["string", "null"]},
+              "message": {"type": "string"},
+              "error": {"type": ["string", "null"], "description": "The error and its cause, for a failure."},
+              "file": {"type": ["string", "null"], "description": "For logs_captured: the file key to read with the output route."}
+            }
+          }}
+        }
+      },
+      "RunOutput": {
+        "type": "object",
+        "required": ["file", "stdout", "stderr", "cursor"],
+        "properties": {
+          "file": {"type": "string"},
+          "stdout": {"type": "string"},
+          "stderr": {"type": "string"},
+          "cursor": {"type": ["string", "null"], "description": "Pass as cursor to read what follows."}
+        }
+      },
       "Pipeline": {
         "type": "object",
         "required": ["name", "title", "description", "schedule"],
