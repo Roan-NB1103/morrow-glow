@@ -1,0 +1,433 @@
+//! Pipeline runs through the orchestrator (roadmap re-plan 2026-12-24, A4;
+//! founder decision 1): the Control Plane is the only client of a Dagster
+//! webserver that accepts mutations, which runs on an internal network with
+//! no published port. The published webserver stays read-only.
+//!
+//! The API follows the run APIs of managed orchestrators (Databricks Jobs
+//! `run-now` with `idempotency_token`, Dagster+ `launchRun`):
+//! - `GET /api/v1/runs` lists the newest runs;
+//! - `POST /api/v1/runs` starts a run of every asset; with an
+//!   `idempotency_key`, a repeated request answers the run that the first one
+//!   started instead of starting another (the key is a tag of the run, so it
+//!   holds across restarts of the Control Plane);
+//! - `GET /api/v1/runs/{id}` reads one run; `POST /api/v1/runs/{id}/cancel`
+//!   asks the orchestrator to stop it.
+//!
+//! Every start and cancel is written to standard error as one JSON audit line.
+
+use serde_json::{Value, json};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+/// The asset job of the demo code location (demo/dagster).
+pub const LOCATION: &str = "demo";
+pub const REPOSITORY: &str = "__repository__";
+pub const JOB: &str = "__ASSET_JOB";
+/// Tags of a run started here.
+pub const TAG_LAUNCHED_BY: &str = "morrow-glow/launched_by";
+pub const TAG_IDEMPOTENCY: &str = "morrow-glow/idempotency_key";
+const TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_RESPONSE: usize = 4 << 20;
+
+/// Fields of a run in every answer.
+const RUN_FIELDS: &str = "runId status jobName creationTime startTime endTime parentRunId rootRunId \
+     tags { key value } \
+     stats { ... on RunStatsSnapshot { stepsSucceeded stepsFailed materializations expectations } }";
+
+/// Why a call to the orchestrator failed: `unavailable` (no connection, a
+/// timeout, an HTTP error) or `error` (its answer was an error).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Failure {
+    Unavailable(String),
+    Error(String),
+    NotFound,
+}
+
+/// The orchestrator's GraphQL endpoint: `http://HOST:PORT`, no path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dagster {
+    host: String,
+    port: u16,
+}
+
+impl Dagster {
+    pub fn parse(url: &str) -> Result<Self, String> {
+        let rest = url
+            .strip_prefix("http://")
+            .ok_or_else(|| format!("{url:?}: the orchestrator URL is http://HOST:PORT"))?;
+        let rest = rest.trim_end_matches('/');
+        let (host, port) = rest
+            .rsplit_once(':')
+            .ok_or_else(|| format!("{url:?}: the orchestrator URL needs a port"))?;
+        let port: u16 = port
+            .parse()
+            .map_err(|_| format!("{url:?}: the port is not a number"))?;
+        let host_ok = !host.is_empty()
+            && host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
+        if !host_ok || port == 0 {
+            return Err(format!("{url:?}: the orchestrator URL is http://HOST:PORT"));
+        }
+        Ok(Self {
+            host: host.to_owned(),
+            port,
+        })
+    }
+
+    /// POSTs a GraphQL document; the `data` of the answer.
+    pub async fn graphql(&self, query: &str, variables: Value) -> Result<Value, Failure> {
+        let body = json!({"query": query, "variables": variables}).to_string();
+        let answer = tokio::time::timeout(TIMEOUT, self.post("/graphql", &body))
+            .await
+            .map_err(|_| {
+                Failure::Unavailable("the orchestrator did not answer in time".to_owned())
+            })??;
+        let value: Value = serde_json::from_slice(&answer)
+            .map_err(|e| Failure::Error(format!("the orchestrator sent invalid JSON: {e}")))?;
+        if let Some(errors) = value
+            .get("errors")
+            .and_then(Value::as_array)
+            .filter(|e| !e.is_empty())
+        {
+            let first = errors[0]
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown error");
+            return Err(Failure::Error(format!(
+                "the orchestrator refused the request: {first}"
+            )));
+        }
+        value
+            .get("data")
+            .cloned()
+            .ok_or_else(|| Failure::Error("the orchestrator's answer has no data".to_owned()))
+    }
+
+    /// A minimal HTTP/1.1 client: one request per connection, the body of a
+    /// 200 answer (Content-Length, chunked, or until the connection closes).
+    async fn post(&self, path: &str, body: &str) -> Result<Vec<u8>, Failure> {
+        let unavailable = |e: std::io::Error| {
+            Failure::Unavailable(format!("the orchestrator is not reachable: {e}"))
+        };
+        let mut stream = tokio::net::TcpStream::connect((self.host.as_str(), self.port))
+            .await
+            .map_err(unavailable)?;
+        let request = format!(
+            "POST {path} HTTP/1.1\r\nHost: {}:{}\r\nContent-Type: application/json\r\nAccept: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            self.host,
+            self.port,
+            body.len()
+        );
+        stream
+            .write_all(request.as_bytes())
+            .await
+            .map_err(unavailable)?;
+        let mut raw = Vec::new();
+        let mut chunk = [0u8; 16 << 10];
+        loop {
+            let n = stream.read(&mut chunk).await.map_err(unavailable)?;
+            if n == 0 {
+                break;
+            }
+            raw.extend_from_slice(&chunk[..n]);
+            if raw.len() > MAX_RESPONSE {
+                return Err(Failure::Error(
+                    "the orchestrator's answer is too large".to_owned(),
+                ));
+            }
+        }
+        parse_response(&raw)
+    }
+}
+
+/// The body of an HTTP/1.1 response that answered 200.
+fn parse_response(raw: &[u8]) -> Result<Vec<u8>, Failure> {
+    let split = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or_else(|| {
+            Failure::Unavailable("the orchestrator closed the connection early".to_owned())
+        })?;
+    let head = String::from_utf8_lossy(&raw[..split]).to_ascii_lowercase();
+    let body = &raw[split + 4..];
+    let status = head.split(' ').nth(1).unwrap_or("");
+    if status != "200" {
+        return Err(Failure::Unavailable(format!(
+            "the orchestrator answered HTTP {status}"
+        )));
+    }
+    let header = |name: &str| {
+        head.lines().find_map(|l| {
+            l.strip_prefix(name)
+                .and_then(|v| v.strip_prefix(':'))
+                .map(str::trim)
+        })
+    };
+    if header("transfer-encoding").is_some_and(|v| v.contains("chunked")) {
+        return dechunk(body).ok_or_else(|| {
+            Failure::Error("the orchestrator sent a broken chunked body".to_owned())
+        });
+    }
+    match header("content-length").and_then(|v| v.parse::<usize>().ok()) {
+        Some(n) if n <= body.len() => Ok(body[..n].to_vec()),
+        Some(_) => Err(Failure::Unavailable(
+            "the orchestrator's answer was cut off".to_owned(),
+        )),
+        None => Ok(body.to_vec()),
+    }
+}
+
+fn dechunk(mut body: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    loop {
+        let line_end = body.windows(2).position(|w| w == b"\r\n")?;
+        let size_text = std::str::from_utf8(&body[..line_end]).ok()?;
+        let size = usize::from_str_radix(size_text.split(';').next()?.trim(), 16).ok()?;
+        body = &body[line_end + 2..];
+        if size == 0 {
+            return Some(out);
+        }
+        out.extend_from_slice(body.get(..size)?);
+        body = body.get(size + 2..)?;
+    }
+}
+
+/// A key of `[A-Za-z0-9_-]`, 1 to 64 characters.
+pub fn valid_key(key: &str) -> bool {
+    (1..=64).contains(&key.len())
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// A Dagster run id (a UUID).
+pub fn valid_run_id(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(i, b)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                b == b'-'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        })
+}
+
+pub async fn list(dagster: &Dagster, limit: u32) -> Result<Value, Failure> {
+    let query = format!(
+        "query Runs($limit: Int) {{ runsOrError(limit: $limit) {{ __typename \
+         ... on Runs {{ results {{ {RUN_FIELDS} }} }} ... on PythonError {{ message }} }} }}"
+    );
+    let data = dagster.graphql(&query, json!({"limit": limit})).await?;
+    let runs = result(&data["runsOrError"], "Runs")?;
+    let runs: Vec<Value> = runs["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(run)
+        .collect();
+    Ok(json!({"runs": runs}))
+}
+
+pub async fn get(dagster: &Dagster, id: &str) -> Result<Value, Failure> {
+    let query = format!(
+        "query Run($id: ID!) {{ runOrError(runId: $id) {{ __typename \
+         ... on Run {{ {RUN_FIELDS} }} ... on RunNotFoundError {{ message }} ... on PythonError {{ message }} }} }}"
+    );
+    let data = dagster.graphql(&query, json!({"id": id})).await?;
+    Ok(run(result(&data["runOrError"], "Run")?))
+}
+
+/// Starts a run of every asset, or finds the run an earlier request with the
+/// same key started. `Ok((run, true))` when this call started it.
+pub async fn launch(
+    dagster: &Dagster,
+    key: Option<&str>,
+    principal: &str,
+) -> Result<(Value, bool), Failure> {
+    if let Some(key) = key {
+        let query = format!(
+            "query Existing($tags: [ExecutionTag!]) {{ runsOrError(filter: {{tags: $tags}}, limit: 1) {{ __typename \
+             ... on Runs {{ results {{ {RUN_FIELDS} }} }} ... on PythonError {{ message }} }} }}"
+        );
+        let tags = json!([{"key": TAG_IDEMPOTENCY, "value": key}]);
+        let data = dagster.graphql(&query, json!({"tags": tags})).await?;
+        if let Some(existing) = result(&data["runsOrError"], "Runs")?["results"]
+            .as_array()
+            .and_then(|r| r.first())
+        {
+            return Ok((run(existing), false));
+        }
+    }
+    let mut tags = vec![
+        json!({"key": "dagster/retry_strategy", "value": "FROM_ASSET_FAILURE"}),
+        json!({"key": TAG_LAUNCHED_BY, "value": principal}),
+    ];
+    if let Some(key) = key {
+        tags.push(json!({"key": TAG_IDEMPOTENCY, "value": key}));
+    }
+    let query = format!(
+        "mutation Launch($params: ExecutionParams!) {{ launchRun(executionParams: $params) {{ __typename \
+         ... on LaunchRunSuccess {{ run {{ {RUN_FIELDS} }} }} \
+         ... on Error {{ message }} }} }}"
+    );
+    let params = json!({
+        "selector": {"repositoryLocationName": LOCATION, "repositoryName": REPOSITORY, "jobName": JOB},
+        "executionMetadata": {"tags": tags},
+    });
+    let data = dagster.graphql(&query, json!({"params": params})).await?;
+    let started = result(&data["launchRun"], "LaunchRunSuccess")?;
+    Ok((run(&started["run"]), true))
+}
+
+pub async fn cancel(dagster: &Dagster, id: &str) -> Result<Value, Failure> {
+    let query = format!(
+        "mutation Cancel($id: String!) {{ terminateRun(runId: $id) {{ __typename \
+         ... on TerminateRunSuccess {{ run {{ {RUN_FIELDS} }} }} \
+         ... on TerminateRunFailure {{ message run {{ {RUN_FIELDS} }} }} \
+         ... on RunNotFoundError {{ message }} ... on PythonError {{ message }} }} }}"
+    );
+    let data = dagster.graphql(&query, json!({"id": id})).await?;
+    let answer = &data["terminateRun"];
+    if answer["__typename"] == "TerminateRunFailure" {
+        // A run that has already ended cannot be stopped: answer it as it is.
+        return Ok(run(&answer["run"]));
+    }
+    Ok(run(&result(answer, "TerminateRunSuccess")?["run"]))
+}
+
+/// The value of a GraphQL union when it has the expected type.
+fn result<'a>(value: &'a Value, expected: &str) -> Result<&'a Value, Failure> {
+    match value["__typename"].as_str() {
+        Some(t) if t == expected => Ok(value),
+        Some("RunNotFoundError") => Err(Failure::NotFound),
+        Some(other) => Err(Failure::Error(format!(
+            "the orchestrator answered {other}: {}",
+            value["message"].as_str().unwrap_or("no message")
+        ))),
+        None => Err(Failure::Error(
+            "the orchestrator's answer has no type".to_owned(),
+        )),
+    }
+}
+
+/// A run as the API shows it.
+pub fn run(r: &Value) -> Value {
+    let tag = |name: &str| {
+        r["tags"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|t| t["key"] == name)
+            .and_then(|t| t["value"].as_str())
+            .map(str::to_owned)
+    };
+    let time = |field: &str| r[field].as_f64().map(rfc3339);
+    let duration = match (r["startTime"].as_f64(), r["endTime"].as_f64()) {
+        (Some(s), Some(e)) if e >= s => json!(((e - s) * 10.0).round() / 10.0),
+        _ => Value::Null,
+    };
+    let stats = &r["stats"];
+    json!({
+        "id": r["runId"],
+        "status": r["status"].as_str().map(str::to_ascii_lowercase),
+        "job": r["jobName"],
+        "created_at": time("creationTime"),
+        "started_at": time("startTime"),
+        "ended_at": time("endTime"),
+        "duration_seconds": duration,
+        "launched_by": tag(TAG_LAUNCHED_BY),
+        "idempotency_key": tag(TAG_IDEMPOTENCY),
+        "retry_of": r["parentRunId"],
+        "steps_succeeded": stats["stepsSucceeded"],
+        "steps_failed": stats["stepsFailed"],
+        "materializations": stats["materializations"],
+    })
+}
+
+/// Seconds since the Unix epoch as RFC 3339 in UTC, to the millisecond.
+pub fn rfc3339(seconds: f64) -> String {
+    let millis = (seconds * 1000.0).round() as i64;
+    let (days, ms) = (millis.div_euclid(86_400_000), millis.rem_euclid(86_400_000));
+    // Howard Hinnant's civil_from_days.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        ms / 3_600_000,
+        ms / 60_000 % 60,
+        ms / 1000 % 60,
+        ms % 1000
+    )
+}
+
+/// One JSON line on standard error for every change the API makes.
+pub fn audit(event: &str, principal: &str, run_id: &Value, outcome: &str) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64());
+    eprintln!(
+        "{}",
+        json!({"audit": event, "principal": principal, "run_id": run_id, "outcome": outcome, "time": rfc3339(now)})
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times_are_rfc3339() {
+        assert_eq!(rfc3339(0.0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(rfc3339(1_798_115_400.5), "2026-12-24T12:30:00.500Z");
+        assert_eq!(rfc3339(951_782_400.0), "2000-02-29T00:00:00.000Z");
+    }
+
+    #[test]
+    fn responses_are_parsed() {
+        let plain = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}";
+        assert_eq!(parse_response(plain).unwrap(), b"{}");
+        let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{\"\r\n3;x=1\r\na\":\r\n2\r\n1}\r\n0\r\n\r\n";
+        assert_eq!(parse_response(chunked).unwrap(), b"{\"a\":1}");
+        assert!(matches!(
+            parse_response(b"HTTP/1.1 502 Bad\r\n\r\n"),
+            Err(Failure::Unavailable(_))
+        ));
+        assert!(matches!(
+            parse_response(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n{}"),
+            Err(Failure::Unavailable(_))
+        ));
+    }
+
+    #[test]
+    fn urls_keys_and_ids_are_checked() {
+        assert!(Dagster::parse("http://dagster-ops:3001").is_ok());
+        for bad in [
+            "https://x:1",
+            "http://x",
+            "http://x:0",
+            "http://a b:1",
+            "http://x:1/graphql?q",
+        ] {
+            assert!(Dagster::parse(bad).is_err(), "{bad}");
+        }
+        assert!(
+            valid_key("ui-2026-12-24_1")
+                && !valid_key("")
+                && !valid_key("a b")
+                && !valid_key(&"a".repeat(65))
+        );
+        assert!(valid_run_id("0f8c3f1e-5b8a-4c1e-9a43-2a1b3c4d5e6f"));
+        assert!(
+            !valid_run_id("0f8c3f1e-5b8a-4c1e-9a43-2a1b3c4d5e6")
+                && !valid_run_id("../../etc/passwd-aaaaaaaaaaaaaaaaaaaa")
+        );
+    }
+}

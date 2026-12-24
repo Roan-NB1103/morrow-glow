@@ -3,7 +3,7 @@
   "info": {
     "title": "morrow-glow Control Plane API",
     "version": "0.0.0",
-    "description": "Read API of the platform for the UI and agents, local demo mode: loopback only, read only. Every route but /api/v1/health needs the per-install access token as a bearer token (ADR-0011, Local mode). Every response carries Cache-Control: no-store, Content-Security-Policy: frame-ancestors 'none', X-Content-Type-Options: nosniff and X-Frame-Options: DENY. The name is provisional (D001)."
+    "description": "Read API of the platform for the UI and agents, local demo mode: loopback only. It reads the platform's metadata and starts, lists and stops pipeline runs through the orchestrator. Every route but /api/v1/health needs the per-install access token as a bearer token (ADR-0011, Local mode). Every response carries Cache-Control: no-store, Content-Security-Policy: frame-ancestors 'none', X-Content-Type-Options: nosniff and X-Frame-Options: DENY. The name is provisional (D001)."
   },
   "servers": [{"url": "http://127.0.0.1:8090"}],
   "security": [{"localToken": []}],
@@ -92,10 +92,86 @@
           "default": {"$ref": "#/components/responses/Problem"}
         }
       }
+    },
+    "/api/v1/runs": {
+      "get": {
+        "operationId": "listRuns",
+        "summary": "The newest pipeline runs of the orchestrator",
+        "parameters": [
+          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Runs, newest first.",
+            "content": {"application/json": {"schema": {"type": "object", "required": ["runs"], "properties": {"runs": {"type": "array", "items": {"$ref": "#/components/schemas/Run"}}}}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      },
+      "post": {
+        "operationId": "startRun",
+        "summary": "Start a run of every asset",
+        "description": "With an idempotency_key, a repeated request answers the run that the first request with this key started (200) instead of starting another; the key is stored as a tag of the run. Written to the audit log.",
+        "requestBody": {
+          "required": false,
+          "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"idempotency_key": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}}}}}
+        },
+        "responses": {
+          "201": {"description": "The run was started (queued).", "headers": {"Location": {"schema": {"type": "string"}}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Run"}}}},
+          "200": {"description": "A run with this idempotency_key exists; it is answered as it is.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Run"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
+    "/api/v1/runs/{id}": {
+      "get": {
+        "operationId": "getRun",
+        "summary": "One run",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "responses": {
+          "200": {"description": "The run.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Run"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
+    "/api/v1/runs/{id}/cancel": {
+      "post": {
+        "operationId": "cancelRun",
+        "summary": "Ask the orchestrator to stop a run",
+        "description": "A run that has already ended is answered as it is. Written to the audit log.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "responses": {
+          "202": {"description": "Stopping was requested; the run is answered as the orchestrator reports it.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Run"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "Run": {
+        "type": "object",
+        "required": ["id", "status"],
+        "properties": {
+          "id": {"type": "string", "format": "uuid"},
+          "status": {"type": "string", "enum": ["queued", "not_started", "managed", "starting", "started", "suspended", "success", "failure", "canceling", "canceled"]},
+          "job": {"type": ["string", "null"]},
+          "created_at": {"type": ["string", "null"], "format": "date-time"},
+          "started_at": {"type": ["string", "null"], "format": "date-time"},
+          "ended_at": {"type": ["string", "null"], "format": "date-time"},
+          "duration_seconds": {"type": ["number", "null"]},
+          "launched_by": {"type": ["string", "null"], "description": "The principal that started it here; null for runs started elsewhere."},
+          "idempotency_key": {"type": ["string", "null"]},
+          "retry_of": {"type": ["string", "null"], "description": "The run this one retries (automatic retries of the orchestrator)."},
+          "steps_succeeded": {"type": ["integer", "null"]},
+          "steps_failed": {"type": ["integer", "null"]},
+          "materializations": {"type": ["integer", "null"]}
+        }
+      },
       "Ontology": {
         "type": "object",
         "required": ["engine", "ontology", "classes", "properties", "problems"],
@@ -300,7 +376,7 @@
         "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}
       },
       "Problem": {
-        "description": "An error: unknown path (404), a method other than GET (405), a Host header that is not allowed (403), or a failure while reading the metadata (500).",
+        "description": "An error: unknown path or run (404), a method the path does not accept (405), a Host header that is not allowed (403), an invalid parameter or body (400, 413, 415), a failure while reading the metadata (500), an orchestrator error (502), or no orchestrator (503).",
         "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}
       }
     }

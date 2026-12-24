@@ -12,6 +12,14 @@
 #   definitions from dagster-code. It has no authentication: anyone who can
 #   reach the port on this machine can read what it shows (README.md,
 #   "Security").
+# - dagster-webserver-ops: a second webserver that accepts mutations, for
+#   the Control Plane only (roadmap re-plan 2026-12-24, founder decision 1):
+#   it starts and stops runs through it (GraphQL launchRun, terminateRun).
+#   No published port; besides the internal network, it is on `control`, an
+#   internal network shared only with the Control Plane. It has no
+#   authentication: the containers of the internal network can reach it too,
+#   and they already hold the stack's credentials. People never reach it; the
+#   web UI goes through the Control Plane, which needs the install's token.
 # - dagster-daemon: takes queued runs off the queue one at a time, fails runs
 #   that exceed their runtime limit and retries failed runs (README.md, "Runs,
 #   failures and retries"). It reaches the code location over gRPC, has no
@@ -171,6 +179,43 @@ services:
       start_period: 60s
       start_interval: 1s
 
+  dagster-webserver-ops:
+    <<: *dagster
+    entrypoint:
+      - python3
+      - -s
+      - -m
+      - dagster_webserver
+      - --host
+      - 0.0.0.0
+      - --port
+      - "3000"
+      - --workspace
+      - /opt/morrow-glow/dagster/workspace.yaml
+    environment:
+      <<: *environment
+    volumes:
+      - ${MG_DAGSTER_DIR:?}/workspace.yaml:/opt/morrow-glow/dagster/workspace.yaml:ro
+      - ${MG_DAGSTER_DIR:?}/instance:/opt/morrow-glow/dagster/instance:ro
+      - ${MG_DAGSTER_SITE:?}:/opt/morrow-glow/site:ro
+      - dagster-data:/var/lib/dagster
+    networks: [internal, control]
+    depends_on:
+      dagster-code:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -I
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/server_info', timeout=3)"
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+
   dagster-daemon:
     <<: *dagster
     entrypoint:
@@ -199,6 +244,12 @@ services:
       retries: 3
       start_period: 60s
       start_interval: 2s
+
+networks:
+  # Only dagster-webserver-ops and the Control Plane
+  # (deployments/compose/compose.control-plane.yaml); no route outside.
+  control:
+    internal: true
 
 volumes:
   dagster-data: {}

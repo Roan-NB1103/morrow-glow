@@ -14,6 +14,7 @@ mod config;
 pub mod metrics;
 pub mod ontology;
 pub mod overview;
+pub mod runs;
 pub mod store;
 pub mod token;
 
@@ -23,25 +24,31 @@ pub use token::Token;
 
 use axum::Router;
 use axum::body::Body;
+use axum::extract::Path;
 use axum::extract::State;
 use axum::http::{HeaderValue, Request, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use serde_json::{Value, json};
 use std::future::Future;
 use std::sync::Arc;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Every route; `openapi.json` describes exactly these paths.
-pub const ROUTES: [&str; 6] = [
+pub const ROUTES: [&str; 9] = [
     "/api/v1/catalog",
     "/api/v1/health",
     "/api/v1/metrics",
     "/api/v1/ontology",
     "/api/v1/openapi.json",
     "/api/v1/overview",
+    "/api/v1/runs",
+    "/api/v1/runs/{id}",
+    "/api/v1/runs/{id}/cancel",
 ];
+/// The only principal of the local mode: whoever holds the install's token.
+pub const LOCAL_PRINCIPAL: &str = "local";
 pub const OPENAPI: &str = include_str!("openapi.json");
 
 /// Headers on every response (OWASP REST Security Cheat Sheet, "Security
@@ -57,6 +64,7 @@ pub const SECURITY_HEADERS: [(header::HeaderName, &str); 4] = [
 struct AppState {
     allowed_hosts: Arc<Vec<String>>,
     token: Option<Arc<Token>>,
+    dagster: Option<Arc<runs::Dagster>>,
     store: Arc<Store>,
 }
 
@@ -64,6 +72,7 @@ pub fn router(config: &Config) -> Router {
     let state = AppState {
         allowed_hosts: Arc::new(config.allowed_hosts.clone()),
         token: config.token.clone().map(Arc::new),
+        dagster: config.dagster.clone().map(Arc::new),
         store: Arc::new(Store::new(config.sources.clone())),
     };
     Router::new()
@@ -73,6 +82,9 @@ pub fn router(config: &Config) -> Router {
         .route(ROUTES[3], get(ontology))
         .route(ROUTES[4], get(openapi))
         .route(ROUTES[5], get(overview))
+        .route(ROUTES[6], get(runs_list).post(runs_launch))
+        .route(ROUTES[7], get(runs_get))
+        .route(ROUTES[8], post(runs_cancel))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -276,6 +288,206 @@ async fn method_not_allowed() -> Response {
     problem(
         StatusCode::METHOD_NOT_ALLOWED,
         "method_not_allowed",
-        "The API is read only.",
+        "This path does not accept this method.",
     )
+}
+
+/// The orchestrator, or the answer that there is none.
+fn dagster(state: &AppState) -> Result<Arc<runs::Dagster>, Response> {
+    state.dagster.clone().ok_or_else(|| {
+        problem(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "orchestrator_not_configured",
+            "This Control Plane has no orchestrator (--dagster-url).",
+        )
+    })
+}
+
+fn failure(failure: runs::Failure) -> Response {
+    match failure {
+        runs::Failure::NotFound => problem(
+            StatusCode::NOT_FOUND,
+            "run_not_found",
+            "No run has this id.",
+        ),
+        runs::Failure::Unavailable(detail) => problem(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "orchestrator_unavailable",
+            &detail,
+        ),
+        runs::Failure::Error(detail) => {
+            problem(StatusCode::BAD_GATEWAY, "orchestrator_error", &detail)
+        }
+    }
+}
+
+async fn runs_list(
+    State(state): State<AppState>,
+    axum::extract::RawQuery(query): axum::extract::RawQuery,
+) -> Response {
+    let dagster = match dagster(&state) {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
+    let mut limit = 20;
+    for pair in query
+        .as_deref()
+        .unwrap_or("")
+        .split('&')
+        .filter(|p| !p.is_empty())
+    {
+        match pair.split_once('=') {
+            Some(("limit", v)) => match v.parse::<u32>() {
+                Ok(n) if (1..=100).contains(&n) => limit = n,
+                _ => {
+                    return problem(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_parameter",
+                        "limit is 1 to 100.",
+                    );
+                }
+            },
+            _ => {
+                return problem(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_parameter",
+                    "The only parameter is limit.",
+                );
+            }
+        }
+    }
+    match runs::list(&dagster, limit).await {
+        Ok(body) => axum::Json(body).into_response(),
+        Err(f) => failure(f),
+    }
+}
+
+async fn runs_launch(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let dagster = match dagster(&state) {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
+    let key = if body.is_empty() {
+        None
+    } else {
+        let json_type = headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| {
+                v.split(';')
+                    .next()
+                    .is_some_and(|t| t.trim().eq_ignore_ascii_case("application/json"))
+            });
+        if !json_type {
+            return problem(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "unsupported_media_type",
+                "The body is application/json.",
+            );
+        }
+        if body.len() > 4096 {
+            return problem(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "payload_too_large",
+                "The body has at most 4096 bytes.",
+            );
+        }
+        let Ok(Value::Object(fields)) = serde_json::from_slice::<Value>(&body) else {
+            return problem(
+                StatusCode::BAD_REQUEST,
+                "invalid_body",
+                "The body is a JSON object.",
+            );
+        };
+        if let Some(name) = fields.keys().find(|k| k.as_str() != "idempotency_key") {
+            return problem(
+                StatusCode::BAD_REQUEST,
+                "invalid_body",
+                &format!("Unknown field {name:?}."),
+            );
+        }
+        match fields.get("idempotency_key") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(k)) if runs::valid_key(k) => Some(k.clone()),
+            Some(_) => {
+                return problem(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_body",
+                    "idempotency_key has 1 to 64 characters of A-Z a-z 0-9 - _.",
+                );
+            }
+        }
+    };
+    match runs::launch(&dagster, key.as_deref(), LOCAL_PRINCIPAL).await {
+        Ok((run, started)) => {
+            runs::audit(
+                "run.launch",
+                LOCAL_PRINCIPAL,
+                &run["id"],
+                if started { "started" } else { "existing" },
+            );
+            let status = if started {
+                StatusCode::CREATED
+            } else {
+                StatusCode::OK
+            };
+            let location = format!("/api/v1/runs/{}", run["id"].as_str().unwrap_or(""));
+            let mut response = (status, axum::Json(run)).into_response();
+            if let Ok(value) = HeaderValue::from_str(&location) {
+                response.headers_mut().insert(header::LOCATION, value);
+            }
+            response
+        }
+        Err(f) => {
+            runs::audit("run.launch", LOCAL_PRINCIPAL, &Value::Null, "failed");
+            failure(f)
+        }
+    }
+}
+
+async fn runs_get(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    let dagster = match dagster(&state) {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
+    if !runs::valid_run_id(&id) {
+        return problem(
+            StatusCode::NOT_FOUND,
+            "run_not_found",
+            "No run has this id.",
+        );
+    }
+    match runs::get(&dagster, &id).await {
+        Ok(run) => axum::Json(run).into_response(),
+        Err(f) => failure(f),
+    }
+}
+
+async fn runs_cancel(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    let dagster = match dagster(&state) {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
+    if !runs::valid_run_id(&id) {
+        return problem(
+            StatusCode::NOT_FOUND,
+            "run_not_found",
+            "No run has this id.",
+        );
+    }
+    let result = runs::cancel(&dagster, &id).await;
+    let outcome = if result.is_ok() {
+        "requested"
+    } else {
+        "failed"
+    };
+    runs::audit("run.cancel", LOCAL_PRINCIPAL, &json!(id), outcome);
+    match result {
+        Ok(run) => (StatusCode::ACCEPTED, axum::Json(run)).into_response(),
+        Err(f) => failure(f),
+    }
 }

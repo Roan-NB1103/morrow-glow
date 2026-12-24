@@ -37,7 +37,7 @@ usage() {
 }
 case "${1:-}" in
   up)
-    dc up -d --wait --wait-timeout 300 dagster-webserver dagster-daemon
+    dc up -d --wait --wait-timeout 300 dagster-webserver dagster-webserver-ops dagster-daemon
     echo "ok: Dagster webserver (read-only) at http://127.0.0.1:${MG_DAGSTER_PORT:-3000}"
     ;;
   launch)
@@ -56,7 +56,7 @@ case "${1:-}" in
     echo "$run_id"
     ;;
   stop)
-    dc stop dagster-webserver dagster-daemon dagster-code
+    dc stop dagster-webserver dagster-webserver-ops dagster-daemon dagster-code
     ;;
   export-runs)
     [ $# -eq 2 ] || usage

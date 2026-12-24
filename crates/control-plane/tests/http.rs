@@ -203,7 +203,9 @@ fn only_loopback_addresses_are_accepted() {
         allowed_hosts,
         sources,
         token,
+        dagster,
     } = *config;
+    assert!(dagster.is_none());
     assert!(token.is_some_and(|t| t.matches(TOKEN)));
     assert!(!container);
     assert_eq!(listen.to_string(), "127.0.0.1:8090");
@@ -314,7 +316,10 @@ fn every_route_but_health_needs_the_token() {
             "localhost",
             Some(&format!("bearer {TOKEN}")),
         );
-        assert_eq!(ok.status, 200, "{path}: the scheme is case-insensitive");
+        assert_ne!(ok.status, 401, "{path}: the scheme is case-insensitive");
+        if !path.starts_with("/api/v1/runs") {
+            assert_eq!(ok.status, 200, "{path}");
+        }
     }
     let health = request_as(addr, "GET", "/api/v1/health", "localhost", None);
     assert_eq!(

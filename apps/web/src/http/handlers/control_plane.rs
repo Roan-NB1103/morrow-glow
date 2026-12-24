@@ -42,3 +42,29 @@ pub async fn get(path: &str) -> (Option<Value>, Option<String>, String) {
     };
     (value, error, source)
 }
+
+/// `POST <base>/<path>` with a JSON body: the answer's JSON value, or an
+/// error message that names the Control Plane's problem detail.
+pub async fn post(path: &str, body: Value) -> Result<Value, String> {
+    let url = format!("{}{path}", control_plane_url().trim_end_matches('/'));
+    let token = crate::http::token::read()
+        .map_err(|error| format!("no access token for the Control Plane: {error}"))?;
+    let response = client::post(&url)
+        .token(&token)
+        .json(body)
+        .await
+        .map_err(|error| format!("the Control Plane is not reachable: {error}"))?;
+    let value = response.json::<Value>().ok();
+    if response.successful() {
+        return value.ok_or_else(|| "the Control Plane sent invalid JSON".to_owned());
+    }
+    let detail = value
+        .as_ref()
+        .and_then(|v| v.get("detail"))
+        .and_then(Value::as_str)
+        .unwrap_or("no detail");
+    Err(format!(
+        "the Control Plane answered {}: {detail}",
+        response.status()
+    ))
+}
