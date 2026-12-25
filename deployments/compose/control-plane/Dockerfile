@@ -89,6 +89,11 @@ COPY --from=web /morrow-glow-web /usr/local/bin/morrow-glow-web
 # The web UI reads its templates and built assets relative to APP_BASE_PATH.
 COPY --from=web-assets /src/apps/web/public /opt/morrow-glow/web/public
 COPY --from=web-assets /src/apps/web/resources/views /opt/morrow-glow/web/resources/views
+# The demo's catalog map, metric results and ontology, which the Control Plane
+# reads (compose.control-plane.yaml).
+COPY demo/dbt/catalogs.yml /opt/morrow-glow/dbt/catalogs.yml
+COPY demo/dbt/golden /opt/morrow-glow/dbt/golden
+COPY demo/ontology /opt/morrow-glow/ontology
 USER 10030:10030
 EXPOSE 8090
 ENTRYPOINT ["/usr/local/bin/morrow-glow-control-plane"]

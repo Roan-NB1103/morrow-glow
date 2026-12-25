@@ -14,8 +14,8 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
         Ok(Command::Serve(config)) => *config,
-        Ok(Command::Health(addr)) => {
-            return probe(addr).map_or_else(
+        Ok(Command::Health(addr, path)) => {
+            return probe(addr, &path).map_or_else(
                 |e| {
                     eprintln!("unhealthy: {e}");
                     ExitCode::FAILURE

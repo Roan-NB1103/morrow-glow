@@ -167,13 +167,11 @@ services:
       <<: *environment
     volumes:
       - dagster-data:/var/lib/dagster
-    # "published" only to publish the port on loopback; a container on it can
-    # also reach the outside (deployments/compose/README.md, "Known
-    # limitations"). The webserver holds no secret, and the integration test
-    # checks that it opens no outbound connection.
-    networks: [internal, published]
-    ports:
-      - "127.0.0.1:${MG_DAGSTER_PORT:-3000}:3000"
+    # A developer's tool: users follow runs in the web UI. Not started by
+    # `morrow-glow up`; scripts/dagster.sh up starts it, and
+    # compose.dagster.dev.yaml publishes its port on loopback.
+    profiles: [dagster-ui]
+    networks: [internal]
     depends_on:
       dagster-code:
         condition: service_healthy

@@ -26,7 +26,7 @@ MG_LANDING_DIR=$(CDPATH='' cd -- "${MG_LANDING_DIR:-$repo/data/local/landing}" &
 export MG_LANDING_DIR
 dc() {
   "$repo/deployments/compose/scripts/compose.sh" --progress quiet -f "$repo/demo/ingestion/compose.ingest.yaml" \
-    -f "$dir/compose.dagster.yaml" --profile dagster "$@"
+    -f "$dir/compose.dagster.yaml" -f "$dir/compose.dagster.dev.yaml" --profile dagster --profile dagster-ui "$@"
 }
 # scripts/dbt_runs.py in the code location's container, on the dbt-runs volume
 # (DBT_TARGET_PATH in compose.dagster.yaml). -I: the standard library only.

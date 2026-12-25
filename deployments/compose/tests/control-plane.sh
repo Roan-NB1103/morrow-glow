@@ -36,12 +36,13 @@ failures=0
 export COMPOSE_PROJECT_NAME="$project" MG_COMPOSE_SECRETS_DIR="$work/secrets"
 export MG_LANDING_DIR="$work/landing"
 export MG_RUSTFS_S3_PORT="${MG_TEST_S3_PORT:-19751}" MG_DAGSTER_PORT="${MG_TEST_DAGSTER_PORT:-13051}"
-export MG_CONTROL_PLANE_PORT="${MG_TEST_CONTROL_PLANE_PORT:-18091}"
+export MG_CONTROL_PLANE_PORT="${MG_TEST_CONTROL_PLANE_PORT:-18091}" MG_WEB_PORT="${MG_TEST_WEB_PORT:-18001}"
 api="http://127.0.0.1:$MG_CONTROL_PLANE_PORT/api/v1"
 
 dc() {
   "$compose_dir/scripts/compose.sh" --progress quiet -f "$ingestion/compose.ingest.yaml" -f "$dbt/compose.dbt.yaml" \
-    -f "$dagster/compose.dagster.yaml" -f "$compose_dir/compose.control-plane.yaml" "$@"
+    -f "$dagster/compose.dagster.yaml" -f "$dagster/compose.dagster.dev.yaml" \
+    -f "$compose_dir/compose.control-plane.yaml" -f "$compose_dir/compose.control-plane.dev.yaml" "$@"
 }
 ok() { echo "ok - $1"; }
 not_ok() { echo "not ok - $1"; failures=$((failures + 1)); }
@@ -52,7 +53,7 @@ get() { curl -sf --max-time 30 -H "@$work/auth" "$api/$1"; }
 json() { get "$1" | python3 -I -c "import json,sys; d=json.load(sys.stdin); print($2)"; }
 
 cleanup() {
-  dc --profile dbt --profile ingest --profile dagster --profile control-plane down -v --remove-orphans >/dev/null 2>&1 || true
+  dc --profile dbt --profile ingest --profile dagster --profile dagster-ui --profile control-plane down -v --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -77,11 +78,32 @@ if dc up -d --wait --wait-timeout 240 >"$work/up.log" 2>&1 && dc wait lakehouse-
   "$dagster/scripts/dagster.sh" up >>"$work/up.log" 2>&1 &&
   dc run --rm --no-deps dlt-runs-init >>"$work/up.log" 2>&1 &&
   "$compose_dir/scripts/control-plane.sh" up >>"$work/up.log" 2>&1; then
-  ok "Playground, Dagster and the Control Plane start; the Control Plane is healthy"
+  ok "Playground, Dagster, the Control Plane and the web UI start; both are healthy"
 else
   not_ok "Playground, Dagster and the Control Plane start"; show "$work/up.log"
   dc logs control-plane 2>&1 | tail -20 | show; exit 1
 fi
+# The product's configuration (without the developers' override files)
+# publishes one port, the web UI's, on loopback.
+# compose.sh adds compose.dev.yaml; ask Docker Compose directly for the files alone.
+published=$(docker compose --project-directory "$compose_dir" --env-file "$MG_COMPOSE_SECRETS_DIR/compose.env" \
+  -f "$compose_dir/compose.yaml" -f "$ingestion/compose.ingest.yaml" -f "$dagster/compose.dagster.yaml" \
+  -f "$compose_dir/compose.control-plane.yaml" --profile dagster --profile control-plane --profile dagster-ui \
+  config --format json 2>&1 |
+  python3 -I -c 'import json,sys; s=json.load(sys.stdin)["services"]; print(sorted((n, p.get("host_ip"), p.get("target")) for n, v in s.items() for p in v.get("ports", [])))' 2>&1)
+[ "$published" = "[('web', '127.0.0.1', 8000)]" ] &&
+  ok "without the developers' override files only the web UI publishes a port, on 127.0.0.1" ||
+  not_ok "only the web UI publishes a port (found: $published)"
+web="http://127.0.0.1:$MG_WEB_PORT"
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$web/up")
+[ "$code" = 200 ] && ok "the web UI answers on 127.0.0.1" || not_ok "the web UI answers on 127.0.0.1 (got $code)"
+where=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 "$web/")
+case $where in
+  "302 $web/sign-in" | "303 $web/sign-in") ok "a page without a session goes to the sign-in" ;;
+  *) not_ok "a page without a session goes to the sign-in (got $where)" ;;
+esac
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H 'Host: attacker.example' "$web/sign-in")
+[ "$code" = 400 ] && ok "the web UI refuses another Host (DNS rebinding)" || not_ok "another Host refused (got $code)"
 runs=$(json overview 'd["dbt"]["runs"]' 2>&1)
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$api/overview")
 [ "$code" = 401 ] && ok "without the token the API answers 401" || not_ok "without the token the API answers 401 (got $code)"

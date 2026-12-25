@@ -6,6 +6,9 @@
 !connectors/**
 !apps/cli/**
 !apps/web/**
+!demo/dbt/catalogs.yml
+!demo/dbt/golden/**
+!demo/ontology/**
 apps/web/node_modules
 apps/web/public/build
 apps/web/public/hot

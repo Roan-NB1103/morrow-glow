@@ -1,0 +1,11 @@
+# For developers and the tests only, never for users: publishes the Control
+# Plane API on the host's 127.0.0.1, beside the web UI (scripts/control-plane.sh
+# and the end-to-end test load it after compose.control-plane.yaml).
+#
+# `published` only to publish the port on loopback (README.md, "Known
+# limitations"); the Control Plane opens no outbound connection.
+services:
+  control-plane:
+    networks: [app, control, published]
+    ports:
+      - "127.0.0.1:${MG_CONTROL_PLANE_PORT:-8090}:8090"

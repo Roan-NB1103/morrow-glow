@@ -1,0 +1,13 @@
+# For developers and the tests only, never for users: publishes the read-only
+# Dagster UI on the host's 127.0.0.1 (scripts/dagster.sh loads it after
+# compose.dagster.yaml). Users follow runs in the web UI.
+#
+# `published` only to publish the port on loopback; a container on it can
+# also reach the outside (deployments/compose/README.md, "Known
+# limitations"). The webserver holds no secret, and the integration test
+# checks that it opens no outbound connection.
+services:
+  dagster-webserver:
+    networks: [internal, published]
+    ports:
+      - "127.0.0.1:${MG_DAGSTER_PORT:-3000}:3000"

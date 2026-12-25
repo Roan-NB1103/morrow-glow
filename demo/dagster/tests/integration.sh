@@ -71,7 +71,7 @@ url="$base/graphql"
 
 dc() {
   "$compose_dir/scripts/compose.sh" --progress quiet -f "$ingestion/compose.ingest.yaml" -f "$dbt/compose.dbt.yaml" \
-    -f "$dir/compose.dagster.yaml" "$@"
+    -f "$dir/compose.dagster.yaml" -f "$dir/compose.dagster.dev.yaml" "$@"
 }
 ok() { echo "ok - $1"; }
 not_ok() { echo "not ok - $1"; failures=$((failures + 1)); }
@@ -87,7 +87,7 @@ assets() { python3 "$dir/tests/check_assets.py" "$@"; }
 
 cleanup() {
   for pid in $capture_pids; do kill "$pid" 2>/dev/null; done
-  dc --profile dbt --profile ingest --profile dagster down -v --remove-orphans >/dev/null 2>&1 || true
+  dc --profile dbt --profile ingest --profile dagster --profile dagster-ui down -v --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -547,7 +547,7 @@ fi
 #     and logs, dagster-dbt's state), the instance's files (run storage,
 #     event logs, compute logs) or dbt's run directories (the dbt-runs volume:
 #     manifests, run results, dbt's logs, compiled SQL).
-dc --profile dbt --profile ingest --profile dagster logs --no-color >"$work/stack.log" 2>&1
+dc --profile dbt --profile ingest --profile dagster --profile dagster-ui logs --no-color >"$work/stack.log" 2>&1
 # The search reads the Dagster containers' logs: proof the log holds them.
 for service in dagster-code dagster-daemon dagster-webserver; do
   grep -q "^$service-1 " "$work/stack.log" || not_ok "the stack log holds $service's log (the leak search cannot be trusted)"

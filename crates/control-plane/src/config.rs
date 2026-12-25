@@ -10,6 +10,21 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:8090";
+/// The path `health` asks for unless `--path` names another one (the web
+/// UI's container asks its own server for `/up` with this binary).
+pub const HEALTH_PATH: &str = "/api/v1/health";
+
+/// A path for `health --path`: one or more `/segment`s of letters, digits,
+/// `-` and `_`, so that nothing else can be put into the request line.
+fn health_path(path: &str) -> bool {
+    path.len() <= 64
+        && path.starts_with('/')
+        && path[1..].split('/').all(|s| {
+            !s.is_empty()
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        })
+}
 /// Host names served when no `--allowed-host` is given.
 pub const DEFAULT_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
 
@@ -32,8 +47,9 @@ pub struct Config {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Serve(Box<Config>),
-    /// `health [ADDR]`: asks a running server on loopback for its health.
-    Health(SocketAddr),
+    /// `health [ADDR] [--path PATH]`: asks a running server on loopback for
+    /// its health (PATH, default /api/v1/health, must answer 200).
+    Health(SocketAddr, String),
     Help,
     Version,
 }
@@ -45,7 +61,7 @@ pub fn help() -> String {
          \x20      [--dbt-runs DIR --dbt-catalogs FILE] [--dlt-runs DIR] [--metrics FILE]\n\
          \x20      [--ontology FILE --open-ontologies BINARY] [--environment NAME]\n\
          \x20      [--dagster-url http://HOST:PORT]\n\
-         \x20      morrow-glow-control-plane health [ADDR]\n\n\
+         \x20      morrow-glow-control-plane health [ADDR] [--path PATH]\n\n\
          Serves the read API on ADDR (default {DEFAULT_LISTEN}; loopback only).\n\
          --token-file    the access token (one line, 32+ characters of A-Za-z0-9_-,\n\
          \x20               not readable by other users); every route but\n\
@@ -86,8 +102,14 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
     let mut args = args.into_iter().peekable();
     if args.peek().is_some_and(|a| a == "health") {
         let addr = args.nth(1).unwrap_or_else(|| DEFAULT_LISTEN.to_owned());
+        let path = match (args.next().as_deref(), args.next()) {
+            (None, _) => HEALTH_PATH.to_owned(),
+            (Some("--path"), Some(path)) if health_path(&path) => path,
+            (Some("--path"), _) => return Err("--path needs a path such as /up".to_owned()),
+            (Some(extra), _) => return Err(format!("unknown argument {extra:?}; see --help")),
+        };
         return match args.next() {
-            None => Ok(Command::Health(listen_addr(&addr)?)),
+            None => Ok(Command::Health(listen_addr(&addr)?, path)),
             Some(extra) => Err(format!("unknown argument {extra:?}; see --help")),
         };
     }
