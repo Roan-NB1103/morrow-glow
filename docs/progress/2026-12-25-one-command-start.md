@@ -23,6 +23,8 @@ Branch `claude/one-command-start`, stacked on `claude/a4-runs` (it needs the Run
 - Dagster integration: first 213 ok, 2 not ok: with one image the daemon and the webserver held the definitions and the dbt project, which the test forbids; after the system image split, 215 ok, 0 not ok.
 - Image sizes: `morrow-glow` 177 MB, `morrow-glow-dagster` 942 MB, `morrow-glow-pipeline` 1.75 GB (the Dagster image's layers shared).
 
+- Found while measuring memory: after `morrow-glow up` on a clean checkout, the first pipeline run failed (`PermissionError` on `/data/landing/_manifests/*.json`): the generator wrote its batches with mode 0600 (`tempfile.mkstemp`), and the pipeline reads them as another user. The tests had not caught it because they generate their data otherwise. Fixed: batches are written 0644 (synthetic, public), with a unit test; the run then succeeded (full load 105 s).
+
 ## Known limitations and follow-ups
 
 - The first `up` compiles Open Ontologies from source (about 20 minutes). Publishing prebuilt images waits on D011 and the founder's release approval.

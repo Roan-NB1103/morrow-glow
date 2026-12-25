@@ -108,6 +108,11 @@ class GeneratedSmall(unittest.TestCase):
         expected = json.loads(self.GOLDEN_FILE.read_text())
         self.assertEqual(expected, actual, "output changed; see the module docstring")
 
+    def test_files_are_readable_by_other_users(self) -> None:
+        # The pipeline reads the batches as another user than the generator's.
+        modes = {f.stat().st_mode & 0o777 for f in self.out.rglob("*") if f.is_file()}
+        self.assertEqual(modes, {0o644})
+
     def test_verify_passes(self) -> None:
         self.assertEqual([], g.verify(self.out))
 
