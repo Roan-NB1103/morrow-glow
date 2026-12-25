@@ -62,8 +62,9 @@ SPDX_EXPR = re.compile(r"^[A-Za-z0-9.+-]+( (AND|OR|WITH) [A-Za-z0-9.+-]+)*$")
 DIGEST = re.compile(r"@(sha256:[0-9a-f]{64})")
 # A Compose/Kubernetes image reference; every one must carry a digest.
 FROM_LINE = re.compile(r"^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)", re.M | re.I)
-# Images the project builds itself (compose `image:` beside a `build:` section).
-LOCAL_IMAGE = "morrow-glow-"
+# Images the project builds itself (deployments/compose/scripts/images.sh):
+# morrow-glow:local and morrow-glow-<role>:local, never pulled.
+LOCAL_IMAGE = re.compile(r"morrow-glow[-:]")
 IMAGE_LINE = re.compile(r"^\s*-?\s*image:\s*['\"]?([^\s'\"#]+)", re.M)
 EXACT_VERSION = re.compile(r"^\d+(\.\d+)*$")
 MANUAL_MAX_AGE_DAYS = 180
@@ -195,7 +196,7 @@ def check_pins(components: list[dict], report: Report) -> None:
             for ref in IMAGE_LINE.findall(text):
                 # The project's own images are built locally from a Dockerfile,
                 # whose base images are checked below; they are never pulled.
-                if ref.startswith(LOCAL_IMAGE):
+                if LOCAL_IMAGE.match(ref):
                     continue
                 if not DIGEST.search(ref):
                     report.error(f"{rel}: image '{ref}' is not pinned by digest")

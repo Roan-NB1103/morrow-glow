@@ -65,7 +65,7 @@ services:
     # Built locally by scripts/control-plane.sh (docker build, with the
     # optional proxy CA as a build secret); Compose starts it and never pulls
     # it. Its base images are pinned in the Dockerfile.
-    image: morrow-glow-control-plane:local
+    image: morrow-glow:local
     build:
       context: ../..
       dockerfile: deployments/compose/control-plane/Dockerfile

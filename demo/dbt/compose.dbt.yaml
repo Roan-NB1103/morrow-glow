@@ -16,17 +16,13 @@
 # - Known limitation: the S3 credentials are RustFS's own keys, as for Polaris
 #   (deployments/compose/README.md, "Known limitations").
 x-dbt: &dbt
-  # Python 3.13.18 on Debian, index digest checked 2026-12-11 (as demo/ingestion).
-  image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+  # The pipeline image (deployments/compose/pipeline/Dockerfile): the dbt
+  # project, dbt-oss, DuckDB's library and extensions, checked at build time.
+  image: morrow-glow-pipeline:local
+  pull_policy: never
   profiles: [dbt]
   user: "10020:10020"
   entrypoint: ["/opt/morrow-glow/dbt/scripts/entry.sh"]
-  volumes:
-    - ${MG_DBT_DIR:?}:/opt/morrow-glow/dbt:ro
-    - ${MG_DBT_DIR:?}/runtime/adbc:/etc/adbc/drivers:ro
-    - ${MG_DBT_RUNTIME:?}/site:/opt/morrow-glow/site:ro
-    - ${MG_DBT_RUNTIME:?}/duckdb:/opt/morrow-glow/duckdb:ro
-    - ${MG_DBT_RUNTIME:?}/extensions:/tmp/.duckdb/extensions:ro
   tmpfs: ["/tmp:size=512m,uid=10020,gid=10020,mode=0700"]
   networks: [internal]
   restart: "no"

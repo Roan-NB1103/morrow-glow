@@ -16,7 +16,7 @@ fn signed_in() -> serde_json::Value {
 async fn the_run_page_shows_the_run(app: Application) {
     let run = json!({ "id": RUN, "status": "started" });
     let http = client::fake().with(&format!("*/api/v1/runs/{RUN}"), run.clone());
-    app.get(&format!("/pipelines/runs/{RUN}"))
+    app.get(format!("/pipelines/runs/{RUN}"))
         .with_session(signed_in())
         .await
         .assert_ok()
@@ -33,7 +33,7 @@ async fn events_are_read_after_the_cursor_it_was_given(app: Application) {
     let page =
         json!({ "status": "started", "events": [], "cursor": "eyJ0+c/s=", "has_more": false });
     let http = client::fake().with("*/events*", page.clone());
-    app.get(&format!(
+    app.get(format!(
         "/pipelines/runs/{RUN}/events?after=eyJ0%2Bc%2Fs%3D&limit=50"
     ))
     .with_session(signed_in())
@@ -53,7 +53,7 @@ async fn events_are_read_after_the_cursor_it_was_given(app: Application) {
 async fn output_is_read_by_file_and_cursor(app: Application) {
     let out = json!({ "file": "dbt", "stdout": "ok\n", "stderr": "", "cursor": "3:0" });
     let http = client::fake().with("*/output*", out.clone());
-    app.get(&format!(
+    app.get(format!(
         "/pipelines/runs/{RUN}/output?file=dbt&cursor=1%3A0"
     ))
     .with_session(signed_in())
@@ -95,7 +95,7 @@ async fn the_control_planes_not_found_passes_through(app: Application) {
             .status(404)
             .json(json!({ "detail": "No run has this id." })),
     );
-    app.get(&format!("/pipelines/runs/{RUN}/events"))
+    app.get(format!("/pipelines/runs/{RUN}/events"))
         .with_session(signed_in())
         .await
         .assert_status(404)
@@ -108,7 +108,7 @@ async fn the_control_planes_not_found_passes_through(app: Application) {
 #[laravel::test]
 async fn the_logs_need_sign_in(app: Application) {
     let http = client::fake();
-    app.get(&format!("/pipelines/runs/{RUN}/events"))
+    app.get(format!("/pipelines/runs/{RUN}/events"))
         .await
         .assert_redirect_to("/sign-in");
     http.assert_sent_count(0);

@@ -16,6 +16,16 @@ pub fn configure() -> ApplicationBuilder {
             config.session.same_site = laravel::cookie::SameSite::Strict;
             config.session.http_only = true;
             crate::http::token::configure(env.get("CONTROL_PLANE_TOKEN_FILE"));
+            let container = env.get::<String>("WEB_CONTAINER").as_deref() == Some("true");
+            if let Err(reason) = crate::server::check_host(&config.server.host, container) {
+                refuse(&reason);
+            }
+            if let Some(path) = env.get::<String>("APP_KEY_FILE") {
+                match crate::server::read_key(&path) {
+                    Ok(key) => config.app.key = Some(key),
+                    Err(reason) => refuse(&reason),
+                }
+            }
         })
         .with_routing(|routing, _| {
             routing.web(routes::web::routes).health("/up");
@@ -30,4 +40,10 @@ pub fn configure() -> ApplicationBuilder {
 
 pub fn create() -> Application {
     configure().create()
+}
+
+/// Stops before serving: the configuration would break a local-mode rule.
+fn refuse(reason: &str) -> ! {
+    eprintln!("error: {reason}");
+    std::process::exit(2)
 }

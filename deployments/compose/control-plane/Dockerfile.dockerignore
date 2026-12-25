@@ -5,4 +5,8 @@
 !crates/**
 !connectors/**
 !apps/cli/**
+!apps/web/**
+apps/web/node_modules
+apps/web/public/build
+apps/web/public/hot
 **/target

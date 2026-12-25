@@ -19,10 +19,10 @@
 # 5. checks its container: non-root, read-only root file system, no
 #    capabilities, the run volumes read-only, the port on 127.0.0.1 only;
 #    every route but the health check refuses a request without the token.
-# Needs Docker, about 1.5 GB of packages (installed from recorded hashes as
-# for the Dagster test) and 20 to 40 minutes. MG_DAGSTER_SITE, MG_DBT_RUNTIME
-# and MG_INGEST_SITE reuse installed packages; MG_BUILD_CA_BUNDLE as for
-# scripts/control-plane.sh.
+# Needs Docker and 5 to 40 minutes: it builds the project's two images
+# (scripts/images.sh, every package checked against recorded hashes; a few
+# seconds once Docker has them cached). MG_BUILD_CA_BUNDLE as for
+# scripts/images.sh.
 set -u
 compose_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 repo=$(CDPATH='' cd -- "$compose_dir/../.." && pwd)
@@ -34,7 +34,7 @@ work=$(mktemp -d)
 failures=0
 
 export COMPOSE_PROJECT_NAME="$project" MG_COMPOSE_SECRETS_DIR="$work/secrets"
-export MG_DAGSTER_DIR="$dagster" MG_DBT_DIR="$dbt" MG_INGESTION_DIR="$ingestion" MG_LANDING_DIR="$work/landing"
+export MG_LANDING_DIR="$work/landing"
 export MG_RUSTFS_S3_PORT="${MG_TEST_S3_PORT:-19751}" MG_DAGSTER_PORT="${MG_TEST_DAGSTER_PORT:-13051}"
 export MG_CONTROL_PLANE_PORT="${MG_TEST_CONTROL_PLANE_PORT:-18091}"
 api="http://127.0.0.1:$MG_CONTROL_PLANE_PORT/api/v1"
@@ -60,15 +60,6 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 echo "# Control Plane test project $project"
-install() { # variable, script, directory
-  eval "value=\${$1:-}"
-  if [ -n "$value" ]; then export "$1"; return 0; fi
-  "$2" "$work/$3" >"$work/install-$3.log" 2>&1 || { not_ok "$3 installed from recorded hashes"; show "$work/install-$3.log"; exit 1; }
-  export "$1=$work/$3"
-}
-install MG_DAGSTER_SITE "$dagster/scripts/install-packages.sh" dagster-site
-install MG_DBT_RUNTIME "$dbt/scripts/install-runtime.sh" dbt-runtime
-install MG_INGEST_SITE "$ingestion/scripts/install-packages.sh" ingest-site
 
 python3 "$repo/demo/generator/generate.py" generate --config "$repo/demo/generator/tests/small-cdc.toml" \
   --out "$MG_LANDING_DIR" >/dev/null
@@ -77,10 +68,10 @@ chmod -R a+rX "$work"
 (umask 077 && printf 'Authorization: Bearer %s\n' "$("$compose_dir/scripts/control-plane.sh" token)" >"$work/auth")
 
 start=$(date +%s)
-if "$compose_dir/scripts/control-plane.sh" build >"$work/build.log" 2>&1; then
-  ok "image built ($(($(date +%s) - start)) s)"
+if "$compose_dir/scripts/images.sh" >"$work/build.log" 2>&1; then
+  ok "images built ($(($(date +%s) - start)) s)"
 else
-  not_ok "image built"; show "$work/build.log"; exit 1
+  not_ok "images built"; show "$work/build.log"; exit 1
 fi
 if dc up -d --wait --wait-timeout 240 >"$work/up.log" 2>&1 && dc wait lakehouse-bootstrap >>"$work/up.log" 2>&1 &&
   "$dagster/scripts/dagster.sh" up >>"$work/up.log" 2>&1 &&

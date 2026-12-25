@@ -25,6 +25,10 @@ dbt_src=/opt/morrow-glow/dbt
 dagster_src=/opt/morrow-glow/dagster
 rm -rf /tmp/profile /tmp/dagster
 mkdir -m 700 /tmp/profile /tmp/dagster
+# DuckDB looks for its extensions under $HOME/.duckdb (HOME is /tmp, in
+# memory); they are the checked files of the image, read-only.
+mkdir -p -m 700 /tmp/.duckdb
+ln -sfn /opt/morrow-glow/duckdb-extensions /tmp/.duckdb/extensions
 # Python reads the secret files itself, so no value appears in an argument list.
 python3 -I - "$dbt_src/profiles.yml.in" <<'PY'
 import os

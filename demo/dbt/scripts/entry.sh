@@ -17,6 +17,10 @@ esac
 project=/opt/morrow-glow/dbt
 rm -rf /tmp/profile /tmp/project
 mkdir -m 700 /tmp/profile /tmp/project
+# DuckDB looks for its extensions under $HOME/.duckdb (HOME is /tmp, in
+# memory); they are the checked files of the image, read-only.
+mkdir -p -m 700 /tmp/.duckdb
+ln -sfn /opt/morrow-glow/duckdb-extensions /tmp/.duckdb/extensions
 # Python reads the secret files itself, so no value appears in an argument list.
 python3 -I - "$project/profiles.yml.in" "$MG_POLARIS_PRINCIPAL" "$catalog_secret" <<'PY'
 import os

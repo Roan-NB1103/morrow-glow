@@ -31,12 +31,16 @@
 #   dagster-data-init makes both volumes the containers' user's before they start.
 # - Packages (scripts/install-packages.sh), DuckDB's library and extensions
 #   (demo/dbt/scripts/install-runtime.sh) are checked against recorded hashes
-#   on the host and mounted read-only: nothing is downloaded at run time.
+#   when the pipeline image is built: nothing is downloaded at run time. Only
+#   the landing batches are mounted from the host.
 # - Telemetry off: instance/dagster.yaml (Dagster), the dg CLI's update check,
 #   dbt's opt-outs (docs/security/telemetry-inventory.md).
 x-dagster: &dagster
-  # Python 3.13.18 on Debian, index digest checked 2026-12-11 (as demo/dbt).
-  image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+  # The pipeline image (deployments/compose/pipeline/Dockerfile): the Dagster,
+  # dbt and dlt code and every package, checked at build time; built locally,
+  # never pulled.
+  image: morrow-glow-pipeline:local
+  pull_policy: never
   profiles: [dagster]
   user: "10021:10021"
   tmpfs: ["/tmp:size=512m,uid=10021,gid=10021,mode=0700"]
@@ -122,16 +126,8 @@ services:
         gid: "10021"
         mode: 0400
     volumes:
-      - ${MG_DAGSTER_DIR:?}:/opt/morrow-glow/dagster:ro
-      - ${MG_DAGSTER_SITE:?}:/opt/morrow-glow/site:ro
-      - ${MG_DBT_DIR:?}:/opt/morrow-glow/dbt:ro
-      - ${MG_DBT_DIR:?}/runtime/adbc:/etc/adbc/drivers:ro
-      - ${MG_DBT_RUNTIME:?}/duckdb:/opt/morrow-glow/duckdb:ro
-      - ${MG_DBT_RUNTIME:?}/extensions:/tmp/.duckdb/extensions:ro
       - dagster-data:/var/lib/dagster
       - dbt-runs:/var/lib/mg-dbt-runs
-      - ${MG_INGESTION_DIR:?}:/opt/morrow-glow/ingestion:ro
-      - ${MG_INGEST_SITE:?}:/opt/morrow-glow/ingest-site:ro
       - ${MG_LANDING_DIR:?}:/data/landing:ro
       - dlt-runs:/var/lib/mg-dlt-runs
     networks: [internal]
@@ -170,9 +166,6 @@ services:
     environment:
       <<: *environment
     volumes:
-      - ${MG_DAGSTER_DIR:?}/workspace.yaml:/opt/morrow-glow/dagster/workspace.yaml:ro
-      - ${MG_DAGSTER_DIR:?}/instance:/opt/morrow-glow/dagster/instance:ro
-      - ${MG_DAGSTER_SITE:?}:/opt/morrow-glow/site:ro
       - dagster-data:/var/lib/dagster
     # "published" only to publish the port on loopback; a container on it can
     # also reach the outside (deployments/compose/README.md, "Known
@@ -213,9 +206,6 @@ services:
     environment:
       <<: *environment
     volumes:
-      - ${MG_DAGSTER_DIR:?}/workspace.yaml:/opt/morrow-glow/dagster/workspace.yaml:ro
-      - ${MG_DAGSTER_DIR:?}/instance:/opt/morrow-glow/dagster/instance:ro
-      - ${MG_DAGSTER_SITE:?}:/opt/morrow-glow/site:ro
       - dagster-data:/var/lib/dagster
     networks: [internal, control]
     depends_on:
@@ -247,9 +237,6 @@ services:
     environment:
       <<: *environment
     volumes:
-      - ${MG_DAGSTER_DIR:?}/workspace.yaml:/opt/morrow-glow/dagster/workspace.yaml:ro
-      - ${MG_DAGSTER_DIR:?}/instance:/opt/morrow-glow/dagster/instance:ro
-      - ${MG_DAGSTER_SITE:?}:/opt/morrow-glow/site:ro
       - dagster-data:/var/lib/dagster
     networks: [internal]
     depends_on:

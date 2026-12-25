@@ -15,23 +15,15 @@
 #            # keep the newest N dbt run directories (default 50), remove the
 #            # others; run_history_maintenance does this daily with N from MG_DBT_RUNS_KEEP
 # The webserver is at http://127.0.0.1:${MG_DAGSTER_PORT:-3000}, on this machine only.
-# Environment: MG_DAGSTER_SITE (default data/local/dagster-site, from
-# scripts/install-packages.sh) and MG_DBT_RUNTIME (default
-# data/local/dbt-runtime, from demo/dbt/scripts/install-runtime.sh).
+# The pipeline image is built first (deployments/compose/scripts/images.sh).
 # The stack must be running; the landing batches are in MG_LANDING_DIR
 # (default data/local/landing, from demo/generator/generate.py).
 set -eu
 dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 repo=$(CDPATH='' cd -- "$dir/../.." && pwd)
-MG_DAGSTER_SITE=$(CDPATH='' cd -- "${MG_DAGSTER_SITE:-$repo/data/local/dagster-site}" && pwd)
-MG_DBT_RUNTIME=$(CDPATH='' cd -- "${MG_DBT_RUNTIME:-$repo/data/local/dbt-runtime}" && pwd)
-MG_DAGSTER_DIR=$dir
-MG_DBT_DIR=$repo/demo/dbt
 # The Bronze ingestion that the pipeline runs (demo/ingestion/scripts/ingest.sh).
 MG_LANDING_DIR=$(CDPATH='' cd -- "${MG_LANDING_DIR:-$repo/data/local/landing}" && pwd)
-MG_INGEST_SITE=$(CDPATH='' cd -- "${MG_INGEST_SITE:-$repo/data/local/ingest-site}" && pwd)
-MG_INGESTION_DIR=$repo/demo/ingestion
-export MG_DAGSTER_SITE MG_DBT_RUNTIME MG_DAGSTER_DIR MG_DBT_DIR MG_LANDING_DIR MG_INGEST_SITE MG_INGESTION_DIR
+export MG_LANDING_DIR
 dc() {
   "$repo/deployments/compose/scripts/compose.sh" --progress quiet -f "$repo/demo/ingestion/compose.ingest.yaml" \
     -f "$dir/compose.dagster.yaml" --profile dagster "$@"
@@ -57,6 +49,7 @@ launch() {
 }
 case "${1:-}" in
   up)
+    "$repo/deployments/compose/scripts/images.sh" pipeline
     dc up -d --wait --wait-timeout 300 dagster-webserver dagster-webserver-ops dagster-daemon
     echo "ok: Dagster webserver (read-only) at http://127.0.0.1:${MG_DAGSTER_PORT:-3000}"
     ;;

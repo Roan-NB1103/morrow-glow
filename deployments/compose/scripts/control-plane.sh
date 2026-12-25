@@ -16,7 +16,7 @@ set -eu
 dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 dc() { "$dir/scripts/compose.sh" --progress quiet -f "$dir/compose.control-plane.yaml" --profile control-plane "$@"; }
 build() {
-  set -- --file "$dir/control-plane/Dockerfile" --tag morrow-glow-control-plane:local
+  set -- --file "$dir/control-plane/Dockerfile" --tag morrow-glow:local
   if [ -n "${MG_BUILD_CA_BUNDLE:-}" ]; then set -- "$@" --secret "id=ca_bundle,src=$MG_BUILD_CA_BUNDLE"; fi
   DOCKER_BUILDKIT=1 docker build --quiet "$@" "$dir/../.." > /dev/null
 }
