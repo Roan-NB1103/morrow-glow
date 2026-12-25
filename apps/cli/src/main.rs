@@ -1,14 +1,16 @@
 //! Command-line entry point.
 //!
 //! The binary and crate names are provisional (decision D001 in
-//! `AGENTS.md`). Implemented: `--help`, `--version`, a minimal `doctor`,
-//! `extract dbt` and `extract dlt` (ADR-0014).
-//! The other commands described in `GRAND_DESIGN.md` §3 (`init`, `up`, ...)
-//! are planned and rejected as unknown.
+//! `AGENTS.md`). Implemented: `--help`, `--version`, `up`, `status`, `down`,
+//! `token` (the Playground as one product, founder decision 2026-12-25), a
+//! minimal `doctor`, `extract dbt` and `extract dlt` (ADR-0014).
+//! The other commands described in `GRAND_DESIGN.md` §3 (`init`,
+//! `demo seed`, ...) are planned and rejected as unknown.
 
 mod docker;
 mod doctor;
 mod extract;
+mod stack;
 
 use std::fmt;
 use std::io::{self, Write};
@@ -38,6 +40,11 @@ enum Action {
     ExtractDbt(extract::DbtArgs),
     /// `extract dlt --run-dir DIR --environment NAME [--read-at TIME]`.
     ExtractDlt(extract::DltArgs),
+    /// `up`, `status`, `down`, `token`.
+    Up,
+    Status,
+    Down,
+    Token,
 }
 
 /// A command line that cannot be acted on.
@@ -78,6 +85,10 @@ where
     let action = match args.next().as_deref() {
         None | Some("-h" | "--help" | "help") => Action::Help,
         Some("-V" | "--version") => Action::Version,
+        Some("up") => Action::Up,
+        Some("status") => Action::Status,
+        Some("down") => Action::Down,
+        Some("token") => Action::Token,
         Some("doctor") => {
             let project = match args.next().as_deref() {
                 None => None,
@@ -108,6 +119,7 @@ fn help() -> String {
         "{NAME} {VERSION} (preview skeleton)\n\
          \n\
          Usage: {NAME} [--help | --version]\n\
+         \x20      {NAME} up | status | down | token\n\
          \x20      {NAME} doctor [--project NAME]\n\
          \x20      {NAME} extract dbt --target-dir DIR --catalogs FILE --environment NAME\n\
          \x20                         [--read-at YYYY-MM-DDTHH:MM:SSZ]\n\
@@ -115,6 +127,14 @@ fn help() -> String {
          \x20                         [--read-at YYYY-MM-DDTHH:MM:SSZ]\n\
          \n\
          Commands:\n\
+         \x20 up       Start morrow-glow from this checkout: credentials (once), the two\n\
+         \x20          images, the synthetic demo data, every service; waits until each is\n\
+         \x20          healthy and prints the one URL, the web UI on 127.0.0.1. Safe to\n\
+         \x20          repeat. Port: MG_WEB_PORT (default 8000).\n\
+         \x20 status   One line per part (web UI, pipeline, catalog, storage, setup jobs).\n\
+         \x20          Exit status 1 if a part is not running or not healthy.\n\
+         \x20 down     Stop it; the data and the credentials are kept.\n\
+         \x20 token    Print the access token for the web UI's sign-in.\n\
          \x20 doctor   Check a running Playground: ports only on loopback, no default or\n\
          \x20          plain-text credentials, telemetry switches off, services healthy.\n\
          \x20          Project: --project, else COMPOSE_PROJECT_NAME, else {DEFAULT_PROJECT}.\n\
@@ -128,9 +148,29 @@ fn help() -> String {
          \x20          read time in the provenance (default: now). On a refused artifact:\n\
          \x20          one JSON error line on stderr, exit status 1, nothing on stdout.\n\
          \n\
-         Planned (GRAND_DESIGN.md section 3): init, up, demo seed, demo verify, status, down.\n\
+         Planned (GRAND_DESIGN.md section 3): init, demo seed, demo verify.\n\
          The binary name is provisional (decision D001).\n"
     )
+}
+
+/// Runs `up`, `status`, `down` or `token` in the checkout around the
+/// current directory.
+fn stack(action: &Action) -> (io::Result<()>, u8) {
+    let checkout = std::env::current_dir()
+        .map_err(|e| e.to_string())
+        .and_then(|dir| stack::Checkout::find(&dir, |name| std::env::var(name).ok()));
+    let result = checkout.and_then(|checkout| match action {
+        Action::Up => stack::up(&checkout).map(|text| (text, 0)),
+        Action::Status => {
+            stack::status(&docker::DockerCli, &checkout).map(|(fine, text)| (text, u8::from(!fine)))
+        }
+        Action::Down => stack::down(&docker::DockerCli, &checkout).map(|text| (text, 0)),
+        _ => stack::token(&checkout).map(|text| (text, 0)),
+    });
+    match result {
+        Ok((text, code)) => (io::stdout().write_all(text.as_bytes()), code),
+        Err(message) => (writeln!(io::stderr(), "error: {message}"), 1),
+    }
 }
 
 /// Prints the records of an extraction, or only its error.
@@ -168,6 +208,7 @@ fn main() -> ExitCode {
                 u8::from(report.failed()),
             )
         }
+        Ok(action @ (Action::Up | Action::Status | Action::Down | Action::Token)) => stack(&action),
         Ok(Action::ExtractDbt(dbt)) => extracted(extract::run_dbt(&dbt)),
         Ok(Action::ExtractDlt(dlt)) => extracted(extract::run_dlt(&dlt)),
         Err(error) => (
@@ -215,8 +256,20 @@ mod tests {
     #[test]
     fn planned_commands_are_rejected() {
         assert_eq!(
-            parse(args(&["up"])),
-            Err(UsageError::Unknown("up".to_owned()))
+            parse(args(&["init"])),
+            Err(UsageError::Unknown("init".to_owned()))
+        );
+    }
+
+    #[test]
+    fn stack_commands_take_no_arguments() {
+        assert_eq!(parse(args(&["up"])), Ok(Action::Up));
+        assert_eq!(parse(args(&["status"])), Ok(Action::Status));
+        assert_eq!(parse(args(&["down"])), Ok(Action::Down));
+        assert_eq!(parse(args(&["token"])), Ok(Action::Token));
+        assert_eq!(
+            parse(args(&["down", "--volumes"])),
+            Err(UsageError::Unexpected("--volumes".to_owned()))
         );
     }
 

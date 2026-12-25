@@ -20,6 +20,13 @@ pub struct Output {
 pub trait Runner {
     /// `Err` means `docker` could not be started at all.
     fn run(&self, args: &[&str]) -> Result<Output, String>;
+
+    /// As [`Runner::run`], with these variables added to the environment
+    /// (Compose reads them for its files' `${...}`). Test runners may ignore
+    /// them.
+    fn run_env(&self, args: &[&str], _env: &[(String, String)]) -> Result<Output, String> {
+        self.run(args)
+    }
 }
 
 /// The real `docker` client found on `PATH`.
@@ -27,8 +34,13 @@ pub struct DockerCli;
 
 impl Runner for DockerCli {
     fn run(&self, args: &[&str]) -> Result<Output, String> {
+        self.run_env(args, &[])
+    }
+
+    fn run_env(&self, args: &[&str], env: &[(String, String)]) -> Result<Output, String> {
         let out = Command::new("docker")
             .args(args)
+            .envs(env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::null())
             .output()
             .map_err(|e| format!("cannot run docker: {e}"))?;

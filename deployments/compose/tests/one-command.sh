@@ -1,0 +1,109 @@
+#!/bin/sh
+# End-to-end test of the one-command start (founder decision 2026-12-25):
+# `morrow-glow up` from a checkout, in a throwaway Compose project.
+#
+#   deployments/compose/tests/one-command.sh
+#
+# 1. `up` generates the credentials and the demo data, builds the two images
+#    and starts every service; `status` reports each part running;
+# 2. the only published port is the web UI's, on 127.0.0.1; it answers and
+#    sends a page without a session to the sign-in; `token` prints the token;
+# 3. a second `up` changes nothing: the same credentials, the same demo data
+#    files, the same containers;
+# 4. `down` removes the containers and keeps the volumes; `status` then says
+#    it is not running; `up` starts it again on the same catalog.
+# Needs Docker, cargo, and 2 to 40 minutes (the images are cached after the
+# first build). MG_BUILD_CA_BUNDLE as for scripts/images.sh.
+set -u
+compose_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+repo=$(CDPATH='' cd -- "$compose_dir/../.." && pwd)
+project="mg-one-$$"
+work=$(mktemp -d)
+failures=0
+
+export COMPOSE_PROJECT_NAME="$project" MG_COMPOSE_SECRETS_DIR="$work/secrets"
+export MG_LANDING_DIR="$work/landing" MG_WEB_PORT="${MG_TEST_WEB_PORT:-18002}"
+web="http://127.0.0.1:$MG_WEB_PORT"
+
+ok() { echo "ok - $1"; }
+not_ok() { echo "not ok - $1"; failures=$((failures + 1)); }
+show() { sed 's/^/#   /' "$@"; }
+
+cleanup() {
+  docker compose -p "$project" down -v --remove-orphans >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+echo "# one-command test project $project"
+if cargo build --quiet --locked -p morrow-glow-cli --manifest-path "$repo/Cargo.toml" >"$work/cargo.log" 2>&1; then
+  cli="$(cargo metadata --format-version 1 --no-deps --manifest-path "$repo/Cargo.toml" |
+    python3 -I -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')/debug/morrow-glow"
+else
+  not_ok "the CLI builds"; show "$work/cargo.log"; exit 1
+fi
+mg() { (cd "$repo/demo" && "$cli" "$@"); }
+
+start=$(date +%s)
+if mg up >"$work/up.log" 2>&1; then
+  ok "morrow-glow up starts everything ($(($(date +%s) - start)) s)"
+else
+  not_ok "morrow-glow up"; show "$work/up.log"; exit 1
+fi
+grep -q "morrow-glow is running: $web" "$work/up.log" && ok "up prints the one URL, $web" ||
+  not_ok "up prints the URL";
+if mg status >"$work/status.log" 2>&1; then
+  ok "status: every part running ($(tr '\n' ';' <"$work/status.log"))"
+else
+  not_ok "status: every part running"; show "$work/status.log"
+fi
+
+ports=$(docker ps --filter "label=com.docker.compose.project=$project" --format '{{.Label "com.docker.compose.service"}}={{.Ports}}' |
+  grep -- '->' | sort)
+# One published binding in the whole project: the web UI's, on loopback.
+[ "$(printf '%s' "$ports" | grep -o -- '->' | wc -l)" -eq 1 ] &&
+  printf '%s' "$ports" | grep -q "^web=.*127\.0\.0\.1:$MG_WEB_PORT->8000/tcp" &&
+  ok "the web UI's port is the only one published, on 127.0.0.1" || not_ok "only the web UI publishes a port (found: $ports)"
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$web/up")
+[ "$code" = 200 ] && ok "the web UI answers" || not_ok "the web UI answers (got $code)"
+where=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 "$web/")
+[ "$where" = "302 $web/sign-in" ] && ok "a page without a session goes to the sign-in" ||
+  not_ok "a page without a session goes to the sign-in (got $where)"
+length=$(mg token | tr -d '\n' | wc -c)
+[ "$length" -ge 32 ] && ok "token prints the access token" || not_ok "token prints the access token (length $length)"
+
+state() { # credentials, demo data and container ids, as one checksum
+  { sha256sum "$MG_COMPOSE_SECRETS_DIR/compose.env"
+    find "$MG_LANDING_DIR" -type f -exec sha256sum {} + | sort
+    docker ps -q --no-trunc --filter "label=com.docker.compose.project=$project" | sort
+  } | sha256sum
+}
+before=$(state)
+if mg up >"$work/up2.log" 2>&1 && [ "$(state)" = "$before" ]; then
+  ok "a second up keeps the credentials, the demo data and the containers"
+else
+  not_ok "a second up changes nothing"; show "$work/up2.log"
+fi
+
+if mg down >"$work/down.log" 2>&1; then
+  left=$(docker ps -aq --filter "label=com.docker.compose.project=$project" | wc -l)
+  volumes=$(docker volume ls -q --filter "label=com.docker.compose.project=$project" | wc -l)
+  [ "$left" -eq 0 ] && [ "$volumes" -gt 0 ] && ok "down removes the containers and keeps the $volumes volumes" ||
+    not_ok "down keeps the volumes only (containers $left, volumes $volumes)"
+else
+  not_ok "morrow-glow down"; show "$work/down.log"
+fi
+mg status >"$work/status2.log" 2>&1
+code=$?
+[ "$code" = 1 ] && grep -q "not running" "$work/status2.log" && ok "status after down: not running, exit status 1" ||
+  not_ok "status after down (exit $code)"
+if mg up >"$work/up3.log" 2>&1 && mg status >/dev/null 2>&1; then
+  ok "up after down starts it again"
+else
+  not_ok "up after down"; show "$work/up3.log"
+fi
+
+if [ "$failures" -eq 0 ]; then echo "# all checks passed"; else echo "# $failures check(s) failed"; fi
+[ "$failures" -eq 0 ]

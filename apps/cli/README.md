@@ -1,13 +1,28 @@
 # CLI
 
-Status: preview. The binary name `morrow-glow` is provisional (decision D001). Implemented: `--help`, `--version`, a minimal `doctor`, `extract dbt` and `extract dlt`. The other commands in `GRAND_DESIGN.md` §3 (`init`, `up`, `demo seed`, `demo verify`, `status`, `down`) are planned.
+Status: preview. The binary name `morrow-glow` is provisional (decision D001). Implemented: `--help`, `--version`, `up`, `status`, `down`, `token`, a minimal `doctor`, `extract dbt` and `extract dlt`. The other commands in `GRAND_DESIGN.md` §3 (`init`, `demo seed`, `demo verify`) are planned.
 
 ```sh
+cargo run -q -p morrow-glow-cli -- up                         # start everything; prints the one URL
+cargo run -q -p morrow-glow-cli -- token                      # the access token for the sign-in
+cargo run -q -p morrow-glow-cli -- status
+cargo run -q -p morrow-glow-cli -- down                       # stop; data and credentials are kept
 cargo run -q -p morrow-glow-cli -- doctor                     # project from COMPOSE_PROJECT_NAME, else morrow-glow
 cargo run -q -p morrow-glow-cli -- doctor --project NAME
 cargo run -q -p morrow-glow-cli -- extract dbt --target-dir DIR --catalogs demo/dbt/catalogs.yml --environment playground
 cargo run -q -p morrow-glow-cli -- extract dlt --run-dir DIR --environment playground
 ```
+
+## `up`, `status`, `down`, `token`
+
+The Playground as one product (founder decision 2026-12-25): one command, one URL. Run them anywhere inside a checkout; they need Docker with Compose.
+
+- `up` generates the credentials once (`deployments/compose/secrets/compose.env`, kept on later runs), builds the two images from the checkout (`morrow-glow` and `morrow-glow-pipeline`, `deployments/compose/scripts/images.sh`), writes the synthetic demo data into `data/local/landing` from inside the pipeline image (files already there are verified, not rewritten), and starts every service, waiting until each is healthy. It prints the URL of the web UI, `http://127.0.0.1:8000`, the only published port. It loads none of the developers' override files (`compose.dev.yaml` and the like). Each step is safe to repeat: a second `up` changes nothing.
+- `status` prints one line per part (web UI, Control Plane API, pipeline, catalog, object storage, setup jobs); exit status 1 if a part is not running or not healthy.
+- `down` removes the containers and keeps the volumes and the credentials; `up` continues where it was. Deleting the data is a developer's step (`deployments/compose/scripts/reset.sh`).
+- `token` prints the access token that the web UI's sign-in asks for.
+
+Settings, as for the scripts: `MG_WEB_PORT` (default 8000), `MG_COMPOSE_SECRETS_DIR`, `MG_LANDING_DIR`, `COMPOSE_PROJECT_NAME`, and `MG_BUILD_CA_BUNDLE` behind a TLS-intercepting proxy. The first build compiles Open Ontologies from source (about 20 minutes); later runs take about half a minute. End-to-end test: `deployments/compose/tests/one-command.sh`.
 
 ## `doctor`
 

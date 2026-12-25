@@ -38,12 +38,12 @@ fn help_succeeds_and_lists_doctor() {
 
 #[test]
 fn planned_command_is_a_usage_error() {
-    let out = run(&["up"]);
+    let out = run(&["init"]);
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
     let stderr = text(&out.stderr);
     assert!(
-        stderr.contains("unknown command or option \"up\""),
+        stderr.contains("unknown command or option \"init\""),
         "{stderr}"
     );
     assert!(stderr.contains("--help"), "{stderr}");
@@ -73,4 +73,22 @@ fn doctor_usage_error_exits_2() {
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
     assert!(text(&out.stderr).contains("--project needs a value"));
+}
+
+#[test]
+fn stack_commands_outside_a_checkout_fail_without_starting_anything() {
+    let dir = std::env::temp_dir();
+    for command in ["up", "status", "down", "token"] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_morrow-glow"))
+            .arg(command)
+            .current_dir(&dir)
+            .output()
+            .expect("run");
+        assert_eq!(out.status.code(), Some(1), "{command}");
+        assert!(out.stdout.is_empty(), "{command}");
+        assert!(
+            text(&out.stderr).contains("not inside a morrow-glow checkout"),
+            "{command}"
+        );
+    }
 }
