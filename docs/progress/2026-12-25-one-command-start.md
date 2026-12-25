@@ -1,0 +1,34 @@
+# 2026-12-25: one product, one command, one URL
+
+Branch `claude/one-command-start`, stacked on `claude/a4-runs` (it needs the Runs work and its second Dagster webserver). Pull request: to be opened as a draft when the stack below it is reviewed.
+
+## Founder decisions (agent session, 2026-12-25)
+
+- Asked how many containers the Playground runs and why each is separate, the founder asked whether that is normal for data platform products and pointed out that the per-service images came from the agent's development environment, not from what users need; judge from the users' side, not by memory use.
+- The agent proposed: users see one product; our own code baked into our images; one command, `morrow-glow up`; only the web UI's URL published; upstream products keep their official images. The founder answered: "of course do that; that is what the CLI was built for." The packaging and the one-command start therefore came before A3 (dbt editing), and A3's workspace becomes a role of the pipeline image.
+- Recorded in ADR-0019 (accepted) and in an amendment of ADR-0018.
+
+## What changed
+
+- Images (`deployments/compose/scripts/images.sh`): `morrow-glow` (Control Plane, web UI, Open Ontologies), `morrow-glow-dagster` (Dagster's daemon and webservers, no user code) and `morrow-glow-pipeline` (code location, dbt, dlt, generator, DuckDB). Packages are checked against the same hashes as before, at build time; nothing is installed on the host or mounted but the landing batches.
+- Compose: the web UI is a service (non-root, read-only root file system, no capabilities) and the only published port, `127.0.0.1:8000`. The Control Plane, the Dagster UI and RustFS's S3 port are published only by the developers' override files (`compose.dev.yaml`, `compose.control-plane.dev.yaml`, `compose.dagster.dev.yaml`).
+- CLI: `morrow-glow up`, `status`, `down`, `token` (apps/cli/README.md).
+- Tests build the images instead of installing packages on the host.
+
+## Evidence (Linux amd64, Docker Engine 29.9.3, Compose v5.7.1)
+
+- `deployments/compose/tests/one-command.sh`: all checks pass; `up` about 33 s with cached images.
+- `deployments/compose/tests/control-plane.sh`: 37 ok, 0 not ok (after the Dagster image split).
+- Ingestion integration 120 ok, dbt integration 254 ok, backup and restore 31 ok, CLI 59 unit and command tests, Control Plane 41 tests.
+- Dagster integration: first 213 ok, 2 not ok: with one image the daemon and the webserver held the definitions and the dbt project, which the test forbids; after the system image split, 215 ok, 0 not ok.
+- Image sizes: `morrow-glow` 177 MB, `morrow-glow-dagster` 942 MB, `morrow-glow-pipeline` 1.75 GB (the Dagster image's layers shared).
+
+## Known limitations and follow-ups
+
+- The first `up` compiles Open Ontologies from source (about 20 minutes). Publishing prebuilt images waits on D011 and the founder's release approval.
+- The six one-shot jobs stay separate services; merging them into one `init` job is a follow-up. The dbt developer containers are replaced by the A3 workspace later.
+- `.devcontainer/preview.sh` (Codespaces preview) still installs packages on the host; `spikes/*` keep the layout of their time.
+
+## Waiting on the founder
+
+- Review and merge of the stack (A1, A2, A4, then this branch).

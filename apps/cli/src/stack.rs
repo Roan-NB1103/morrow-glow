@@ -179,7 +179,7 @@ pub fn up(checkout: &Checkout) -> Result<String, String> {
     let mut images = Command::new("sh");
     images.arg(scripts.join("images.sh"));
     step(
-        "images morrow-glow and morrow-glow-pipeline (built from this checkout; the first build takes a while)",
+        "images morrow-glow, morrow-glow-dagster and morrow-glow-pipeline (built from this checkout; the first build takes a while)",
         images,
     )?;
 

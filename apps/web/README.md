@@ -6,7 +6,9 @@ Status: frame skeleton (roadmap "Re-plan 2026-12-22"), built in small pull reque
 
 ## Run it
 
-One command from the repository root starts the Control Plane (`127.0.0.1:8090`) and this UI (`127.0.0.1:8000`) on sample runs, the connectors' committed demo fixtures; Ctrl-C stops both:
+Users get this UI with the rest of the product from `morrow-glow up` ([CLI](../cli/README.md)): it runs in the product image `morrow-glow:local` beside the Control Plane (`deployments/compose/compose.control-plane.yaml`), at `http://127.0.0.1:8000`, the stack's only published port; its session key (`APP_KEY_FILE`) and its copy of the access token are generated secrets. Inside its container it listens on `0.0.0.0`, which it accepts only with `WEB_CONTAINER=true`; any other non-loopback `SERVER_HOST` is refused at start.
+
+For developers, one command from the repository root starts the Control Plane (`127.0.0.1:8090`) and this UI (`127.0.0.1:8000`) on sample runs, the connectors' committed demo fixtures; Ctrl-C stops both:
 
 ```sh
 tools/frame/start.sh

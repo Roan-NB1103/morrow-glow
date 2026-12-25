@@ -4,7 +4,7 @@
 #
 #   deployments/compose/tests/one-command.sh
 #
-# 1. `up` generates the credentials and the demo data, builds the two images
+# 1. `up` generates the credentials and the demo data, builds the images
 #    and starts every service; `status` reports each part running;
 # 2. the only published port is the web UI's, on 127.0.0.1; it answers and
 #    sends a page without a session to the sign-in; `token` prints the token;

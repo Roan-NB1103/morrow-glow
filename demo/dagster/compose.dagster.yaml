@@ -148,6 +148,8 @@ services:
 
   dagster-webserver:
     <<: *dagster
+    # Dagster only, no user code (pipeline/Dockerfile, target dagster).
+    image: morrow-glow-dagster:local
     entrypoint:
       - python3
       - -s
@@ -190,6 +192,8 @@ services:
 
   dagster-webserver-ops:
     <<: *dagster
+    # Dagster only, no user code (pipeline/Dockerfile, target dagster).
+    image: morrow-glow-dagster:local
     entrypoint:
       - python3
       - -s
@@ -224,6 +228,8 @@ services:
 
   dagster-daemon:
     <<: *dagster
+    # Dagster only, no user code (pipeline/Dockerfile, target dagster).
+    image: morrow-glow-dagster:local
     entrypoint:
       - python3
       - -s

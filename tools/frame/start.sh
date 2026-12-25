@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Start the application frame with one command: the Control Plane on
-# 127.0.0.1:8090 and the web UI on 127.0.0.1:8000, both on loopback only.
+# For developers: the application frame from source, with one command: the
+# Control Plane on 127.0.0.1:8090 and the web UI on 127.0.0.1:8000, both on
+# loopback only. Users start the product with `morrow-glow up` (apps/cli).
 #
 #   tools/frame/start.sh            # sample runs: the connectors' committed demo fixtures
 #   MG_DBT_RUNS=dir MG_DLT_RUNS=dir tools/frame/start.sh   # your exported Playground runs
-#   MG_PLAYGROUND=1 tools/frame/start.sh   # the web UI only, on the Playground's Control
-#                                          # Plane (deployments/compose/scripts/control-plane.sh up)
+#   MG_PLAYGROUND=1 tools/frame/start.sh   # the web UI only, from this checkout, on 127.0.0.1:8001,
+#                                          # on the Playground's Control Plane (deployments/compose/
+#                                          # scripts/control-plane.sh up), beside its own web UI on 8000
 #   MG_DAGSTER_URL=http://HOST:PORT tools/frame/start.sh   # the Runs screen on a Dagster
 #                                          # webserver that accepts mutations (without it, the
 #                                          # screen says there is no orchestrator)
@@ -26,6 +28,8 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cp_port=8090
 web_port=8000
+# The Playground's own web UI (compose.control-plane.yaml) has 8000.
+[[ -z ${MG_PLAYGROUND:-} ]] || web_port=${MG_FRAME_WEB_PORT:-8001}
 
 die() { echo "start: $*" >&2; exit 1; }
 

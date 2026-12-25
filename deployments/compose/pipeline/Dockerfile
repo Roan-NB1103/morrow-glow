@@ -1,8 +1,12 @@
 # syntax=docker/dockerfile:1
-# The pipeline image: one image for every pipeline role of the Playground,
-# started with a different command per role (as Dagster's and Superset's own
-# Docker deployments do): the Dagster code location (dlt, dbt), the Dagster
-# daemon and webservers, and the developers' one-shot dbt and ingestion jobs.
+# Two images from one build, as Dagster's own Docker and Helm deployments
+# split them: the system image runs the Dagster daemon and webservers and
+# holds no user code; the user-code image adds the code location's
+# definitions, dbt, dlt, the generator and DuckDB, and also runs the
+# developers' one-shot dbt and ingestion jobs. Each Compose service starts
+# its own command.
+#   --target dagster   morrow-glow-dagster:local
+#   (default)          morrow-glow-pipeline:local
 # Every Python package is checked against the hashes of the requirements files
 # and the DuckDB library and extensions against their recorded checksums, by
 # the same install scripts that developers run; nothing is downloaded when a
@@ -33,8 +37,16 @@ RUN --mount=type=secret,id=ca_bundle,required=false \
 
 # Python 3.13.18 on Debian, index digest checked 2026-12-11 (as the services
 # that used it with mounted packages).
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+# The system image: Dagster's packages, the workspace (where the code
+# location listens) and the instance settings; no definitions, no dbt project.
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS dagster
 COPY --from=packages /out/site /opt/morrow-glow/site
+COPY demo/dagster/workspace.yaml /opt/morrow-glow/dagster/workspace.yaml
+COPY demo/dagster/instance /opt/morrow-glow/dagster/instance
+ENV PYTHONDONTWRITEBYTECODE=1
+
+# The user-code image: the system image's layers, then the code.
+FROM dagster AS pipeline
 COPY --from=packages /out/ingest-site /opt/morrow-glow/ingest-site
 COPY --from=packages /out/dbt-runtime/duckdb /opt/morrow-glow/duckdb
 COPY --from=packages /out/dbt-runtime/extensions /opt/morrow-glow/duckdb-extensions
@@ -43,6 +55,5 @@ COPY demo/dagster /opt/morrow-glow/dagster
 COPY demo/dbt /opt/morrow-glow/dbt
 COPY demo/ingestion /opt/morrow-glow/ingestion
 COPY demo/generator /opt/morrow-glow/generator
-ENV PYTHONDONTWRITEBYTECODE=1
 # No default user and no default command: each Compose service sets its own
 # (demo/dagster/compose.dagster.yaml and the files beside it).

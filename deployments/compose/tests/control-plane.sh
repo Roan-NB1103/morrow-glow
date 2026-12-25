@@ -19,7 +19,7 @@
 # 5. checks its container: non-root, read-only root file system, no
 #    capabilities, the run volumes read-only, the port on 127.0.0.1 only;
 #    every route but the health check refuses a request without the token.
-# Needs Docker and 5 to 40 minutes: it builds the project's two images
+# Needs Docker and 5 to 40 minutes: it builds the project's images
 # (scripts/images.sh, every package checked against recorded hashes; a few
 # seconds once Docker has them cached). MG_BUILD_CA_BUNDLE as for
 # scripts/images.sh.
