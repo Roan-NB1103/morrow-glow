@@ -42,12 +42,11 @@
 #      run_history_maintenance and prune-runs keep the newest 50 run
 #      directories and leave every other entry alone.
 #
-# Needs on the host: docker with compose, python3 3.11+, uv (or pip), curl,
+# Needs on the host: docker with compose, python3 3.11+, curl,
 # gzip and sha256sum. With root, tcpdump and nsenter it also captures the
 # containers' outbound traffic; with node and Playwright it also opens the UI.
-# Without them those parts are skipped. MG_DAGSTER_SITE, MG_DBT_RUNTIME and
-# MG_INGEST_SITE reuse installed directories (scripts/install-packages.sh,
-# demo/dbt/scripts/install-runtime.sh, demo/ingestion/scripts/install-packages.sh).
+# Without them those parts are skipped. MG_BUILD_CA_BUNDLE as for
+# deployments/compose/scripts/images.sh.
 #
 # Prints TAP-style lines; exits 1 if any check fails. Removes the project, its
 # volumes and all generated files at the end.
@@ -63,7 +62,7 @@ failures=0
 capture_pids=
 
 export COMPOSE_PROJECT_NAME="$project" MG_COMPOSE_SECRETS_DIR="$work/secrets"
-export MG_DAGSTER_DIR="$dir" MG_DBT_DIR="$dbt" MG_INGESTION_DIR="$ingestion" MG_LANDING_DIR="$work/landing"
+export MG_LANDING_DIR="$work/landing"
 # Published on loopback; use ports that do not clash with a running stack.
 export MG_RUSTFS_S3_PORT="${MG_TEST_S3_PORT:-19750}" MG_DAGSTER_PORT="${MG_TEST_DAGSTER_PORT:-13050}"
 base="http://127.0.0.1:$MG_DAGSTER_PORT"
@@ -96,33 +95,13 @@ trap 'exit 143' TERM
 
 echo "# Dagster test project $project"
 
-# 1. Packages, the dbt runtime and the ingestion's packages, from recorded hashes.
-if [ -n "${MG_DAGSTER_SITE:-}" ]; then
-  export MG_DAGSTER_SITE
-elif "$dir/scripts/install-packages.sh" "$work/dagster-site" >"$work/install-dagster.log" 2>&1; then
-  export MG_DAGSTER_SITE="$work/dagster-site"
-  ok "Dagster packages installed: every file matches requirements.txt's hashes"
+# 1. The pipeline image: Dagster, dbt, the ingestion's packages and DuckDB,
+#    every file checked against the recorded hashes when it is built.
+if "$compose_dir/scripts/images.sh" pipeline >"$work/build.log" 2>&1; then
+  ok "pipeline image built: every package matches the recorded hashes"
 else
-  not_ok "Dagster packages installed from requirements.txt with hashes"
-  show "$work/install-dagster.log"
-  exit 1
-fi
-if [ -n "${MG_DBT_RUNTIME:-}" ]; then
-  export MG_DBT_RUNTIME
-elif "$dbt/scripts/install-runtime.sh" "$work/dbt-runtime" >"$work/install-dbt.log" 2>&1; then
-  export MG_DBT_RUNTIME="$work/dbt-runtime"
-else
-  not_ok "dbt runtime installed from recorded hashes"
-  show "$work/install-dbt.log"
-  exit 1
-fi
-if [ -n "${MG_INGEST_SITE:-}" ]; then
-  export MG_INGEST_SITE
-elif "$ingestion/scripts/install-packages.sh" "$work/ingest-site" >"$work/install-ingest.log" 2>&1; then
-  export MG_INGEST_SITE="$work/ingest-site"
-else
-  not_ok "ingestion packages installed from requirements.txt with hashes"
-  show "$work/install-ingest.log"
+  not_ok "pipeline image built from the recorded hashes"
+  show "$work/build.log"
   exit 1
 fi
 
@@ -133,8 +112,7 @@ image=$(sed -n 's/^  image: //p' "$dir/compose.dagster.yaml" | head -1)
 docker run --rm --network none --user 10021:10021 --tmpfs /tmp:uid=10021,gid=10021,mode=0700 \
   -e HOME=/tmp -e PYTHONPATH=/opt/morrow-glow/site -e PYTHONDONTWRITEBYTECODE=1 -e DAGSTER_HOME=/tmp/home \
   -e DAGSTER_DG_UPDATE_CHECK_ENABLED=false -e DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false -e DO_NOT_TRACK=1 \
-  -v "$MG_DAGSTER_SITE:/opt/morrow-glow/site:ro" -v "$dbt:/opt/morrow-glow/dbt:ro" -v "$dir:/opt/morrow-glow/dagster:ro" \
-  -v "$ingestion:/opt/morrow-glow/ingestion:ro" -e MG_INGESTION_DIR=/opt/morrow-glow/ingestion \
+  -e MG_INGESTION_DIR=/opt/morrow-glow/ingestion \
   --entrypoint sh "$image" -c '
     set -e
     mkdir -p /tmp/home /tmp/d/dbt /tmp/p

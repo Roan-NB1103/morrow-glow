@@ -25,11 +25,10 @@
 # and the as-of queries at instants, period ends and record times
 # (tests/check_asof.py).
 #
-# Needs on the host: docker with compose, python3 3.11+, uv (or pip), curl,
+# Needs on the host: docker with compose, python3 3.11+, curl,
 # gzip and sha256sum. With root, tcpdump and nsenter it also captures the dbt
 # container's outbound traffic; without them that part is skipped.
-# MG_DBT_RUNTIME and MG_INGEST_SITE reuse installed directories
-# (scripts/install-runtime.sh, demo/ingestion/scripts/install-packages.sh).
+# MG_BUILD_CA_BUNDLE as for deployments/compose/scripts/images.sh.
 #
 # Prints TAP-style lines; exits 1 if any check fails. Removes the project, its
 # volumes and all generated files at the end; with MG_TEST_REPORT_DIR set, the
@@ -46,7 +45,8 @@ failures=0
 tcpdump_pid=
 
 export COMPOSE_PROJECT_NAME="$project" MG_COMPOSE_SECRETS_DIR="$work/secrets"
-export MG_DBT_DIR="$dir" MG_INGESTION_DIR="$ingestion" MG_LANDING_DIR="$work/landing"
+# MG_INGESTION_DIR: the ingestion's test files, for tests/compose.tests-mount.yaml.
+export MG_LANDING_DIR="$work/landing" MG_INGESTION_DIR="$ingestion"
 # The stack publishes RustFS's S3 port on loopback; use one that does not clash.
 export MG_RUSTFS_S3_PORT="${MG_TEST_S3_PORT:-19730}"
 generator_config=${MG_TEST_GENERATOR_CONFIG:-small}
@@ -63,7 +63,7 @@ case $generator_config in
     ;;
 esac
 
-dc() { "$compose_dir/scripts/compose.sh" --progress quiet -f "$ingestion/compose.ingest.yaml" -f "$dir/compose.dbt.yaml" "$@"; }
+dc() { "$compose_dir/scripts/compose.sh" --progress quiet -f "$ingestion/compose.ingest.yaml" -f "$ingestion/tests/compose.tests-mount.yaml" -f "$dir/compose.dbt.yaml" "$@"; }
 ok() { echo "ok - $1"; }
 not_ok() { echo "not ok - $1"; failures=$((failures + 1)); }
 show() { sed 's/^/#   /' "$@"; }
@@ -82,32 +82,22 @@ trap 'exit 143' TERM
 
 echo "# dbt test project $project, generator configuration $generator_config"
 
-# 1. The dbt runtime and the ingestion's packages, both from recorded hashes.
-if [ -n "${MG_DBT_RUNTIME:-}" ]; then
-  export MG_DBT_RUNTIME
-elif "$dir/scripts/install-runtime.sh" "$work/dbt-runtime" >"$work/install-dbt.log" 2>&1; then
-  export MG_DBT_RUNTIME="$work/dbt-runtime"
-  ok "dbt runtime installed: dbt-oss, DuckDB library and extensions match their recorded hashes"
+# 1. The pipeline image: dbt-oss, the DuckDB library and extensions and the
+#    ingestion's packages, every file checked against the recorded hashes
+#    when it is built.
+if "$compose_dir/scripts/images.sh" pipeline >"$work/build.log" 2>&1; then
+  ok "pipeline image built: dbt-oss, DuckDB library and extensions match their recorded hashes"
 else
-  not_ok "dbt runtime installed from recorded hashes"
-  show "$work/install-dbt.log"
-  exit 1
-fi
-if [ -n "${MG_INGEST_SITE:-}" ]; then
-  export MG_INGEST_SITE
-elif "$ingestion/scripts/install-packages.sh" "$work/ingest-site" >"$work/install-ingest.log" 2>&1; then
-  export MG_INGEST_SITE="$work/ingest-site"
-else
-  not_ok "ingestion packages installed from requirements.txt with hashes"
-  show "$work/install-ingest.log"
+  not_ok "pipeline image built from the recorded hashes"
+  show "$work/build.log"
   exit 1
 fi
 
 # 2. The project parses with no network at all (definitions, Jinja, contracts).
-image=$(sed -n 's/^  image: //p' "$dir/compose.dbt.yaml")
+image=$(sed -n 's/^ *image: //p' "$dir/compose.dbt.yaml" | head -1)
 docker run --rm --network none --user 10020:10020 -e HOME=/tmp -e PYTHONPATH=/opt/morrow-glow/site \
   -e PYTHONDONTWRITEBYTECODE=1 -e DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false -e DO_NOT_TRACK=1 \
-  -v "$MG_DBT_RUNTIME/site:/opt/morrow-glow/site:ro" -v "$dir:/opt/morrow-glow/dbt:ro" --entrypoint sh "$image" -c \
+  --entrypoint sh "$image" -c \
   'mkdir /tmp/p && cd /opt/morrow-glow/dbt && cp -R dbt_project.yml catalogs.yml macros models data-tests /tmp/p/ &&
    for extra in packages.yml vendor; do if [ -e "$extra" ]; then cp -R "$extra" /tmp/p/; fi; done &&
    sed "s/@MG_[A-Z_]*@/unused/" profiles.yml.in >/tmp/p/profiles.yml && cd /tmp/p && export DBT_PROFILES_DIR=/tmp/p &&
@@ -140,9 +130,7 @@ chmod -R a+rX "$vp" "$work/dummy-secrets"
 docker run --rm --network none --user 10020:10020 --cap-drop ALL --security-opt no-new-privileges:true \
   --tmpfs /tmp:size=512m,uid=10020,gid=10020,mode=0700 -e HOME=/tmp -e PYTHONPATH=/opt/morrow-glow/site \
   -e PYTHONDONTWRITEBYTECODE=1 -e DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false -e DO_NOT_TRACK=1 \
-  -e MG_POLARIS_PRINCIPAL=mg_reader -v "$vp:/opt/morrow-glow/dbt:ro" -v "$dir/runtime/adbc:/etc/adbc/drivers:ro" \
-  -v "$MG_DBT_RUNTIME/site:/opt/morrow-glow/site:ro" -v "$MG_DBT_RUNTIME/duckdb:/opt/morrow-glow/duckdb:ro" \
-  -v "$MG_DBT_RUNTIME/extensions:/tmp/.duckdb/extensions:ro" -v "$work/dummy-secrets:/run/secrets:ro" \
+  -e MG_POLARIS_PRINCIPAL=mg_reader -v "$vp:/opt/morrow-glow/dbt:ro" -v "$work/dummy-secrets:/run/secrets:ro" \
   --entrypoint /opt/morrow-glow/dbt/scripts/entry.sh "$image" compile --select vendor_probe >"$work/vendor-probe.out" 2>&1
 if python3 "$dir/tests/check_packages.py" check --project "$vp" >"$work/vendor-probe.check" &&
   grep -q 'Installed mg_vendor_probe' "$work/vendor-probe.out" && grep -q 'select 42 as answer' "$work/vendor-probe.out"; then

@@ -14,10 +14,10 @@
 # mg_reader against the landing files and the generator's ground truth, the
 # change-event columns of customers and products included.
 #
-# Needs on the host: docker with compose, python3 3.11+, and uv or pip.
+# Needs on the host: docker with compose and python3 3.11+.
 # With root, tcpdump and nsenter it also captures the ingest container's
 # outbound traffic (telemetry check); without them that part is skipped.
-# MG_INGEST_SITE reuses an installed package directory (scripts/install-packages.sh).
+# MG_BUILD_CA_BUNDLE as for deployments/compose/scripts/images.sh.
 #
 # Prints TAP-style lines; exits 1 if any check fails. Removes the project, its
 # volumes, the extra network and all generated files at the end.
@@ -32,10 +32,12 @@ gate="$project-catalog-gate"
 failures=0
 tcpdump_pid=
 
+# MG_INGESTION_DIR: the test scripts, for tests/compose.test.yaml.
 export COMPOSE_PROJECT_NAME="$project" MG_COMPOSE_SECRETS_DIR="$work/secrets" MG_INGESTION_DIR="$dir"
 export MG_LANDING_DIR="$work/landing"
 
-dc() { "$compose_dir/scripts/compose.sh" --progress quiet -f "$dir/compose.ingest.yaml" -f "$dir/tests/compose.test.yaml" "$@"; }
+dc() { "$compose_dir/scripts/compose.sh" --progress quiet -f "$dir/compose.ingest.yaml" -f "$dir/tests/compose.test.yaml" \
+  -f "$dir/tests/compose.tests-mount.yaml" "$@"; }
 ok() { echo "ok - $1"; }
 not_ok() { echo "not ok - $1"; failures=$((failures + 1)); }
 
@@ -52,21 +54,16 @@ trap cleanup EXIT INT TERM
 
 echo "# ingestion test project $project"
 
-# 1. Packages from hashes, and the landing batches from the small configuration
+# 1. The pipeline image (packages from hashes), and the landing batches from the small configuration
 #    with [cdc]: first only days 1 to 5, as if the later days had not arrived yet.
 #    Its customers and products are change logs (inserts, updates, deletes); every
 #    other table is the same as without [cdc].
-if [ -n "${MG_INGEST_SITE:-}" ]; then
-  export MG_INGEST_SITE
+if "$compose_dir/scripts/images.sh" pipeline >"$work/build.log" 2>&1; then
+  ok "pipeline image built: the ingestion's packages match requirements.txt's hashes"
 else
-  export MG_INGEST_SITE="$work/site"
-  if "$dir/scripts/install-packages.sh" "$MG_INGEST_SITE" >"$work/install.log" 2>&1; then
-    ok "packages installed from requirements.txt with hashes"
-  else
-    not_ok "packages installed from requirements.txt with hashes"
-    sed 's/^/#   /' "$work/install.log"
-    exit 1
-  fi
+  not_ok "pipeline image built from requirements.txt with hashes"
+  sed 's/^/#   /' "$work/build.log"
+  exit 1
 fi
 small="$repo/demo/generator/tests/small-cdc.toml"
 # The ingestion configuration for it: the shipped one, with customers and products
