@@ -15,7 +15,7 @@ sequenceDiagram
   participant D as Docker Compose
   U->>CLI: morrow-glow up
   CLI->>S: init-secrets.sh (generate once, then keep)
-  CLI->>S: images.sh (build 3 images; cached rebuild in seconds)
+  CLI->>S: images.sh (build 3 images, cached rebuild in seconds)
   CLI->>G: generate (existing files verified, not rewritten)
   G-->>CLI: data/local/landing/<date>/ with manifest and SHA-256
   CLI->>D: up -d --no-build --wait (profiles dagster, control-plane)
@@ -42,7 +42,7 @@ sequenceDiagram
   W-->>B: form + XSRF-TOKEN cookie
   B->>W: POST /sign-in (token, XSRF header)
   W->>T: token.rs: read the file (on each use, so rotation needs no restart)
-  W->>W: session.rs: compare; on match regenerate the session
+  W->>W: session.rs: compare, on match regenerate the session
   W-->>B: 302 /overview + session cookie (HttpOnly, SameSite=Strict, Secure on https)
 ```
 
@@ -92,7 +92,7 @@ sequenceDiagram
   CP-->>W: the run (ID, status) → flash link to /pipelines/runs/{id}
   DM->>DM: QueuedRunCoordinator (1 run at a time)
   DM->>CODE: launch run (DefaultRunLauncher)
-  CODE->>WK: start run worker; multiprocess executor
+  CODE->>WK: start run worker, multiprocess executor
   WK->>WK: step bronze_ingestion: ingest.py sync (dlt)
   WK->>L: append new landing files to Bronze Iceberg tables (mg_writer)
   WK->>WK: write dlt run report to dlt-runs volume
@@ -103,7 +103,7 @@ sequenceDiagram
     W->>CP: GET /api/v1/runs/{id}, /events, /output
     CP->>OPS: runOrError, logs
   end
-  Note over DM: run monitoring fails a run whose worker is gone after at most<br/>30 min (max_runtime_seconds); retries up to 2 from the failed asset
+  Note over DM: run monitoring fails a run whose worker is gone after at most<br/>30 min (max_runtime_seconds), retries up to 2 from the failed asset
 ```
 
 Cancel: `POST /api/v1/runs/{id}/cancel` → `terminateRun`. The schedule (`retail_daily_schedule`, 06:00 UTC) enters the same queue through the daemon, without the Control Plane.
@@ -126,7 +126,7 @@ sequenceDiagram
     CP->>OO: onto_stats, onto_query (fixed SPARQL: header, classes, properties)
     CP->>OO: onto_lint, onto_enforce(generic), onto_shacl(shapes.ttl inline)
     CP->>OO: onto_reason (OWL 2 RL) then onto_query for inferred edges
-    OO-->>CP: results; child killed
+    OO-->>CP: results, child killed
   end
   CP->>ST: check: every class's Gold table and property's column<br/>exists in the newest dbt run?
   CP-->>W: classes, properties, edges (asserted/inferred), findings, mapping state
@@ -160,7 +160,7 @@ sequenceDiagram
   CP->>OPS: reload the code location
   CP->>OPS: launchRun (first load)
   CP->>R: change set applied, run ID
-  W-->>U: run page; catalog and lineage show the new tables after the run
+  W-->>U: run page, catalog and lineage show the new tables after the run
 ```
 
 ## 7. Change an existing dataset (planned: A3)
@@ -185,7 +185,7 @@ sequenceDiagram
   end
   U->>W: Apply
   CP->>P: commit the files
-  CP->>OPS: reload; launch run for the affected assets only
+  CP->>OPS: reload, launch run for the affected assets only
   CP->>R: change set applied
 ```
 
@@ -215,5 +215,5 @@ sequenceDiagram
   CP-->>W: result table
   U->>W: save as favourite "Daily revenue by store"
   W->>CP: POST /saved-queries {name, sql, dataset, owner}
-  CP->>R: insert (edit = PUT, delete = DELETE; owner only in Local mode)
+  CP->>R: insert (edit = PUT, delete = DELETE, owner only in Local mode)
 ```

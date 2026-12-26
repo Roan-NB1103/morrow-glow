@@ -57,6 +57,7 @@ flowchart TB
   end
 
   subgraph orchestration[Pipelines]
+    gen["Synthetic data generator<br/>demo/generator"]
     dagster["Dagster<br/>code server · daemon · webservers"]
     dlt[dlt ingestion]
     dbt["dbt-oss 2 + DuckDB"]
@@ -70,22 +71,20 @@ flowchart TB
     query[DuckDB query editor<br/>read-only identity]
   end
 
-  gen["Synthetic data generator<br/>demo/generator"]
-
   browser --> web --> cp
   cli --> cp
   agent --> mcp --> cp
+  cp --> registry
   cp --> onto
   cp --> metricflow
-  cp --> registry
   cp -->|GraphQL, internal only| dagster
-  cp -->|run records| dlt
-  cp -->|run records| dbt
+  cp -.->|reads run records| orchestration
   cp --> editor
   cp --> query
+  editor --> dagster
+  gen --> dlt
   dagster --> dlt
   dagster --> dbt
-  gen --> dlt
   dlt --> polaris
   dbt --> polaris
   query --> polaris
