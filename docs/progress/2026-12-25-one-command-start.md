@@ -34,6 +34,8 @@ Branch `claude/one-command-start`, stacked on `claude/a4-runs` (it needs the Run
 
 - Fixed after the founder's codespace (2026-12-26): the first run stayed "Running". `setup` ran `morrow-glow up` and queued the run, then postStartCommand ran `start`, a second `up`, which replaced the five containers on the project's own images (dagster-code created 03:51:50, the run's last event 03:52:01; Postgres, RustFS and Polaris kept from 03:49:43), and the run worker died with the old dagster-code. `setup` now builds only the command; `start` does the one `up` and the first run. Open: why the second build produced new image IDs there (all three changed; here a second `up` keeps them), and run monitoring takes up to 30 minutes (`max_runtime_seconds`) to fail a run whose worker is gone.
 
+- The founder's codespace, first complete run (2026-12-26, after the stuck run was marked canceled): `retail_daily` succeeded with no errors in about 4 min 12 s: queued to started 13 s, `bronze_ingestion` (dlt) 3 min 2 s, `mg_retail` (dbt Silver, Gold and tests) 42 s. The same run takes about 1 min 45 s here; ingestion is the part to break down in the next measurement round.
+
 ## Known limitations and follow-ups
 
 - The first `up` compiles Open Ontologies from source (about 20 minutes). Publishing prebuilt images waits on D011 and the founder's release approval.
