@@ -92,7 +92,8 @@ crates/control-plane/src
 │                 layer, columns, tests, table-level depends_on edges
 ├── metrics.rs    GET /metrics: golden revenue result (until MetricFlow)
 ├── ontology.rs   GET /ontology: Open Ontologies over stdio (MCP JSON-RPC),
-│                 tool allowlist, graph, findings, mapping check vs dbt YAML
+│                 tool allowlist; classes, properties, inferred edges,
+│                 findings (lint, rule pack, SHACL), mapping check vs dbt run
 └── runs.rs       GET /pipelines, GET|POST /runs, /runs/{id}, /cancel, /events,
                   /output: Dagster GraphQL on dagster-webserver-ops
 ```
@@ -107,7 +108,7 @@ crates/control-plane/src
 | `GET /api/v1/ontology` | `demo/ontology/retail.ttl`, `shapes.ttl`, dbt YAML | `ontology.rs` |
 | `GET /api/v1/pipelines`, `GET/POST /api/v1/runs`, `GET /api/v1/runs/{id}`, `POST .../cancel`, `GET .../events`, `GET .../output` | Dagster | `runs.rs` |
 
-Open Ontologies tools allowed today: `onto_load`, `onto_stats`, `onto_query` (read). Decided on 2026-12-24 but not wired yet: `onto_reason`, `onto_lint`, `onto_enforce` (pack `generic`), `onto_shacl`, each after a check that it works on the in-memory store without network or file writes.
+Open Ontologies tools allowed (`--tools-allow`, `ontology.rs`): `onto_load`, `onto_stats`, `onto_query`, and since B1 (decision 2 of 2026-12-24) `onto_reason` (OWL 2 RL, inferences in their own graph), `onto_lint`, `onto_enforce` (pack `generic`) and `onto_shacl` (`shapes.ttl`). All are called with fixed arguments; nothing a caller sends reaches the engine. The child gets a fresh data directory, an empty environment and a time limit, and the answer is cached until the ontology file or the engine changes.
 
 ## Metadata libraries: `crates/connector-sdk`, `connectors/*`, `crates/metadata-core` (Rust)
 

@@ -1,0 +1,219 @@
+# Sequences
+
+> How the components of [components](components.md) work together, as Mermaid sequence diagrams. Sections 1–5 are implemented; sections 6–8 are **planned** (founder, 2026-12-26) and describe the intended behaviour, not code.
+> Each implemented step names the function or file that does it, so that it can be read in the code.
+
+## 1. Start: `morrow-glow up` (implemented)
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant CLI as morrow-glow (apps/cli/src/stack.rs)
+  participant S as deployments/compose/scripts
+  participant G as generate.py (docker run, pipeline image)
+  participant D as Docker Compose
+  U->>CLI: morrow-glow up
+  CLI->>S: init-secrets.sh (generate once, then keep)
+  CLI->>S: images.sh (build 3 images; cached rebuild in seconds)
+  CLI->>G: generate (existing files verified, not rewritten)
+  G-->>CLI: data/local/landing/<date>/ with manifest and SHA-256
+  CLI->>D: up -d --no-build --wait (profiles dagster, control-plane)
+  D->>D: one-shot jobs: secrets copy, volume owners, Polaris DB, realm,<br/>bucket, catalog, principals, tables
+  D->>D: long-running: postgres, rustfs, polaris, dagster-code,<br/>daemon, webserver-ops, control-plane, web
+  D-->>CLI: every service healthy (or timeout → non-zero exit)
+  CLI-->>U: http://127.0.0.1:8000 and how to sign in
+```
+
+Each step is safe to repeat: credentials and data are kept, images rebuild from cache. In a codespace, `.devcontainer/preview.sh setup` builds the command and `start` runs `up` once, then queues the first pipeline run (fixed 2026-12-26: two `up` in a row replaced the containers under a running run).
+
+## 2. Sign in (implemented)
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant B as Browser
+  participant W as web (apps/web)
+  participant T as token file (volume, 0400)
+  U->>U: morrow-glow token (prints the per-install token)
+  B->>W: GET /sign-in
+  W->>W: sign_in.rs: Host is loopback or a served host? else 400
+  W-->>B: form + XSRF-TOKEN cookie
+  B->>W: POST /sign-in (token, XSRF header)
+  W->>T: token.rs: read the file (on each use, so rotation needs no restart)
+  W->>W: session.rs: compare; on match regenerate the session
+  W-->>B: 302 /overview + session cookie (HttpOnly, SameSite=Strict, Secure on https)
+```
+
+The browser never holds the token after sign-in, only the session cookie. The web UI's server sends the same token to the Control Plane as a bearer token (diagram 3).
+
+## 3. Show a screen: Catalog as the example (implemented)
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Browser
+  participant W as web: handlers/catalog.rs
+  participant CP as control-plane: lib.rs → catalog.rs
+  participant ST as store.rs (snapshot)
+  participant V as volumes dbt-runs, dlt-runs (read-only)
+  B->>W: GET /catalog (session cookie)
+  W->>CP: GET /api/v1/catalog (Authorization: Bearer token, Host: control-plane)
+  CP->>CP: Host guard (--allowed-host), token guard
+  CP->>ST: newest snapshot
+  ST->>V: connectors/dbt, connectors/dlt read run artifacts<br/>(bounded, strict JSON, schema version checked)
+  ST-->>CP: resources and relations with provenance
+  CP-->>W: JSON (tables, layers, columns, tests, depends_on edges)
+  W-->>B: Inertia page Catalog.tsx
+  Note over W,B: Control Plane unreachable or error → the page shows<br/>ControlPlaneError with the cause (control_plane.rs), HTTP 200
+```
+
+Overview, Lineage, Metrics and Ontology follow the same path with their own route (table in [components](components.md#control-plane-cratescontrol-plane-rust-axum)).
+
+## 4. Run a pipeline from the screen (implemented)
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant W as web: handlers/pipelines.rs
+  participant CP as control-plane: runs.rs
+  participant OPS as dagster-webserver-ops (GraphQL, internal)
+  participant DM as dagster-daemon
+  participant CODE as dagster-code (gRPC)
+  participant WK as run worker (subprocesses)
+  participant L as Polaris + RustFS
+  U->>W: Run now (retail_daily)
+  W->>CP: POST /api/v1/runs {job, idempotency key}
+  CP->>OPS: query runsOrError(tag = key): already launched? → return it
+  CP->>OPS: mutation launchRun(retail_daily, tags trigger=ui, key)
+  OPS-->>CP: run ID, status QUEUED
+  CP-->>W: the run (ID, status) → flash link to /pipelines/runs/{id}
+  DM->>DM: QueuedRunCoordinator (1 run at a time)
+  DM->>CODE: launch run (DefaultRunLauncher)
+  CODE->>WK: start run worker; multiprocess executor
+  WK->>WK: step bronze_ingestion: ingest.py sync (dlt)
+  WK->>L: append new landing files to Bronze Iceberg tables (mg_writer)
+  WK->>WK: write dlt run report to dlt-runs volume
+  WK->>WK: step mg_retail: dbt build (Silver, Gold, every test as asset check)
+  WK->>L: write Silver and Gold tables
+  WK->>WK: write dbt target to dbt-runs volume
+  loop every 3 s while the page is open
+    W->>CP: GET /api/v1/runs/{id}, /events, /output
+    CP->>OPS: runOrError, logs
+  end
+  Note over DM: run monitoring fails a run whose worker is gone after at most<br/>30 min (max_runtime_seconds); retries up to 2 from the failed asset
+```
+
+Cancel: `POST /api/v1/runs/{id}/cancel` → `terminateRun`. The schedule (`retail_daily_schedule`, 06:00 UTC) enters the same queue through the daemon, without the Control Plane.
+
+## 5. Ontology screen (implemented, B1 in progress)
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant W as web: handlers/ontology.rs
+  participant CP as control-plane: ontology.rs
+  participant OO as open-ontologies (child process, stdio)
+  participant ST as store.rs (newest dbt run)
+  W->>CP: GET /api/v1/ontology
+  alt cached and ontology file and engine unchanged
+    CP-->>CP: cached answer
+  else
+    CP->>OO: spawn: empty environment, fresh data dir, time limit,<br/>--tools-allow onto_load,…,onto_shacl
+    CP->>OO: onto_load(retail.ttl inline)
+    CP->>OO: onto_stats, onto_query (fixed SPARQL: header, classes, properties)
+    CP->>OO: onto_lint, onto_enforce(generic), onto_shacl(shapes.ttl inline)
+    CP->>OO: onto_reason (OWL 2 RL) then onto_query for inferred edges
+    OO-->>CP: results; child killed
+  end
+  CP->>ST: check: every class's Gold table and property's column<br/>exists in the newest dbt run?
+  CP-->>W: classes, properties, edges (asserted/inferred), findings, mapping state
+  W-->>W: Ontology.tsx + OntologyGraph.tsx (d3-force on SVG)
+```
+
+## 6. Add a new dataset and pipeline (planned: A3, A5; ADR-0012)
+
+Local mode: one person on one device, no approval step; Team mode adds review and approval (ADR-0012, ADR-0011).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant W as web (editing screens)
+  participant CP as Control Plane (write API)
+  participant R as Registry (PostgreSQL)
+  participant P as pipeline repository (files: dlt, dbt, Dagster)
+  participant OPS as Dagster (webserver-ops)
+  U->>W: New dataset: source (file drop, database, API) and its connection
+  W->>CP: POST change set (draft)
+  CP->>R: store the change set and who made it
+  U->>W: dlt: tables, capture mode and key (bronze.toml form)
+  U->>W: dbt: Silver/Gold model YAML forms + SQL editor with compiled SQL
+  U->>W: Dagster: job selection and schedule
+  W->>CP: update change set
+  CP->>CP: checks: config schemas, dbt parse/compile, SQL lint,<br/>secrets not in files, ontology mapping (optional)
+  CP-->>W: diff of every file + check results
+  U->>W: Apply
+  CP->>P: write the files as one commit
+  CP->>OPS: reload the code location
+  CP->>OPS: launchRun (first load)
+  CP->>R: change set applied, run ID
+  W-->>U: run page; catalog and lineage show the new tables after the run
+```
+
+## 7. Change an existing dataset (planned: A3)
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant W as web
+  participant CP as Control Plane
+  participant R as Registry
+  participant P as pipeline repository
+  participant OPS as Dagster
+  U->>W: open a dataset (from catalog, lineage or an ontology class)
+  W->>CP: GET downstream lineage (tables, columns, tests, metrics, ontology mappings)
+  U->>W: edit: add a column · change a type · change model SQL · change capture mode
+  W->>CP: POST change set
+  CP->>CP: classify: additive · breaking (type narrowing, drop, rename) ·<br/>capture-mode switch (needs a full load, ADR-0016)
+  CP-->>W: impact list: affected models, tests, metrics, ontology mappings
+  alt breaking or capture-mode switch
+    W-->>U: confirm full rebuild / re-baseline of the affected tables
+  end
+  U->>W: Apply
+  CP->>P: commit the files
+  CP->>OPS: reload; launch run for the affected assets only
+  CP->>R: change set applied
+```
+
+## 8. Query editor and saved queries (planned: A5)
+
+Needs the registry for saved queries; the query runs with a read-only storage identity (decision 3 of 2026-12-24).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant W as web (query editor)
+  participant CP as Control Plane
+  participant R as Registry (saved queries)
+  participant DB as DuckDB session (read-only identity, sandboxed)
+  participant L as Polaris + RustFS
+  U->>W: choose a dataset (e.g. gold.fct_order_items)
+  W->>CP: GET template for the dataset
+  CP->>CP: dbt compiled SQL of the model (dbt-runs volume)
+  CP->>CP: convert to DuckDB SQL over the Iceberg table (catalogs.yml mapping)
+  CP-->>W: compiled SQL · DuckDB SQL · lineage of the dataset
+  U->>W: run as is, or edit
+  W->>CP: POST query (bounded rows and time)
+  CP->>DB: execute: external access off, configuration locked,<br/>pre-fetched extensions only
+  DB->>L: read Iceberg (mg_reader / read-only RustFS key)
+  DB-->>CP: rows (capped)
+  CP-->>W: result table
+  U->>W: save as favourite "Daily revenue by store"
+  W->>CP: POST /saved-queries {name, sql, dataset, owner}
+  CP->>R: insert (edit = PUT, delete = DELETE; owner only in Local mode)
+```

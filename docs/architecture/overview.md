@@ -106,7 +106,7 @@ What each state means in detail:
 | Local sign-in | implemented | per-install token exchanged for a session (ADR-0011, Local mode) | Team mode with OIDC (v1.0 must) |
 | Pipelines | implemented | generator → dlt → Bronze → dbt Silver/Gold with ~200 tests as Dagster asset checks; CDC stage 1 | editing from the UI |
 | Lakehouse | implemented | Polaris on RustFS and PostgreSQL, writer and reader principals, no credential vending | read-only storage identity for queries (TM-E6) |
-| Ontology | partial | ontology loaded and queried through Open Ontologies; graph view, findings and classes; mapping check against the dbt YAML | reasoning and SHACL tools (decision 2 of 2026-12-24), links from classes to catalog and lineage, label layout |
+| Ontology | partial | ontology loaded through Open Ontologies; reasoning (OWL 2 RL), lint, rule pack and SHACL findings; graph view with asserted and inferred edges, inspector, classes; mapping check against the newest dbt run | verifying the findings against the specification, links from each class to catalog and lineage, label layout (B1–B4) |
 | Lineage | partial | table level from the dbt manifest | column level in the product (spike #47 done) |
 | Metrics | partial | the golden revenue query's recorded result | MetricFlow definitions (moved after A3–A5 and B1–B4) |
 | Agent audit | partial | screen with labelled sample data | MCP gateway and its real audit |
