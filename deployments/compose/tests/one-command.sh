@@ -73,6 +73,23 @@ where=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 "$w
   not_ok "a page without a session goes to the sign-in (got $where)"
 length=$(mg token | tr -d '\n' | wc -c)
 [ "$length" -ge 32 ] && ok "token prints the access token" || not_ok "token prints the access token (length $length)"
+# Signed in with the token, the pages show the Control Plane's data, which the
+# web UI fetches over the internal network (not an error card).
+jar=$work/cookies
+curl -s -o /dev/null -c "$jar" -b "$jar" --max-time 10 "$web/sign-in"
+xsrf=$(awk '$6 == "XSRF-TOKEN" { print $7 }' "$jar" | python3 -I -c 'import sys, urllib.parse; print(urllib.parse.unquote(sys.stdin.read().strip()))')
+signed=$(mg token | tr -d '\n' | curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -c "$jar" -b "$jar" --max-time 10 \
+  -H "X-XSRF-TOKEN: $xsrf" --data-urlencode token@- "$web/sign-in")
+[ "$signed" = "302 $web/overview" ] && ok "signing in with the token opens the overview" ||
+  not_ok "signing in with the token opens the overview (got $signed)"
+for page in overview catalog ontology pipelines; do
+  body=$(curl -s -b "$jar" --max-time 60 "$web/$page")
+  if printf '%s' "$body" | grep -q 'the Control Plane answered\|Control Plane unavailable'; then
+    not_ok "the $page page shows the Control Plane's data ($(printf '%s' "$body" | grep -o 'the Control Plane answered[^&"]*' | head -1))"
+  else
+    ok "the $page page shows the Control Plane's data"
+  fi
+done
 
 state() { # credentials, demo data and container ids, as one checksum
   { sha256sum "$MG_COMPOSE_SECRETS_DIR/compose.env"
