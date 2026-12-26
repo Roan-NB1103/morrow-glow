@@ -8,13 +8,16 @@
 #        .devcontainer/preview.sh switch BRANCH  # review another branch of this repository
 #        .devcontainer/preview.sh status         # branch, parts, web UI address, disk, uptime
 # setup:  the `morrow-glow` command, built from this checkout as one static
-#         binary (control-plane/Dockerfile, target cli), then start.
+#         binary (control-plane/Dockerfile, target cli). It does not start
+#         the stack: a new codespace runs postStartCommand (start) right after
+#         postCreateCommand, and a second `up` in a row could replace the
+#         containers under the first pipeline run (found 2026-12-26).
 # start:  `morrow-glow up` (credentials once, the images, the synthetic demo
 #         data, the stack); the first start of a codespace or branch also
 #         launches one pipeline run, so that the screens have data.
 # switch: refuses uncommitted changes and branches that change .devcontainer/
 #         (those need a rebuild); otherwise deletes the stack and its data,
-#         checks the branch out, then runs setup.
+#         checks the branch out, then runs setup and start.
 # Each command writes its full output to data/local/preview/<command>.log and
 # prints one line per step, then exits: output in a terminal resets the
 # codespace's idle timeout and would keep it running.
@@ -98,7 +101,7 @@ ui_address() {
 setup() {
   step "Docker daemon" wait_for_docker
   step "morrow-glow command" build_cli
-  start
+  echo "Next: start (postStartCommand runs it in a new codespace)."
 }
 
 start() {
@@ -130,6 +133,7 @@ switch() {
   step "delete the stack and its data" delete_stack
   step "check out $branch" git checkout --quiet -B "$branch" "origin/$branch"
   setup
+  start
 }
 
 status() {

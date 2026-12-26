@@ -19,7 +19,7 @@ How the founder runs the product of a branch in a codespace and opens its web UI
 1. On the repository page: **Code → Codespaces → … → New with options**.
 2. Branch: a branch **of this repository** (for example the PR's `claude/*` branch). Never create a codespace for a pull request from a fork: its code would run next to a token that can write to this repository.
 3. Machine type: **2-core**. Region: the nearest.
-4. Wait about an hour the first time (57 minutes in the first codespace, 2026-12-26). On creation the codespace runs `.devcontainer/preview.sh setup`: it builds the `morrow-glow` command from the checkout, then runs `morrow-glow up`, which builds the three images, generates the credentials and the synthetic data, starts every part and launches one pipeline run. At every later start it runs `.devcontainer/preview.sh start` (`morrow-glow up` with the images already built). Each prints one line per step and writes the details to `data/local/preview/<command>.log`; `tail -f data/local/preview/setup.log` in a terminal shows the build while it runs.
+4. Wait about an hour the first time (57 minutes in the first codespace, 2026-12-26). On creation the codespace runs `.devcontainer/preview.sh setup`, which builds the `morrow-glow` command from the checkout, and right after it `.devcontainer/preview.sh start`: `morrow-glow up` builds the three images, generates the credentials and the synthetic data and starts every part, then the first start launches one pipeline run. Every later start runs `start` again, with the images already built. Each prints one line per step and writes the details to `data/local/preview/<command>.log`; `tail -f data/local/preview/start.log` in a terminal shows the build while it runs, and keeps the idle timeout from stopping the codespace.
 5. Open the **Ports** panel, port **8000 "morrow-glow"**, and open it in the browser. It is private: only you, signed in to GitHub, can open it. **Never change it to public**; a restart makes it private again.
 6. Sign in with the access token: run `.devcontainer/preview.sh token` in the codespace's terminal and paste the value into the sign-in page. The browser keeps a session cookie; the token is not needed again until the codespace is rebuilt or the session expires.
 
@@ -33,7 +33,7 @@ Keep one codespace and move it between branches instead of creating a new one fo
 .devcontainer/preview.sh switch claude/m2-some-branch
 ```
 
-It fetches the branch from this repository, deletes the stack with its data (synthetic only; the credentials stay), checks the branch out and runs `setup`. Docker's build cache rebuilds only what the branch changed. It refuses, and changes nothing, when:
+It fetches the branch from this repository, deletes the stack with its data (synthetic only; the credentials stay), checks the branch out and runs `setup` and `start`. Docker's build cache rebuilds only what the branch changed. It refuses, and changes nothing, when:
 
 - the checkout has uncommitted changes (exit 1): commit or discard them;
 - the branch changes `.devcontainer/` (exit 3): rebuild instead (Command Palette **Codespaces: Rebuild Container**, or a new codespace on that branch), and review the `.devcontainer/` change itself first;
@@ -85,9 +85,9 @@ Verified by the agent on 2026-12-25, outside Codespaces, with the host's Docker 
 
 - The three images build from an empty cache within 2 cores and 8 GB (times above).
 - The `morrow-glow` command builds as one static binary (1.7 MB, `control-plane/Dockerfile`, target `cli`), which runs on any Linux.
-- `setup` builds the command and the images, starts every part and launches the first pipeline run; the web UI answers on `127.0.0.1:8000`, also for a request whose `Host` header is the codespace's forwarding host, and refuses other hosts.
+- `setup` then `start` build the command and the images, start every part and launch the first pipeline run; the web UI answers on `127.0.0.1:8000`, also for a request whose `Host` header is the codespace's forwarding host, and refuses other hosts.
 
-Verified by the founder on 2026-12-26 in a codespace: the docker-in-docker feature, `setup` in 57 minutes (most of it the image builds; the step lines show nothing while a step runs, so a terminal running `tail -f data/local/preview/setup.log` keeps the idle timeout from stopping the codespace), the private port, sign-in with the token and the session behind GitHub's forwarding.
+Verified by the founder on 2026-12-26 in a codespace: the docker-in-docker feature, creation in 57 minutes (most of it the image builds; the step lines show nothing while a step runs, so a terminal running `tail -f` on the log keeps the idle timeout from stopping the codespace), the private port, sign-in with the token and the session behind GitHub's forwarding.
 
 Not verified: use from a phone browser, the idle timeout with the stack running; the watchdog against the real API (the agent's GitHub access cannot read codespaces).
 

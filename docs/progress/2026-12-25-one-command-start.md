@@ -32,6 +32,8 @@ Branch `claude/one-command-start`, stacked on `claude/a4-runs` (it needs the Run
 
 - Founder acceptance in Codespaces (2026-12-26, branch `claude/preview-all`, 2-core machine): `setup` 02:54Z to 03:51Z (57 minutes); every service healthy; the web UI on the private forwarded port; sign-in with the token; the pipelines page with the first run in progress; the ontology graph. Seen on the way: the CLI's step lines print nothing while a step runs, so the image build looks stuck for half an hour (follow-up: stream the build output to the log); the editor's JSON schema flags the digest-pinned feature reference, which the Dev Containers CLI accepts (false positive).
 
+- Fixed after the founder's codespace (2026-12-26): the first run stayed "Running". `setup` ran `morrow-glow up` and queued the run, then postStartCommand ran `start`, a second `up`, which replaced the five containers on the project's own images (dagster-code created 03:51:50, the run's last event 03:52:01; Postgres, RustFS and Polaris kept from 03:49:43), and the run worker died with the old dagster-code. `setup` now builds only the command; `start` does the one `up` and the first run. Open: why the second build produced new image IDs there (all three changed; here a second `up` keeps them), and run monitoring takes up to 30 minutes (`max_runtime_seconds`) to fail a run whose worker is gone.
+
 ## Known limitations and follow-ups
 
 - The first `up` compiles Open Ontologies from source (about 20 minutes). Publishing prebuilt images waits on D011 and the founder's release approval.
