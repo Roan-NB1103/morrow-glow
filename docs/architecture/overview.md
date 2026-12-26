@@ -30,57 +30,65 @@ The other commitments that shape the code:
 
 ## Target architecture (v0.1.0) with implementation state
 
-Colours: green = implemented and tested; amber = partly implemented; grey = planned, not implemented. Dashed boxes are later than v0.1.0.
+Colours (one blue scale, darker = further along): **dark blue** = implemented and tested; **mid blue** = partly implemented; **pale blue, dashed** = planned, not implemented. Storage (databases, object store) is **grey**, dashed when planned.
 
 ```mermaid
+%%{init: {"theme": "base", "themeVariables": {"primaryColor": "#dbe8f7", "primaryBorderColor": "#2f5f98", "primaryTextColor": "#0f2440", "lineColor": "#4a6a92", "clusterBkg": "#f5f8fc", "clusterBorder": "#b7cbe3", "actorBkg": "#dbe8f7", "actorBorder": "#2f5f98", "actorTextColor": "#0f2440", "actorLineColor": "#9fb9da", "signalColor": "#2f4f78", "signalTextColor": "#0f2440", "noteBkgColor": "#eef4fb", "noteBorderColor": "#9fb9da", "noteTextColor": "#0f2440", "activationBkgColor": "#c4d9f1", "labelBoxBkgColor": "#dbe8f7", "labelBoxBorderColor": "#2f5f98", "loopTextColor": "#0f2440", "edgeLabelBackground": "#ffffff"}, "sequence": {"wrap": true, "width": 120, "actorMargin": 24, "noteMargin": 8}}}%%
 flowchart TB
-  classDef done fill:#d8f0d8,stroke:#2e7d32,color:#1b1b1b
-  classDef partial fill:#fff1c7,stroke:#b7791f,color:#1b1b1b
-  classDef planned fill:#ececec,stroke:#8a8a8a,color:#555,stroke-dasharray:4 3
+  classDef done fill:#2f6db5,stroke:#1d4a80,color:#ffffff
+  classDef partial fill:#9cc0e8,stroke:#2f6db5,color:#0f2440
+  classDef planned fill:#eef4fb,stroke:#7fa3cf,color:#3c5675,stroke-dasharray:4 3
+  classDef store fill:#d5d9df,stroke:#5f6b7a,color:#1f2933
+  classDef storeplanned fill:#eceef1,stroke:#9aa3ae,color:#4b5563,stroke-dasharray:4 3
 
   subgraph clients[Clients]
+    direction LR
     browser[Browser]
-    cli["morrow-glow CLI<br/>up · status · down · token · doctor · extract"]
+    cli["morrow-glow CLI<br/>up · status · down<br/>token · doctor · extract"]
     agent[AI agent]
   end
 
   subgraph app[Application]
-    web["Web UI<br/>Laravel Rust + React/shadcn<br/>apps/web"]
-    cp["Control Plane API v1<br/>Rust/Axum<br/>crates/control-plane"]
-    mcp[Read-only MCP gateway]
-    registry[("Registry<br/>PostgreSQL: IDs, saved queries,<br/>change sets, audit")]
+    direction TB
+    web["Web UI<br/>Laravel Rust +<br/>React/shadcn"]
+    mcp[Read-only<br/>MCP gateway]
+    cp["Control Plane<br/>API v1, Rust/Axum"]
+    registry[("Registry<br/>PostgreSQL")]
+    query[DuckDB query editor<br/>read-only identity]
+    editor[Pipeline editing<br/>change sets]
   end
 
   subgraph semantic[Semantic layer]
-    onto["Open Ontologies<br/>RDF/OWL/SHACL, child process"]
-    metricflow[MetricFlow metrics]
+    direction TB
+    onto["Open Ontologies<br/>RDF/OWL/SHACL"]
+    metricflow[MetricFlow<br/>metrics]
   end
 
   subgraph orchestration[Pipelines]
-    gen["Synthetic data generator<br/>demo/generator"]
-    dagster["Dagster<br/>code server · daemon · webservers"]
+    direction TB
+    dagster["Dagster<br/>code server · daemon<br/>webservers"]
+    gen["Synthetic data<br/>generator"]
     dlt[dlt ingestion]
-    dbt["dbt-oss 2 + DuckDB"]
-    editor[Pipeline editing<br/>change sets, ADR-0012]
+    dbt["dbt-oss 2<br/>+ DuckDB"]
   end
 
   subgraph lake[Lakehouse]
+    direction LR
     polaris["Apache Polaris<br/>Iceberg REST catalog"]
     rustfs[("RustFS<br/>S3 API")]
     pg[("PostgreSQL<br/>Polaris state")]
-    query[DuckDB query editor<br/>read-only identity]
   end
+
 
   browser --> web --> cp
   cli --> cp
   agent --> mcp --> cp
   cp --> registry
+  cp --> query
+  cp --> editor
   cp --> onto
   cp --> metricflow
-  cp -->|GraphQL, internal only| dagster
-  cp -.->|reads run records| orchestration
-  cp --> editor
-  cp --> query
+  cp -->|"GraphQL, internal only;<br/>reads run records"| dagster
   editor --> dagster
   gen --> dlt
   dagster --> dlt
@@ -91,9 +99,11 @@ flowchart TB
   polaris --> rustfs
   polaris --> pg
 
-  class browser,cli,web,cp,dagster,dlt,dbt,polaris,rustfs,pg,gen done
+  class browser,cli,web,cp,dagster,dlt,dbt,polaris,gen done
+  class rustfs,pg store
+  class registry storeplanned
   class onto partial
-  class agent,mcp,registry,metricflow,editor,query planned
+  class agent,mcp,metricflow,editor,query planned
 ```
 
 What each state means in detail:
@@ -119,12 +129,16 @@ What each state means in detail:
 Eight long-running containers and six one-shot jobs, on internal networks with no route outside; only `web` publishes a port.
 
 ```mermaid
-flowchart LR
-  classDef pub fill:#d8f0d8,stroke:#2e7d32,color:#1b1b1b
-  classDef job fill:#f4f4f4,stroke:#9a9a9a,color:#333,stroke-dasharray:3 3
+%%{init: {"theme": "base", "themeVariables": {"primaryColor": "#dbe8f7", "primaryBorderColor": "#2f5f98", "primaryTextColor": "#0f2440", "lineColor": "#4a6a92", "clusterBkg": "#f5f8fc", "clusterBorder": "#b7cbe3", "actorBkg": "#dbe8f7", "actorBorder": "#2f5f98", "actorTextColor": "#0f2440", "actorLineColor": "#9fb9da", "signalColor": "#2f4f78", "signalTextColor": "#0f2440", "noteBkgColor": "#eef4fb", "noteBorderColor": "#9fb9da", "noteTextColor": "#0f2440", "activationBkgColor": "#c4d9f1", "labelBoxBkgColor": "#dbe8f7", "labelBoxBorderColor": "#2f5f98", "loopTextColor": "#0f2440", "edgeLabelBackground": "#ffffff"}, "sequence": {"wrap": true, "width": 120, "actorMargin": 24, "noteMargin": 8}}}%%
+flowchart TB
+  classDef pub fill:#2f6db5,stroke:#1d4a80,color:#ffffff
+  classDef svc fill:#dbe8f7,stroke:#2f5f98,color:#0f2440
+  classDef store fill:#d5d9df,stroke:#5f6b7a,color:#1f2933
+  classDef job fill:#f5f8fc,stroke:#9fb9da,color:#3c5675,stroke-dasharray:3 3
 
   user((Browser)) -->|127.0.0.1:8000| web
   subgraph app_net[network app]
+    direction LR
     web[web]
     cp[control-plane]
   end
@@ -132,12 +146,14 @@ flowchart LR
     ops[dagster-webserver-ops]
   end
   subgraph internal_net[network internal, no outbound]
+    direction TB
     code[dagster-code]
     daemon[dagster-daemon]
     polaris[polaris]
     rustfs[(rustfs)]
     postgres[(postgres)]
   end
+  jobs["one-shot jobs at start<br/>control-plane-secrets<br/>dagster-data-init · dlt-runs-init<br/>polaris-db-setup · polaris-bootstrap<br/>lakehouse-bootstrap"]
   web -->|HTTP, bearer token| cp
   cp -->|GraphQL| ops
   ops -->|gRPC| code
@@ -146,14 +162,12 @@ flowchart LR
   code -->|S3| rustfs
   polaris --> rustfs
   polaris --> postgres
+  jobs -.->|prepare volumes, catalog| internal_net
 
-  init1[control-plane-secrets]:::job
-  init2[dagster-data-init]:::job
-  init3[dlt-runs-init]:::job
-  init4[polaris-db-setup]:::job
-  init5[polaris-bootstrap]:::job
-  init6[lakehouse-bootstrap]:::job
   class web pub
+  class cp,ops,code,daemon,polaris svc
+  class rustfs,postgres store
+  class jobs job
 ```
 
 The Control Plane reads the dbt and dlt run records from the `dbt-runs` and `dlt-runs` volumes (read-only mounts), not from the pipelines' containers. Open Ontologies runs inside the Control Plane's container as a child process with no network port. Details per service: [components](components.md#compose-services).

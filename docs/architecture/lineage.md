@@ -15,11 +15,12 @@
 ## Table level
 
 ```mermaid
+%%{init: {"theme": "base", "themeVariables": {"primaryColor": "#dbe8f7", "primaryBorderColor": "#2f5f98", "primaryTextColor": "#0f2440", "lineColor": "#4a6a92", "clusterBkg": "#f5f8fc", "clusterBorder": "#b7cbe3", "actorBkg": "#dbe8f7", "actorBorder": "#2f5f98", "actorTextColor": "#0f2440", "actorLineColor": "#9fb9da", "signalColor": "#2f4f78", "signalTextColor": "#0f2440", "noteBkgColor": "#eef4fb", "noteBorderColor": "#9fb9da", "noteTextColor": "#0f2440", "activationBkgColor": "#c4d9f1", "labelBoxBkgColor": "#dbe8f7", "labelBoxBorderColor": "#2f5f98", "loopTextColor": "#0f2440", "edgeLabelBackground": "#ffffff"}, "sequence": {"wrap": true, "width": 120, "actorMargin": 24, "noteMargin": 8}}}%%
 flowchart LR
-  classDef landing fill:#f4f4f4,stroke:#888,color:#222
-  classDef bronze fill:#f3e0c7,stroke:#a0622d,color:#222
-  classDef silver fill:#e3e7ec,stroke:#5b6b7b,color:#222
-  classDef gold fill:#fff1c7,stroke:#b7791f,color:#222
+  classDef landing fill:#f5f8fc,stroke:#9fb9da,color:#0f2440
+  classDef bronze fill:#dbe8f7,stroke:#6f95c4,color:#0f2440
+  classDef silver fill:#9cc0e8,stroke:#2f6db5,color:#0f2440
+  classDef gold fill:#2f6db5,stroke:#1d4a80,color:#ffffff
   classDef onto fill:#e6dcf5,stroke:#6b4fa0,color:#222
 
   subgraph L[Landing]
@@ -70,7 +71,6 @@ flowchart LR
   l_oi --> b_oi --> s_oi
   l_pa --> b_pa --> s_pa
   l_re --> b_re --> s_re
-  b_mc -.commit times.-> s_cu & s_or & s_oi & s_pa & s_re & s_st & s_pr
 
   s_oi --> g_fo
   s_or --> g_fo
@@ -85,7 +85,7 @@ flowchart LR
   s_st --> g_dd
 ```
 
-`mg_load_commits` holds one record per dlt load and Bronze table (commit time, snapshot); Silver uses it for the committed time of each change (`_mg_committed_at`) and the as-of reads (ADR-0015, ADR-0016). One Dagster run of `retail_daily` builds all of it: the asset `bronze_ingestion` (all Bronze tables), then the dbt assets in dependency order, with every dbt test as an asset check.
+`mg_load_commits` (no arrows drawn: every Silver model reads it) holds one record per dlt load and Bronze table (commit time, snapshot); Silver uses it for the committed time of each change (`_mg_committed_at`) and the as-of reads (ADR-0015, ADR-0016). One Dagster run of `retail_daily` builds all of it: the asset `bronze_ingestion` (all Bronze tables), then the dbt assets in dependency order, with every dbt test as an asset check.
 
 ### Ontology to Gold
 
