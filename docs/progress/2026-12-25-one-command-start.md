@@ -30,6 +30,8 @@ Branch `claude/one-command-start`, stacked on `claude/a4-runs` (it needs the Run
 
 - Found on 2026-12-26 while preparing the codespace preview: with the web UI in Compose (1a7f023) it calls the Control Plane by its service name, which the Control Plane's Host check did not allow, so every page showed "the Control Plane answered 403" instead of data. The earlier check of this branch counted HTTP 200 pages, which the error card also returns. Fixed with `--allowed-host control-plane`; the one-command test now signs in with the token and checks that the overview, catalog, ontology and pipelines pages carry data (they failed before the fix, 16 ok after it).
 
+- Founder acceptance in Codespaces (2026-12-26, branch `claude/preview-all`, 2-core machine): `setup` 02:54Z to 03:51Z (57 minutes); every service healthy; the web UI on the private forwarded port; sign-in with the token; the pipelines page with the first run in progress; the ontology graph. Seen on the way: the CLI's step lines print nothing while a step runs, so the image build looks stuck for half an hour (follow-up: stream the build output to the log); the editor's JSON schema flags the digest-pinned feature reference, which the Dev Containers CLI accepts (false positive).
+
 ## Known limitations and follow-ups
 
 - The first `up` compiles Open Ontologies from source (about 20 minutes). Publishing prebuilt images waits on D011 and the founder's release approval.
