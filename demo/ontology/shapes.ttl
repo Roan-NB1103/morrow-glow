@@ -1,0 +1,36 @@
+# Modelling rules for the retail ontology, checked with SHACL by the Control
+# Plane on every read (Open Ontologies onto_shacl). They play the part of the
+# governance rules of a data catalog: what every class and property must say
+# before it can be used. Synthetic demo content, CC0-1.0 as the ontology.
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix meta: <https://example.org/morrow-glow/meta#> .
+@prefix shape: <https://example.org/morrow-glow/shapes#> .
+
+# Every class has one label and a description.
+shape:ClassDocumented a sh:NodeShape ;
+    sh:targetClass owl:Class ;
+    sh:property [ sh:path rdfs:label ; sh:minCount 1 ; sh:maxCount 1 ;
+                  sh:message "A class needs exactly one label." ] ,
+                [ sh:path rdfs:comment ; sh:minCount 1 ;
+                  sh:message "A class needs a description." ] ,
+                [ sh:path meta:table ; sh:maxCount 1 ; sh:datatype xsd:string ;
+                  sh:pattern "^gold\\.[a-z][a-z0-9_]*$" ;
+                  sh:message "A class maps to at most one Gold table, written gold.<model>." ] .
+
+# Every property has a label, a domain and a range.
+shape:ObjectPropertyDocumented a sh:NodeShape ;
+    sh:targetClass owl:ObjectProperty ;
+    sh:property [ sh:path rdfs:label ; sh:minCount 1 ; sh:message "A relation needs a label." ] ,
+                [ sh:path rdfs:domain ; sh:minCount 1 ; sh:maxCount 1 ; sh:message "A relation needs one domain class." ] ,
+                [ sh:path rdfs:range ; sh:minCount 1 ; sh:maxCount 1 ; sh:message "A relation needs one range class." ] .
+
+shape:DatatypePropertyDocumented a sh:NodeShape ;
+    sh:targetClass owl:DatatypeProperty ;
+    sh:property [ sh:path rdfs:label ; sh:minCount 1 ; sh:message "An attribute needs a label." ] ,
+                [ sh:path rdfs:domain ; sh:minCount 1 ; sh:maxCount 1 ; sh:message "An attribute needs one domain class." ] ,
+                [ sh:path rdfs:range ; sh:minCount 1 ; sh:maxCount 1 ; sh:message "An attribute needs one datatype." ] ,
+                [ sh:path meta:column ; sh:maxCount 1 ; sh:pattern "^[a-z][a-z0-9_]*$" ;
+                  sh:message "An attribute maps to at most one column, in snake case." ] .

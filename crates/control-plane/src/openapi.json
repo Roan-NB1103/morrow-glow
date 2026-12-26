@@ -296,9 +296,21 @@
           "catalog_check": {"type": "object", "description": "Tables and columns of the mappings checked against the newest dbt run (declared columns).", "properties": {
             "run": {"type": ["string", "null"]},
             "tables": {"$ref": "#/components/schemas/CheckCounts"}, "columns": {"$ref": "#/components/schemas/CheckCounts"}}},
+          "reasoning": {"oneOf": [{"type": "null"}, {"type": "object", "description": "OWL 2 RL reasoning by the engine; inferences kept apart from the asserted triples.", "properties": {
+            "profile": {"type": "string"}, "inferred_count": {"type": ["integer", "null"]},
+            "fixpoint_reached": {"type": ["boolean", "null"]}, "error": {"type": ["string", "null"]}}}]},
+          "inferred": {"type": "array", "description": "The inferred triples, at most 2000.", "items": {"type": "object", "properties": {
+            "subject": {"type": "string"}, "predicate": {"type": "string"}, "object": {"type": "string"}}}},
+          "findings": {"type": "array", "description": "Quality checks (lint), design patterns (enforce, pack generic) and SHACL results.", "items": {"$ref": "#/components/schemas/OntologyFinding"}},
+          "validation": {"oneOf": [{"type": "null"}, {"type": "object", "description": "SHACL validation against shapes.ttl beside the ontology; null without that file.", "properties": {
+            "shapes": {"type": "string"}, "conforms": {"type": ["boolean", "null"]}, "focus_nodes": {"type": ["integer", "null"]},
+            "violations": {"type": ["integer", "null"]}, "error": {"type": ["string", "null"]}}}]},
           "problems": {"type": "array", "items": {"type": "string"}}
         }
       },
+      "OntologyFinding": {"type": "object", "required": ["source", "severity", "rule", "message"], "properties": {
+        "source": {"enum": ["lint", "enforce", "shacl"]}, "severity": {"type": "string", "description": "Lower case, as the engine reports it: error, violation, warning, info."},
+        "rule": {"type": "string"}, "entity": {"type": ["string", "null"]}, "message": {"type": "string"}}},
       "MappingCheck": {"enum": ["found", "missing", "unchecked"], "description": "Present only where the class has a table or the property a column."},
       "CheckCounts": {"type": "object", "required": ["found", "missing", "unchecked"], "properties": {
         "found": {"type": "integer", "minimum": 0}, "missing": {"type": "integer", "minimum": 0}, "unchecked": {"type": "integer", "minimum": 0}}},
