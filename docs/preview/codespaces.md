@@ -2,7 +2,7 @@
 
 How the founder runs the product of a branch in a codespace and opens its web UI, at no cost within the free quota: the same `morrow-glow up` that users run ([ADR-0019](../adr/0019-one-product-one-command.md)), on a machine that GitHub provides. Design and decision: [ADR-0004](../adr/0004-preview-environment.md), "Amendment 2026-12-13" and "Amendment 2026-12-25". The paid VM of [`stage-2-plan.md`](stage-2-plan.md) stays the option for when the quota no longer suffices.
 
-- Status: 2026-12-25. The scripts were run by the agent outside Codespaces, and the image builds were measured on 2 cores and 8 GB ("What was verified" below). **Codespaces itself has not been tried yet**: the first codespace is the founder's acceptance check.
+- Status: 2026-12-26. The founder created the first codespace (2 cores) on `claude/preview-all`: `setup` finished in 57 minutes, the web UI opened on the private forwarded port, and signing in with the token, the pipelines page (first run in progress) and the ontology graph worked.
 - What runs: everything `morrow-glow up` starts (web UI, Control Plane, Dagster, RustFS, PostgreSQL, Polaris), on synthetic data only. Only the web UI's port is forwarded.
 
 ## Once, before the first codespace (founder)
@@ -19,7 +19,7 @@ How the founder runs the product of a branch in a codespace and opens its web UI
 1. On the repository page: **Code → Codespaces → … → New with options**.
 2. Branch: a branch **of this repository** (for example the PR's `claude/*` branch). Never create a codespace for a pull request from a fork: its code would run next to a token that can write to this repository.
 3. Machine type: **2-core**. Region: the nearest.
-4. Wait about 35 minutes the first time. On creation the codespace runs `.devcontainer/preview.sh setup`: it builds the `morrow-glow` command from the checkout, then runs `morrow-glow up`, which builds the three images, generates the credentials and the synthetic data, starts every part and launches one pipeline run. At every later start it runs `.devcontainer/preview.sh start` (`morrow-glow up` with the images already built). Each prints one line per step and writes the details to `data/local/preview/<command>.log`; `tail -f data/local/preview/setup.log` in a terminal shows the build while it runs.
+4. Wait about an hour the first time (57 minutes in the first codespace, 2026-12-26). On creation the codespace runs `.devcontainer/preview.sh setup`: it builds the `morrow-glow` command from the checkout, then runs `morrow-glow up`, which builds the three images, generates the credentials and the synthetic data, starts every part and launches one pipeline run. At every later start it runs `.devcontainer/preview.sh start` (`morrow-glow up` with the images already built). Each prints one line per step and writes the details to `data/local/preview/<command>.log`; `tail -f data/local/preview/setup.log` in a terminal shows the build while it runs.
 5. Open the **Ports** panel, port **8000 "morrow-glow"**, and open it in the browser. It is private: only you, signed in to GitHub, can open it. **Never change it to public**; a restart makes it private again.
 6. Sign in with the access token: run `.devcontainer/preview.sh token` in the codespace's terminal and paste the value into the sign-in page. The browser keeps a session cookie; the token is not needed again until the codespace is rebuilt or the session expires.
 
@@ -87,7 +87,9 @@ Verified by the agent on 2026-12-25, outside Codespaces, with the host's Docker 
 - The `morrow-glow` command builds as one static binary (1.7 MB, `control-plane/Dockerfile`, target `cli`), which runs on any Linux.
 - `setup` builds the command and the images, starts every part and launches the first pipeline run; the web UI answers on `127.0.0.1:8000`, also for a request whose `Host` header is the codespace's forwarding host, and refuses other hosts.
 
-Not verified: anything of Codespaces itself (the docker-in-docker feature, creation time, the private port and its sign-in, the web UI's session cookie behind GitHub's forwarding, use from a phone browser, the idle timeout with the stack running); the watchdog against the real API (the agent's GitHub access cannot read codespaces).
+Verified by the founder on 2026-12-26 in a codespace: the docker-in-docker feature, `setup` in 57 minutes (most of it the image builds; the step lines show nothing while a step runs, so a terminal running `tail -f data/local/preview/setup.log` keeps the idle timeout from stopping the codespace), the private port, sign-in with the token and the session behind GitHub's forwarding.
+
+Not verified: use from a phone browser, the idle timeout with the stack running; the watchdog against the real API (the agent's GitHub access cannot read codespaces).
 
 The earlier checks of 2026-12-13 (the Dagster UI on port 3000, `switch` and its refusals, the canary token) were made on the layout before ADR-0019 and are kept in the progress records.
 
