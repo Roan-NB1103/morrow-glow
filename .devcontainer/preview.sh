@@ -1,19 +1,20 @@
 #!/bin/sh
-# The review environment in a GitHub Codespace (docs/preview/codespaces.md).
+# The review environment in a GitHub Codespace (docs/preview/codespaces.md):
+# the product as users start it, with `morrow-glow up`, and its web UI on the
+# codespace's private port 8000.
 # Usage: .devcontainer/preview.sh setup          # once per codespace (postCreateCommand)
 #        .devcontainer/preview.sh start          # at every start (postStartCommand)
+#        .devcontainer/preview.sh token          # the access token to sign in with
 #        .devcontainer/preview.sh switch BRANCH  # review another branch of this repository
-#        .devcontainer/preview.sh status         # branch, services, UI address, disk, uptime
-# setup:  uv (.devcontainer/requirements-tools.txt), credentials
-#         (deployments/compose/scripts/init-secrets.sh), the
-#         packages of the dbt runtime, Dagster and the ingestion, each checked
-#         against its hashes and installed again only when its inputs change,
-#         and the synthetic landing data (demo/generator/generator.toml).
-# start:  the Playground, Bronze (ingest sync), Dagster; the first start of a
-#         codespace or branch also launches one run of every asset.
+#        .devcontainer/preview.sh status         # branch, parts, web UI address, disk, uptime
+# setup:  the `morrow-glow` command, built from this checkout as one static
+#         binary (control-plane/Dockerfile, target cli), then start.
+# start:  `morrow-glow up` (credentials once, the images, the synthetic demo
+#         data, the stack); the first start of a codespace or branch also
+#         launches one pipeline run, so that the screens have data.
 # switch: refuses uncommitted changes and branches that change .devcontainer/
-#         (those need a rebuild); otherwise deletes the stack's data, checks
-#         the branch out, then runs setup and start.
+#         (those need a rebuild); otherwise deletes the stack and its data,
+#         checks the branch out, then runs setup.
 # Each command writes its full output to data/local/preview/<command>.log and
 # prints one line per step, then exits: output in a terminal resets the
 # codespace's idle timeout and would keep it running.
@@ -21,12 +22,19 @@
 set -eu
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 state=$repo/data/local/preview
-port=${MG_DAGSTER_PORT:-3000}
-mkdir -p "$state"
+port=${MG_WEB_PORT:-8000}
+mkdir -p "$state/bin"
 cd "$repo"
-# uv from .devcontainer/requirements-tools.txt (setup installs it).
-PATH=$state/tools/bin:$PATH
-export PATH
+
+# The codespace's forwarding host for the web UI's port, which the web UI
+# then answers to besides loopback, and its https address, for which the
+# session cookie is marked Secure (compose.control-plane.yaml, WEB_ALLOWED_HOSTS
+# and APP_URL).
+if [ -n "${CODESPACE_NAME:-}" ] && [ -n "${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-}" ]; then
+  MG_WEB_ALLOWED_HOSTS=$CODESPACE_NAME-$port.$GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN
+  MG_WEB_URL=https://$MG_WEB_ALLOWED_HOSTS
+  export MG_WEB_ALLOWED_HOSTS MG_WEB_URL
+fi
 
 log=/dev/null
 begin() {
@@ -46,26 +54,7 @@ step() {
   fi
 }
 
-compose() { deployments/compose/scripts/compose.sh "$@"; }
-
-# install_set NAME SCRIPT TARGET INPUT...: run SCRIPT TARGET unless TARGET was
-# installed from the same SCRIPT and INPUTs (sha256 recorded in the state directory).
-install_set() {
-  name=$1 script=$2 target=$3
-  shift 3
-  if [ ! -x "$script" ]; then
-    echo "$name: not in this branch, skipped"
-    return 0
-  fi
-  sum=$(cat "$script" "$@" | sha256sum | cut -d ' ' -f 1)
-  if [ -d "$target" ] && [ "$(cat "$state/$name.sha256" 2>/dev/null)" = "$sum" ]; then
-    echo "$name: unchanged"
-    return 0
-  fi
-  rm -rf "$target" "$state/$name.sha256"
-  "$script" "$target" || return 1
-  echo "$sum" >"$state/$name.sha256"
-}
+cli() { "$state/bin/morrow-glow" "$@"; }
 
 wait_for_docker() {
   i=0
@@ -79,66 +68,47 @@ wait_for_docker() {
   done
 }
 
+# Docker's build cache makes this take seconds when apps/cli is unchanged.
+build_cli() {
+  set -- --file deployments/compose/control-plane/Dockerfile --target cli --output "type=local,dest=$state/bin"
+  if [ -n "${MG_BUILD_CA_BUNDLE:-}" ]; then set -- "$@" --secret "id=ca_bundle,src=$MG_BUILD_CA_BUNDLE"; fi
+  DOCKER_BUILDKIT=1 docker build --quiet "$@" "$repo" >/dev/null && cli --version
+}
+
 # The run ID goes to the marker only once the run is queued.
 launch_first_run() {
   demo/dagster/scripts/dagster.sh launch >"$state/first-run.tmp" && mv "$state/first-run.tmp" "$state/first-run"
 }
 
-# reset.sh reads compose.yaml only, so it cannot remove the dagster-data volume
-# of demo/dagster/compose.dagster.yaml and reports it as left over. Take the
-# whole stack down with that file first (its required paths only need values
-# for `down`), then let reset.sh remove the rest and check that nothing is left.
+# The stack's containers and volumes (`morrow-glow down` keeps the volumes),
+# and the generated demo data; the credentials stay.
 delete_stack() {
-  if [ -f demo/dagster/compose.dagster.yaml ]; then
-    MG_DAGSTER_DIR=$repo/demo/dagster MG_DAGSTER_SITE=$repo/data/local/dagster-site \
-      MG_DBT_DIR=$repo/demo/dbt MG_DBT_RUNTIME=$repo/data/local/dbt-runtime \
-      compose -f "$repo/demo/dagster/compose.dagster.yaml" --profile dagster \
-      down --volumes --remove-orphans || return 1
-  fi
-  deployments/compose/scripts/reset.sh --yes
+  docker compose --project-name morrow-glow down --volumes --remove-orphans &&
+    rm -rf data/local/landing "$state/first-run"
 }
 
 ui_address() {
-  if [ -n "${CODESPACE_NAME:-}" ] && [ -n "${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-}" ]; then
-    echo "https://$CODESPACE_NAME-$port.$GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN (private: sign in to GitHub)"
+  if [ -n "${MG_WEB_ALLOWED_HOSTS:-}" ]; then
+    echo "https://$MG_WEB_ALLOWED_HOSTS (private: only you, signed in to GitHub)"
   else
     echo "http://127.0.0.1:$port"
   fi
 }
 
-# The generator writes each file through mkstemp (mode 0600). The ingestion
-# container runs as uid 10010 with landing mounted read-only, so it can read
-# the files only once they are world-readable, as in demo/ingestion/tests/integration.sh.
-# (Functions run by step are in an if, where set -e does not apply: chain with &&.)
-generate_landing() {
-  python3 demo/generator/generate.py generate \
-    --config demo/generator/generator.toml --out data/local/landing &&
-    chmod -R a+rX data/local/landing
-}
-
 setup() {
-  step "uv (package installer)" install_set tools .devcontainer/install-tools.sh "$state/tools" \
-    .devcontainer/requirements-tools.txt
-  step "credentials" deployments/compose/scripts/init-secrets.sh
-  step "dbt runtime" install_set dbt-runtime demo/dbt/scripts/install-runtime.sh data/local/dbt-runtime \
-    demo/dbt/runtime/requirements.txt demo/dbt/runtime/libduckdb.sha256 demo/dbt/runtime/duckdb-extensions.sha256
-  step "Dagster packages" install_set dagster-site demo/dagster/scripts/install-packages.sh data/local/dagster-site \
-    demo/dagster/requirements.txt
-  step "ingestion packages" install_set ingest-site demo/ingestion/scripts/install-packages.sh data/local/ingest-site \
-    demo/ingestion/requirements.txt
-  step "synthetic landing data" generate_landing
+  step "Docker daemon" wait_for_docker
+  step "morrow-glow command" build_cli
+  start
 }
 
 start() {
   step "Docker daemon" wait_for_docker
-  step "Playground" compose up -d --wait
-  step "lakehouse bootstrap" compose wait lakehouse-bootstrap
-  step "Bronze (ingest sync)" demo/ingestion/scripts/ingest.sh sync
-  step "Dagster" demo/dagster/scripts/dagster.sh up
+  step "morrow-glow up (the first time builds the images, see the guide)" cli up
   if [ ! -f "$state/first-run" ]; then
-    step "first run of every asset" launch_first_run
+    step "first pipeline run" launch_first_run
   fi
-  echo "Dagster UI: $(ui_address)"
+  echo "Web UI: $(ui_address)"
+  echo "Sign in with the token that '.devcontainer/preview.sh token' prints."
 }
 
 switch() {
@@ -158,26 +128,19 @@ switch() {
     exit 3
   fi
   step "delete the stack and its data" delete_stack
-  rm -rf data/local/landing "$state/first-run"
   step "check out $branch" git checkout --quiet -B "$branch" "origin/$branch"
   setup
-  start
 }
 
 status() {
   echo "branch:  $(git rev-parse --abbrev-ref HEAD) ($(git log -1 --format='%h %s'))"
   echo "uptime:  machine up since $(uptime -s 2>/dev/null || echo unknown)"
-  if docker info >/dev/null 2>&1; then
-    compose -f demo/dagster/compose.dagster.yaml --profile dagster ps -a \
-      --format '{{.Service}}: {{.State}} {{.Health}}' 2>/dev/null | sed 's/^/service: /'
+  if docker info >/dev/null 2>&1 && [ -x "$state/bin/morrow-glow" ]; then
+    cli status 2>&1 | sed 's/^/parts:   /'
   else
-    echo "docker:  not running"
+    echo "docker:  not running, or setup has not run"
   fi
-  if code=$(curl -fsS -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/server_info" 2>/dev/null); then
-    echo "UI:      $(ui_address), HTTP $code"
-  else
-    echo "UI:      not answering on 127.0.0.1:$port"
-  fi
+  echo "web UI:  $(ui_address)"
   echo "disk:    $(df -h "$repo" | awk 'NR == 2 { print $3 " used of " $2 }')"
 }
 
@@ -190,6 +153,9 @@ case "${1:-}" in
     begin start
     start
     ;;
+  token)
+    cli token
+    ;;
   switch)
     [ $# -eq 2 ] || { echo "usage: $0 switch BRANCH" >&2; exit 2; }
     begin switch "$2"
@@ -199,7 +165,7 @@ case "${1:-}" in
     status
     ;;
   *)
-    sed -n '2,5s/^# \{0,1\}//p' "$0" >&2
+    sed -n '4,8s/^# \{0,1\}//p' "$0" >&2
     exit 2
     ;;
 esac

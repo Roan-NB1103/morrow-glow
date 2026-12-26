@@ -1,7 +1,7 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::{Application, inertia};
 
-use crate::http::middleware::{HandleInertiaRequests, loopback_hosts_only};
+use crate::http::middleware::{HandleInertiaRequests, loopback_hosts_only, served_hosts};
 use crate::routes;
 
 pub fn configure() -> ApplicationBuilder {
@@ -32,6 +32,11 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_middleware(|middleware, _| {
             middleware.prepend(loopback_hosts_only);
+            // In the container (not the `local` environment) the framework
+            // checks hosts too, by default only APP_URL's: give it the same list.
+            middleware.trust_hosts(served_hosts(
+                &std::env::var("WEB_ALLOWED_HOSTS").unwrap_or_default(),
+            ));
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests));
             });

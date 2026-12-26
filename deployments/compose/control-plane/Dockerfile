@@ -81,6 +81,30 @@ RUN --mount=type=secret,id=ca_bundle,required=false \
     cargo build --locked --release --bin morrow-glow-web \
  && cp target/release/morrow-glow-web /morrow-glow-web
 
+# The `morrow-glow` command (apps/cli) as one static binary (musl), which
+# runs on any Linux host whatever its glibc; not part of the image below.
+# Taken out with `--target cli --output type=local,dest=DIR`
+# (.devcontainer/preview.sh does so in a codespace).
+FROM rust AS cli-build
+ARG TARGETARCH
+ENV CARGO_TERM_PROGRESS_WHEN=never
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY crates crates
+COPY connectors connectors
+COPY apps/cli apps/cli
+RUN --mount=type=secret,id=ca_bundle,required=false \
+    --mount=type=cache,target=/usr/local/cargo/registry,id=mg-cp-registry \
+    --mount=type=cache,target=/src/target,id=mg-cli-target \
+    if [ -f /run/secrets/ca_bundle ]; then export CARGO_HTTP_CAINFO=/run/secrets/ca_bundle SSL_CERT_FILE=/run/secrets/ca_bundle; fi; \
+    case "$TARGETARCH" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) echo "unsupported: $TARGETARCH" >&2; exit 1 ;; esac; \
+    rustup target add "$arch-unknown-linux-musl" \
+ && cargo build --locked --release -p morrow-glow-cli --target "$arch-unknown-linux-musl" \
+ && cp "target/$arch-unknown-linux-musl/release/morrow-glow" /morrow-glow
+
+FROM scratch AS cli
+COPY --from=cli-build /morrow-glow /morrow-glow
+
 # Debian 13, index digest checked 2026-12-24.
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 COPY --from=control-plane /morrow-glow-control-plane /usr/local/bin/morrow-glow-control-plane

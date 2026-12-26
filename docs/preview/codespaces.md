@@ -1,9 +1,9 @@
 # Reviewing in GitHub Codespaces (preview stage 2)
 
-How the founder runs the live stack of a branch in a codespace and opens the Dagster UI, at no cost within the free quota. Design and decision: [ADR-0004](../adr/0004-preview-environment.md), "Amendment 2026-12-13". The paid VM of [`stage-2-plan.md`](stage-2-plan.md) stays the option for when the quota no longer suffices.
+How the founder runs the product of a branch in a codespace and opens its web UI, at no cost within the free quota: the same `morrow-glow up` that users run ([ADR-0019](../adr/0019-one-product-one-command.md)), on a machine that GitHub provides. Design and decision: [ADR-0004](../adr/0004-preview-environment.md), "Amendment 2026-12-13" and "Amendment 2026-12-25". The paid VM of [`stage-2-plan.md`](stage-2-plan.md) stays the option for when the quota no longer suffices.
 
-- Status: 2026-12-13. The configuration (`.devcontainer/`) was verified by the agent with the same pinned image outside Codespaces ("What was verified" below). **Codespaces itself has not been tried yet**: the first codespace is the founder's acceptance check.
-- What runs: the Playground (RustFS, PostgreSQL, Polaris), the Bronze ingestion (dlt), dbt and Dagster with its read-only webserver, on synthetic data only.
+- Status: 2026-12-25. The scripts were run by the agent outside Codespaces, and the image builds were measured on 2 cores and 8 GB ("What was verified" below). **Codespaces itself has not been tried yet**: the first codespace is the founder's acceptance check.
+- What runs: everything `morrow-glow up` starts (web UI, Control Plane, Dagster, RustFS, PostgreSQL, Polaris), on synthetic data only. Only the web UI's port is forwarded.
 
 ## Once, before the first codespace (founder)
 
@@ -11,7 +11,7 @@ How the founder runs the live stack of a branch in a codespace and opens the Dag
 2. **Codespaces settings** (`github.com/settings/codespaces`):
    - Default idle timeout: 30 minutes (the default) or less.
    - Access and security: Disabled, so a codespace cannot use your other repositories.
-   - Default retention period: the default 30 days is fine for one codespace (about 8 GB, see "Cost guards"); shorter if you prefer.
+   - Default retention period: the default 30 days is fine for one codespace (about 18 GB, see "Cost guards"); shorter if you prefer.
 3. Two-factor authentication on the GitHub account: the forwarded port is protected by your GitHub sign-in.
 
 ## Create the codespace
@@ -19,10 +19,11 @@ How the founder runs the live stack of a branch in a codespace and opens the Dag
 1. On the repository page: **Code → Codespaces → … → New with options**.
 2. Branch: a branch **of this repository** (for example the PR's `claude/*` branch). Never create a codespace for a pull request from a fork: its code would run next to a token that can write to this repository.
 3. Machine type: **2-core**. Region: the nearest.
-4. Wait. On creation the codespace runs `.devcontainer/preview.sh setup` (packages checked against their hashes, generated credentials, synthetic data), then at every start `.devcontainer/preview.sh start` (stack, Bronze, Dagster; on the first start also one run of every asset). Each prints one line per step and writes the details to `data/local/preview/<command>.log`.
-5. Open the **Ports** panel, port **3000 "Dagster UI (read-only)"**, and open it in the browser. It is private: only you, signed in to GitHub, can open it. **Never change it to public**; a restart makes it private again.
+4. Wait about 35 minutes the first time. On creation the codespace runs `.devcontainer/preview.sh setup`: it builds the `morrow-glow` command from the checkout, then runs `morrow-glow up`, which builds the three images, generates the credentials and the synthetic data, starts every part and launches one pipeline run. At every later start it runs `.devcontainer/preview.sh start` (`morrow-glow up` with the images already built). Each prints one line per step and writes the details to `data/local/preview/<command>.log`; `tail -f data/local/preview/setup.log` in a terminal shows the build while it runs.
+5. Open the **Ports** panel, port **8000 "morrow-glow"**, and open it in the browser. It is private: only you, signed in to GitHub, can open it. **Never change it to public**; a restart makes it private again.
+6. Sign in with the access token: run `.devcontainer/preview.sh token` in the codespace's terminal and paste the value into the sign-in page. The browser keeps a session cookie; the token is not needed again until the codespace is rebuilt or the session expires.
 
-The first creation pulls the image (2.4 GB), installs Docker and the packages and pulls the stack's images (3.2 GB); its duration was not measured. Measured with warm caches outside Codespaces: `setup` 9–19 s, first `start` 1 min 47 s, a later `start` 41 s, `switch` 1 min 49 s, the first run of every asset about 15 s.
+Measured on 2 cores and 8 GB outside Codespaces (2026-12-25, empty build cache): the Dagster image 1 min 49 s, the pipeline image 26 s more, the product image 29 min (most of it compiling Open Ontologies). The image pulls and the docker-in-docker install come on top and were not measured.
 
 ## Review another branch in the same codespace
 
@@ -32,7 +33,7 @@ Keep one codespace and move it between branches instead of creating a new one fo
 .devcontainer/preview.sh switch claude/m2-some-branch
 ```
 
-It fetches the branch from this repository, deletes the stack with its data (synthetic only), checks the branch out, runs `setup` (reinstalling only packages whose inputs changed) and `start`. It refuses, and changes nothing, when:
+It fetches the branch from this repository, deletes the stack with its data (synthetic only; the credentials stay), checks the branch out and runs `setup`. Docker's build cache rebuilds only what the branch changed. It refuses, and changes nothing, when:
 
 - the checkout has uncommitted changes (exit 1): commit or discard them;
 - the branch changes `.devcontainer/` (exit 3): rebuild instead (Command Palette **Codespaces: Rebuild Container**, or a new codespace on that branch), and review the `.devcontainer/` change itself first;
@@ -41,12 +42,12 @@ It fetches the branch from this repository, deletes the stack with its data (syn
 ## Check and stop
 
 ```sh
-.devcontainer/preview.sh status   # branch, machine start time, services, UI, disk
+.devcontainer/preview.sh status   # branch, machine start time, parts, web UI address, disk
 ```
 
 Stop the codespace when you are done (Command Palette **Codespaces: Stop Current Codespace**, or **github.com/codespaces → … → Stop codespace**). Starting it again runs `start`: the data and run history stay, and no second first run is launched. Delete the codespace when you will not review for a while; a new one starts from `setup` again.
 
-**Idle timeout and the UI:** GitHub counts typing, mouse and terminal input/output in the codespace as activity, not traffic on a forwarded port. Looking at the Dagster UI alone for longer than the idle timeout lets the codespace stop. For a long review, raise the timeout for that codespace, or come back to the editor now and then.
+**Idle timeout and the UI:** GitHub counts typing, mouse and terminal input/output in the codespace as activity, not traffic on a forwarded port. Looking at the web UI alone for longer than the idle timeout lets the codespace stop. For a long review, raise the timeout for that codespace, or come back to the editor now and then.
 
 ## Cost guards
 
@@ -56,14 +57,14 @@ Stop the codespace when you are done (Command Palette **Codespaces: Stop Current
 | Idle timeout (default 30 minutes) | A codespace without editor or terminal activity stops. The scripts write their output to log files, not to a terminal, so the stack itself does not keep it running |
 | Maximum lifetime (12 hours, GitHub) | A codespace stops after 12 hours whatever the timeout |
 | Watchdog (below), after you enable it | Every 30 minutes it stops a codespace of this repository that has been running longer than 180 minutes |
-| One codespace, reused | About 8 GB of storage: image 2.4 GB, stack images 3.2 GB, packages and data 1.3 GB, package cache 1.0 GB (measured outside Codespaces). The custom image counts toward storage; two codespaces kept all month would exceed 15 GB-months |
+| One codespace, reused | About 18 GB of storage: dev container image 2.4 GB, the stack's images about 4.9 GB (three built, four pulled), Docker's build cache 10.8 GB (measured outside Codespaces). Kept for a whole month that is more than the 15 GB-months; delete the codespace when a review round is done, or run `docker builder prune -af` in it (frees the cache; the next `switch` then rebuilds for about 30 minutes) |
 | Retention (default 30 days) | A stopped codespace is deleted after the retention period |
-| 2-core machine | A 4-core machine would halve the free hours; the agent re-measures the stack at each milestone gate and reports before it outgrows 2 cores |
+| 2-core machine | A 4-core machine would halve the free hours. The first image build fills the 8 GB of memory, page cache included, and still succeeds; the agent re-measures at each milestone gate and reports before the stack outgrows 2 cores |
 
 ## Security rules
 
 - Create codespaces only on branches of this repository. `switch` fetches branches of this repository only.
-- The codespace holds a `GITHUB_TOKEN` that can read and write this repository, and the checked-out branch's scripts run next to it. Branch protection on `main` is what keeps it from changing `main`. The stack's containers do not receive the token (checked with a canary value: absent from all ten containers).
+- The codespace holds a `GITHUB_TOKEN` that can read and write this repository, and the checked-out branch's scripts run next to it. Branch protection on `main` is what keeps it from changing `main`. The stack's containers do not receive the token (checked on 2026-12-13 with a canary value, before the product image; not re-checked).
 - Never make a port public, and do not enter credentials of other services in the codespace.
 - `.devcontainer/` runs automatically in your codespace. It is in `CODEOWNERS`, and every pull request that changes it lists the change under "Human approval required".
 - Images and the Docker feature are pinned by digest, Python packages and uv by hash. The editor extensions that the image would add are removed, and VS Code telemetry is set to off in the codespace (not measured).
@@ -80,18 +81,15 @@ The workflow `.github/workflows-pending/codespaces-watchdog.yml` lists your code
 
 ## What was verified, and what was not
 
-Verified by the agent on 2026-12-13, outside Codespaces: the pinned image run as an unprivileged user (uid 1000) with the host's Docker Engine (29.9.3) instead of the docker-in-docker feature, the repository and a local copy of its remote at the same paths, and a canary `GITHUB_TOKEN`:
+Verified by the agent on 2026-12-25, outside Codespaces, with the host's Docker Engine and the codespace's variables set to placeholder values:
 
-- `setup` and `start` succeed; the first run of every asset ends in `SUCCESS`; the UI answers on `127.0.0.1:3000`; `status` reports the services and the UI.
-- After the stack's containers are stopped, `start` brings everything back in 41 s without a second first run.
-- `switch` to another branch deletes all three volumes, checks out the branch and starts it with a new run history whose run succeeds; it refuses a branch that changes `.devcontainer/` (exit 3) and an invalid name (exit 2) without touching the stack or the checkout.
-- The canary token is in none of the stack's ten containers.
-- All of the above was repeated after `main` (with the Dagster daemon of #51) was merged into this branch: `start` 1 min 41 s, `switch` 1 min 47 s, both runs `SUCCESS`.
-- The watchdog's script passes six tests against a fake `gh` (`.devcontainer/tests/`, also a pre-commit hook): it stops only codespaces past the limit, stops none when there are none, fails without stopping anything on more than 100 codespaces, on a missing token, on a failed stop and on an unexpected response.
+- The three images build from an empty cache within 2 cores and 8 GB (times above).
+- The `morrow-glow` command builds as one static binary (1.7 MB, `control-plane/Dockerfile`, target `cli`), which runs on any Linux.
+- `setup` builds the command and the images, starts every part and launches the first pipeline run; the web UI answers on `127.0.0.1:8000`, also for a request whose `Host` header is the codespace's forwarding host, and refuses other hosts.
 
-Not verified: building the docker-in-docker feature (its package hosts are not reachable from the agent's environment); anything of Codespaces itself (creation time, the private port and its sign-in, use from a phone browser, the idle timeout with the stack running); the watchdog against the real API (the agent's GitHub access cannot read codespaces).
+Not verified: anything of Codespaces itself (the docker-in-docker feature, creation time, the private port and its sign-in, the web UI's session cookie behind GitHub's forwarding, use from a phone browser, the idle timeout with the stack running); the watchdog against the real API (the agent's GitHub access cannot read codespaces).
 
-Found while verifying, and fixed in `preview.sh`: the generator writes landing files with mode 0600, which the ingestion container (uid 10010) cannot read when an unprivileged user generated them (the scripts make them world-readable, as the ingestion test does); and `deployments/compose/scripts/reset.sh` cannot remove the Dagster volume (it reads `compose.yaml` only), so `switch` takes the Dagster stack down first. The `reset.sh` behavior also affects use outside Codespaces and is proposed as a separate fix.
+The earlier checks of 2026-12-13 (the Dagster UI on port 3000, `switch` and its refusals, the canary token) were made on the layout before ADR-0019 and are kept in the progress records.
 
 ## Updates
 

@@ -155,12 +155,19 @@ services:
       HOME: /tmp
       APP_NAME: morrow-glow
       APP_BASE_PATH: /opt/morrow-glow/web
-      APP_URL: http://127.0.0.1:${MG_WEB_PORT:-8000}
+      # The address the browser uses: with https the session cookie is marked
+      # Secure. A forwarding host in front of 127.0.0.1 sets it to its https
+      # address (.devcontainer/preview.sh).
+      APP_URL: ${MG_WEB_URL:-http://127.0.0.1:${MG_WEB_PORT:-8000}}
       # Inside the container only; Compose publishes the port on the host's
       # 127.0.0.1 (apps/web/src/server.rs refuses any other address).
       SERVER_HOST: 0.0.0.0
       SERVER_PORT: "8000"
       WEB_CONTAINER: "true"
+      # Host names besides loopback that the web UI answers to, comma-separated:
+      # only a forwarding host in front of 127.0.0.1, such as a codespace's
+      # private port (.devcontainer/preview.sh). Empty by default.
+      WEB_ALLOWED_HOSTS: ${MG_WEB_ALLOWED_HOSTS:-}
       APP_KEY_FILE: /run/mg-web/app-key
       CONTROL_PLANE_URL: http://control-plane:8090
       CONTROL_PLANE_TOKEN_FILE: /run/mg-web/token

@@ -861,22 +861,6 @@ redistribution = "not-distributed"
 notes = "ghcr.io/devcontainers/features/docker-in-docker, an OCI artifact with an install script. It installs Moby engine and CLI 29.10.1 (Apache-2.0) from packages.microsoft.com (signed apt repository, version pinned through the Feature's version option, not by hash) with Compose v2 and Buildx. Not built by the agent: its package hosts are not reachable from the agent's environment."
 
 [[component]]
-name = "uv"
-concern = "Tooling"
-tier = "Tooling"
-kind = "python-package"
-status = "pinned"
-version = "0.13.4"
-pin = "uv==0.13.4"
-pinned_in = [".devcontainer/requirements-tools.txt"]
-license = "MIT OR Apache-2.0"
-license_checked = 2026-12-21
-license_source = "PyPI license_expression (uv 0.13.4)"
-watch = { method = "pypi", package = "uv" }
-redistribution = "not-distributed"
-notes = "Installs the hash-pinned package sets of the demo in the codespace (.devcontainer/install-tools.sh, wheels for linux x86_64 and aarch64 with hashes). The install scripts prefer uv; their pip fallback cannot install the Dagster set (cffi 2.1.1 has manylinux_2_17 wheels only, which the fallback's --platform manylinux_2_28 rejects). Raised from 0.11.32 on 2026-12-22 for GHSA-hq85-5cpj-mr62 (PYSEC-2026-4321: the vendored TLS roots included the emSign ECC Root CA - G3, whose intermediates' keys are compromised); 0.13.4 is the lowest release without it, as Dependabot security updates choose. The demo's three package sets install byte-identical with both versions."
-
-[[component]]
 name = "Rust 1.99.0 image (Control Plane build stage)"
 concern = "Tooling"
 tier = "Tooling"
