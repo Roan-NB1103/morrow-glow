@@ -25,11 +25,15 @@ Branch `claude/one-command-start`, stacked on `claude/a4-runs` (it needs the Run
 
 - Found while measuring memory: after `morrow-glow up` on a clean checkout, the first pipeline run failed (`PermissionError` on `/data/landing/_manifests/*.json`): the generator wrote its batches with mode 0600 (`tempfile.mkstemp`), and the pipeline reads them as another user. The tests had not caught it because they generate their data otherwise. Fixed: batches are written 0644 (synthetic, public), with a unit test; the run then succeeded (full load 105 s).
 
+- Codespaces (2026-12-26): `preview.sh` now builds the `morrow-glow` command (static binary, `control-plane/Dockerfile` target `cli`) and runs `morrow-glow up`; only port 8000 is forwarded. Measured on 2 cores and 8 GB from an empty cache: Dagster image 1 min 49 s, pipeline image 26 s, product image 29 min, builder memory at the 8 GB limit (page cache included). `setup` end to end here: 1,051 s, first run queued. Through an HTTPS front with the forwarding host name: sign-in, overview, pipelines, catalog and ontology answer 200.
+- Found on the way: in the container the framework's `TrustHosts` trusted only `APP_URL`'s host, so `http://localhost:8000` answered 400 (the web tests run in the `testing` environment, where it checks nothing). It now gets the same served-hosts list as the web UI's own check (`served_hosts`, with a unit test).
+
 ## Known limitations and follow-ups
 
 - The first `up` compiles Open Ontologies from source (about 20 minutes). Publishing prebuilt images waits on D011 and the founder's release approval.
 - The six one-shot jobs stay separate services; merging them into one `init` job is a follow-up. The dbt developer containers are replaced by the A3 workspace later.
-- `.devcontainer/preview.sh` (Codespaces preview) still installs packages on the host; `spikes/*` keep the layout of their time.
+- `spikes/*` keep the layout of their time.
+- The codespace keeps Docker's build cache (about 11 GB of about 18 GB), so that `switch` rebuilds only what a branch changed; founder decision 2026-12-26: keep it for now. Kept for about 25 days, one codespace reaches the 15 GB-months of the free quota; pruning the cache after `setup` (about 7.3 GB kept, about 30 minutes per `switch`) or pulling published images (D011) are the options if that becomes a problem.
 
 ## Waiting on the founder
 
