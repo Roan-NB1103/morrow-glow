@@ -104,6 +104,10 @@ services:
       - /run/mg-control-plane/token
       - --listen
       - 0.0.0.0:8090
+      # The web UI calls it by its service name (CONTROL_PLANE_URL); the
+      # Host check answers only loopback names otherwise.
+      - --allowed-host
+      - control-plane
       - --dbt-runs
       - /var/lib/mg-dbt-runs
       - --dbt-catalogs
