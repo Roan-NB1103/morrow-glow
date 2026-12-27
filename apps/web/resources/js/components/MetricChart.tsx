@@ -15,7 +15,7 @@ export default function MetricChart({ rows, label }: { rows: { date: string; val
                     tickLine={false}
                     axisLine={false}
                     minTickGap={24}
-                    tickFormatter={(d: string) => d.slice(5)}
+                    tickFormatter={(d: string) => d.slice(5)} // MM-DD of a YYYY-MM-DD day
                 />
                 <YAxis
                     tickLine={false}

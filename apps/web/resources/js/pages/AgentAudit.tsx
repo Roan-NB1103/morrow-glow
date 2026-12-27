@@ -95,7 +95,7 @@ export default function AgentAuditPage() {
                                 >
                                     <TableCell className="tabular-nums">
                                         <span className="hidden sm:inline">{time(e.at)}</span>
-                                        <span className="sm:hidden">{time(e.at).slice(5)}</span>
+                                        <span className="sm:hidden">{time(e.at).slice('YYYY-'.length)}</span>
                                     </TableCell>
                                     <TableCell className="hidden sm:table-cell">{e.agent}</TableCell>
                                     <TableCell>

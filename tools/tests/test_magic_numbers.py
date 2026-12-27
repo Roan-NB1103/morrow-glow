@@ -34,6 +34,18 @@ class ReportsBareNumbers(unittest.TestCase):
         rust = "let a = f(3); // retries\nlet b = f(3);\n"
         self.assertEqual([f.value for f in magic_numbers.scan_text("a.rs", rust, "rust")], ["3"])
 
+    def test_typescript_named_attribute_or_property(self):
+        text = (
+            "<Bar barSize={18} margin={{ left: 8, right: 12 }} />\n"
+            "w = on ? 2 : 3;\n"
+            "f(x, 7);\n"
+            "<span className={`size-2 max-w-64 ${dot}`} />\n"
+        )
+        found = [f.value for f in magic_numbers.scan_text("a.tsx", text, "typescript")]
+        self.assertEqual(found, ["2", "3", "7"])
+        # Only TypeScript: in Python a keyword argument is no such exception.
+        self.assertEqual([f.value for f in magic_numbers.scan_text("a.py", "f(timeout=30)\n", "python")], ["30"])
+
     def test_digit_groups(self):
         self.assertEqual([f.value for f in magic_numbers.scan_text("a.py", "x = f(5_000)\n", "python")], ["5_000"])
 

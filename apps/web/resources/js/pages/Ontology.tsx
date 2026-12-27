@@ -295,7 +295,7 @@ export default function OntologyPage({
     const nameOf = (iri: string | null) =>
         iri ? (byIri.get(iri)?.label ?? propByIri.get(iri)?.label ?? local(iri)) : '—';
     const matches = query.trim()
-        ? graph.nodes.filter((n) => n.label.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 8)
+        ? graph.nodes.filter((n) => n.label.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 8) // suggestions at most
         : [];
     // The class and its ancestors (rdfs:subClassOf), nearest first: a subclass
     // inherits its ancestors' table and properties.

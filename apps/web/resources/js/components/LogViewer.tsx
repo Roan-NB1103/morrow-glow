@@ -26,7 +26,7 @@ const LEVEL: Record<string, string> = {
 
 function clock(value: string | null | undefined): string {
     if (!value) return '';
-    return new Date(value).toISOString().slice(11, 23);
+    return new Date(value).toISOString().slice(11, 23); // HH:MM:SS.mmm of the ISO time
 }
 
 /**

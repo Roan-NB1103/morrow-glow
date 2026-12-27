@@ -54,7 +54,8 @@ function layout(tables: CatalogTable[]): { placed: Map<string, Placed>; width: n
         ordered.forEach((table, r) => placed.set(table.key, { table, x: PAD + c * COL, y: PAD + r * ROW }));
         rows = Math.max(rows, column.length);
     });
-    return { placed, width: PAD * 2 + Math.max(columns.length - 1, 0) * COL + W, height: PAD * 2 + rows * ROW - 10 };
+    const height = PAD * 2 + rows * ROW - 10; // PAD above and below, less the last row's 10 px gap
+    return { placed, width: PAD * 2 + Math.max(columns.length - 1, 0) * COL + W, height }; // PAD left and right
 }
 
 function initialSelection(url: string): string | null {
@@ -130,7 +131,7 @@ export default function LineagePage({ catalog, error, source }: CatalogProps) {
                                                     key={`${edge.from}>${edge.to}`}
                                                     d={`M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`}
                                                     fill="none"
-                                                    strokeWidth={lit ? 2 : 1}
+                                                    strokeWidth={lit ? 2 : 1} // px: thicker when lit
                                                     className={
                                                         lit
                                                             ? 'stroke-foreground'

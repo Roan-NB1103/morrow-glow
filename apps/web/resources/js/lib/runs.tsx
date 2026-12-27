@@ -64,6 +64,11 @@ export const TRIGGER: Record<Trigger, string> = {
     other: 'Other',
 };
 
+/** A run ID's first 8 characters, as Dagster's own UI shows a run. */
+export function shortId(id: string): string {
+    return id.slice(0, 8); // characters
+}
+
 export function time(value: string | null): string {
     if (value === null) return '—';
     return new Date(value).toLocaleString('en-GB', {
@@ -76,7 +81,7 @@ export function duration(run: Run): string {
     const seconds =
         run.duration_seconds ??
         (run.started_at !== null && run.ended_at === null
-            ? (Date.now() - new Date(run.started_at).getTime()) / 1000
+            ? (Date.now() - new Date(run.started_at).getTime()) / 1000 // ms to s
             : null);
     if (seconds === null) return '—';
     const m = Math.floor(seconds / 60);

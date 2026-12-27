@@ -45,29 +45,58 @@ function classes(s: Style): string {
         .join(' ');
 }
 
+// The SGR parameters this parser knows (ECMA-48 section 8.3.117; the bright
+// colours 90-97 and the extended colours are the common xterm additions).
+const CODE = {
+    reset: 0,
+    bold: 1,
+    dim: 2,
+    italic: 3,
+    underline: 4,
+    normalIntensity: 22,
+    notItalic: 23,
+    notUnderlined: 24,
+    foreground: 30, // to 37, in the order of FG
+    extendedForeground: 38,
+    defaultForeground: 39,
+    extendedBackground: 48,
+    brightForeground: 90, // to 97, in the order of BRIGHT
+} as const;
+// Arguments of 38 and 48: `5;n` (a 256-colour index) or `2;r;g;b` (true colour).
+const INDEXED = { mode: 5, args: 2 } as const;
+const TRUE_COLOUR = { mode: 2, args: 4 } as const;
+
 function apply(style: Style, params: number[]): Style {
     let s = { ...style };
     for (let i = 0; i < params.length; i++) {
         const p = params[i];
-        if (p === 0) s = { ...PLAIN };
-        else if (p === 1) s.bold = true;
-        else if (p === 2) s.dim = true;
-        else if (p === 3) s.italic = true;
-        else if (p === 4) s.underline = true;
-        else if (p === 22) s = { ...s, bold: false, dim: false };
-        else if (p === 23) s.italic = false;
-        else if (p === 24) s.underline = false;
-        else if (p >= 30 && p <= 37) s.fg = FG[p - 30];
-        else if (p >= 90 && p <= 97) s.fg = BRIGHT[p - 90];
-        else if (p === 39) s.fg = null;
-        else if (p === 38 || p === 48) {
-            // 256-colour (5;n) or true colour (2;r;g;b): skipped, with their arguments.
+        const fg = p - CODE.foreground;
+        const bright = p - CODE.brightForeground;
+        if (p === CODE.reset) s = { ...PLAIN };
+        else if (p === CODE.bold) s.bold = true;
+        else if (p === CODE.dim) s.dim = true;
+        else if (p === CODE.italic) s.italic = true;
+        else if (p === CODE.underline) s.underline = true;
+        else if (p === CODE.normalIntensity) s = { ...s, bold: false, dim: false };
+        else if (p === CODE.notItalic) s.italic = false;
+        else if (p === CODE.notUnderlined) s.underline = false;
+        else if (fg >= 0 && fg < FG.length) s.fg = FG[fg];
+        else if (bright >= 0 && bright < BRIGHT.length) s.fg = BRIGHT[bright];
+        else if (p === CODE.defaultForeground) s.fg = null;
+        else if (p === CODE.extendedForeground || p === CODE.extendedBackground) {
+            // Only a foreground index into the 16 basic colours is shown; the
+            // rest is skipped, with its arguments.
             const mode = params[i + 1];
-            if (p === 38 && mode === 5 && params[i + 2] !== undefined && params[i + 2] < 16) {
-                const n = params[i + 2];
-                s.fg = n < 8 ? FG[n] : BRIGHT[n - 8];
+            const n = params[i + 2];
+            if (
+                p === CODE.extendedForeground &&
+                mode === INDEXED.mode &&
+                n !== undefined &&
+                n < FG.length + BRIGHT.length
+            ) {
+                s.fg = n < FG.length ? FG[n] : BRIGHT[n - FG.length];
             }
-            i += mode === 5 ? 2 : mode === 2 ? 4 : 1;
+            i += mode === INDEXED.mode ? INDEXED.args : mode === TRUE_COLOUR.mode ? TRUE_COLOUR.args : 1;
         }
     }
     return s;
