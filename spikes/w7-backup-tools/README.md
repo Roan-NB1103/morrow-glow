@@ -69,7 +69,7 @@ A's repository holds both backups in 389 KB: restic compresses and stores only w
 
 ## Upstream verification
 
-Checked on 2026-12-13 (`AGENTS.md` rule 2).
+Checked on 2026-12-13 (`AGENTS.md` 3.3).
 
 | Item | restic | rclone (used by both) | age |
 |---|---|---|---|

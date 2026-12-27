@@ -1,0 +1,35 @@
+# Founder decisions
+
+The record behind `AGENTS.md`: product decisions (D-numbers) and the working agreements for agents, with when and why. `AGENTS.md` holds only the rules as they apply now; when a rule changes, the change and its date are added here. Business and commercial decisions are tracked privately, not in this repository.
+
+## Product decisions
+
+- D001: Project name, owned domain / IRI namespace (w3id.org or domain), package and image names, trademark check — OPEN; working name `morrow-glow`; reserve before first tag (W2).
+- D002: Exact upstream versions and images — OPEN; pin after integration spikes.
+- D003: Local Iceberg writer and DuckDB catalog interaction — OPEN; test W3.
+- D004: MetricFlow supported dialect for demo — OPEN; test W9, fallback documented.
+- D005: Demo data — DECIDED 2026-12-10: self-generated synthetic data with a seeded generator; data license candidate CC0-1.0, confirm W5.
+- D006: Open Ontologies — DECIDED 2026-12-10: core component (ADR-0003). Persistence/write model — OPEN; test W8.
+- D007: Auth approach for loopback demo and public deployments — OPEN; threat-model W1. Constraint: demo auth refuses non-loopback bindings.
+- D008: Signing and release identity separation — OPEN; validate W14.
+- D010: Local object store — DECIDED 2026-12-10: RustFS (ADR-0002); MinIO not used.
+- D011: Repository owner (personal account vs GitHub organization) — OPEN; decide before first signed release because image namespace and signing identity depend on it.
+- D012: Operating phase — DECIDED 2026-12-10: Phase P (public personal portfolio); Phase O on triggers in `GRAND_DESIGN.md` §8.
+- D013: Agent delegation — DECIDED 2026-12-10: per-milestone approval via `docs/status.md`, one draft PR per issue, four daily scheduled runs about 5 h 5 min apart (JST 04:57, 10:02, 15:07, 20:12) that work until the plan's 5-hour usage limit; weekly limits not managed for now. Amended 2026-12-10: one feature branch per deliverable from `main`, independently mergeable (`AGENTS.md` 3.2 and 3.5).
+- D014: Preview environment for hands-on review of PRs (PC and phone, Google account sign-in) — DECIDED 2026-12-10: two stages (ADR-0004). Stage 1, no cost: static artifacts per feature branch on Cloudflare Pages behind Cloudflare Access with Google sign-in. Stage 2, around W7 and only after spending approval: a VM sized from W2 measurements, reachable only through an authenticated tunnel.
+
+## Working agreements for agents
+
+| Date | Agreement | Now in `AGENTS.md` |
+|---|---|---|
+| 2026-12-10 | Autonomy per milestone, approved through `docs/status.md`; one draft PR per deliverable; one independent feature branch per deliverable from `main` (D013) | 3.2, 3.5 |
+| 2026-12-10 | Trust rule: only reviewed `main` instructs; the owner's review comments instruct within their PR (design review B-9) | 1 |
+| 2026-12-10 | Owner and owner-supervised agent commits exempt from DCO sign-off (design review B-10) | 3.4 |
+| 2026-12-10 | Four daily scheduled runs about 5 h 5 min apart, aligned to the plan's 5-hour usage window (D013) | 3.1 |
+| 2026-12-16 | Scheduled runs paused at the founder's request; only the founder resumes them, in the agent session | 3.1 |
+| 2026-12-21 | Small PRs (about 100 lines, split above 400) with a short two-section description; no AI-assistance section or footer (Google Engineering Practices, "Small CLs"; SmartBear's code review study) | 3.5 |
+| 2026-12-21 to 2026-12-23 | Review rounds of at most about three items, opened with a roadmap; decision questions with what the decision needs; trial merges before asking; data checks with the pinned DuckDB | 3.6 |
+| 2026-12-22 | Exactly one **Decision:** line per PR | 3.5 |
+| 2026-12-23 | Disclosure: design and evidence public; unfixed vulnerabilities and deployment facts never in public text | 2 |
+| 2026-12-27 | No magic numbers in code, configuration and comments (refactor R0 before the next milestone, then the rule for all code) | 5 |
+| 2026-12-27 | `AGENTS.md` organised by workflow; history moved here; the starter prompt dropped, because Claude Code loads `AGENTS.md` through `CLAUDE.md` in every session | — |

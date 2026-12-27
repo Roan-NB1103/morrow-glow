@@ -3,7 +3,7 @@
 - Status: Accepted (founder decision 2026-12-10); implementation planned for W6 (stage 1) and W7 (stage 2). Stage 2 amended 2026-12-13: GitHub Codespaces within the free quota instead of a VM ("Amendment 2026-12-13" below)
 - Date: 2026-12-10
 - Deciders: founder
-- Related: D014, D013, `AGENTS.md` ("Delegation"), `ROADMAP_16_WEEKS.md` W2, W6 and W7
+- Related: D014, D013, `AGENTS.md` (3.2, "Delegation"), `ROADMAP_16_WEEKS.md` W2, W6 and W7
 
 ## Context
 
@@ -75,7 +75,7 @@ Upstream facts (docs.github.com, read 2026-12-13): a personal account's free quo
 
 **Changes to stage 2's controls.**
 
-- Way in: GitHub sign-in on a private forwarded port instead of Google sign-in through Cloudflare Access. D014 in `AGENTS.md` names Google sign-in; amending its text is the founder's.
+- Way in: GitHub sign-in on a private forwarded port instead of Google sign-in through Cloudflare Access. D014 in `docs/decisions.md` names Google sign-in; amending its text is the founder's.
 - The codespace's token can write to the repository, and the checked-out branch's code runs next to it. Codespaces are created only on branches of this repository, never for pull requests from forks; `switch` fetches branches of this repository only. The token is not passed to the stack's containers (verified, below). Branch protection on `main` is what keeps that token from changing `main`.
 - A port must never be made public (anyone with the URL could open it); a restart makes it private again.
 - `.devcontainer/` runs automatically in the founder's codespace: it is listed in `CODEOWNERS`, and every PR that changes it lists the change under "Human approval required".

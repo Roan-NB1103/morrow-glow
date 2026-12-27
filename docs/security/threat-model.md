@@ -140,7 +140,7 @@ L = likelihood, I = impact, both for Phase P. Status: **In place** (evidence lin
 
 ## D007: authentication approach
 
-The founder decided D007 on 2026-12-11 (see the end of this section and [ADR-0011](../adr/0011-authentication-delegation.md)). The `AGENTS.md` decision log still shows it as open until the founder updates it. The options below are the analysis behind the decision. Constraint already decided: demo auth refuses non-loopback bindings.
+The founder decided D007 on 2026-12-11 (see the end of this section and [ADR-0011](../adr/0011-authentication-delegation.md)). The decision log (`docs/decisions.md`) still shows it as open until the founder updates it. The options below are the analysis behind the decision. Constraint already decided: demo auth refuses non-loopback bindings.
 
 **Loopback Playground.** Loopback alone is not authentication (TM-C3): any local process or user can call `127.0.0.1`, and a web page in the browser can send requests to it.
 

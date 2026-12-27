@@ -1,6 +1,6 @@
 # Repository security baseline (Phase P)
 
-What is enforced in this repository, how pinned tools are refreshed, and the GitHub settings the founder applies by hand. Agents must not change repository settings (`AGENTS.md` rule 11).
+What is enforced in this repository, how pinned tools are refreshed, and the GitHub settings the founder applies by hand. Agents must not change repository settings (`AGENTS.md` section 2).
 
 > **Workflow files:** the agent's GitHub App has no permission to create files under `.github/workflows/`, so agents stage workflow changes under `.github/workflows-pending/` and the founder moves them in the GitHub web UI (open the file → Edit → change the path → commit). The founder moved `ci.yml` this way on 2026-12-10 (df61402); confirmation of its first green run on GitHub is pending.
 
