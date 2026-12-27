@@ -3,10 +3,15 @@
 //!
 //! The adapter starts the pinned `open-ontologies` binary as a child process
 //! and speaks MCP to it over stdio (newline-delimited JSON-RPC), so the engine
-//! has no network port. Only three tools are enabled (`--tools-allow`):
-//! `onto_load` for the project's Turtle file, passed inline, and `onto_stats`
-//! and `onto_query` for fixed SPARQL queries written here; nothing a caller
-//! sends reaches the engine. The child gets a fresh data directory, an empty
+//! has no network port. Only these tools are enabled (`--tools-allow`):
+//! `onto_load` for the project's Turtle file, passed inline; `onto_stats` and
+//! `onto_query` for fixed SPARQL queries written here; and, as decided on
+//! 2026-12-24 (roadmap "Re-plan 2026-12-24", decision 2), `onto_reason`
+//! (OWL 2 RL, inferences kept in their own graph), `onto_lint`,
+//! `onto_enforce` (pack `generic`) and `onto_shacl` (the project's
+//! `shapes.ttl` beside the ontology, inline), each with fixed arguments and
+//! verified to use the in-memory store and its data directory only. Nothing a
+//! caller sends reaches the engine. The child gets a fresh data directory, an empty
 //! environment and a time limit, and is killed when the answer is read. The
 //! answer is cached until the ontology file or the engine changes.
 //!
@@ -30,7 +35,12 @@ pub const MAX_BYTES: u64 = 2 * 1024 * 1024;
 /// The whole exchange with the engine must finish within this time.
 pub const TIMEOUT: Duration = Duration::from_secs(20);
 /// The only tools the engine offers to the adapter.
-pub const TOOLS: &str = "onto_load,onto_stats,onto_query";
+pub const TOOLS: &str =
+    "onto_load,onto_stats,onto_query,onto_reason,onto_lint,onto_enforce,onto_shacl";
+/// The reasoning profile: OWL 2 RL, a rule set that always terminates.
+pub const PROFILE: &str = "owl-rl";
+/// The SHACL shapes file, beside the ontology file.
+pub const SHAPES: &str = "shapes.ttl";
 
 const CLASSES: &str = "PREFIX owl: <http://www.w3.org/2002/07/owl#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
@@ -65,7 +75,12 @@ SELECT ?o ?label ?version WHERE {
 const NO_RUN: &str = "no dbt run to check against";
 
 /// The last answer, for this ontology file, engine and file modification time.
-type Key = (std::path::PathBuf, std::path::PathBuf, SystemTime);
+type Key = (
+    std::path::PathBuf,
+    std::path::PathBuf,
+    SystemTime,
+    Option<SystemTime>,
+);
 static CACHE: Mutex<Option<(Key, Value)>> = Mutex::new(None);
 
 pub fn ontology(sources: &Sources, snapshot: &Snapshot) -> Value {
@@ -200,6 +215,7 @@ pub fn check(value: &mut Value, sources: &Sources, snapshot: &Snapshot) {
 fn engine_answer(sources: &Sources) -> Value {
     let empty = |problem: Option<String>| {
         json!({"engine": null, "ontology": null, "classes": [], "properties": [],
+               "reasoning": null, "inferred": [], "findings": [], "validation": null,
                "problems": problem.map_or_else(Vec::new, |p| vec![p])})
     };
     let (Some(file), Some(engine)) = (&sources.ontology, &sources.open_ontologies) else {
@@ -214,7 +230,11 @@ fn engine_answer(sources: &Sources) -> Value {
     let mut cache = CACHE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let key = (file.clone(), engine.clone(), modified);
+    // The shapes file is read in the same answer: its change counts too.
+    let shapes = std::fs::metadata(file.with_file_name(SHAPES))
+        .and_then(|m| m.modified())
+        .ok();
+    let key = (file.clone(), engine.clone(), modified, shapes);
     if let Some((cached, value)) = cache.as_ref()
         && *cached == key
     {
@@ -259,6 +279,40 @@ fn read(file: &Path, engine: &Path) -> Result<Value, String> {
             &session.tool("onto_query", json!({"query": PROPERTIES}))?,
         ));
         let head = header.first().cloned().unwrap_or_default();
+        let mut findings = Vec::new();
+        let lint = session.tool("onto_lint", json!({"input": turtle, "inline": true}))?;
+        findings.extend(lint_findings(&lint));
+        let enforce = session.tool("onto_enforce", json!({"rule_pack": "generic"}))?;
+        findings.extend(enforce_findings(&enforce));
+        let validation = match shapes_of(file)? {
+            Some((name, shapes)) => {
+                let report =
+                    session.tool("onto_shacl", json!({"shapes": shapes, "inline": true}))?;
+                findings.extend(shacl_findings(&report));
+                json!({"shapes": name, "conforms": report.get("conforms"),
+                       "focus_nodes": report.get("focus_nodes"),
+                       "violations": report.get("violation_count"),
+                       "error": report.get("error")})
+            }
+            None => Value::Null,
+        };
+        // Reasoning last: it adds the inference graph to the store.
+        let reasoned = session.tool(
+            "onto_reason",
+            json!({"profile": PROFILE, "materialize": true, "inference_graph": true}),
+        )?;
+        let inferred = match reasoned["inference_graph"].as_str() {
+            Some(graph) if iri_ok(graph) => rows(&session.tool(
+                "onto_query",
+                json!({"query": format!(
+                    "SELECT ?s ?p ?o WHERE {{ GRAPH <{graph}> {{ ?s ?p ?o }} }} ORDER BY ?s ?p ?o LIMIT 2000"
+                )}),
+            )?)
+            .into_iter()
+            .map(|r| json!({"subject": r.get("s"), "predicate": r.get("p"), "object": r.get("o")}))
+            .collect(),
+            _ => Vec::new(),
+        };
         Ok(json!({
             "engine": {"name": info["serverInfo"]["name"], "version": info["serverInfo"]["version"]},
             "ontology": {
@@ -266,11 +320,105 @@ fn read(file: &Path, engine: &Path) -> Result<Value, String> {
                 "file": file.file_name().map(|n| n.to_string_lossy()),
                 "triples": stats.get("triples").or_else(|| stats.get("triple_count")),
             },
-            "classes": classes, "properties": properties, "problems": [],
+            "classes": classes, "properties": properties,
+            "reasoning": {
+                "profile": reasoned.get("profile_used").cloned().unwrap_or(json!(PROFILE)),
+                "inferred_count": reasoned.get("inferred_count"),
+                "fixpoint_reached": reasoned.get("fixpoint_reached"),
+                "error": reasoned.get("error"),
+            },
+            "inferred": inferred,
+            "findings": findings,
+            "validation": validation,
+            "problems": [],
         }))
     })();
     session.stop();
     result
+}
+
+/// The shapes file beside the ontology, if there is one: (file name, text).
+fn shapes_of(file: &Path) -> Result<Option<(String, String)>, String> {
+    let path = file.with_file_name(SHAPES);
+    match std::fs::metadata(&path) {
+        Err(_) => Ok(None),
+        Ok(m) if m.len() > MAX_BYTES => Err(format!("{SHAPES} is larger than {MAX_BYTES} bytes")),
+        Ok(_) => std::fs::read_to_string(&path)
+            .map(|text| Some((SHAPES.to_owned(), text)))
+            .map_err(|e| format!("{SHAPES}: {e}")),
+    }
+}
+
+/// An IRI safe to write between angle brackets in a query.
+fn iri_ok(iri: &str) -> bool {
+    iri.starts_with("http")
+        && !iri
+            .chars()
+            .any(|c| c.is_whitespace() || "<>\"{}|^`\\".contains(c))
+}
+
+fn strip(iri: &str) -> String {
+    iri.trim_start_matches('<').trim_end_matches('>').to_owned()
+}
+
+fn finding(source: &str, severity: &str, rule: &str, entity: Option<&str>, message: &str) -> Value {
+    json!({"source": source, "severity": severity.to_lowercase(), "rule": rule,
+           "entity": entity.map(strip), "message": message})
+}
+
+fn tool_error(source: &str, result: &Value) -> Vec<Value> {
+    result["error"]
+        .as_str()
+        .map(|e| vec![finding(source, "error", "tool_error", None, e)])
+        .unwrap_or_default()
+}
+
+/// `onto_lint`: issues with an entity, a type and a severity.
+fn lint_findings(result: &Value) -> Vec<Value> {
+    let mut out = tool_error("lint", result);
+    for i in result["issues"].as_array().into_iter().flatten() {
+        out.push(finding(
+            "lint",
+            i["severity"].as_str().unwrap_or("warning"),
+            i["type"].as_str().unwrap_or("issue"),
+            i["entity"].as_str(),
+            i["message"].as_str().unwrap_or(""),
+        ));
+    }
+    out
+}
+
+/// `onto_enforce`: the rule pack's violations.
+fn enforce_findings(result: &Value) -> Vec<Value> {
+    let mut out = tool_error("enforce", result);
+    for v in result["violations"].as_array().into_iter().flatten() {
+        out.push(finding(
+            "enforce",
+            v["severity"].as_str().unwrap_or("warning"),
+            v["rule"]
+                .as_str()
+                .or(v["rule_id"].as_str())
+                .unwrap_or("rule"),
+            v["entity"].as_str().or(v["focus_node"].as_str()),
+            v["message"].as_str().unwrap_or(""),
+        ));
+    }
+    out
+}
+
+/// `onto_shacl`: the validation report's results.
+fn shacl_findings(result: &Value) -> Vec<Value> {
+    let mut out = tool_error("shacl", result);
+    for v in result["violations"].as_array().into_iter().flatten() {
+        out.push(finding(
+            "shacl",
+            v["severity"].as_str().unwrap_or("violation"),
+            v["constraint"].as_str().unwrap_or("constraint"),
+            v["focus_node"].as_str(),
+            v["message"].as_str().unwrap_or(""),
+        ));
+    }
+    out
 }
 
 /// The SELECT result's rows as variable → value (IRI or literal text).
