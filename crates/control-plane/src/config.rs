@@ -5,6 +5,7 @@
 //! published, and Compose publishes it on the host's 127.0.0.1 only.
 
 use crate::store::{DbtSource, Sources};
+use crate::token::Token;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
@@ -20,6 +21,10 @@ pub struct Config {
     /// Host names (without port) accepted in the `Host` header, lower case.
     pub allowed_hosts: Vec<String>,
     pub sources: Sources,
+    /// `--token-file`: the access token every route but the health check
+    /// needs (`Authorization: Bearer`). `None` only when a caller of the
+    /// library builds the configuration itself; the command line requires it.
+    pub token: Option<Token>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -33,11 +38,15 @@ pub enum Command {
 
 pub fn help() -> String {
     format!(
-        "Usage: morrow-glow-control-plane [--listen ADDR] [--container] [--allowed-host NAME]...\n\
+        "Usage: morrow-glow-control-plane --token-file FILE [--listen ADDR] [--container]\n\
+         \x20      [--allowed-host NAME]...\n\
          \x20      [--dbt-runs DIR --dbt-catalogs FILE] [--dlt-runs DIR] [--metrics FILE]\n\
          \x20      [--ontology FILE --open-ontologies BINARY] [--environment NAME]\n\
          \x20      morrow-glow-control-plane health [ADDR]\n\n\
          Serves the read API on ADDR (default {DEFAULT_LISTEN}; loopback only).\n\
+         --token-file    the access token (one line, 32+ characters of A-Za-z0-9_-,\n\
+         \x20               not readable by other users); every route but\n\
+         \x20               /api/v1/health needs it as `Authorization: Bearer`\n\
          --container     inside a container only: ADDR may also be 0.0.0.0 or [::]\n\
          \x20               (publish the port on the host's 127.0.0.1 only)\n\
          --allowed-host  a host name the Host header may name, besides {}\n\
@@ -57,6 +66,7 @@ pub fn help() -> String {
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
     let mut listen: Option<String> = None;
     let mut container = false;
+    let mut token_file: Option<PathBuf> = None;
     let (mut dbt_runs, mut dbt_catalogs) = (None, None);
     let mut sources = Sources {
         dbt: None,
@@ -81,6 +91,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
             "--version" => return Ok(Command::Version),
             "--listen" => listen = Some(args.next().ok_or("--listen needs an address")?),
             "--container" => container = true,
+            "--token-file" => token_file = Some(path(args.next(), "--token-file")?),
             "--allowed-host" => {
                 let value = args.next().ok_or("--allowed-host needs a host name")?;
                 let host = host_name(&value)?;
@@ -122,11 +133,15 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
     if sources.ontology.is_some() != sources.open_ontologies.is_some() {
         return Err("--ontology and --open-ontologies go together".to_owned());
     }
+    let token = Token::read(&token_file.ok_or(
+        "--token-file is required: loopback alone is not authentication (threat model TM-C3)",
+    )?)?;
     Ok(Command::Serve(Box::new(Config {
         listen,
         container,
         allowed_hosts: hosts,
         sources,
+        token: Some(token),
     })))
 }
 

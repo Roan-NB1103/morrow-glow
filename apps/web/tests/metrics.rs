@@ -11,6 +11,7 @@ async fn the_metrics_show_the_control_planes_answer(app: Application) {
                          "truncated": false, "problems": [] });
     let http = client::fake().with(METRICS, answer.clone());
     app.get("/metrics")
+        .with_session(json!({ "signed_in": true }))
         .await
         .assert_ok()
         .assert_inertia()
@@ -24,6 +25,7 @@ async fn the_metrics_show_the_control_planes_answer(app: Application) {
 async fn an_error_status_is_shown_as_an_error(app: Application) {
     let _http = client::fake().with(METRICS, 503);
     app.get("/metrics")
+        .with_session(json!({ "signed_in": true }))
         .await
         .assert_ok()
         .assert_inertia()

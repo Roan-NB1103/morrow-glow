@@ -13,7 +13,17 @@ pub fn control_plane_url() -> String {
 /// The answer to `GET <base>/<path>`: the JSON value or an error message, and the URL read.
 pub async fn get(path: &str) -> (Option<Value>, Option<String>, String) {
     let source = format!("{}{path}", control_plane_url().trim_end_matches('/'));
-    let (value, error) = match client::get(&source).await {
+    let token = match crate::http::token::read() {
+        Ok(token) => token,
+        Err(error) => {
+            return (
+                None,
+                Some(format!("no access token for the Control Plane: {error}")),
+                source,
+            );
+        }
+    };
+    let (value, error) = match client::get(&source).token(&token).await {
         Ok(response) if response.successful() => match response.json::<Value>() {
             Ok(value) => (Some(value), None),
             Err(error) => (

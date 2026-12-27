@@ -1,7 +1,7 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::{Application, inertia};
 
-use crate::http::middleware::HandleInertiaRequests;
+use crate::http::middleware::{HandleInertiaRequests, loopback_hosts_only};
 use crate::routes;
 
 pub fn configure() -> ApplicationBuilder {
@@ -11,11 +11,17 @@ pub fn configure() -> ApplicationBuilder {
             config.app.name = env
                 .get("APP_NAME")
                 .unwrap_or_else(|| "morrow-glow".to_owned());
+            // The session cookie is never sent on a request that another site
+            // starts (threat model D007, option L2), and scripts cannot read it.
+            config.session.same_site = laravel::cookie::SameSite::Strict;
+            config.session.http_only = true;
+            crate::http::token::configure(env.get("CONTROL_PLANE_TOKEN_FILE"));
         })
         .with_routing(|routing, _| {
             routing.web(routes::web::routes).health("/up");
         })
         .with_middleware(|middleware, _| {
+            middleware.prepend(loopback_hosts_only);
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests));
             });

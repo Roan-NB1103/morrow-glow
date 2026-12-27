@@ -7,6 +7,7 @@ use laravel::testing::prelude::*;
 async fn the_agent_audit_is_a_labelled_sample(app: Application) {
     let http = client::fake();
     app.get("/agent-audit")
+        .with_session(json!({ "signed_in": true }))
         .await
         .assert_ok()
         .assert_inertia()

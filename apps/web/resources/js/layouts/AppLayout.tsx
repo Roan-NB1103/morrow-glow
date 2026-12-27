@@ -1,4 +1,4 @@
-import { Link, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import { type ReactNode, useEffect, useState } from 'react';
 
 import { screens } from '../navigation';
@@ -82,6 +82,13 @@ export default function AppLayout({ title, actions, children }: Props) {
                         <h1 className="truncate text-xl font-semibold">{title}</h1>
                     </div>
                     {actions}
+                    <button
+                        type="button"
+                        onClick={() => router.post('/sign-out')}
+                        className="rounded-md px-2.5 py-1.5 text-sm text-neutral-600 hover:bg-neutral-100"
+                    >
+                        Sign out
+                    </button>
                 </header>
                 {menuOpen && (
                     <nav

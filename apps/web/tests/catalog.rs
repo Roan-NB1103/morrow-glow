@@ -25,6 +25,7 @@ fn sample() -> serde_json::Value {
 async fn the_catalog_shows_the_control_planes_answer(app: Application) {
     let http = client::fake().with(CATALOG, sample());
     app.get("/catalog")
+        .with_session(json!({ "signed_in": true }))
         .await
         .assert_ok()
         .assert_inertia()
@@ -39,6 +40,7 @@ async fn the_catalog_shows_the_control_planes_answer(app: Application) {
 async fn the_lineage_shows_the_same_answer(app: Application) {
     let _http = client::fake().with(CATALOG, sample());
     app.get("/lineage?table=b")
+        .with_session(json!({ "signed_in": true }))
         .await
         .assert_ok()
         .assert_inertia()
@@ -50,6 +52,7 @@ async fn the_lineage_shows_the_same_answer(app: Application) {
 async fn an_unreachable_control_plane_is_shown_as_an_error(app: Application) {
     let _http = client::fake().with(CATALOG, client::failed_connection());
     app.get("/catalog")
+        .with_session(json!({ "signed_in": true }))
         .await
         .assert_ok()
         .assert_inertia()
