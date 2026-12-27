@@ -73,16 +73,10 @@ fn inconsistent(artifact: &str, message: String) -> ExtractError {
 /// `^[a-z][a-z0-9_]{0,62}$`); the two must stay equal (no reason for the
 /// length is recorded there).
 const MAX_NAME_CHARS: usize = 63;
-/// A dlt load ID, `<seconds>.<fraction>`: up to 12 digits of seconds (they
-/// reach past the year 30000) and a fraction up to nanoseconds.
-const MAX_LOAD_ID_SECONDS_DIGITS: usize = 12;
-const MAX_FRACTION_DIGITS: usize = 9;
 /// `ingest.py`'s time format, and its whole-seconds part that `Timestamp`
 /// parses.
 const TIME_FORMAT: &str = "YYYY-MM-DDTHH:MM:SS.ffffffZ";
 const SECONDS_PART: usize = "YYYY-MM-DDTHH:MM:SS".len();
-/// A SHA-256 digest in hexadecimal: 32 bytes, two digits each.
-const SHA256_HEX_CHARS: usize = 64;
 
 /// A pipeline or schema name as `ingest.py` accepts it when it writes the
 /// report. The schema name is also a file name.
@@ -105,8 +99,8 @@ fn check_name(field: &str, value: &str) -> Result<(), ExtractError> {
 /// A dlt load ID: seconds and a fraction, as dlt writes it (`1765656000.123456`).
 fn check_load_id(value: &str) -> Result<(), ExtractError> {
     let ok = value.split_once('.').is_some_and(|(s, f)| {
-        (1..=MAX_LOAD_ID_SECONDS_DIGITS).contains(&s.len())
-            && (1..=MAX_FRACTION_DIGITS).contains(&f.len())
+        (1..=12).contains(&s.len()) // seconds: 12 digits reach past the year 30000
+            && (1..=9).contains(&f.len()) // a fraction up to nanoseconds
             && s.bytes().chain(f.bytes()).all(|b| b.is_ascii_digit())
     });
     if ok {
@@ -140,7 +134,7 @@ fn check_time(field: &str, value: &str) -> Result<(), ExtractError> {
 }
 
 fn check_sha256(field: &str, value: &str) -> Result<(), ExtractError> {
-    if value.len() == SHA256_HEX_CHARS
+    if value.len() == 64 // 32 bytes, two hexadecimal digits each
         && value
             .bytes()
             .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))

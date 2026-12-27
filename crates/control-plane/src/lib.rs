@@ -62,7 +62,6 @@ const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 const OK_STATUS_LINE: &[u8] = b"HTTP/1.1 200";
 /// `%` and two hexadecimal digits (RFC 3986 section 2.1).
 const PERCENT_ESCAPE_BYTES: usize = 3;
-const HEX_RADIX: u32 = 16;
 pub const OPENAPI: &str = include_str!("openapi.json");
 
 /// Headers on every response (OWASP REST Security Cheat Sheet, "Security
@@ -507,7 +506,7 @@ fn query_params(raw: Option<&str>) -> Option<Vec<(String, String)>> {
                 b'%' => {
                     let hex =
                         std::str::from_utf8(bytes.get(i + 1..i + PERCENT_ESCAPE_BYTES)?).ok()?;
-                    out.push(u8::from_str_radix(hex, HEX_RADIX).ok()?);
+                    out.push(u8::from_str_radix(hex, 16).ok()?); // hexadecimal
                     i += PERCENT_ESCAPE_BYTES;
                 }
                 b'+' => {

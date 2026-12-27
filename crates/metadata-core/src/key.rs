@@ -168,12 +168,6 @@ impl fmt::Display for Component {
 /// `%` and two hex digits for an encoded byte, four bits per digit.
 const PERCENT_ESCAPE_BYTES: usize = "%XX".len();
 const NIBBLE_BITS: u32 = 4;
-/// Path parts of a catalog key (environment, connector, catalog); each kind
-/// below it adds one (namespace, table uuid, field or snapshot id), as the
-/// table at the top of this file lists them.
-const CATALOG_PARTS: usize = 3;
-const NAMESPACE_PARTS: usize = CATALOG_PARTS + 1;
-const TABLE_PARTS: usize = NAMESPACE_PARTS + 1;
 
 /// Bytes written as they are in a key.
 fn is_kept(b: u8) -> bool {
@@ -492,10 +486,11 @@ impl FromStr for CanonicalKey {
             _ => {}
         }
         let wanted = match kind {
-            ResourceKind::Catalog => CATALOG_PARTS,
-            ResourceKind::Namespace => NAMESPACE_PARTS,
-            ResourceKind::PhysicalTable => TABLE_PARTS,
-            ResourceKind::Column | ResourceKind::TableVersion => TABLE_PARTS + 1,
+            // Path parts, as the table at the top of this file lists them.
+            ResourceKind::Catalog => 3, // environment, connector, catalog
+            ResourceKind::Namespace => 4, // + namespace
+            ResourceKind::PhysicalTable => 5, // + table uuid
+            ResourceKind::Column | ResourceKind::TableVersion => 6, // + field or snapshot id
             other => return Err(KeyError::Kind(other.name().to_string())),
         };
         if parts.len() != wanted {
