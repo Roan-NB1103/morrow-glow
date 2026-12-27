@@ -33,6 +33,10 @@ DEV = RUNTIME | {"BSD-2-Clause", "0BSD", "BlueOak-1.0.0", "CC-BY-4.0", "MPL-2.0"
 # Optional, macOS only; its script never runs (ignore-scripts in .npmrc).
 SCRIPTS = {"fsevents"}
 DEFAULT = Path("apps/web/package-lock.json")
+# npm 7 and later write version 3; it holds the "packages" map that is checked.
+LOCKFILE_VERSION = 3
+# Exit status when the input could not be read (as Rust's EXIT_USAGE).
+EXIT_USAGE = 2
 
 
 def allowed(expression: str, licenses: set[str]) -> bool:
@@ -47,8 +51,8 @@ def allowed(expression: str, licenses: set[str]) -> bool:
 
 def findings(lock: dict, npmrc: str) -> list[str]:
     out = []
-    if lock.get("lockfileVersion") != 3:
-        out.append("lockfileVersion must be 3")
+    if lock.get("lockfileVersion") != LOCKFILE_VERSION:
+        out.append(f"lockfileVersion must be {LOCKFILE_VERSION}")
     if not re.search(r"^ignore-scripts\s*=\s*true\s*$", npmrc, re.M):
         out.append(".npmrc must set ignore-scripts=true")
     for path, pkg in sorted(lock.get("packages", {}).items()):
@@ -77,7 +81,7 @@ def check(lockfile: Path) -> int:
         npmrc = npmrc_path.read_text() if npmrc_path.exists() else ""
     except (OSError, ValueError) as e:
         print(f"error: {lockfile}: {e}", file=sys.stderr)
-        return 2
+        return EXIT_USAGE
     problems = findings(lock, npmrc)
     for problem in problems:
         print(f"FAIL  {problem}")
@@ -89,7 +93,7 @@ def check(lockfile: Path) -> int:
 
 def selftest() -> int:
     good = {"resolved": REGISTRY + "a/-/a-1.0.0.tgz", "integrity": "sha512-x", "license": "MIT"}
-    lock = {"lockfileVersion": 3, "packages": {
+    lock = {"lockfileVersion": LOCKFILE_VERSION, "packages": {
         "": {"name": "web"},
         "node_modules/a": good,
         "node_modules/b": {**good, "license": "(MIT OR CC0-1.0)"},
@@ -101,7 +105,7 @@ def selftest() -> int:
         "node_modules/n": {**good, "license": "0BSD", "dev": True},
     }}
     assert findings(lock, "ignore-scripts=true\n") == [], findings(lock, "ignore-scripts=true\n")
-    bad = {"lockfileVersion": 3, "packages": {
+    bad = {"lockfileVersion": LOCKFILE_VERSION, "packages": {
         "node_modules/d": {**good, "license": "MPL-2.0"},
         "node_modules/e": {**good, "license": "GPL-3.0-only", "dev": True},
         "node_modules/f": {**good, "resolved": "https://example.com/f.tgz"},
@@ -112,24 +116,25 @@ def selftest() -> int:
         "node_modules/o": {**good, "license": "0BSD"},
     }}
     got = findings(bad, "")
-    assert len(got) == 9 and got[0].startswith(".npmrc"), got
+    assert got[0].startswith(".npmrc"), got
     assert [g.split(":")[0] for g in got[1:]] == ["d", "e", "f", "g", "h", "k", "l", "o"], got
     print("selftest ok")
     return 0
 
 
 def main(argv: list[str]) -> int:
-    if argv[:1] == ["selftest"] and len(argv) == 1:
-        return selftest()
-    if argv[:1] == ["check"] and len(argv) == 2:
-        return check(Path(argv[1]))
-    if argv == ["check"]:
-        if not DEFAULT.exists():
-            print(f"{DEFAULT}: not present, nothing to check")
-            return 0
-        return check(DEFAULT)
+    match argv:
+        case ["selftest"]:
+            return selftest()
+        case ["check", path]:
+            return check(Path(path))
+        case ["check"]:
+            if not DEFAULT.exists():
+                print(f"{DEFAULT}: not present, nothing to check")
+                return 0
+            return check(DEFAULT)
     print(__doc__, file=sys.stderr)
-    return 2
+    return EXIT_USAGE
 
 
 if __name__ == "__main__":

@@ -23,6 +23,10 @@ import dagster as dg
 
 # The ingestion's directory: mounted at MG_INGESTION_DIR in the container,
 # next to demo/dagster elsewhere (definitions only, e.g. `dg check defs`).
+# Last lines of ingest.py's stderr repeated as Dagster events, enough for a
+# failure's cause; the whole output stays in the run's captured logs.
+STDERR_EVENT_LINES = 20
+
 INGESTION_DIR = Path(os.environ.get("MG_INGESTION_DIR") or Path(__file__).resolve().parents[3] / "ingestion")
 COMMIT_TABLE = "mg_load_commits"  # ingest.py's commit records (ADR-0016, decision 7)
 TIMEOUT = 1800
@@ -80,7 +84,7 @@ def _ingest(context: dg.AssetExecutionContext, command: str) -> dict:
     sys.stderr.write(result.stderr)
     sys.stdout.flush()
     sys.stderr.flush()
-    for line in result.stderr.strip().splitlines()[-20:]:
+    for line in result.stderr.strip().splitlines()[-STDERR_EVENT_LINES:]:
         context.log.info(line)
     if result.returncode != 0:
         last = (result.stderr.strip().splitlines() or ["no output"])[-1]

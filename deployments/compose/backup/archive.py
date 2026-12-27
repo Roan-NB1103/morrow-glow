@@ -52,6 +52,11 @@ FIXED = ("compose.env", "polaris.dump")
 OBJECT = re.compile(r"objects/[^\x00-\x1f\x7f\\]+")
 MAX_FILES = 1_000_000
 CHUNK = 1 << 20
+# The manifest lists every file with its size and SHA-256; far above any
+# Playground's (estimated: about 200 bytes per file).
+MAX_MANIFEST_BYTES = 64 << 20
+# Exit status for a usage error (as Rust's EXIT_USAGE).
+EXIT_USAGE = 2
 
 
 class Invalid(Exception):
@@ -193,7 +198,7 @@ def unpack(source: BinaryIO, dest: Path) -> dict[str, Any]:
             if handle is None:
                 raise Invalid(f"{member.name!r}: unreadable")
             if manifest is None:
-                if member.name != MANIFEST or member.size > 64 * 1024 * 1024:
+                if member.name != MANIFEST or member.size > MAX_MANIFEST_BYTES:
                     raise Invalid(f"the first member must be {MANIFEST}")
                 manifest = read_manifest(handle.read())
                 continue
@@ -237,12 +242,14 @@ def read_tables(text: str) -> dict[str, str]:
     for number, line in enumerate(text.splitlines(), 1):
         if not line.strip():
             continue
-        parts = line.split()
-        location = parts[-1]
-        match = re.fullmatch(r"s3://([^/]+/(?:[^/]+/)*?[^/]+)/metadata/([^/]+\.json)", location)
-        if len(parts) != 2 or match is None:
+        match line.split():
+            case [_name, location]:
+                found = re.fullmatch(r"s3://(?P<dir>[^/]+/(?:[^/]+/)*?[^/]+)/metadata/(?P<file>[^/]+\.json)", location)
+            case _:
+                found = None
+        if found is None:
             raise Invalid(f"tables line {number}: expected 'NAMESPACE.TABLE s3://BUCKET/.../metadata/FILE.json'")
-        tables[match.group(1)] = match.group(2)
+        tables[found["dir"]] = found["file"]
     return tables
 
 
@@ -269,9 +276,9 @@ def unreferenced(objects: Path, tables: dict[str, str]) -> tuple[list[str], list
     table_dirs = set(tables)
     for key in keys:
         parts = key.split("/")
-        for i in range(1, len(parts) - 1):
-            if parts[i] == "metadata" and i == len(parts) - 2 and parts[-1].endswith(".json"):
-                table_dirs.add("/".join(parts[:i]))
+        match parts:
+            case [*table_dir, "metadata", file] if table_dir and file.endswith(".json"):
+                table_dirs.add("/".join(table_dir))
     orphan_dirs: set[str] = set()
     result = []
     for key in keys:
@@ -305,24 +312,29 @@ def summary(manifest: dict[str, Any]) -> dict[str, Any]:
 
 def main(argv: list[str]) -> int:
     try:
-        if len(argv) == 4 and argv[0] == "pack":
-            tools = json.loads(argv[3])
-            manifest = pack(Path(argv[1]), argv[2], tools, sys.stdout.buffer)
-            print(json.dumps(summary(manifest), sort_keys=True), file=sys.stderr)
-            return 0
-        if len(argv) == 3 and argv[0] == "unpack":
-            with open(argv[1], "rb") as source:
-                manifest = unpack(source, Path(argv[2]))
-            print(json.dumps(summary(manifest), sort_keys=True))
-            return 0
-        if len(argv) == 3 and argv[0] == "unreferenced":
-            tables = read_tables(Path(argv[2]).read_text())
-            keys, dirs = unreferenced(Path(argv[1]), tables)
-            for key in keys:
-                print(key)
-            note = {"catalog_tables": len(tables), "unreferenced_objects": len(keys), "table_directories_not_in_catalog": dirs}
-            print(json.dumps(note, sort_keys=True), file=sys.stderr)
-            return 0
+        match argv:
+            case ["pack", stage, project, tools_json]:
+                tools = json.loads(tools_json)
+                manifest = pack(Path(stage), project, tools, sys.stdout.buffer)
+                print(json.dumps(summary(manifest), sort_keys=True), file=sys.stderr)
+                return 0
+            case ["unpack", tar_path, dest]:
+                with open(tar_path, "rb") as source:
+                    manifest = unpack(source, Path(dest))
+                print(json.dumps(summary(manifest), sort_keys=True))
+                return 0
+            case ["unreferenced", objects, tables_file]:
+                tables = read_tables(Path(tables_file).read_text())
+                keys, dirs = unreferenced(Path(objects), tables)
+                for key in keys:
+                    print(key)
+                note = {
+                    "catalog_tables": len(tables),
+                    "unreferenced_objects": len(keys),
+                    "table_directories_not_in_catalog": dirs,
+                }
+                print(json.dumps(note, sort_keys=True), file=sys.stderr)
+                return 0
     except Invalid as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -333,7 +345,7 @@ def main(argv: list[str]) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     print(__doc__, file=sys.stderr)
-    return 2
+    return EXIT_USAGE
 
 
 if __name__ == "__main__":

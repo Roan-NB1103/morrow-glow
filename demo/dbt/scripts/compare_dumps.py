@@ -17,6 +17,8 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+# Exit status for a usage error or a run that could not start (as Rust's EXIT_USAGE).
+EXIT_USAGE = 2
 
 def rows(path: Path) -> dict[str, dict[str, Any]]:
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -30,10 +32,12 @@ def rows(path: Path) -> dict[str, dict[str, Any]]:
 
 
 def main() -> int:
-    if len(sys.argv) != 3:
-        print(__doc__, file=sys.stderr)
-        return 2
-    live, rebuilt = rows(Path(sys.argv[1])), rows(Path(sys.argv[2]))
+    match sys.argv[1:]:
+        case [live_dump, rebuilt_dump]:
+            live, rebuilt = rows(Path(live_dump)), rows(Path(rebuilt_dump))
+        case _:
+            print(__doc__, file=sys.stderr)
+            return EXIT_USAGE
     differ = 0
     for table in sorted(set(live) | set(rebuilt)):
         a, b = live.get(table, {}), rebuilt.get(table, {})

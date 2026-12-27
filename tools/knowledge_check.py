@@ -33,6 +33,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_FILE = ROOT / "docs" / "knowledge" / "project.ttl"
 ADR_DIR = ROOT / "docs" / "adr"
 ADR_TEMPLATE = "0000-template.md"
+# Exit status when the input could not be read (as Rust's EXIT_USAGE).
+EXIT_USAGE = 2
 
 PREFIX = "p"
 STATES = ("implemented", "partial", "planned")
@@ -200,7 +202,7 @@ def main(argv: list[str]) -> int:
         problems = check(text, ROOT, ADR_DIR)
     except (OSError, ParseError) as error:
         print(f"knowledge_check: {file}: {error}", file=sys.stderr)
-        return 2
+        return EXIT_USAGE
     for line in problems:
         print(f"knowledge_check: {line}", file=sys.stderr)
     if problems:

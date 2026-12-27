@@ -107,6 +107,10 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
+# Exit status for a usage error or a run that could not start (as Rust's EXIT_USAGE).
+EXIT_USAGE = 2
+# Indentation of printed JSON, for people to read.
+JSON_INDENT = 2
 DEFAULT_CONFIG = HERE / "bronze.toml"
 # Version 2 adds [capture], the capture mode and key of each table.
 CONFIG_SCHEMA_VERSION = 2
@@ -134,6 +138,7 @@ CHANGE_SEQ_COLUMN = "change_seq"
 SOURCE_TIME_COLUMN = "updated_at"
 UTC_TIMESTAMP = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$"
 MAX_SEQ = 2**63 - 1  # an Iceberg long
+UNIX_EPOCH = dt.datetime.fromtimestamp(0, dt.UTC)  # Iceberg times are milliseconds from it
 MANIFEST_DIR = "_manifests"
 RUN_REPORT_FILE = "load.json"
 RUN_REPORT_FORMAT = "morrow-glow/dlt-load-report"
@@ -990,9 +995,7 @@ def new_snapshots(
             {
                 "snapshot_id": i.snapshot_id,
                 "parent_snapshot_id": i.parent_id,
-                "committed_at": _utc(
-                    dt.datetime.fromtimestamp(i.timestamp_ms // 1000, dt.UTC) + dt.timedelta(milliseconds=i.timestamp_ms % 1000)
-                ),
+                "committed_at": _utc(_from_ms(i.timestamp_ms)),
                 "operation": i.operation,
                 "added_records": i.added_records,
             }
@@ -1033,7 +1036,7 @@ def commit_schema() -> Any:
 
 
 def _from_ms(ms: int) -> dt.datetime:
-    return dt.datetime(1970, 1, 1, tzinfo=dt.UTC) + dt.timedelta(milliseconds=ms)
+    return UNIX_EPOCH + dt.timedelta(milliseconds=ms)
 
 
 def derive_commits(
@@ -1117,11 +1120,15 @@ def _bronze_load_ids(table: Any) -> set[str]:
 
 def _data_files(table: Any, skip: set[int]) -> list[tuple[str, int]]:
     """The table's live data files and the snapshot that added each, except those added by a snapshot in skip."""
+    from pyiceberg.manifest import DataFileContent, ManifestEntryStatus
+
     entries = table.inspect.entries().select(["status", "snapshot_id", "data_file"]).to_pylist()
     return [
         (e["data_file"]["file_path"], e["snapshot_id"])
         for e in entries
-        if e["status"] != 2 and e["data_file"]["content"] == 0 and e["snapshot_id"] not in skip
+        if e["status"] != ManifestEntryStatus.DELETED
+        and e["data_file"]["content"] == DataFileContent.DATA
+        and e["snapshot_id"] not in skip
     ]
 
 
@@ -1234,7 +1241,7 @@ def write_run(runs_dir: Path, report: dict[str, Any], schema_json: str) -> Path:
     try:
         for name, text in (
             (report["schema"]["file"], schema_json if schema_json.endswith("\n") else schema_json + "\n"),
-            (RUN_REPORT_FILE, json.dumps(report, indent=2, sort_keys=True) + "\n"),
+            (RUN_REPORT_FILE, json.dumps(report, indent=JSON_INDENT, sort_keys=True) + "\n"),
         ):
             with open(staging / name, "x", encoding="utf-8") as out:
                 out.write(text)
@@ -1543,7 +1550,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         if args.command == "schema":
-            print(json.dumps(json_schema(), indent=2))
+            print(json.dumps(json_schema(), indent=JSON_INDENT))
             return 0
         config = load_config(args.config)
         if args.command == "check-config":
@@ -1558,18 +1565,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1 if problems else 0
         secrets_dir = Path(os.environ.get("MG_SECRETS_DIR", "/run/secrets"))
         if args.command == "load":
-            print(json.dumps(load_batch(config, args.landing, args.batch, secrets_dir, args.runs_dir), indent=2))
+            print(json.dumps(load_batch(config, args.landing, args.batch, secrets_dir, args.runs_dir), indent=JSON_INDENT))
             return 0
         if args.command == "sync":
             summary, stopped = sync(config, args.landing, secrets_dir, args.runs_dir)
-            print(json.dumps(summary, indent=2))
+            print(json.dumps(summary, indent=JSON_INDENT))
             if stopped:
                 print(f"error: {stopped}", file=sys.stderr)
                 return 1
             return 0
         if args.command == "status":
             report, ok = status(config, args.landing, secrets_dir)
-            print(json.dumps(report, indent=2))
+            print(json.dumps(report, indent=JSON_INDENT))
             return 0 if ok else 1
     except IngestError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -1577,8 +1584,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     except Exception as exc:  # noqa: BLE001 - dlt, PyIceberg and network errors
         # The type and message only: a traceback could include configuration values.
         print(f"could not run: {type(exc).__name__}: {exc}", file=sys.stderr)
-        return 2
-    return 2  # pragma: no cover
+        return EXIT_USAGE
+    return EXIT_USAGE  # pragma: no cover
 
 
 if __name__ == "__main__":

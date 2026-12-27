@@ -68,6 +68,12 @@ LOCAL_IMAGE = re.compile(r"morrow-glow[-:]")
 IMAGE_LINE = re.compile(r"^\s*-?\s*image:\s*['\"]?([^\s'\"#]+)", re.M)
 EXACT_VERSION = re.compile(r"^\d+(\.\d+)*$")
 MANUAL_MAX_AGE_DAYS = 180
+# One registry request; PyPI, crates.io and npm answer in well under a second.
+FETCH_TIMEOUT_SECONDS = 30
+# A free-text license field longer than this is a license text, not a name.
+MAX_LICENSE_NAME_CHARS = 60
+# Exit status for a usage error or a run that could not start (as Rust's EXIT_USAGE).
+EXIT_USAGE = 2
 
 # Non-SPDX spellings seen in registry metadata, mapped to SPDX identifiers.
 ALIASES = {
@@ -155,9 +161,11 @@ def core_concerns() -> list[str]:
     start = text.index("| Concern | Default | Tier |")
     end = text.index("**Upstream validation gate:**", start)
     concerns = []
-    for line in text[start:end].splitlines()[2:]:
+    header, _rule, *rows = text[start:end].splitlines()
+    tier = [cell.strip() for cell in header.strip().strip("|").split("|")].index("Tier")
+    for line in rows:
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if len(cells) >= 3 and "Core" in cells[2]:
+        if len(cells) > tier and "Core" in cells[tier]:
             concerns.append(cells[0])
     return concerns
 
@@ -255,7 +263,7 @@ def check_pins(components: list[dict], report: Report) -> None:
 
 def fetch_json(url: str) -> dict:
     request = urllib.request.Request(url, headers={"User-Agent": "license-watch (morrow-glow)"})
-    with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 (fixed https hosts)
+    with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT_SECONDS) as response:  # noqa: S310 (fixed https hosts)
         return json.load(response)
 
 
@@ -263,12 +271,12 @@ def pypi_license(info: dict) -> str:
     if info.get("license_expression"):
         return info["license_expression"]
     lic = (info.get("license") or "").strip()
-    if lic and len(lic) <= 60 and "\n" not in lic:
+    if lic and len(lic) <= MAX_LICENSE_NAME_CHARS and "\n" not in lic:
         return lic
     for classifier in info.get("classifiers", []):
         if classifier.startswith("License :: "):
             return classifier.split(" :: ")[-1]
-    return lic[:60]
+    return lic[:MAX_LICENSE_NAME_CHARS]
 
 
 def upstream_licenses(c: dict) -> tuple[str, str | None, str | None]:
@@ -358,7 +366,7 @@ def main() -> int:
     if report.errors:
         return 1
     if report.unchecked:
-        return 2
+        return EXIT_USAGE
     return 0
 
 
