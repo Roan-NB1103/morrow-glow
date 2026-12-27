@@ -192,7 +192,6 @@ fn subdirs(dir: &Path) -> Vec<(String, PathBuf)> {
 /// lengths that demo/dagster/scripts/dbt_runs.py (`RUN_DIR`) reads.
 const DBT_RUN_DIR_HEX_DIGITS: usize = 7;
 const MAX_DBT_OP_NAME_CHARS: usize = 128;
-const DBT_RUN_DIR_PARTS: usize = 3;
 
 fn is_dbt_run(name: &str) -> bool {
     let hex = |p: &str| {
@@ -203,7 +202,8 @@ fn is_dbt_run(name: &str) -> bool {
         (1..=MAX_DBT_OP_NAME_CHARS).contains(&p.len())
             && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
     };
-    match name.rsplitn(DBT_RUN_DIR_PARTS, '-').collect::<Vec<_>>()[..] {
+    let parts: Vec<&str> = name.rsplitn(3, '-').collect(); // the three parts above, from the end
+    match parts[..] {
         [b, a, op] => hex(a) && hex(b) && word(op),
         _ => false,
     }

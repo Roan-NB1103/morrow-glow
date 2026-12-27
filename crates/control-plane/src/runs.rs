@@ -50,13 +50,9 @@ pub const TAG_IDEMPOTENCY: &str = "morrow-glow/idempotency_key";
 pub const TAG_TRIGGER: &str = "morrow-glow/trigger";
 const TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_RESPONSE: usize = 4 << 20;
-/// Read buffer for the orchestrator's answer, 16 KiB.
-const READ_CHUNK_BYTES: usize = 16 << 10;
 /// Where an HTTP/1.1 header ends, and where a chunk-size line ends (RFC 9112).
 const HEADER_END: &[u8] = b"\r\n\r\n";
 const CRLF: &[u8] = b"\r\n";
-/// A chunk size is hexadecimal (RFC 9112 section 7.1).
-const HEX_RADIX: u32 = 16;
 const MILLIS_PER_SECOND: i64 = 1000;
 
 /// Page sizes, as the OpenAPI document states them: runs a list shows by
@@ -169,7 +165,7 @@ impl Dagster {
             .await
             .map_err(unavailable)?;
         let mut raw = Vec::new();
-        let mut chunk = [0u8; READ_CHUNK_BYTES];
+        let mut chunk = [0u8; 16 << 10]; // read buffer, 16 KiB
         loop {
             let n = stream.read(&mut chunk).await.map_err(unavailable)?;
             if n == 0 {
@@ -228,7 +224,8 @@ fn dechunk(mut body: &[u8]) -> Option<Vec<u8>> {
     loop {
         let line_end = body.windows(CRLF.len()).position(|w| w == CRLF)?;
         let size_text = std::str::from_utf8(&body[..line_end]).ok()?;
-        let size = usize::from_str_radix(size_text.split(';').next()?.trim(), HEX_RADIX).ok()?;
+        // A chunk size is hexadecimal (RFC 9112 section 7.1).
+        let size = usize::from_str_radix(size_text.split(';').next()?.trim(), 16).ok()?; // hex
         body = &body[line_end + CRLF.len()..];
         if size == 0 {
             return Some(out);
