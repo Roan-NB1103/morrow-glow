@@ -38,7 +38,7 @@ services:
       # then every 5 s; three failures in a row mark the service unhealthy.
       interval: 5s
       timeout: 3s
-      retries: 3
+      retries: ${MG_HEALTHCHECK_RETRIES_COUNT:?}
       start_period: 60s
       start_interval: 1s
 
@@ -75,7 +75,7 @@ services:
       # then every 5 s; three failures in a row mark the service unhealthy.
       interval: 5s
       timeout: 3s
-      retries: 3
+      retries: ${MG_HEALTHCHECK_RETRIES_COUNT:?}
       start_period: 60s
       start_interval: 1s
 
@@ -198,7 +198,7 @@ services:
       # then every 5 s; three failures in a row mark the service unhealthy.
       interval: 5s
       timeout: 3s
-      retries: 3
+      retries: ${MG_HEALTHCHECK_RETRIES_COUNT:?}
       start_period: 120s
       start_interval: 1s
 

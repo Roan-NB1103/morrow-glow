@@ -56,6 +56,9 @@ repo=$(CDPATH='' cd -- "$dir/../.." && pwd)
 compose_dir=$repo/deployments/compose
 ingestion=$repo/demo/ingestion
 dbt=$repo/demo/dbt
+# The containers' users (config/defaults.env, ADR-0022).
+# shellcheck source=SCRIPTDIR/../../../config/defaults.env
+. "$repo/config/defaults.env"
 project="mg-dagster-$$"
 work=$(mktemp -d)
 failures=0
@@ -109,7 +112,7 @@ fi
 #    YAML, dagster-dbt runs `dbt parse`, every definition loads. The copy of
 #    the dbt project that dagster-dbt keeps as its state has no profiles.yml.
 image=$(sed -n 's/^  image: //p' "$dir/compose.dagster.yaml" | head -1)
-docker run --rm --network none --user 10021:10021 --tmpfs /tmp:uid=10021,gid=10021,mode=0700 \
+docker run --rm --network none --user "$MG_DAGSTER_UID:$MG_DAGSTER_GID" --tmpfs "/tmp:uid=$MG_DAGSTER_UID,gid=$MG_DAGSTER_GID,mode=0700" \
   -e HOME=/tmp -e PYTHONPATH=/opt/morrow-glow/site -e PYTHONDONTWRITEBYTECODE=1 -e DAGSTER_HOME=/tmp/home \
   -e DAGSTER_DG_UPDATE_CHECK_ENABLED=false -e DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false -e DO_NOT_TRACK=1 \
   -e MG_INGESTION_DIR=/opt/morrow-glow/ingestion \
@@ -176,7 +179,7 @@ else
   not_ok "the daemon has no secret, no dbt project, no definitions and no dbt run directories, is on the internal network only and publishes no port"
 fi
 mode=$(dc exec -T dagster-code stat -c %u:%g:%a /var/lib/mg-dbt-runs 2>&1)
-if [ "$mode" = 10021:10021:750 ]; then
+if [ "$mode" = "$MG_DAGSTER_UID:$MG_DAGSTER_GID:750" ]; then
   ok "the code location's dbt-runs volume belongs to its user, mode 0750 (group read for the Control Plane)"
 else
   not_ok "the code location's dbt-runs volume belongs to its user, mode 0750 (group read for the Control Plane) (found: $mode)"
@@ -283,8 +286,8 @@ else
 fi
 dlt_runs=$(dc exec -T dagster-code sh -c 'stat -c %a:%g /var/lib/mg-dlt-runs; find /var/lib/mg-dlt-runs -mindepth 2 -maxdepth 2 -type d ! -name ".*" | wc -l' 2>&1 | tr '\n' ' ')
 case $dlt_runs in
-  "2770:10010 "[1-9]*) ok "the run wrote its dlt run reports to the dlt-runs volume (mode:group, count: $dlt_runs)" ;;
-  *) not_ok "the run wrote its dlt run reports to the dlt-runs volume, mode 2770, group 10010 (found: $dlt_runs)" ;;
+  "2770:$MG_INGEST_GID "[1-9]*) ok "the run wrote its dlt run reports to the dlt-runs volume (mode:group, count: $dlt_runs)" ;;
+  *) not_ok "the run wrote its dlt run reports to the dlt-runs volume, mode 2770, group $MG_INGEST_GID (found: $dlt_runs)" ;;
 esac
 
 # Silver and Gold, read as mg_reader, against the landing files and the ground truth.
@@ -534,10 +537,10 @@ done
 mkdir "$work/code-files"
 dc exec -T dagster-code tar -C /tmp -cf - dagster profile 2>/dev/null | tar -C "$work/code-files" -xf -
 code_files=$(find "$work/code-files/dagster" -type f | wc -l)
-docker run --rm --network none --user 10021:10021 -v "${project}_dagster-data:/data:ro" --entrypoint tar "$image" \
+docker run --rm --network none --user "$MG_DAGSTER_UID:$MG_DAGSTER_GID" -v "${project}_dagster-data:/data:ro" --entrypoint tar "$image" \
   -C /data -cf - . 2>/dev/null | (mkdir "$work/instance" && tar -C "$work/instance" -xf -)
 instance_files=$(find "$work/instance" -type f | wc -l)
-docker run --rm --network none --user 10021:10021 -v "${project}_dbt-runs:/data:ro" --entrypoint tar "$image" \
+docker run --rm --network none --user "$MG_DAGSTER_UID:$MG_DAGSTER_GID" -v "${project}_dbt-runs:/data:ro" --entrypoint tar "$image" \
   -C /data -cf - . 2>/dev/null | (mkdir "$work/dbt-runs" && tar -C "$work/dbt-runs" -xf -)
 dbt_run_files=$(find "$work/dbt-runs" -type f | wc -l)
 # The profile written from the secret files must hold them: proof the search works.

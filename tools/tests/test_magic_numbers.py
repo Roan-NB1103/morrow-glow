@@ -46,6 +46,13 @@ class ReportsBareNumbers(unittest.TestCase):
         # Only TypeScript: in Python a keyword argument is no such exception.
         self.assertEqual([f.value for f in magic_numbers.scan_text("a.py", "f(timeout=30)\n", "python")], ["30"])
 
+    def test_compose_hyphenated_name_and_shell_rules(self):
+        text = (
+            "ARGS: --auth-host=scram-sha-256\n"
+            "cmd: umask 077 && sleep 5\n"
+        )
+        self.assertEqual([f.value for f in magic_numbers.scan_text("c.yaml", text, "compose")], ["5"])
+
     def test_digit_groups(self):
         self.assertEqual([f.value for f in magic_numbers.scan_text("a.py", "x = f(5_000)\n", "python")], ["5_000"])
 

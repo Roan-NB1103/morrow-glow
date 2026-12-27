@@ -211,7 +211,10 @@ class Packaging(unittest.TestCase):
                 self.assertIn("cap_drop: [ALL]", text)
                 self.assertIn('security_opt: ["no-new-privileges:true"]', text)
                 self.assertIn("networks: [internal]", text)
-                self.assertRegex(text, r'user: "[1-9][0-9]+:[1-9][0-9]+"')
+                # A non-root user and group from config/defaults.env (ADR-0022).
+                self.assertIn('user: "${MG_INGEST_UID:?}:${MG_INGEST_GID:?}"', text)
+                self.assertGreater(ing._shared_default("MG_INGEST_UID"), 0)
+                self.assertGreater(ing._shared_default("MG_INGEST_GID"), 0)
                 if path.name == "compose.ingest.yaml":
                     self.assertIn("DLT_USE_JSON: simplejson", text)
                     self.assertIn('RUNTIME__DLTHUB_TELEMETRY: "false"', text)

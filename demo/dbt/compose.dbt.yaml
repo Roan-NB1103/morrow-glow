@@ -21,9 +21,9 @@ x-dbt: &dbt
   image: morrow-glow-pipeline:local
   pull_policy: never
   profiles: [dbt]
-  user: "10020:10020"
+  user: "${MG_DBT_UID:?}:${MG_DBT_GID:?}"
   entrypoint: ["/opt/morrow-glow/dbt/scripts/entry.sh"]
-  tmpfs: ["/tmp:size=512m,uid=10020,gid=10020,mode=0700"]
+  tmpfs: ["/tmp:size=512m,uid=${MG_DBT_UID:?},gid=${MG_DBT_GID:?},mode=0700"]
   networks: [internal]
   restart: "no"
   cap_drop: [ALL]
@@ -40,13 +40,13 @@ x-environment: &environment
 x-storage-secrets:
   - &rustfs_access_key
     source: rustfs_access_key
-    uid: "10020"
-    gid: "10020"
+    uid: "${MG_DBT_UID:?}"
+    gid: "${MG_DBT_GID:?}"
     mode: 0400
   - &rustfs_secret_key
     source: rustfs_secret_key
-    uid: "10020"
-    gid: "10020"
+    uid: "${MG_DBT_UID:?}"
+    gid: "${MG_DBT_GID:?}"
     mode: 0400
 
 services:
@@ -58,8 +58,8 @@ services:
       MG_POLARIS_PRINCIPAL: mg_writer
     secrets:
       - source: polaris_writer_secret
-        uid: "10020"
-        gid: "10020"
+        uid: "${MG_DBT_UID:?}"
+        gid: "${MG_DBT_GID:?}"
         mode: 0400
       - *rustfs_access_key
       - *rustfs_secret_key
@@ -73,8 +73,8 @@ services:
       MG_POLARIS_PRINCIPAL: mg_reader
     secrets:
       - source: polaris_reader_secret
-        uid: "10020"
-        gid: "10020"
+        uid: "${MG_DBT_UID:?}"
+        gid: "${MG_DBT_GID:?}"
         mode: 0400
       - *rustfs_access_key
       - *rustfs_secret_key
