@@ -13,7 +13,8 @@ Exceptions (not reported):
     in shell and Compose, versions, dates, times, digests, IPv4 addresses,
     hexadecimal values, file descriptors, exit statuses and file modes;
   * HTTP status codes next to a word that names them, and file modes;
-  * a line that defines a named constant: `const`, `static`, `readonly`,
+  * a line that defines a named constant or type: `const`, `static`,
+    Rust `type`, `readonly`,
     an UPPER_CASE assignment in shell, Python or env files;
   * files and lines listed in tools/magic_numbers_allow.toml, each with its
     reason (for example the round constants of SHA-256, FIPS 180-4).
@@ -59,7 +60,7 @@ COMMENT_PREFIX = {
     "rust": ("//", "/*", "*"), "typescript": ("//", "/*", "*"),
 }
 CONSTANT_DEFINITION = re.compile(
-    r"^\s*(pub(\([a-z]+\))?\s+)?(const|static)\s"           # Rust
+    r"^\s*(pub(\([a-z]+\))?\s+)?(const|static|type)\s"      # Rust
     r"|^\s*(export\s+)?const\s+[A-Z][A-Z0-9_]*\s*[:=]"       # TypeScript
     r"|^\s*(readonly\s+|declare\s+-r\s+|export\s+)?[A-Z][A-Z0-9_]*=" # shell, env
     r"|^\s*[A-Z][A-Z0-9_]*\s*(:\s*[\w\[\], ]+)?\s*="         # Python

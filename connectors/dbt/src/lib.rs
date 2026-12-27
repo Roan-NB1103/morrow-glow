@@ -82,6 +82,13 @@ const PHASES: [&str; 2] = ["compile", "execute"];
 /// A time as `run_results.json` writes it, `YYYY-MM-DDTHH:MM:SS[.fraction]Z`
 /// with up to 9 fraction digits, as (seconds, nanoseconds) for comparing:
 /// dbt Core writes 6 digits and dbt-oss 9, so the text alone does not sort.
+/// The longest fraction of a second accepted in a time: nanoseconds (dbt
+/// writes microseconds).
+const MAX_FRACTION_DIGITS: usize = 9;
+/// The two artifacts a record comes from: `manifest.json` and, for a table,
+/// the catalog map, or for a run, `run_results.json`.
+type SourcePair = [Provenance; 2];
+
 fn parse_time(field: &str, value: &str) -> Result<(i64, u32), ExtractError> {
     let bad = || {
         ExtractError::new(
@@ -94,7 +101,7 @@ fn parse_time(field: &str, value: &str) -> Result<(i64, u32), ExtractError> {
     let (whole, fraction) = body.split_once('.').unwrap_or((body, ""));
     if body.contains('.')
         && (fraction.is_empty()
-            || fraction.len() > 9
+            || fraction.len() > MAX_FRACTION_DIGITS
             || !fraction.bytes().all(|b| b.is_ascii_digit()))
     {
         return Err(bad());
@@ -411,7 +418,7 @@ impl DbtArtifacts {
         schema: &str,
         name: &str,
         materialized: Option<&str>,
-        provenance: [Provenance; 2],
+        provenance: SourcePair,
     ) -> Relation {
         let mut a = Attributes::new();
         if let Some(db) = dbt_database {
@@ -441,7 +448,7 @@ impl DbtArtifacts {
         run: &RunResults,
         graph: &BTreeMap<&str, &Node>,
         key: &dyn Fn(&str) -> Result<CanonicalKey, ExtractError>,
-        provenance: [Provenance; 2],
+        provenance: SourcePair,
         records: &mut Records,
     ) -> Result<(), ExtractError> {
         let job = CanonicalKey::JobRun(JobRunKey {

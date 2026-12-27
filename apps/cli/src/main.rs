@@ -12,6 +12,7 @@ mod doctor;
 mod extract;
 mod stack;
 
+use morrow_glow_defaults::WEB_CONTAINER_PORT;
 use std::fmt;
 use std::io::{self, Write};
 use std::process::ExitCode;
@@ -130,7 +131,7 @@ fn help() -> String {
          \x20 up       Start morrow-glow from this checkout: credentials (once), the two\n\
          \x20          images, the synthetic demo data, every service; waits until each is\n\
          \x20          healthy and prints the one URL, the web UI on 127.0.0.1. Safe to\n\
-         \x20          repeat. Port: MG_WEB_PORT (default 8000).\n\
+         \x20          repeat. Port: MG_WEB_PORT (default {WEB_CONTAINER_PORT}).\n\
          \x20 status   One line per part (web UI, pipeline, catalog, storage, setup jobs).\n\
          \x20          Exit status 1 if a part is not running or not healthy.\n\
          \x20 down     Stop it; the data and the credentials are kept.\n\
