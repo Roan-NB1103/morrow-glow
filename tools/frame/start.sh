@@ -26,10 +26,14 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
-cp_port=8090
-web_port=8000
-# The Playground's own web UI (compose.control-plane.yaml) has 8000.
-[[ -z ${MG_PLAYGROUND:-} ]] || web_port=${MG_FRAME_WEB_PORT:-8001}
+# Shared constants (ports; ADR-0022): the same ports as in the containers.
+# shellcheck source=SCRIPTDIR/../../config/defaults.env
+. "$root/config/defaults.env"
+cp_port=$MG_CONTROL_PLANE_CONTAINER_PORT
+web_port=$MG_WEB_CONTAINER_PORT
+# The Playground's own web UI (compose.control-plane.yaml) has that port, so
+# the frame's takes the next one.
+[[ -z ${MG_PLAYGROUND:-} ]] || web_port=${MG_FRAME_WEB_PORT:-$((MG_WEB_CONTAINER_PORT + 1))}
 
 die() { echo "start: $*" >&2; exit 1; }
 
@@ -59,7 +63,8 @@ trap 'exit 130' INT TERM
 
 # The access token: the Playground's, or one generated once for the frame.
 if [[ -n $playground ]]; then
-  cp_port=${MG_CONTROL_PLANE_PORT:-8090}
+  # The host port that compose.control-plane.dev.yaml publishes.
+  cp_port=${MG_CONTROL_PLANE_PORT:-$MG_CONTROL_PLANE_CONTAINER_PORT}
   token_file=$work/token
   (umask 077 && "$root/deployments/compose/scripts/control-plane.sh" token > "$token_file")
   [[ -s $token_file ]] || die "no Playground token; run deployments/compose/scripts/init-secrets.sh and control-plane.sh up"
