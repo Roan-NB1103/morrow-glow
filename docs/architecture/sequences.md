@@ -151,7 +151,7 @@ Founder decision 2026-12-26: adding a dataset must not require finishing dlt, db
 
 **Development build (step 2; the same idea in steps 1 and 3).** The user makes a model green before Apply, not in the next production run, as in the dbt Cloud IDE ("Build" and "Preview"):
 
-1. **Compile** on every edit: `dbt parse` and `dbt compile` for the change set's project copy; errors are shown on the line.
+1. **Compile** when the user saves (Save button or Ctrl+S; the draft itself is kept automatically) and before every Preview or Build: `dbt parse` and `dbt compile` for the change set's project copy; errors are shown on the line. While typing, only checks that need no dbt run are made in the browser: `ref`/`source` names and columns against the Registry.
 2. **Preview**: the compiled SELECT with a row limit, as the read-only identity, with the column types; no table is written.
 3. **Build in development**: `dbt build --select <changed models>+` with target `dev`, which writes to namespaces of the change set (`silver_cs<id>`, `gold_cs<id>`), never to `silver` or `gold`. Unchanged upstream models are read from production with dbt's `--defer --state` and the production manifest, so only the changed models and their tests run. The demo's `rebuild.sh` already builds into suffixed namespaces this way (without defer).
 4. **Result**: per model: rows written, run time; per test: pass, warn or fail, and for a failure its failing rows (`--store-failures`, in the change set's namespace) next to the test's SQL; a row-count and column diff against production when the model already exists.
@@ -186,7 +186,7 @@ sequenceDiagram
   CP->>R: tables, columns, samples, test results
   CP-->>W: shown beside the model form and SQL editor
   U->>W: model from a template or SQL, tests, materialization
-  CP->>CP: dbt parse and compile on every edit
+  CP->>CP: dbt parse and compile on Save
   CP-->>W: compiled SQL, errors on the line, added lineage
   loop until green
     U->>W: Preview or Build in development
