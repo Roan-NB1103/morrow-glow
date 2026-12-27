@@ -3,25 +3,32 @@
 ### Weaving a unified data fabric for your evolution—built on trusted lineage and robust security.
 
 > **Status: early preview / personal portfolio project.**
-> The data platform itself is not implemented yet. What runs today is a minimal local stack (PostgreSQL, RustFS and the Apache Polaris catalog service, with one empty synthetic demo table and no data yet) and a `doctor` check for it; the design is published and the implementation is in progress.
+> What runs today is a local demo started with one command: synthetic retail data loaded by dlt into Iceberg tables (Bronze), modelled by dbt into Silver and Gold, orchestrated by Dagster, and a web UI with sign-in, catalog, lineage, pipeline runs started from the UI with their logs, and an ontology screen. Editing pipelines in the UI, the query editor, semantic metrics and AI-agent access are planned. See "Current state" below.
 > When software is released, `v0.1.0` will be a **local development preview only**: no production readiness, high availability, security certification or support commitment.
 
 morrow-glow aims to combine open-source data tools into one understandable, self-hostable platform. It covers ingestion, transformation, orchestration, lakehouse storage, business ontology, semantic metrics and read-only AI-agent access, and it uses open formats and interfaces so that every component can be replaced.
+
+## What it aims to be good at
+
+**From business meaning to data, its quality and its provenance, on one screen.** A business concept in the ontology (for example *Order line*) leads to the tables and columns that hold it, how they are built (lineage down to the landed source file), whether their tests pass, and which run produced them; and back from a table to the concepts it holds. Most platforms keep these in separate tools: a glossary, a catalog, an orchestrator, a test report. morrow-glow keeps business ontology, execution lineage and metric definitions distinct, and links them.
+
+Today the Ontology screen shows the classes and relations, reasoning, lint and SHACL findings, and checks every class-to-table and property-to-column mapping against the newest dbt run. Links from a class to its catalog and lineage pages, and test and run status on the same screen, are planned (see [`docs/architecture/overview.md`](docs/architecture/overview.md)).
 
 ## Current state
 
 | Area | State |
 |---|---|
-| Architecture and design ([`GRAND_DESIGN.md`](GRAND_DESIGN.md)) | Published, under review |
-| 16-week plan ([`ROADMAP_16_WEEKS.md`](ROADMAP_16_WEEKS.md)) | Published; Weeks 1–2 in review, Weeks 3–4 in progress |
+| Architecture and design ([`GRAND_DESIGN.md`](GRAND_DESIGN.md), [`docs/architecture/`](docs/architecture/)) | Published; the architecture pages mark each part implemented, partial or planned |
+| 16-week plan ([`ROADMAP_16_WEEKS.md`](ROADMAP_16_WEEKS.md)) | Published; re-planned 2026-12-24 |
 | Repository security baseline (CI secret scanning, workflow audit) | In place |
-| One-command start: inside a checkout, `morrow-glow up` ([CLI](apps/cli/README.md)) builds the images (product, Dagster, pipeline code), generates credentials and synthetic demo data, starts the stack and prints one URL, the web UI on `127.0.0.1:8000`, the only published port; `status`, `down` (keeps the data) and `token` | End-to-end test (`deployments/compose/tests/one-command.sh`) passes locally (Linux amd64): about half a minute with cached images; the first build compiles Open Ontologies (about 20 minutes) |
-| Rust workspace; the CLI answers `--help`, `--version` and a minimal [`doctor`](apps/cli/README.md) (name provisional) | Builds, formatting, lints and 38 tests pass locally, plus 7 end-to-end tests against real containers; GitHub CI pending (workflow staged for the founder to move) |
-| Local stack ([`deployments/compose/`](deployments/compose/)): PostgreSQL, RustFS and the Polaris catalog service (state in PostgreSQL, no published port), generated credentials, one port on `127.0.0.1` only, health checks and reset; a bootstrap job creates the warehouse bucket, a catalog without credential vending, a writer and a reader principal with least privilege, and an empty synthetic demo table | Smoke test with 88 checks passes locally (Linux amd64); not in CI yet |
-| Synthetic retail data generator ([`demo/generator/`](demo/generator/)): deterministic daily batches of seven tables with manifests, SHA-256 and ground truth; covers updates, an SCD Type 2 change, late arrivals and duplicates | 37 unit tests pass locally on Python 3.11–3.14 with identical output; GitHub CI pending (workflow staged for the founder to move) |
-| Bronze ingestion ([`demo/ingestion/`](demo/ingestion/)): dlt with PyIceberg checks each generated batch against its manifest and appends it to Iceberg tables through the Polaris catalog, as the writer principal, with dlt's telemetry off | 39 unit tests and an end-to-end test against the local stack pass locally (Linux amd64), including an incremental load that loads each batch file once, refuses changed files, and completes a load killed in the middle without loading anything twice; not in CI yet |
-| Application frame, skeleton only: the Control Plane API ([`crates/control-plane`](crates/control-plane/), loopback) and the web UI ([`apps/web`](apps/web/)) with six screens (Overview, Catalog, Lineage, Ontology, Metrics, Agent audit); `tools/frame/start.sh` starts both on sample runs ([guide and screenshots](docs/frame/guide.md)) | Starts from a clean clone and serves every screen locally (Linux amd64); Metrics shows the recorded golden result and Agent audit hand-written sample data, both labelled |
-| The rest of the demo pipeline (transformations, orchestration), ontology, metrics, MCP | **Planned — not implemented** |
+| One-command start: inside a checkout, `morrow-glow up` ([CLI](apps/cli/README.md)) builds the images, generates credentials and synthetic demo data, starts the stack and prints one URL, the web UI on `127.0.0.1:8000`, the only published port; `status`, `down` (keeps the data), `token`, `doctor`, `extract` | End-to-end test (`deployments/compose/tests/one-command.sh`) passes locally (Linux amd64); the first build compiles Open Ontologies (about 20 minutes) |
+| Lakehouse ([`deployments/compose/`](deployments/compose/)): PostgreSQL, RustFS and the Polaris catalog, generated credentials, loopback only, a catalog without credential vending, a writer and a reader principal with least privilege | Smoke test with 88 checks passes locally; not in CI yet |
+| Synthetic retail data ([`demo/generator/`](demo/generator/)): deterministic daily batches of seven tables with manifests, SHA-256 and ground truth; updates, deletes, change logs, late arrivals and duplicates | 68 unit tests pass locally on Python 3.11–3.14 with identical output |
+| Bronze ingestion ([`demo/ingestion/`](demo/ingestion/)): dlt checks each batch against its manifest and appends it to Iceberg through Polaris as the writer principal; incremental, crash-safe, change data capture | 92 unit tests and an end-to-end test pass locally |
+| Silver and Gold ([`demo/dbt/`](demo/dbt/)): dbt-oss 2 with DuckDB; current state with soft deletes, SCD Type 2 customer history, facts and dimensions; every dbt test runs as a Dagster asset check | End-to-end test passes locally: Silver and Gold equal values computed independently from the landed files |
+| Orchestration ([`demo/dagster/`](demo/dagster/)): the pipeline `retail_daily` (Bronze, then dbt), one run at a time, run monitoring and retries | End-to-end test passes locally, including a failure and a retry |
+| Web UI ([`apps/web`](apps/web/)) and Control Plane API ([`crates/control-plane`](crates/control-plane/)): sign-in with the local token, Overview, Catalog, Lineage, Pipelines (run now, cancel, live log), Ontology (graph, reasoning, findings, mapping check), Metrics and Agent audit | Tests pass locally ([inventory](docs/architecture/scripts-and-tests.md)); Metrics shows the recorded golden result and Agent audit sample data, both labelled |
+| Pipeline editing in the UI (dataset steps), environments dev/staging/prod, Registry, query editor, semantic metrics (MetricFlow), read-only MCP for agents | **Planned — not implemented** ([sequences](docs/architecture/sequences.md), [ADR-0021](docs/adr/0021-environments-dev-staging-prod.md)) |
 | Kubernetes / cloud deployment | **Design only — not planned for v0.1.0** |
 
 The table is updated only when something is verified by a test or a reproducible command.
@@ -33,12 +40,16 @@ The table is updated only when something is verified by a test or a reproducible
 | Control plane, API | Rust (Axum) |
 | Catalog / table format | Apache Polaris / Apache Iceberg |
 | Object storage (local) | RustFS, through the S3 API |
-| Ingestion / transformation / orchestration | dlt / dbt Core / Dagster |
+| Ingestion / transformation / orchestration | dlt / dbt (dbt-oss 2) / Dagster |
 | Query | DuckDB |
 | Business ontology | Open Ontologies (RDF, OWL, SHACL) |
 | Semantic metrics | MetricFlow |
 | AI-agent access | Read-only MCP gateway |
 | Demo data | Self-generated synthetic retail data |
+
+## Reading the code
+
+Start with [`docs/architecture/overview.md`](docs/architecture/overview.md) (concept, architecture and state), then [`components.md`](docs/architecture/components.md) (component trees), [`sequences.md`](docs/architecture/sequences.md) (what happens when), [`lineage.md`](docs/architecture/lineage.md) (tables and columns from source to Gold) and [`scripts-and-tests.md`](docs/architecture/scripts-and-tests.md) (each script's inputs, outputs and the tests that hold it). [`docs/knowledge/project.ttl`](docs/knowledge/project.ttl) records the same parts as data: where each is implemented, its tests and its decision records; a check on every commit keeps it true.
 
 Design decisions are recorded in [`docs/adr/`](docs/adr/). The latest design review and how each finding was resolved are in [`docs/review/`](docs/review/).
 
