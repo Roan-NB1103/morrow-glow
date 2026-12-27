@@ -16,22 +16,32 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde_json::json;
 
+// `max_length` takes only a literal; the build stops here if it is no longer
+// config/defaults.env's MG_IDEMPOTENCY_KEY_MAX_CHARS.
+const _: () = assert!(morrow_glow_defaults::IDEMPOTENCY_KEY_MAX_CHARS == 64);
+
 #[laravel::input]
 #[validate(anyone)]
 pub struct Start {
-    #[validate(required, max_length(64))]
+    #[validate(required, max_length(64))] // MG_IDEMPOTENCY_KEY_MAX_CHARS, checked above
     pub idempotency_key: String,
 }
 
+/// Runs the page lists; it says the number (project choice: a screen and a
+/// half of rows, within the Control Plane's page of at most 100).
+const RUNS_SHOWN: u32 = 25;
+
 pub async fn show() -> Page {
     let (pipelines, pipelines_error, _) = control_plane::get("/api/v1/pipelines").await;
-    let (runs, runs_error, source) = control_plane::get("/api/v1/runs?limit=25").await;
+    let (runs, runs_error, source) =
+        control_plane::get(&format!("/api/v1/runs?limit={RUNS_SHOWN}")).await;
     let next_key = format!("ui-{}", laravel::str::uuid());
     inertia::render(
         "Pipelines",
         props! {
             pipelines => pipelines,
             runs => runs,
+            runs_shown => RUNS_SHOWN,
             error => runs_error.or(pipelines_error),
             source => source,
             next_key => next_key
@@ -42,7 +52,7 @@ pub async fn show() -> Page {
 /// Starts a run of the retail daily load now.
 pub async fn start(Valid(input): Valid<Start>) -> laravel::Result<Redirect> {
     let key = input.idempotency_key;
-    let well_formed = key.len() <= 64
+    let well_formed = key.len() <= morrow_glow_defaults::IDEMPOTENCY_KEY_MAX_CHARS
         && !key.is_empty()
         && key
             .bytes()
@@ -67,10 +77,7 @@ pub async fn cancel(Params(id): Params<String>) -> laravel::Result<Redirect> {
 
 /// Asks the Control Plane to stop the run and flashes what it answered.
 pub async fn request_cancel(id: &str) -> laravel::Result<()> {
-    let well_formed = id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
-    if !well_formed {
-        return Err(laravel::abort(404));
-    }
+    control_plane::run_id(id)?;
     let flash = match control_plane::post(&format!("/api/v1/runs/{id}/cancel"), json!({})).await {
         Ok(run) => json!({ "kind": "cancel", "run": run["id"] }),
         Err(error) => json!({ "kind": "error", "message": error }),
