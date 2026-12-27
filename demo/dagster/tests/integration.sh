@@ -203,10 +203,10 @@ else
   not_ok "the daemon has no secret, no dbt project, no definitions and no dbt run directories, is on the internal network only and publishes no port"
 fi
 mode=$(dc exec -T dagster-code stat -c %u:%g:%a /var/lib/mg-dbt-runs 2>&1)
-if [ "$mode" = 10021:10021:700 ]; then
-  ok "the code location's dbt-runs volume belongs to its user, mode 0700"
+if [ "$mode" = 10021:10021:750 ]; then
+  ok "the code location's dbt-runs volume belongs to its user, mode 0750 (group read for the Control Plane)"
 else
-  not_ok "the code location's dbt-runs volume belongs to its user, mode 0700 (found: $mode)"
+  not_ok "the code location's dbt-runs volume belongs to its user, mode 0750 (group read for the Control Plane) (found: $mode)"
 fi
 
 # Outbound traffic of the code location and the webserver from here on, of

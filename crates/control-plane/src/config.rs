@@ -1,5 +1,8 @@
 //! Command line of the Control Plane. The local demo mode serves on loopback
 //! only (decision D007): a listen address that is not loopback is refused.
+//! The one exception is `--container`: inside a container the server may bind
+//! the unspecified address (0.0.0.0 or [::]) so that the port can be
+//! published, and Compose publishes it on the host's 127.0.0.1 only.
 
 use crate::store::{DbtSource, Sources};
 use std::net::SocketAddr;
@@ -12,6 +15,8 @@ pub const DEFAULT_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub listen: SocketAddr,
+    /// `--container`: the unspecified address may be bound (see above).
+    pub container: bool,
     /// Host names (without port) accepted in the `Host` header, lower case.
     pub allowed_hosts: Vec<String>,
     pub sources: Sources,
@@ -20,32 +25,38 @@ pub struct Config {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Serve(Box<Config>),
+    /// `health [ADDR]`: asks a running server on loopback for its health.
+    Health(SocketAddr),
     Help,
     Version,
 }
 
 pub fn help() -> String {
     format!(
-        "Usage: morrow-glow-control-plane [--listen ADDR] [--allowed-host NAME]...\n\
-         \x20      [--dbt-runs DIR --dbt-catalogs FILE] [--dlt-runs DIR] [--metrics FILE]
-         \x20      [--ontology FILE --open-ontologies BINARY]
-         \x20      [--environment NAME]\n\n\
+        "Usage: morrow-glow-control-plane [--listen ADDR] [--container] [--allowed-host NAME]...\n\
+         \x20      [--dbt-runs DIR --dbt-catalogs FILE] [--dlt-runs DIR] [--metrics FILE]\n\
+         \x20      [--ontology FILE --open-ontologies BINARY] [--environment NAME]\n\
+         \x20      morrow-glow-control-plane health [ADDR]\n\n\
          Serves the read API on ADDR (default {DEFAULT_LISTEN}; loopback only).\n\
+         --container     inside a container only: ADDR may also be 0.0.0.0 or [::]\n\
+         \x20               (publish the port on the host's 127.0.0.1 only)\n\
          --allowed-host  a host name the Host header may name, besides {}\n\
          \x20               (repeat; for example a Codespaces forwarding host)\n\
          --dbt-runs      dagster-dbt's run directories (DBT_TARGET_PATH)\n\
          --dbt-catalogs  the dbt project's catalogs.yml\n\
          --dlt-runs      the dlt run reports (<pipeline>/<load id>/load.json)\n\
-         --metrics       a recorded metric result (demo/dbt/golden/*.json)
-         --ontology      the project's ontology (Turtle)
-         --open-ontologies  the pinned open-ontologies binary that reads it
-         --environment   environment name in canonical keys (default playground)\n",
+         --metrics       a recorded metric result (demo/dbt/golden/*.json)\n\
+         --ontology      the project's ontology (Turtle)\n\
+         --open-ontologies  the pinned open-ontologies binary that reads it\n\
+         --environment   environment name in canonical keys (default playground)\n\
+         health          exits 0 if the server on ADDR answers its health check\n",
         DEFAULT_HOSTS.join(", ")
     )
 }
 
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
-    let mut listen = None;
+    let mut listen: Option<String> = None;
+    let mut container = false;
     let (mut dbt_runs, mut dbt_catalogs) = (None, None);
     let mut sources = Sources {
         dbt: None,
@@ -56,15 +67,20 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         environment: "playground".to_owned(),
     };
     let mut hosts: Vec<String> = DEFAULT_HOSTS.iter().map(|h| (*h).to_owned()).collect();
-    let mut args = args.into_iter();
+    let mut args = args.into_iter().peekable();
+    if args.peek().is_some_and(|a| a == "health") {
+        let addr = args.nth(1).unwrap_or_else(|| DEFAULT_LISTEN.to_owned());
+        return match args.next() {
+            None => Ok(Command::Health(listen_addr(&addr)?)),
+            Some(extra) => Err(format!("unknown argument {extra:?}; see --help")),
+        };
+    }
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => return Ok(Command::Help),
             "--version" => return Ok(Command::Version),
-            "--listen" => {
-                let value = args.next().ok_or("--listen needs an address")?;
-                listen = Some(listen_addr(&value)?);
-            }
+            "--listen" => listen = Some(args.next().ok_or("--listen needs an address")?),
+            "--container" => container = true,
             "--allowed-host" => {
                 let value = args.next().ok_or("--allowed-host needs a host name")?;
                 let host = host_name(&value)?;
@@ -86,9 +102,17 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
             other => return Err(format!("unknown argument {other:?}; see --help")),
         }
     }
-    let listen = match listen {
-        Some(addr) => addr,
-        None => listen_addr(DEFAULT_LISTEN)?,
+    let text = listen.as_deref().unwrap_or(DEFAULT_LISTEN);
+    let listen = match listen_addr(text) {
+        Err(_)
+            if container
+                && text
+                    .parse()
+                    .is_ok_and(|a: SocketAddr| a.ip().is_unspecified()) =>
+        {
+            text.parse().map_err(|_| text.to_owned())?
+        }
+        other => other?,
     };
     sources.dbt = match (dbt_runs, dbt_catalogs) {
         (Some(runs), Some(catalogs)) => Some(DbtSource { runs, catalogs }),
@@ -100,6 +124,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
     }
     Ok(Command::Serve(Box::new(Config {
         listen,
+        container,
         allowed_hosts: hosts,
         sources,
     })))

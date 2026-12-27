@@ -1225,7 +1225,8 @@ def write_run(runs_dir: Path, report: dict[str, Any], schema_json: str) -> Path:
     if not re.fullmatch(NAME, pipeline) or not re.fullmatch(LOAD_ID, load_id) or not re.fullmatch(NAME, schema_name):
         raise IngestError(f"run report: unexpected pipeline {pipeline!r}, load id {load_id!r} or schema {schema_name!r}")
     parent = runs_dir / pipeline
-    parent.mkdir(mode=0o700, exist_ok=True)
+    # 0750: the Control Plane reads the reports through the volume's group.
+    parent.mkdir(mode=0o750, exist_ok=True)
     final = parent / load_id
     if final.exists():
         raise IngestError(f"run report {pipeline}/{load_id} exists already")

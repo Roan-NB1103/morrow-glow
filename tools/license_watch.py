@@ -61,6 +61,9 @@ WATCH_KEYS = {
 SPDX_EXPR = re.compile(r"^[A-Za-z0-9.+-]+( (AND|OR|WITH) [A-Za-z0-9.+-]+)*$")
 DIGEST = re.compile(r"@(sha256:[0-9a-f]{64})")
 # A Compose/Kubernetes image reference; every one must carry a digest.
+FROM_LINE = re.compile(r"^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)", re.M | re.I)
+# Images the project builds itself (compose `image:` beside a `build:` section).
+LOCAL_IMAGE = "morrow-glow-"
 IMAGE_LINE = re.compile(r"^\s*-?\s*image:\s*['\"]?([^\s'\"#]+)", re.M)
 EXACT_VERSION = re.compile(r"^\d+(\.\d+)*$")
 MANUAL_MAX_AGE_DAYS = 180
@@ -190,12 +193,29 @@ def check_pins(components: list[dict], report: Report) -> None:
         if path.suffix in (".yml", ".yaml"):
             text = path.read_text(encoding="utf-8", errors="replace")
             for ref in IMAGE_LINE.findall(text):
+                # The project's own images are built locally from a Dockerfile,
+                # whose base images are checked below; they are never pulled.
+                if ref.startswith(LOCAL_IMAGE):
+                    continue
                 if not DIGEST.search(ref):
                     report.error(f"{rel}: image '{ref}' is not pinned by digest")
             for digest in DIGEST.findall(text):
                 found += 1
                 if digest not in pins:
                     report.error(f"{rel}: image digest {digest[:19]}… is not in the inventory")
+        elif path.name == "Dockerfile" or path.name.startswith("Dockerfile."):
+            if path.name.endswith(".dockerignore"):
+                continue
+            for ref in FROM_LINE.findall(path.read_text(encoding="utf-8", errors="replace")):
+                if re.fullmatch(r"[a-z0-9_-]+", ref):
+                    continue  # an earlier stage of the same file
+                digest = DIGEST.search(ref)
+                if not digest:
+                    report.error(f"{rel}: base image '{ref}' is not pinned by digest")
+                    continue
+                found += 1
+                if digest.group(1) not in pins:
+                    report.error(f"{rel}: base image digest {digest.group(1)[:19]}… is not in the inventory")
         elif rel == ".github/requirements-ci.txt":
             for name, version in re.findall(r"^([A-Za-z0-9_.-]+)==([^\s\\]+)", path.read_text(), re.M):
                 found += 1
