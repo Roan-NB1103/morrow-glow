@@ -28,6 +28,8 @@ import tempfile
 from pathlib import Path
 
 SCRIPT_NAME = "japanese-guard.py"
+# Indentation of the written settings file, as Claude Code writes it.
+JSON_INDENT = 2
 LANGUAGE = "japanese"
 TIMEOUT_SECONDS = 10
 EVENTS = ("PostToolUse", "Stop")
@@ -109,7 +111,7 @@ def main() -> int:
             changed = True
     if changed:
         settings["hooks"] = hooks
-        text = json.dumps(settings, ensure_ascii=False, indent=2) + "\n"
+        text = json.dumps(settings, ensure_ascii=False, indent=JSON_INDENT) + "\n"
         mode = settings_path.stat().st_mode & 0o777 if settings_path.exists() else 0o644
         write_atomic(settings_path, text.encode("utf-8"), mode)
         print(f"install: updated {settings_path}")

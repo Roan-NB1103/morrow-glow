@@ -78,7 +78,12 @@ BLOCK = re.compile(
     r"(?P<end>[^\n]*domains:end\b[^\n]*)",
     re.DOTALL,
 )
-FMT = re.compile(r"\bfmt=(?:\"([^\"\n]*)\"|'([^'\n]*)')")
+# Indentation of written JSON, for people to read and diff.
+JSON_INDENT = 2
+# Exit status for a usage error or a run that could not start (as Rust's EXIT_USAGE).
+EXIT_USAGE = 2
+
+FMT = re.compile(r"\bfmt=(?:\"(?P<double>[^\"\n]*)\"|'(?P<single>[^'\n]*)')")
 ATTR = re.compile(r"\b(env|key)=([A-Za-z0-9_]+)")
 # Tracked files scanned for hard-coded copies of a managed value. Markdown is
 # not scanned: ADRs and progress records cite values as history, and a doc
@@ -193,7 +198,7 @@ def json_file(cfg: dict) -> str:
         "identifiers": cfg["ids"],
         "environments": {env: cfg["env"][env] for env in cfg["order"]},
     }
-    return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+    return json.dumps(doc, indent=JSON_INDENT, ensure_ascii=False) + "\n"
 
 
 def targets(cfg: dict) -> dict[pathlib.Path, str]:
@@ -207,7 +212,7 @@ def block_value(cfg: dict, begin: str) -> str:
     fmt_match = FMT.search(begin)
     fmt = None
     if fmt_match:
-        fmt = fmt_match.group(1) if fmt_match.group(1) is not None else fmt_match.group(2)
+        fmt = fmt_match["double"] if fmt_match["double"] is not None else fmt_match["single"]
         begin = begin[: fmt_match.start()] + begin[fmt_match.end():]
         if "{}" not in fmt:
             raise ConfigError("a domains:begin fmt template must contain {}")
@@ -463,7 +468,7 @@ def main(argv: list[str]) -> int:
     except ConfigError as error:
         print(f"FAIL  {error}")
         return 1
-    return 2
+    return EXIT_USAGE
 
 
 if __name__ == "__main__":

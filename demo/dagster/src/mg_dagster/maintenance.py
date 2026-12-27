@@ -19,7 +19,14 @@ import dagster as dg
 # (scripts/entry.sh sets MG_DBT_RUNS_SCRIPT; the code location runs from a
 # copy of src/ only), the one next to src/ elsewhere.
 DBT_RUNS = Path(os.environ.get("MG_DBT_RUNS_SCRIPT") or Path(__file__).resolve().parents[2] / "scripts" / "dbt_runs.py")
-KEEP = int(os.environ.get("MG_DBT_RUNS_KEEP") or 50)
+# Run directories kept by default: about 50 days of the daily schedule.
+DEFAULT_KEEP = 50
+KEEP = int(os.environ.get("MG_DBT_RUNS_KEEP") or DEFAULT_KEEP)
+# Upper bound for one prune; it lists and removes local directories only.
+PRUNE_TIMEOUT_SECONDS = 300
+# Characters of the prune's output kept in a failure and in the run log.
+FAILURE_TAIL_CHARS = 500
+LOG_TAIL_CHARS = 2000
 
 
 @dg.op(description="Keep the newest dbt run directories, remove the others.")
@@ -29,12 +36,12 @@ def keep_newest_dbt_runs(context: dg.OpExecutionContext) -> None:
         [sys.executable, "-I", str(DBT_RUNS), "prune", "--keep", str(KEEP), root],
         capture_output=True,
         text=True,
-        timeout=300,
+        timeout=PRUNE_TIMEOUT_SECONDS,
         check=False,
     )
     if result.returncode != 0:
-        raise dg.Failure(description=f"dbt_runs.py prune failed: {result.stderr.strip()[-500:]}")
-    context.log.info(result.stdout.strip()[-2000:])
+        raise dg.Failure(description=f"dbt_runs.py prune failed: {result.stderr.strip()[-FAILURE_TAIL_CHARS:]}")
+    context.log.info(result.stdout.strip()[-LOG_TAIL_CHARS:])
 
 
 @dg.job(

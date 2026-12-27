@@ -33,6 +33,11 @@ import tarfile
 from pathlib import Path
 from typing import IO
 
+# Exit status for a usage error or a run that could not start (as Rust's EXIT_USAGE).
+EXIT_USAGE = 2
+# Indentation of printed JSON, for people to read.
+JSON_INDENT = 2
+
 RUN_DIR = re.compile(r"[A-Za-z0-9_]{1,128}-[0-9a-f]{7}-[0-9a-f]{7}")
 ARTIFACTS = ("manifest.json", "run_results.json")
 DEFAULT_KEEP = 50
@@ -134,13 +139,13 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "prune":
-            print(json.dumps(prune(args.dir, args.keep, args.dry_run), indent=2))
+            print(json.dumps(prune(args.dir, args.keep, args.dry_run), indent=JSON_INDENT))
         else:
             count = write_tar(args.dir, sys.stdout.buffer)
             print(f"{count} file(s) archived", file=sys.stderr)
     except Unusable as e:
         print(f"error: {e}", file=sys.stderr)
-        return 2
+        return EXIT_USAGE
     return 0
 
 

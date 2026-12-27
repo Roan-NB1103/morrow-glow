@@ -31,17 +31,25 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "config" / "defaults.env"
 SOURCE_NAME = "config/defaults.env"
 
+# Largest values of the Rust types (u16::MAX and so on), and of a share per mille.
+U16_MAX = 2**16 - 1
+U32_MAX = 2**32 - 1
+U64_MAX = 2**64 - 1
+PER_MILLE_MAX = 1000
+# Exit status for a usage error or a run that could not start (as Rust's EXIT_USAGE).
+EXIT_USAGE = 2
+
 # Unit or kind (last word of a key) -> Rust type and the largest value it holds;
 # None means a text value. Kept equal to UNITS in crates/defaults/build.rs.
 UNITS: dict[str, tuple[str, int | None]] = {
-    "PORT": ("u16", 2**16 - 1),
-    "UID": ("u32", 2**32 - 1),
-    "GID": ("u32", 2**32 - 1),
-    "SECONDS": ("u64", 2**64 - 1),
-    "MILLISECONDS": ("u64", 2**64 - 1),
-    "BYTES": ("u64", 2**64 - 1),
-    "COUNT": ("u64", 2**64 - 1),
-    "PER_MILLE": ("u16", 1000),
+    "PORT": ("u16", U16_MAX),
+    "UID": ("u32", U32_MAX),
+    "GID": ("u32", U32_MAX),
+    "SECONDS": ("u64", U64_MAX),
+    "MILLISECONDS": ("u64", U64_MAX),
+    "BYTES": ("u64", U64_MAX),
+    "COUNT": ("u64", U64_MAX),
+    "PER_MILLE": ("u16", PER_MILLE_MAX),
     "IMAGE": ("&str", None),
 }
 SECRET_WORDS = ("PASSWORD", "SECRET", "TOKEN", "CREDENTIAL", "PRIVATE")
@@ -113,14 +121,14 @@ def parse(text: str) -> tuple[list[Value], list[str]]:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2 or argv[1] != "check":
+    if argv[1:] != ["check"]:
         print("usage: python3 tools/defaults.py check", file=sys.stderr)
-        return 2
+        return EXIT_USAGE
     try:
         text = SOURCE.read_text(encoding="utf-8")
     except OSError as error:
         print(f"defaults: {error}", file=sys.stderr)
-        return 2
+        return EXIT_USAGE
     values, problems = parse(text)
     for problem in problems:
         print(problem, file=sys.stderr)

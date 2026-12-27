@@ -92,6 +92,10 @@ QUOTED = re.compile(r"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'")
 # A Rust test module, by convention the last item of its file: test code,
 # like the files under tests/.
 RUST_TEST_MODULE = "#[cfg(test)]"
+# Characters of a finding's line shown in the report.
+MAX_SHOWN_CHARS = 120
+# Exit status for a usage error or a run that could not start (as Rust's EXIT_USAGE).
+EXIT_USAGE = 2
 
 
 def open_quotes(code: str) -> int:
@@ -139,7 +143,7 @@ def scan_text(path: str, text: str, lang: str) -> list[Finding]:
         if lang == "rust":
             if raw.startswith(RUST_TEST_MODULE):
                 break
-            odd = open_quotes(raw) % 2 == 1
+            odd = bool(open_quotes(raw) & 1)
             if in_string:
                 # Inside a string that spans lines (a query, a help text).
                 in_string = not odd
@@ -151,7 +155,7 @@ def scan_text(path: str, text: str, lang: str) -> list[Finding]:
         if lang == "python" and (in_docstring or stripped.startswith(DOCSTRING_QUOTES)):
             # A docstring is prose, like a comment.
             quotes = sum(stripped.count(q) for q in DOCSTRING_QUOTES)
-            in_docstring = in_docstring != (quotes % 2 == 1)
+            in_docstring = in_docstring != bool(quotes & 1)
             continue
         if not stripped or stripped.startswith(COMMENT_PREFIX[lang]):
             continue
@@ -168,7 +172,7 @@ def scan_text(path: str, text: str, lang: str) -> list[Finding]:
         code = NOT_NUMBERS.sub(" ", QUOTED.sub(lambda m: NOT_NUMBERS.sub(" ", m.group(0)), code))
         for match in NUMBER.finditer(code):
             if match.group(1) not in ("0", "1"):
-                found.append(Finding(path, number, match.group(1), stripped[:120]))
+                found.append(Finding(path, number, match.group(1), stripped[:MAX_SHOWN_CHARS]))
     return found
 
 
@@ -189,14 +193,15 @@ def scan(root: Path) -> list[Finding]:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) < 2 or argv[1] not in ("report", "check"):
+    command = argv[1] if argv[1:] else None
+    if command not in ("report", "check"):
         print(__doc__.split("Usage:")[1].split("Exit codes:")[0].strip(), file=sys.stderr)
-        return 2
+        return EXIT_USAGE
     try:
         findings = scan(ROOT)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"magic_numbers: {error}", file=sys.stderr)
-        return 2
+        return EXIT_USAGE
     if argv[1] == "report" and "--by-file" in argv:
         for path, count in Counter(f.path for f in findings).most_common():
             print(f"{count:5d}  {path}")
