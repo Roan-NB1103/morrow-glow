@@ -38,6 +38,13 @@ repos:
         pass_filenames: false
         always_run: true
 
+      - id: shared-defaults
+        name: shared defaults rules (ADR-0022)
+        language: python
+        entry: python tools/defaults.py check
+        pass_filenames: false
+        files: ^(config/defaults\.env|tools/defaults\.py)$
+
       - id: project-knowledge
         name: project vocabulary (paths, references, decision records)
         language: python
@@ -46,11 +53,11 @@ repos:
         always_run: true
 
       - id: project-knowledge-tests
-        name: project vocabulary and bare-number checks (unit tests)
+        name: project vocabulary, bare-number and defaults tools (unit tests)
         language: python
         entry: python -m unittest discover -s tools/tests
         pass_filenames: false
-        files: ^(tools/knowledge_check\.py|tools/magic_numbers.*|tools/tests/|docs/knowledge/)
+        files: ^(tools/knowledge_check\.py|tools/magic_numbers.*|tools/defaults\.py|config/defaults\.env|tools/tests/|docs/knowledge/)
 
       - id: demo-generator-tests
         name: demo data generator (unit tests)
@@ -141,7 +148,7 @@ repos:
         language: script
         entry: tools/web-check.sh
         pass_filenames: false
-        files: ^(apps/web/(resources/|package(-lock)?\.json$|tsconfig\.json$|vite\.config\.ts$)|tools/web-check\.sh$)
+        files: ^(apps/web/(resources/|scripts/|package(-lock)?\.json$|tsconfig\.json$|vite\.config\.ts$)|tools/web-check\.sh$|config/defaults\.env$)
 
       - id: cargo-deny
         name: Rust dependencies (cargo-deny licenses, bans, sources; offline)

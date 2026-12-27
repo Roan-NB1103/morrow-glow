@@ -110,6 +110,19 @@ crates/control-plane/src
 
 Open Ontologies tools allowed (`--tools-allow`, `ontology.rs`): `onto_load`, `onto_stats`, `onto_query`, and since B1 (decision 2 of 2026-12-24) `onto_reason` (OWL 2 RL, inferences in their own graph), `onto_lint`, `onto_enforce` (pack `generic`) and `onto_shacl` (`shapes.ttl`). All are called with fixed arguments; nothing a caller sends reaches the engine. The child gets a fresh data directory, an empty environment and a time limit, and the answer is cached until the ontology file or the engine changes.
 
+## Shared defaults: `config/defaults.env` (ADR-0022)
+
+Values that several languages share (ports, container users), each with what it is and its source. The builds render them into constants whose doc comments carry that text, so an editor shows it on hover; nothing generated is committed, so editing a value is all it takes. Partial: the constants exist, the code is moved onto them area by area (R0 step c).
+
+```text
+config/defaults.env                  the values, with description and source
+├── crates/defaults/build.rs         Rust constants on every cargo build (crate morrow-glow-defaults)
+├── apps/web/scripts/defaults.ts     resources/js/generated/defaults.ts, run by the Vite plugin and web-check
+├── Compose and shell                read the file itself (--env-file, .)
+└── Python in the containers         environment variables from Compose
+tools/defaults.py check              the file's rules (units, sources, no secrets), in pre-commit
+```
+
 ## Metadata libraries: `crates/connector-sdk`, `connectors/*`, `crates/metadata-core` (Rust)
 
 The read-only metadata extractors of ADR-0014: they read a tool's own artifacts after a run and emit resources and relations with provenance. The Control Plane links them as libraries; `morrow-glow extract` runs them on the command line.

@@ -17,6 +17,9 @@ dist/
 __pycache__/
 *.pyc
 
+# Rendered from config/defaults.env at build time (ADR-0022)
+apps/web/resources/js/generated/
+
 # Local data and state produced by the demo
 /data/local/
 *.duckdb
