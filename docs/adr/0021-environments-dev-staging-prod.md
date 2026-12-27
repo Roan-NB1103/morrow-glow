@@ -1,6 +1,6 @@
 # ADR-0021: Environments dev, staging and prod, in the services and in the application
 
-- Status: Proposed (2026-12-27). Direction agreed by the founder in the agent session on 2026-12-27 ("概ね良い"); this record is for the founder's review and approval, because it changes a security boundary (catalog principals) and the storage layout
+- Status: Accepted (2026-12-27). Approved by the founder in the agent session on 2026-12-27; it changes a security boundary (catalog principals) and the storage layout, so the founder decided it before implementation
 - Date: 2026-12-27
 - Deciders: founder
 - Related: ADR-0006 (catalog principals), ADR-0011 (sign-in; unchanged by this record), ADR-0012 (pipeline definitions edited in the GUI, change sets), ADR-0017 (web application), ADR-0018 (operations surface), ADR-0019 (one command, one published URL), `docs/architecture/sequences.md` sections 6 and 9
