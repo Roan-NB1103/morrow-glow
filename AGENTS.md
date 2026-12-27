@@ -63,7 +63,7 @@ morrow-glow is a founder-led, best-effort, fully open-source data platform, curr
   - "Related": related PRs (number and a few words), the main files, the progress file;
   - exactly one **Decision:** line, the one thing the founder decides by reviewing it, with its reason;
   - evidence in two or three lines.
-  - No checklist, AI-assistance section or generated-by footer. Rewrite the description when the design changes; history goes to the progress file and the commits.
+  - No checklist or AI-assistance section, and the agent writes no generated-by footer itself. The footer that the cloud environment appends to every PR body, comment and review stays: it marks agent text posted under the owner's login (TM-A8), and it cannot be turned off from the session. Rewrite the description when the design changes; history goes to the progress file and the commits.
 - **Record:** each PR adds `docs/progress/<YYYY-MM-DD>-<short-slug>.md` (PR link, summary, evidence, what waits on the founder). Feature PRs do not edit `docs/status.md`; it is updated in a small PR at the milestone gate.
 
 ### 3.6 Reporting to the founder and review rounds

@@ -33,4 +33,5 @@ The record behind `AGENTS.md`: product decisions (D-numbers) and the working agr
 | 2026-12-23 | Disclosure: design and evidence public; unfixed vulnerabilities and deployment facts never in public text | 2 |
 | 2026-12-24 | Operations surface: users act through the web UI, administrators through the `morrow-glow` CLI; scripts are developer tools (ADR-0018) | 3.3 |
 | 2026-12-27 | No magic numbers in code, configuration and comments (refactor R0 before the next milestone, then the rule for all code) | 5 |
+| 2026-12-27 | The footer the cloud environment appends to PR bodies, comments and reviews stays (it is added on every write and marks agent text posted under the owner's login, TM-A8); agents still write none themselves | 3.5 |
 | 2026-12-27 | `AGENTS.md` organised by workflow; history moved here; the starter prompt dropped, because Claude Code loads `AGENTS.md` through `CLAUDE.md` in every session | — |
