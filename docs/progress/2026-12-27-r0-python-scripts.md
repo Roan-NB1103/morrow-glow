@@ -1,6 +1,6 @@
 # R0 step c, Python part 1: scripts and tools
 
-- PR: (opened with this file), on `claude/r0-python`
+- PR: https://github.com/Roan-NB1103/morrow-glow/pull/129
 - Summary: the demo scripts (`ingest.py`, `dbt_runs.py`, `compare_dumps.py`, the Dagster `bronze` and `maintenance` modules), the backup archive tool and `tools/*.py` name their local values: `EXIT_USAGE` (2, as Rust's), `JSON_INDENT`, the prune timeout and output tails, the license fetch timeout, the npm lockfile version. Argument counts became `match` patterns, regular-expression group numbers named groups; `ingest.py` takes Iceberg's manifest entry status and file content from PyIceberg 0.12.0's `ManifestEntryStatus` and `DataFileContent` (read in the pinned wheel) and computes snapshot commit times with its existing `_from_ms` instead of a second formula. No behaviour changes.
 - Evidence (measured 2026-12-27): `ingest.py` unit tests 110 passed in the pipeline image, as on `main`, none skipped; `tools/tests` OK; `test_dbt_runs` OK; backup `test_archive` OK; `npm_lockfile.py selftest` ok; the changed Dagster modules import in the pipeline image; bare numbers in Python outside the generator 0 (81 before), repository 597 to 527 (`tools/magic_numbers.py report`).
 - Open: part 2 moves the dbt run directory format (upstream: dagster-dbt 0.29.33 `core/resource.py`, `{op}-{run_id[:7]}-{uuid4()[:7]}`) and the dlt name length to `config/defaults.env`; part 3 names the generator's values. `docs/architecture/scripts-and-tests.md` lists 92 ingestion tests; 110 run today (to be corrected with part 2).
