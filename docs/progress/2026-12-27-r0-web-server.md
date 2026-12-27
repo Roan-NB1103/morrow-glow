@@ -1,6 +1,6 @@
 # R0: limits shared by the Control Plane and the web UI's server
 
-- PR: (opened with this file), on `claude/r0-web`
+- PR: https://github.com/Roan-NB1103/morrow-glow/pull/133
 - Summary: the web UI's server (`apps/web/src`) repeated the Control Plane's limits as bare numbers: events per answer 200 and 500, cursor 256, output file key 128, idempotency key 64, access token 32 to 512. They now live once in `config/defaults.env` and both servers read them from `morrow-glow-defaults` (`apps/web` adds it as a path dependency; the crate's manifest no longer inherits workspace fields, and the product image's web stage copies it with the file). laravel-rust's `max_length` takes only a literal, so a compile-time assertion beside each such attribute ties it to the file. The run ID check, written twice, is one function in `handlers/control_plane.rs`. The Pipelines page gets the number of runs it lists from the server (`runs_shown`) instead of repeating 25 in its text.
 - Evidence (measured 2026-12-27): Cargo workspace clippy `-D warnings` clean, `cargo test --workspace` 173 passed (`openapi_limits.rs` still matches the OpenAPI document); `apps/web` clippy clean, 39 tests passed; `tools/web-check.sh` passed; the product image builds; `tools/frame/start.sh` serves the web UI (200) and the Control Plane refuses a short token (401). No bare number left in `apps/web/src` or `crates`.
 - Found, not changed here: `cargo fmt --check` in `apps/web` reports one test in `src/server.rs`, as on `main`; no hook runs rustfmt on that workspace.
