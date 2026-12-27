@@ -2,6 +2,7 @@
 *
 !Cargo.toml
 !Cargo.lock
+!config/defaults.env
 !crates/**
 !connectors/**
 !apps/cli/**
@@ -12,4 +13,5 @@
 apps/web/node_modules
 apps/web/public/build
 apps/web/public/hot
+apps/web/resources/js/generated
 **/target

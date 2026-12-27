@@ -112,13 +112,15 @@ Open Ontologies tools allowed (`--tools-allow`, `ontology.rs`): `onto_load`, `on
 
 ## Shared defaults: `config/defaults.env` (ADR-0022)
 
-Values that several languages share (ports, container users), each with what it is and its source. `tools/defaults.py write` renders them into constant modules whose doc comments carry that text, so an editor shows it on hover; pre-commit fails when a module differs from the file. Partial: the modules exist, the code is moved onto them area by area (R0 step c).
+Values that several languages share (ports, container users), each with what it is and its source. The builds render them into constants whose doc comments carry that text, so an editor shows it on hover; nothing generated is committed, so editing a value is all it takes. Partial: the constants exist, the code is moved onto them area by area (R0 step c).
 
 ```text
-config/defaults.env                              the values, with description and source
-├── crates/defaults/src/lib.rs                   Rust, crate morrow-glow-defaults (generated)
-├── config/generated/defaults.py                 Python (generated)
-└── apps/web/resources/js/generated/defaults.ts  TypeScript (generated)
+config/defaults.env                  the values, with description and source
+├── crates/defaults/build.rs         Rust constants on every cargo build (crate morrow-glow-defaults)
+├── apps/web/scripts/defaults.ts     resources/js/generated/defaults.ts, run by the Vite plugin and web-check
+├── Compose and shell                read the file itself (--env-file, .)
+└── Python in the containers         environment variables from Compose
+tools/defaults.py check              the file's rules (units, sources, no secrets), in pre-commit
 ```
 
 ## Metadata libraries: `crates/connector-sdk`, `connectors/*`, `crates/metadata-core` (Rust)

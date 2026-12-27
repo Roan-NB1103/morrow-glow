@@ -45,6 +45,7 @@ FROM rust AS control-plane
 ENV CARGO_TERM_PROGRESS_WHEN=never
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
+COPY config/defaults.env config/defaults.env
 COPY crates crates
 COPY connectors connectors
 COPY apps/cli apps/cli
@@ -66,6 +67,8 @@ RUN --mount=type=secret,id=ca_bundle,required=false \
     if [ -f /run/secrets/ca_bundle ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/ca_bundle; fi; \
     npm ci --no-audit --no-fund
 COPY apps/web/ ./
+# Read by the Vite plugin that renders the shared defaults (ADR-0022).
+COPY config/defaults.env /src/config/defaults.env
 RUN npm run build
 
 # The web UI's server: its own workspace and lock file (ADR-0017, decision 1).
@@ -90,6 +93,7 @@ ARG TARGETARCH
 ENV CARGO_TERM_PROGRESS_WHEN=never
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
+COPY config/defaults.env config/defaults.env
 COPY crates crates
 COPY connectors connectors
 COPY apps/cli apps/cli

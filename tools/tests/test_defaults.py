@@ -51,25 +51,16 @@ class Parse(unittest.TestCase):
         self.assertTrue(any("twice" in p for p in problems(twice)))
 
 
-class Render(unittest.TestCase):
-    def setUp(self) -> None:
-        self.values = defaults.parse(GOOD)[0]
-
-    def test_rust_doc_comments_and_types(self) -> None:
-        out = defaults.render_rust(self.values)
-        self.assertIn("/// Web UI port.\n/// Source: ADR-0019.\npub const WEB_PORT: u16 = 8000;", out)
-        self.assertIn('pub const PRODUCT_IMAGE: &str = "morrow-glow:local";', out)
-
-    def test_python_and_typescript(self) -> None:
-        self.assertIn('WEB_PORT: int = 8000\n"""Web UI port.\nSource: ADR-0019.\n"""', defaults.render_python(self.values))
-        self.assertIn("/**\n * Web UI port.\n * Source: ADR-0019.\n */\nexport const WEB_PORT = 8000;", defaults.render_typescript(self.values))
-
-    def test_committed_modules_match_the_file(self) -> None:
+class CommittedFile(unittest.TestCase):
+    def test_follows_the_rules(self) -> None:
         values, found = defaults.parse(defaults.SOURCE.read_text(encoding="utf-8"))
         self.assertEqual(found, [])
-        for path, content in defaults.outputs(values).items():
-            self.assertEqual(path.read_text(encoding="utf-8"), content, path)
+        self.assertGreater(len(values), 0)
 
+    def test_units_match_the_rust_renderer(self) -> None:
+        build = (defaults.ROOT / "crates" / "defaults" / "build.rs").read_text(encoding="utf-8")
+        for unit, (rust_type, _) in defaults.UNITS.items():
+            self.assertIn(f'("{unit}", "{rust_type}")', build, unit)
 
 if __name__ == "__main__":
     unittest.main()

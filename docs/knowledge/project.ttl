@@ -230,7 +230,7 @@ p:PolarisBootstrap a p:Job ; rdfs:label "polaris-db-setup and polaris-bootstrap"
 # ---------------------------------------------------------------- libraries
 
 p:SharedDefaults a p:Library ; rdfs:label "Shared defaults (config/defaults.env and its generated modules)" ; p:state "partial" ;
-    p:implementedBy "config/defaults.env" , "tools/defaults.py" , "crates/defaults/src" ; p:decidedBy p:ADR-0022 .
+    p:implementedBy "config/defaults.env" , "tools/defaults.py" , "crates/defaults/build.rs" , "apps/web/scripts/defaults.ts" ; p:decidedBy p:ADR-0022 .
 p:ConnectorSdk a p:Library ; rdfs:label "Connector SDK (bounded reading, records)" ; p:state "implemented" ;
     p:implementedBy "crates/connector-sdk/src" ; p:decidedBy p:ADR-0014 .
 p:MetadataCore a p:Library ; rdfs:label "Metadata core (canonical keys, IDs)" ; p:state "implemented" ;

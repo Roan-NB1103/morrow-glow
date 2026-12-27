@@ -57,7 +57,7 @@
 | `cargo-deny.sh` | Rust licenses, bans, sources (offline), advisories | pre-commit / CI |
 | `npm_lockfile.py` | web lockfile: registry, integrity, license allow lists | pre-commit |
 | `web-check.sh` | web formatting, lint, type check | pre-commit |
-| `defaults.py` | render `config/defaults.env` into the Rust, Python and TypeScript constant modules; `check` fails on drift (ADR-0022) | `tests/test_defaults.py` (8) |
+| `defaults.py` | check `config/defaults.env` against its rules: units, sources, ranges, no secrets (ADR-0022) | `tests/test_defaults.py` (7) |
 | `magic_numbers.py` | report bare numbers in code; exceptions with reasons in `magic_numbers_allow.toml` (ADR-0022) | `tests/test_magic_numbers.py` (14) |
 | `observe-egress.sh`, `observe-egress-controls.sh` | observe a container's outbound traffic; self-test | `observe-egress-controls.sh` |
 | `frame/start.sh`, `frame/open-ontologies.sh` | developer start from source; build pinned Open Ontologies | by hand |
@@ -78,6 +78,7 @@
 | `crates/control-plane` (unit) | 5 | configuration parsing, loopback refusal | `cargo test -p morrow-glow-control-plane` |
 | `crates/control-plane/tests/*` | 36 | HTTP: token and Host guards, error shapes, pagination (`http.rs` 9); overview 3, catalog 2, metrics 3, ontology 7 (real Open Ontologies binary when present), runs 9 (faked Dagster GraphQL), store 3 | same |
 | `crates/connector-sdk` | 12 | bounded strict reading, record sorting, SHA-256 vectors, time format | `cargo test -p morrow-glow-connector-sdk` |
+| `crates/defaults/tests/values.rs` | 1 | the build-time constants equal `config/defaults.env` | `cargo test -p morrow-glow-defaults` |
 | `crates/metadata-core` | 21 | canonical key round-trips, UUID v7 checks | `cargo test -p morrow-glow-metadata-core` |
 | `connectors/dbt` | 4 + 18 | demo fixtures give the expected records (6); malformed or unsupported input is refused with a stable code (12) | `cargo test -p morrow-glow-connector-dbt` |
 | `connectors/dlt` | 14 | demo fixtures (5); refusals (9) | `cargo test -p morrow-glow-connector-dlt` |
