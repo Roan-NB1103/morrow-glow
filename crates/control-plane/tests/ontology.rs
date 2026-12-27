@@ -179,7 +179,10 @@ fn the_pinned_engine_validates_the_project_vocabulary() {
         eprintln!("MG_OPEN_ONTOLOGIES not set: the real engine is not part of this run");
         return;
     };
-    let project = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/knowledge/project.ttl");
+    let project = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/knowledge/project.ttl"
+    );
     let answer = ontology(&sources(project, &engine), &Snapshot::default());
     assert_eq!(answer["problems"], json!([]), "{answer}");
     assert_eq!(answer["ontology"]["version"], "0.1.0", "{answer}");
@@ -187,7 +190,9 @@ fn the_pinned_engine_validates_the_project_vocabulary() {
     assert_eq!(answer["validation"]["conforms"], true, "{answer}");
     let findings = answer["findings"].as_array().expect("findings");
     assert!(
-        findings.iter().all(|f| f["source"] != "shacl" && f["severity"] != "error"),
+        findings
+            .iter()
+            .all(|f| f["source"] != "shacl" && f["severity"] != "error"),
         "{findings:?}"
     );
 }
