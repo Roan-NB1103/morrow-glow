@@ -2,7 +2,7 @@
 # name is decided (D001 in docs/decisions.md); nothing here is published.
 [workspace]
 resolver = "3"
-members = ["apps/cli", "crates/connector-sdk", "crates/control-plane", "crates/metadata-core", "connectors/dbt", "connectors/dlt"]
+members = ["apps/cli", "crates/connector-sdk", "crates/defaults", "crates/control-plane", "crates/metadata-core", "connectors/dbt", "connectors/dlt"]
 
 [workspace.package]
 version = "0.0.0"

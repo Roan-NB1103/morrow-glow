@@ -110,6 +110,17 @@ crates/control-plane/src
 
 Open Ontologies tools allowed (`--tools-allow`, `ontology.rs`): `onto_load`, `onto_stats`, `onto_query`, and since B1 (decision 2 of 2026-12-24) `onto_reason` (OWL 2 RL, inferences in their own graph), `onto_lint`, `onto_enforce` (pack `generic`) and `onto_shacl` (`shapes.ttl`). All are called with fixed arguments; nothing a caller sends reaches the engine. The child gets a fresh data directory, an empty environment and a time limit, and the answer is cached until the ontology file or the engine changes.
 
+## Shared defaults: `config/defaults.env` (ADR-0022)
+
+Values that several languages share (ports, container users), each with what it is and its source. `tools/defaults.py write` renders them into constant modules whose doc comments carry that text, so an editor shows it on hover; pre-commit fails when a module differs from the file. Partial: the modules exist, the code is moved onto them area by area (R0 step c).
+
+```text
+config/defaults.env                              the values, with description and source
+├── crates/defaults/src/lib.rs                   Rust, crate morrow-glow-defaults (generated)
+├── config/generated/defaults.py                 Python (generated)
+└── apps/web/resources/js/generated/defaults.ts  TypeScript (generated)
+```
+
 ## Metadata libraries: `crates/connector-sdk`, `connectors/*`, `crates/metadata-core` (Rust)
 
 The read-only metadata extractors of ADR-0014: they read a tool's own artifacts after a run and emit resources and relations with provenance. The Control Plane links them as libraries; `morrow-glow extract` runs them on the command line.
