@@ -6,6 +6,9 @@
 #   MG_DBT_RUNS=dir MG_DLT_RUNS=dir tools/frame/start.sh   # your exported Playground runs
 #   MG_PLAYGROUND=1 tools/frame/start.sh   # the web UI only, on the Playground's Control
 #                                          # Plane (deployments/compose/scripts/control-plane.sh up)
+#   MG_DAGSTER_URL=http://HOST:PORT tools/frame/start.sh   # the Runs screen on a Dagster
+#                                          # webserver that accepts mutations (without it, the
+#                                          # screen says there is no orchestrator)
 #
 # Sign in with the install's access token (ADR-0011, Local mode). For the
 # frame it is generated once into ~/.config/morrow-glow/frame-token (mode
@@ -121,6 +124,7 @@ if [[ -z $playground ]]; then
   "$root/target/debug/morrow-glow-control-plane" --listen "127.0.0.1:$cp_port" --token-file "$token_file" \
     --dbt-runs "$dbt_runs" --dbt-catalogs "$root/demo/dbt/catalogs.yml" --dlt-runs "$dlt_runs" \
     --metrics "$root/demo/dbt/golden/demo.json" ${ontology[@]+"${ontology[@]}"} \
+    ${MG_DAGSTER_URL:+--dagster-url "$MG_DAGSTER_URL"} \
     > "$work/control-plane.log" 2>&1 &
   pids+=($!)
 else

@@ -62,6 +62,9 @@ mkdir /tmp/dagster/dbt
 cp -R "$dbt_src/dbt_project.yml" "$dbt_src/catalogs.yml" "$dbt_src/macros" "$dbt_src/models" \
   "$dbt_src/data-tests" /tmp/dagster/dbt/
 export DBT_PROFILES_DIR=/tmp/profile MG_DBT_PROJECT_DIR=/tmp/dagster/dbt
+# The run directories' retention (src/mg_dagster/components.py) runs the
+# read-only mounted script, not a copy.
+export MG_DBT_RUNS_SCRIPT="$dagster_src/scripts/dbt_runs.py"
 export MG_DBT_EXECUTABLE="$dagster_src/scripts/dbt" PYTHONPATH="/tmp/dagster/src:$PYTHONPATH"
 cd /tmp/dagster
 python3 -s -c 'import sys; sys.argv[0] = "dg"; from dagster_dg_cli.cli import main; main()' \

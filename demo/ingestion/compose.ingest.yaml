@@ -15,21 +15,31 @@
 #   (deployments/compose/README.md, "Known limitations").
 services:
   dlt-runs-init:
-    # One-shot job: gives the dlt-runs volume to the ingest container's user,
-    # readable by the user's group too (0750), which the Control Plane joins
-    # to read the run reports (deployments/compose/compose.control-plane.yaml).
+    # One-shot job: gives the dlt-runs volume to the ingest container's user
+    # and group 10010. The group may write too (2770, setgid: new entries
+    # belong to the group): the Dagster code location joins it to load Bronze
+    # (demo/dagster/compose.dagster.yaml), the Control Plane to read the run
+    # reports (deployments/compose/compose.control-plane.yaml). ingest.py
+    # writes with umask 007. Directories that an earlier version made
+    # without group write get it.
     # The only root process of this file, with no network and the two
     # capabilities it needs: CHOWN, and FOWNER to set the mode of a volume
-    # that is already the user's. Idempotent.
+    # that is already the user's. Its group is 10010: without CAP_FSETID the
+    # kernel drops the setgid bit for a caller outside the directory's group,
+    # and without CAP_DAC_OVERRIDE only the group lets it search the 2770
+    # volume. Idempotent.
     image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
-    profiles: [ingest]
-    user: "0:0"
+    # Also before the Dagster code location, which loads Bronze too
+    # (demo/dagster/compose.dagster.yaml; it joins the group 10010).
+    profiles: [ingest, dagster]
+    user: "0:10010"
     entrypoint:
       - /bin/sh
       - -c
       - >-
-        [ "$$(stat -c %u:%g:%a /var/lib/mg-dlt-runs)" = 10010:10010:750 ] ||
-        { chown 10010:10010 /var/lib/mg-dlt-runs && chmod 0750 /var/lib/mg-dlt-runs; }
+        [ "$$(stat -c %u:%g:%a /var/lib/mg-dlt-runs)" = 10010:10010:2770 ] ||
+        { chown 10010:10010 /var/lib/mg-dlt-runs && chmod 2770 /var/lib/mg-dlt-runs; } &&
+        find /var/lib/mg-dlt-runs -mindepth 1 -type d ! -perm -2070 -exec chmod g+rwxs {} +
     volumes:
       - dlt-runs:/var/lib/mg-dlt-runs
     network_mode: none

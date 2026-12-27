@@ -7,10 +7,16 @@
 #
 # 1. builds the image; starts the Playground, the Dagster services and the
 #    Control Plane, which finds no run yet;
-# 2. loads Bronze with dlt and runs every asset with Dagster;
+# 2. lists the pipelines with their daily schedules; runs the retail daily
+#    load (dlt into Bronze, dbt, every test) from the command line;
 # 3. without restarting it, the Control Plane shows that dlt load and that dbt
-#    run (Overview, catalog and lineage, ontology check), then a second run as soon as it ends;
-# 4. checks its container: non-root, read-only root file system, no
+#    run (Overview, catalog and lineage, ontology check);
+# 4. starts a second run through the Control Plane's runs API (A4), twice with
+#    one idempotency key, and sees one run succeed; reads its log (events and
+#    raw output, whole and from each cursor on); starts and cancels a third
+#    and reads its log; finds each in the audit log; the published Dagster webserver
+#    refuses to start runs and the internal one publishes no port;
+# 5. checks its container: non-root, read-only root file system, no
 #    capabilities, the run volumes read-only, the port on 127.0.0.1 only;
 #    every route but the health check refuses a request without the token.
 # Needs Docker, about 1.5 GB of packages (installed from recorded hashes as
@@ -92,10 +98,10 @@ code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$api/health")
 [ "$code" = 200 ] && ok "the health check needs no token" || not_ok "the health check needs no token (got $code)"
 [ "$runs" = 0 ] && ok "before any run the Overview shows no dbt run" || not_ok "no dbt run before any run (found: $runs)"
 
-if dc run --rm --no-deps ingest sync >"$work/sync.out" 2>&1; then ok "Bronze loaded with dlt"; else not_ok "Bronze loaded"; show "$work/sync.out"; fi
-batch=$(json overview 'd["dlt"]["last_load"]["attributes"]["batch"]["date"]' 2>&1)
-[ -n "$batch" ] && [ "$batch" != None ] && ok "the dlt load shows up without a restart (last batch $batch)" ||
-  not_ok "the dlt load shows up without a restart (found: $batch)"
+schedules=$(json pipelines "[(p['name'], p['schedule']['cron'], p['schedule']['running'], p['schedule']['next_run_at'] is not None) for p in d['pipelines']]" 2>&1)
+[ "$schedules" = "[('retail_daily', '0 6 * * *', True, True), ('run_history_maintenance', '30 5 * * *', True, True)]" ] &&
+  ok "the pipelines API lists both pipelines, each with a running daily schedule and its next run" ||
+  not_ok "the pipelines API lists both schedules (found: $schedules)"
 
 run_status() { # run id → status, from the read-only webserver's GraphQL API
   curl -sf --max-time 10 -H 'Content-Type: application/json' \
@@ -111,19 +117,145 @@ wait_run() { # run id, seconds
   done
   echo timeout
 }
-for n in 1 2; do
-  if run_id=$("$dagster/scripts/dagster.sh" launch 2>"$work/launch-$n.err"); then
-    status=$(wait_run "$run_id" 900)
-    [ "$status" = SUCCESS ] && ok "Dagster run $n succeeded" || not_ok "Dagster run $n succeeded (status $status)"
-  else
-    not_ok "Dagster run $n launched"; show "$work/launch-$n.err"
-  fi
+overview_after() { # run number
   runs=$(json overview 'd["dbt"]["runs"]' 2>&1)
   outcome=$(json overview 'd["dbt"]["last_run"]["attributes"]["outcome"]' 2>&1)
-  [ "$runs" -ge "$n" ] 2>/dev/null && [ "$outcome" = success ] &&
-    ok "after run $n the Overview shows $runs dbt runs, the newest a success, without a restart" ||
-    not_ok "after run $n the Overview shows the new dbt run (runs $runs, outcome $outcome)"
+  [ "$runs" -ge "$1" ] 2>/dev/null && [ "$outcome" = success ] &&
+    ok "after run $1 the Overview shows $runs dbt runs, the newest a success, without a restart" ||
+    not_ok "after run $1 the Overview shows the new dbt run (runs $runs, outcome $outcome)"
+}
+post() { # path, JSON body → status code; the body in $work/post.json
+  curl -s -o "$work/post.json" -w '%{http_code}' --max-time 30 -H "@$work/auth" \
+    -H 'Content-Type: application/json' --data "$2" "$api/$1"
+}
+field() { python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))$1)" "$work/post.json"; }
+# logs RUN_ID MODE: reads the run's log through the runs API and prints one
+# line. MODE "pages" also reads the events again 7 at a time after each
+# cursor and compares, and reads every captured file's output twice: whole,
+# and from each answer's cursor on (no line lost, none repeated).
+logs() {
+  python3 -I - "$api" "$work/auth" "$1" "$2" <<'PY'
+import json, sys, urllib.parse, urllib.request
+api, auth, run, mode = sys.argv[1:]
+header = open(auth).read().strip().split(": ", 1)
+def get(path, **params):
+    query = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
+    req = urllib.request.Request(f"{api}/runs/{run}/{path}?{query}", headers={header[0]: header[1]})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+def events(limit):
+    out, after = [], None
+    while True:
+        page = get("events", after=after, limit=limit)
+        out += page["events"]; after = page["cursor"]
+        if not page["has_more"]:
+            return out, page["status"]
+def output(file):
+    page = get("output", file=file)
+    return page["stdout"] + page["stderr"]
+whole, status = events(500)
+kinds = {e["kind"] for e in whole}
+files = sorted({e["file"] for e in whole if e["file"]})
+raw = {f: output(f) for f in files}
+text = "".join(raw.values())
+escapes = any(c in text + "".join(e["message"] for e in whole) for c in "\r\x07") or "\x1b]" in text
+result = {"status": status, "events": len(whole), "files": len(files), "escapes": escapes,
+          "dlt": '"loaded"' in text, "dbt": "fct_order_items" in text,
+          "kinds": sorted(k for k in kinds if k in ("run_start", "step_start", "asset_materialization", "run_success", "run_canceled", "run_canceling"))}
+if mode == "pages":
+    paged, _ = events(7)
+    result["paged_same"] = [json.dumps(e, sort_keys=True) for e in paged] == [json.dumps(e, sort_keys=True) for e in whole]
+    stepped = {f: "" for f in files}
+    for f in files:
+        cursor = None
+        while True:
+            page = get("output", file=f, cursor=cursor)
+            chunk = page["stdout"] + page["stderr"]
+            if not chunk or page["cursor"] == cursor:
+                break
+            stepped[f] += chunk; cursor = page["cursor"]
+    result["output_same"] = all(stepped[f] == raw[f] for f in files)
+print(json.dumps(result, sort_keys=True))
+PY
+}
+
+# Run 1 from the command line, as before the runs API.
+if run_id=$("$dagster/scripts/dagster.sh" launch 2>"$work/launch-1.err"); then
+  status=$(wait_run "$run_id" 900)
+  [ "$status" = SUCCESS ] && ok "Dagster run 1 (command line) succeeded" || not_ok "Dagster run 1 succeeded (status $status)"
+else
+  not_ok "Dagster run 1 launched"; show "$work/launch-1.err"
+fi
+overview_after 1
+batch=$(json overview 'd["dlt"]["last_load"]["attributes"]["batch"]["date"]' 2>&1)
+[ -n "$batch" ] && [ "$batch" != None ] && ok "run 1 loaded Bronze with dlt; the load shows up without a restart (last batch $batch)" ||
+  not_ok "run 1's dlt load shows up without a restart (found: $batch)"
+
+# Run 2 through the Control Plane's runs API, twice with the same key.
+key="e2e-$project"
+code=$(post runs "{\"idempotency_key\":\"$key\"}")
+run_id=$(field '["id"]' 2>/dev/null)
+[ "$code" = 201 ] && ok "the runs API started run 2 (201, ${run_id%%-*})" || { not_ok "the runs API started run 2 (got $code)"; show "$work/post.json"; }
+code=$(post runs "{\"idempotency_key\":\"$key\"}")
+again=$(field '["id"]' 2>/dev/null)
+[ "$code" = 200 ] && [ -n "$run_id" ] && [ "$again" = "$run_id" ] && ok "the same idempotency key answers the same run (200)" ||
+  not_ok "the same idempotency key answers the same run (got $code, ${again:-none})"
+i=0; status=
+while [ "$i" -lt 900 ]; do
+  status=$(json "runs/$run_id" 'd["status"]' 2>/dev/null)
+  case "$status" in success | failure | canceled) break ;; esac
+  sleep 5; i=$((i + 5))
 done
+[ "$status" = success ] && ok "run 2 succeeded, as the runs API reports it" || not_ok "run 2 succeeded (status ${status:-none})"
+by=$(json runs "[(r['pipeline']['title'], r['trigger'], r['launched_by']) for r in d['runs'] if r['id'] == '$run_id']" 2>&1)
+[ "$by" = "[('Retail daily load', 'manual', 'local')]" ] && ok "the run list names run 2's pipeline, trigger and who started it" ||
+  not_ok "the run list names run 2's pipeline, trigger and starter (found: $by)"
+first=$(json runs "sorted(r['trigger'] for r in d['runs'] if r['retry_of'] is None)[0]" 2>&1)
+[ "$first" = command_line ] && ok "run 1 shows the command line as its trigger" || not_ok "run 1's trigger (found: $first)"
+overview_after 2
+log=$(logs "$run_id" pages 2>&1)
+check() { python3 -I -c "import json,sys; d=json.loads(sys.argv[1]); sys.exit(0 if ($1) else 1)" "$log" 2>/dev/null; }
+check 'd["events"] > 20 and {"run_start", "step_start", "asset_materialization", "run_success"} <= set(d["kinds"])' &&
+  ok "run 2's events are in the runs API: run start, steps, materializations, success" || not_ok "run 2's events (found: $log)"
+check 'd["files"] >= 1 and d["dlt"] and d["dbt"]' &&
+  ok "run 2's raw output holds dlt's load summary and dbt's model lines" || not_ok "run 2's raw output (found: $log)"
+check 'd["paged_same"] and d["output_same"]' &&
+  ok "read again from each cursor, the events and the output have no gap and no repeat" || not_ok "reading from cursors (found: $log)"
+check 'not d["escapes"]' && ok "the log text has no control sequence but colours" || not_ok "control sequences removed (found: $log)"
+
+# Run 3 is canceled while it waits in the queue or runs.
+code=$(post runs '{}')
+run_id=$(field '["id"]' 2>/dev/null)
+code=$(post "runs/$run_id/cancel" '{}')
+[ "$code" = 202 ] && ok "stopping run 3 was accepted (202)" || { not_ok "stopping run 3 was accepted (got $code)"; show "$work/post.json"; }
+i=0
+while [ "$i" -lt 300 ]; do
+  status=$(json "runs/$run_id" 'd["status"]' 2>/dev/null)
+  case "$status" in canceled | success | failure) break ;; esac
+  sleep 2; i=$((i + 2))
+done
+[ "$status" = canceled ] && ok "run 3 is canceled" || not_ok "run 3 is canceled (status ${status:-none})"
+log=$(logs "$run_id" whole 2>&1)
+check 'd["status"] == "canceled" and "run_canceled" in d["kinds"]' &&
+  ok "the canceled run's log is readable and ends with its cancellation" || not_ok "the canceled run's log (found: $log)"
+dc logs control-plane 2>&1 | grep -c '"audit":"run\.' >"$work/audits" || true
+[ "$(cat "$work/audits")" -ge 4 ] && ok "every start and cancel is in the audit log ($(cat "$work/audits") lines)" ||
+  not_ok "every start and cancel is in the audit log (found $(cat "$work/audits"))"
+
+# Only the internal webserver accepts mutations, and it has no published port.
+refused=$(curl -s --max-time 10 -H 'Content-Type: application/json' \
+  --data '{"query":"mutation { launchRun(executionParams: {selector: {repositoryLocationName: \"demo\", repositoryName: \"__repository__\", jobName: \"retail_daily\"}}) { __typename } }"}' \
+  "http://127.0.0.1:$MG_DAGSTER_PORT/graphql")
+case "$refused" in
+  *LaunchRunSuccess*) not_ok "the published webserver refuses to start runs" ;;
+  *) ok "the published webserver refuses to start runs" ;;
+esac
+ops=$(dc ps -q dagster-webserver-ops)
+ports=$(docker inspect -f '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}{{.HostIp}}:{{.HostPort}} {{end}}{{end}}' "$ops")
+[ -z "$ports" ] && ok "the internal webserver publishes no port" || not_ok "the internal webserver publishes no port (found: $ports)"
+nets=$(docker inspect -f '{{range $n, $v := .NetworkSettings.Networks}}{{$n}} {{end}}' "$ops")
+case "$nets" in *published*) not_ok "the internal webserver is not on the published network ($nets)" ;;
+  *) ok "the internal webserver is on internal networks only ($nets)" ;; esac
 tables=$(json catalog 'len(d["tables"])' 2>&1)
 [ "$tables" -gt 10 ] 2>/dev/null && ok "the catalog lists the run's $tables tables" || not_ok "the catalog lists the run's tables (found: $tables)"
 edges=$(json catalog 'len(d["edges"])' 2>&1)

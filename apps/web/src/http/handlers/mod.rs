@@ -4,4 +4,6 @@ pub mod control_plane;
 pub mod metrics;
 pub mod ontology;
 pub mod overview;
+pub mod pipelines;
+pub mod run_logs;
 pub mod session;

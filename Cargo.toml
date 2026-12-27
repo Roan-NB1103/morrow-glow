@@ -26,7 +26,7 @@ morrow-glow-connector-dlt = { path = "connectors/dlt" }
 # Control Plane HTTP server (roadmap "Re-plan 2026-12-22"): HTTP/1 only, JSON,
 # query strings; Tokio with the current-thread runtime, sockets, signals, timers.
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "json", "query"] }
-tokio = { version = "=1.55.0", features = ["rt", "net", "macros", "signal", "time"] }
+tokio = { version = "=1.55.0", features = ["rt", "net", "io-util", "macros", "signal", "time"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -1512,6 +1512,9 @@ def status(config: dict[str, dict[str, Any]], landing: Path, secrets_dir: Path) 
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    # Run reports go to a directory that two writers share through its group
+    # (the ingest container and the Dagster code location; compose.ingest.yaml).
+    os.umask(0o007)
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     sub = parser.add_subparsers(dest="command", required=True)

@@ -25,6 +25,8 @@ pub struct Config {
     /// needs (`Authorization: Bearer`). `None` only when a caller of the
     /// library builds the configuration itself; the command line requires it.
     pub token: Option<Token>,
+    /// `--dagster-url`: the orchestrator's webserver that accepts mutations.
+    pub dagster: Option<crate::runs::Dagster>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -42,6 +44,7 @@ pub fn help() -> String {
          \x20      [--allowed-host NAME]...\n\
          \x20      [--dbt-runs DIR --dbt-catalogs FILE] [--dlt-runs DIR] [--metrics FILE]\n\
          \x20      [--ontology FILE --open-ontologies BINARY] [--environment NAME]\n\
+         \x20      [--dagster-url http://HOST:PORT]\n\
          \x20      morrow-glow-control-plane health [ADDR]\n\n\
          Serves the read API on ADDR (default {DEFAULT_LISTEN}; loopback only).\n\
          --token-file    the access token (one line, 32+ characters of A-Za-z0-9_-,\n\
@@ -58,6 +61,8 @@ pub fn help() -> String {
          --ontology      the project's ontology (Turtle)\n\
          --open-ontologies  the pinned open-ontologies binary that reads it\n\
          --environment   environment name in canonical keys (default playground)\n\
+         --dagster-url   the orchestrator's webserver that accepts mutations, on an\n\
+         \x20               internal network (runs API: start, list, cancel)\n\
          health          exits 0 if the server on ADDR answers its health check\n",
         DEFAULT_HOSTS.join(", ")
     )
@@ -67,6 +72,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
     let mut listen: Option<String> = None;
     let mut container = false;
     let mut token_file: Option<PathBuf> = None;
+    let mut dagster = None;
     let (mut dbt_runs, mut dbt_catalogs) = (None, None);
     let mut sources = Sources {
         dbt: None,
@@ -92,6 +98,10 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
             "--listen" => listen = Some(args.next().ok_or("--listen needs an address")?),
             "--container" => container = true,
             "--token-file" => token_file = Some(path(args.next(), "--token-file")?),
+            "--dagster-url" => {
+                let url = args.next().ok_or("--dagster-url needs a URL")?;
+                dagster = Some(crate::runs::Dagster::parse(&url)?);
+            }
             "--allowed-host" => {
                 let value = args.next().ok_or("--allowed-host needs a host name")?;
                 let host = host_name(&value)?;
@@ -142,6 +152,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         allowed_hosts: hosts,
         sources,
         token: Some(token),
+        dagster,
     })))
 }
 

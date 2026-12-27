@@ -12,6 +12,14 @@
 #   definitions from dagster-code. It has no authentication: anyone who can
 #   reach the port on this machine can read what it shows (README.md,
 #   "Security").
+# - dagster-webserver-ops: a second webserver that accepts mutations, for
+#   the Control Plane only (roadmap re-plan 2026-12-24, founder decision 1):
+#   it starts and stops runs through it (GraphQL launchRun, terminateRun).
+#   No published port; besides the internal network, it is on `control`, an
+#   internal network shared only with the Control Plane. It has no
+#   authentication: the containers of the internal network can reach it too,
+#   and they already hold the stack's credentials. People never reach it; the
+#   web UI goes through the Control Plane, which needs the install's token.
 # - dagster-daemon: takes queued runs off the queue one at a time, fails runs
 #   that exceed their runtime limit and retries failed runs (README.md, "Runs,
 #   failures and retries"). It reaches the code location over gRPC, has no
@@ -19,7 +27,7 @@
 # - dagster-data: the instance's SQLite files and run logs, shared by the three.
 # - dbt-runs: the target directory of each dbt invocation (manifest, run
 #   results, dbt's log, compiled SQL), in the code location only, instead of
-#   its /tmp (ADR-0014, decision 6). scripts/dagster.sh keeps the newest 50.
+#   its /tmp (ADR-0014, decision 6). The code location keeps the newest 50.
 #   dagster-data-init makes both volumes the containers' user's before they start.
 # - Packages (scripts/install-packages.sh), DuckDB's library and extensions
 #   (demo/dbt/scripts/install-runtime.sh) are checked against recorded hashes
@@ -79,9 +87,21 @@ services:
   dagster-code:
     <<: *dagster
     entrypoint: ["/opt/morrow-glow/dagster/scripts/entry.sh"]
+    # The dlt-runs volume's group: the Bronze ingestion (src/mg_dagster/bronze.py)
+    # writes its run reports there, as demo/ingestion/scripts/ingest.sh does.
+    group_add: ["10010"]
     environment:
       <<: *environment
       MG_POLARIS_PRINCIPAL: mg_writer
+      # The Bronze ingestion: demo/ingestion, its packages, the landing batches.
+      MG_INGESTION_DIR: /opt/morrow-glow/ingestion
+      MG_INGEST_SITE_DIR: /opt/morrow-glow/ingest-site
+      MG_LANDING_DIR: /data/landing
+      MG_DLT_RUNS_DIR: /var/lib/mg-dlt-runs
+      # Schedules (src/mg_dagster/definitions.py, maintenance.py): cron, in this time zone.
+      MG_PIPELINE_SCHEDULE: ${MG_PIPELINE_SCHEDULE:-0 6 * * *}
+      MG_MAINTENANCE_SCHEDULE: ${MG_MAINTENANCE_SCHEDULE:-30 5 * * *}
+      MG_SCHEDULE_TIMEZONE: ${MG_SCHEDULE_TIMEZONE:-UTC}
       # dagster-dbt puts each dbt invocation's target directory under this
       # path; dbt parse at start-up keeps the project's own target/ (ADR-0014).
       DBT_TARGET_PATH: /var/lib/mg-dbt-runs
@@ -110,9 +130,15 @@ services:
       - ${MG_DBT_RUNTIME:?}/extensions:/tmp/.duckdb/extensions:ro
       - dagster-data:/var/lib/dagster
       - dbt-runs:/var/lib/mg-dbt-runs
+      - ${MG_INGESTION_DIR:?}:/opt/morrow-glow/ingestion:ro
+      - ${MG_INGEST_SITE:?}:/opt/morrow-glow/ingest-site:ro
+      - ${MG_LANDING_DIR:?}:/data/landing:ro
+      - dlt-runs:/var/lib/mg-dlt-runs
     networks: [internal]
     depends_on:
       dagster-data-init:
+        condition: service_completed_successfully
+      dlt-runs-init:
         condition: service_completed_successfully
       lakehouse-bootstrap:
         condition: service_completed_successfully
@@ -171,6 +197,43 @@ services:
       start_period: 60s
       start_interval: 1s
 
+  dagster-webserver-ops:
+    <<: *dagster
+    entrypoint:
+      - python3
+      - -s
+      - -m
+      - dagster_webserver
+      - --host
+      - 0.0.0.0
+      - --port
+      - "3000"
+      - --workspace
+      - /opt/morrow-glow/dagster/workspace.yaml
+    environment:
+      <<: *environment
+    volumes:
+      - ${MG_DAGSTER_DIR:?}/workspace.yaml:/opt/morrow-glow/dagster/workspace.yaml:ro
+      - ${MG_DAGSTER_DIR:?}/instance:/opt/morrow-glow/dagster/instance:ro
+      - ${MG_DAGSTER_SITE:?}:/opt/morrow-glow/site:ro
+      - dagster-data:/var/lib/dagster
+    networks: [internal, control]
+    depends_on:
+      dagster-code:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -I
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/server_info', timeout=3)"
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+
   dagster-daemon:
     <<: *dagster
     entrypoint:
@@ -200,6 +263,14 @@ services:
       start_period: 60s
       start_interval: 2s
 
+networks:
+  # Only dagster-webserver-ops and the Control Plane
+  # (deployments/compose/compose.control-plane.yaml); no route outside.
+  control:
+    internal: true
+
 volumes:
   dagster-data: {}
   dbt-runs: {}
+  # Declared in demo/ingestion/compose.ingest.yaml too: the same volume.
+  dlt-runs: {}
