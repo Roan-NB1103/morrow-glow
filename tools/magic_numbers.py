@@ -13,6 +13,8 @@ Exceptions (not reported):
     in shell and Compose, versions, dates, times, digests, IPv4 addresses,
     hexadecimal values, file descriptors, exit statuses and file modes;
   * HTTP status codes next to a word that names them, and file modes;
+  * a line with a comment at its end that explains the number: a value
+    used once is written where it is used (AGENTS.md section 5);
   * the definition of a named constant or type, all its lines: `const`,
     `static`, Rust `type`, `readonly`,
     an UPPER_CASE assignment in shell, Python or env files;
@@ -169,7 +171,11 @@ def scan_text(path: str, text: str, lang: str) -> list[Finding]:
                 opened = sum(map(code.count, OPENING)) - sum(map(code.count, CLOSING))
                 definition_depth = max(0, definition_depth + opened)
             continue
-        code = raw.split(" #")[0] if lang in ("shell", "compose", "python", "dockerfile") else raw.split(" //")[0]
+        marker = " #" if lang in ("shell", "compose", "python", "dockerfile") else " //"
+        code, _, comment = raw.partition(marker)
+        if comment.strip():
+            # A number explained by a comment on its line, used once (AGENTS.md section 5).
+            continue
         if lang in ("shell", "dockerfile"):
             code = SHELL_SYNTAX.sub(" ", code)
         code = OCTAL_MODE.sub(" ", HTTP_STATUS.sub(" ", code))

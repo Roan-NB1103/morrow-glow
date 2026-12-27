@@ -28,6 +28,12 @@ class ReportsBareNumbers(unittest.TestCase):
         text = 'text = f"""\nSHA-256 of 42 files\n"""\nx = f(7)\n'
         self.assertEqual([f.value for f in magic_numbers.scan_text("a.py", text, "python")], ["7"])
 
+    def test_number_explained_on_its_line(self):
+        text = "a = f(400, 2000)  # days before the first batch\nb = g(400)\n"
+        self.assertEqual([f.value for f in magic_numbers.scan_text("a.py", text, "python")], ["400"])
+        rust = "let a = f(3); // retries\nlet b = f(3);\n"
+        self.assertEqual([f.value for f in magic_numbers.scan_text("a.rs", rust, "rust")], ["3"])
+
     def test_digit_groups(self):
         self.assertEqual([f.value for f in magic_numbers.scan_text("a.py", "x = f(5_000)\n", "python")], ["5_000"])
 
