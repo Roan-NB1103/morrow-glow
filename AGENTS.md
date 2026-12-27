@@ -41,6 +41,7 @@ morrow-glow is a founder-led, best-effort, fully open-source data platform, curr
 - **Before adding an upstream component** (library, image, service): verify its pinned version, current license, API surface, supported engines, images, security notices, telemetry defaults and redistribution rights, and record the evidence in an ADR or the compatibility matrix. A new license needs the founder's approval.
 - Prefer adapters and open standards; no cloud-specific logic in core crates. Keep business ontology, execution lineage and metric definitions apart.
 - Prove production claims with a real end-to-end test or fixture, never mocked success.
+- **Operations surface:** people operate the platform through the web UI (buttons, schedules, events that start named workflows), administrators through the `morrow-glow` CLI, both on the same Control Plane API (ADR-0018). Add no script that users are told to run: add a UI action or a CLI command. Shell scripts are developer tools, listed in READMEs under "For developers". No terminal in the web app; run logs are screens for reading.
 - Follow the technical guardrails (section 5).
 - **Done** means: the user-visible acceptance criteria are met; unit and relevant integration or contract tests pass; security and privacy reviewed, no secrets in logs; dependency, license and provenance records updated; errors, idempotency and rollback considered; docs and examples updated with verified commands; public text describes only verified behaviour and labels the rest as planned.
 
