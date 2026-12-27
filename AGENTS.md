@@ -91,7 +91,7 @@ morrow-glow is a founder-led, best-effort, fully open-source data platform, curr
 
 ### 3.7 Answering questions about the project
 
-Answer from the code, the ADRs and the component READMEs; say which file a claim comes from, and say when something is planned rather than implemented. Open decisions (D001 and the others) are in [`docs/decisions.md`](docs/decisions.md).
+Read `docs/architecture/` first (`overview.md`: concept, architecture and the state of each part; then `components.md`, `sequences.md`, `lineage.md`, `scripts-and-tests.md`) and `docs/knowledge/project.ttl` (each part's code, tests and decision records). Answer from the code, these files, the ADRs and the component READMEs; say which file a claim comes from, and say when something is planned rather than implemented. A change that adds, moves or removes a part, a test or an ADR updates `project.ttl` and the architecture page in the same PR (`tools/knowledge_check.py` runs on every commit). Open decisions (D001 and the others) are in [`docs/decisions.md`](docs/decisions.md).
 
 ## 4. Escalation triggers: stop and ask the founder
 
