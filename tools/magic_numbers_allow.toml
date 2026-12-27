@@ -1,0 +1,20 @@
+# Exceptions to the bare-number check (tools/magic_numbers.py, ADR-0022).
+# Every entry gives its reason. Prefer a named constant over an entry here:
+# an entry is for numbers that are the definition of a published algorithm or
+# format, where names would hide the correspondence with the specification.
+
+[[file]]
+path = "crates/connector-sdk/src/sha256.rs"
+reason = "SHA-256 as specified in FIPS 180-4: round constants, rotation counts and block layout."
+
+[[file]]
+path = "crates/metadata-core/src/uuid.rs"
+reason = "UUID bit layout and text form as specified in RFC 9562."
+
+[[file]]
+path = "crates/connector-sdk/src/time.rs"
+reason = "RFC 3339 field widths and ranges, and the civil-from-days calendar algorithm (H. Hinnant, chrono-Compatible Low-Level Date Algorithms)."
+
+[[file]]
+path = ".claude/hooks/session-start.sh"
+reason = "Founder-owned (.claude/ is not edited by agents, AGENTS.md section 2); reviewed by the founder."

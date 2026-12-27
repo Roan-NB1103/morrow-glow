@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""Find bare numbers in the project's code (refactor R0, ADR-0022).
+
+A bare number is a numeric literal in code that is neither 0 nor 1, not part
+of a named constant's definition, and not covered by one of the exceptions
+below. Each one should become a named constant with its unit, or a value in
+config/defaults.env when several languages share it.
+
+Exceptions (not reported):
+  * 0, 1 and negative one; comments; in Rust, Python and TypeScript, string
+    contents and array indexes (ruff PLR2004 ignores 0, 1 and -1;
+    ESLint no-magic-numbers has ignore and ignoreArrayIndexes options);
+    in shell and Compose, versions, dates, times, digests, IPv4 addresses,
+    hexadecimal values, file descriptors, exit statuses and file modes;
+  * HTTP status codes next to a word that names them, and file modes;
+  * a line that defines a named constant: `const`, `static`, `readonly`,
+    an UPPER_CASE assignment in shell, Python or env files;
+  * files and lines listed in tools/magic_numbers_allow.toml, each with its
+    reason (for example the round constants of SHA-256, FIPS 180-4).
+
+Files scanned: shell, Compose, Dockerfiles, Rust, Python, TypeScript; not
+tests, fixtures, golden files, docs, spikes, lockfiles or generated files.
+
+Usage:
+  python3 tools/magic_numbers.py report [--by-file]   list findings
+  python3 tools/magic_numbers.py check                exit 1 on any finding
+
+Exit codes: 0 no findings (or report printed), 1 findings in check mode,
+2 could not run. Standard library only; Python 3.11+ (tomllib).
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+import tomllib
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+ALLOW_FILE = ROOT / "tools" / "magic_numbers_allow.toml"
+
+LANGUAGES = {
+    "shell": re.compile(r"\.sh$|(^|/)scripts/[^/.]+$"),
+    "compose": re.compile(r"(^|/)compose[^/]*\.ya?ml$"),
+    "dockerfile": re.compile(r"(^|/)Dockerfile$"),
+    "rust": re.compile(r"\.rs$"),
+    "python": re.compile(r"\.py$"),
+    "typescript": re.compile(r"\.(ts|tsx)$"),
+}
+SKIP_PATH = re.compile(
+    r"(^|/)(docs|spikes|tests?|fixtures|samples|golden|generated|node_modules|target)/"
+    r"|(^|/)test_[^/]*$|_test\.[a-z]+$|\.d\.ts$|(^|/)vendor/"
+)
+COMMENT_PREFIX = {
+    "shell": ("#",), "compose": ("#",), "dockerfile": ("#",), "python": ("#",),
+    "rust": ("//", "/*", "*"), "typescript": ("//", "/*", "*"),
+}
+CONSTANT_DEFINITION = re.compile(
+    r"^\s*(pub(\([a-z]+\))?\s+)?(const|static)\s"           # Rust
+    r"|^\s*(export\s+)?const\s+[A-Z][A-Z0-9_]*\s*[:=]"       # TypeScript
+    r"|^\s*(readonly\s+|declare\s+-r\s+|export\s+)?[A-Z][A-Z0-9_]*=" # shell, env
+    r"|^\s*[A-Z][A-Z0-9_]*\s*(:\s*[\w\[\], ]+)?\s*="         # Python
+)
+# Text that contains digits but is not a bare number.
+NOT_NUMBERS = re.compile(
+    r"\b\d+\.\d+(\.\d+)*([-+][\w.]+)?\b"     # versions, decimals
+    r"|\b\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?\b"   # dates
+    r"|\b\d{1,2}:\d{2}(:\d{2})?\b"           # times
+    r"|\b(sha256:)?[0-9a-f]{12,}\b"          # digests
+    r"|\b0x[0-9a-fA-F_]+\b"                  # hexadecimal
+    r"|\b\d+(\.\d+){3}(/\d+)?\b"             # IPv4
+    r"|\b[A-Za-z_]+\d+[A-Za-z_\d]*\b"        # identifiers with digits (sha256, u64, h2)
+)
+NUMBER = re.compile(r"(?<![\w.$])(\d+)(?![\w.])")
+# Shell syntax whose numbers are file descriptors, exit statuses or modes.
+SHELL_SYNTAX = re.compile(
+    r"\d*[<>]&\d|\b\d>>?|&>|\b(exit|return|shift)\s+\d+\b"
+    r"|\b(chmod|umask|install\s+-m)\s+-?\w*\s*0?[0-7]{3,4}\b|\$\{?\d\}?|\$#"
+)
+# HTTP status codes next to a word that names them (RFC 9110).
+HTTP_STATUS = re.compile(r"(?i)(status|code|http|abort)\S{0,24}?\s*(==|!=|=|-eq|-ne|:|\()?\s*['\"]?[1-5]\d\d\b")
+# File modes written as octal literals (0o600, 0400) in any language.
+OCTAL_MODE = re.compile(r"\b0o?[0-7]{3,4}\b")
+DOCSTRING_QUOTES = ('"'*3, "'"*3)
+PROGRAMMING = ("rust", "python", "typescript")
+ARRAY_INDEX = re.compile(r"\[\s*(\w+\s*[-+]\s*)?\d+\s*\]")
+QUOTED = re.compile(r"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'")
+
+
+@dataclass(frozen=True)
+class Finding:
+    path: str
+    line: int
+    value: str
+    text: str
+
+
+def language(path: str) -> str | None:
+    if SKIP_PATH.search(path):
+        return None
+    return next((name for name, pattern in LANGUAGES.items() if pattern.search(path)), None)
+
+
+def load_allow() -> tuple[set[str], set[tuple[str, int]]]:
+    """Files and (file, line) pairs that are exceptions, each with a reason."""
+    if not ALLOW_FILE.exists():
+        return set(), set()
+    data = tomllib.loads(ALLOW_FILE.read_text(encoding="utf-8"))
+    files, lines = set(), set()
+    for entry in data.get("file", []):
+        if not entry.get("reason"):
+            raise ValueError(f"{ALLOW_FILE.name}: file {entry.get('path')} has no reason")
+        files.add(entry["path"])
+    for entry in data.get("line", []):
+        if not entry.get("reason"):
+            raise ValueError(f"{ALLOW_FILE.name}: line {entry.get('path')}:{entry.get('line')} has no reason")
+        lines.add((entry["path"], int(entry["line"])))
+    return files, lines
+
+
+def scan_text(path: str, text: str, lang: str) -> list[Finding]:
+    found = []
+    in_docstring = False
+    for number, raw in enumerate(text.split("\n"), start=1):
+        stripped = raw.strip()
+        if lang == "python" and (in_docstring or stripped.startswith(DOCSTRING_QUOTES)):
+            # A docstring is prose, like a comment.
+            quotes = sum(stripped.count(q) for q in DOCSTRING_QUOTES)
+            in_docstring = in_docstring != (quotes % 2 == 1)
+            continue
+        if not stripped or stripped.startswith(COMMENT_PREFIX[lang]):
+            continue
+        if CONSTANT_DEFINITION.search(raw):
+            continue
+        code = raw.split(" #")[0] if lang in ("shell", "compose", "python", "dockerfile") else raw.split(" //")[0]
+        if lang in ("shell", "dockerfile"):
+            code = SHELL_SYNTAX.sub(" ", code)
+        code = OCTAL_MODE.sub(" ", HTTP_STATUS.sub(" ", code))
+        if lang in PROGRAMMING:
+            # Strings hold no numeric literals, and an array index is a position,
+            # not a policy (ESLint no-magic-numbers ignoreArrayIndexes).
+            code = ARRAY_INDEX.sub("[ ]", QUOTED.sub('""', code))
+        code = NOT_NUMBERS.sub(" ", QUOTED.sub(lambda m: NOT_NUMBERS.sub(" ", m.group(0)), code))
+        for match in NUMBER.finditer(code):
+            if match.group(1) not in ("0", "1"):
+                found.append(Finding(path, number, match.group(1), stripped[:120]))
+    return found
+
+
+def scan(root: Path) -> list[Finding]:
+    files = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, check=True).stdout.split()
+    allow_files, allow_lines = load_allow()
+    findings = []
+    for path in files:
+        lang = language(path)
+        if lang is None or path in allow_files:
+            continue
+        try:
+            text = (root / path).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        findings += [f for f in scan_text(path, text, lang) if (f.path, f.line) not in allow_lines]
+    return findings
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 2 or argv[1] not in ("report", "check"):
+        print(__doc__.split("Usage:")[1].split("Exit codes:")[0].strip(), file=sys.stderr)
+        return 2
+    try:
+        findings = scan(ROOT)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"magic_numbers: {error}", file=sys.stderr)
+        return 2
+    if argv[1] == "report" and "--by-file" in argv:
+        for path, count in Counter(f.path for f in findings).most_common():
+            print(f"{count:5d}  {path}")
+    else:
+        for f in findings:
+            print(f"{f.path}:{f.line}: {f.value}: {f.text}")
+    print(f"magic_numbers: {len(findings)} bare number(s)", file=sys.stderr)
+    return 1 if argv[1] == "check" and findings else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

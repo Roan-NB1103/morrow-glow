@@ -139,6 +139,7 @@ p:ADR-0017 a p:Decision ; rdfs:label "ADR-0017 Laravel Rust web application" ; p
 p:ADR-0018 a p:Decision ; rdfs:label "ADR-0018 Operations surface" ; p:path "docs/adr/0018-operations-surface.md" .
 p:ADR-0019 a p:Decision ; rdfs:label "ADR-0019 One command, one URL" ; p:path "docs/adr/0019-packaging-one-command.md" .
 p:ADR-0021 a p:Decision ; rdfs:label "ADR-0021 Environments dev, staging, prod" ; p:path "docs/adr/0021-environments-dev-staging-prod.md" .
+p:ADR-0022 a p:Decision ; rdfs:label "ADR-0022 Named values and shared defaults" ; p:path "docs/adr/0022-named-values-and-shared-defaults.md" .
 
 # ------------------------------------------------------------------ tests
 

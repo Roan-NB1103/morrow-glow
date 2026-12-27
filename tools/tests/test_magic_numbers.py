@@ -1,0 +1,83 @@
+"""Unit tests for tools/magic_numbers.py (ADR-0022)."""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+import unittest
+from pathlib import Path
+
+SPEC = importlib.util.spec_from_file_location(
+    "magic_numbers", Path(__file__).resolve().parent.parent / "magic_numbers.py"
+)
+magic_numbers = importlib.util.module_from_spec(SPEC)
+sys.modules["magic_numbers"] = magic_numbers  # dataclasses look the module up
+SPEC.loader.exec_module(magic_numbers)
+
+
+def values(text: str, lang: str) -> list[str]:
+    return [f.value for f in magic_numbers.scan_text("x", text, lang)]
+
+
+class ReportsBareNumbers(unittest.TestCase):
+    def test_rust_literal(self) -> None:
+        self.assertEqual(values("let timeout = Duration::from_secs(30);", "rust"), ["30"])
+
+    def test_typescript_layout_number(self) -> None:
+        self.assertEqual(values("simulation.tick(fresh ? 300 : 60);", "typescript"), ["300", "60"])
+
+    def test_shell_default_port(self) -> None:
+        self.assertEqual(values('port=${MG_SMOKE_S3_PORT:-19000}', "shell"), ["19000"])
+
+    def test_compose_value(self) -> None:
+        self.assertEqual(values("      retries: 3", "compose"), ["3"])
+
+
+class IgnoresWhatIsNotAPolicy(unittest.TestCase):
+    def test_zero_and_one(self) -> None:
+        self.assertEqual(values("let a = x + 1 - 0;", "rust"), [])
+
+    def test_named_constants(self) -> None:
+        for text, lang in [
+            ("const TIMEOUT_SECONDS: u64 = 30;", "rust"),
+            ("export const NODE_RADIUS = 12;", "typescript"),
+            ("MAX_ROWS = 500", "python"),
+            ("readonly RETRIES=5", "shell"),
+        ]:
+            self.assertEqual(values(text, lang), [], text)
+
+    def test_comments_and_docstrings(self) -> None:
+        self.assertEqual(values("// wait 30 seconds", "rust"), [])
+        self.assertEqual(values('"""Load 30 days.\n\nThen 40."""\nx = 2', "python"), ["2"])
+
+    def test_strings_and_indexes_in_code(self) -> None:
+        self.assertEqual(values('print("took 30 s"); y = w[i - 2] + w[3]', "python"), [])
+
+    def test_versions_dates_and_digests(self) -> None:
+        line = "image: rustfs:1.0.7@sha256:0123456789abcdef0123 # 2026-12-27"
+        self.assertEqual(values(line, "compose"), [])
+
+    def test_shell_syntax(self) -> None:
+        self.assertEqual(values('cmd >/dev/null 2>&1 || exit 2; chmod 600 "$f"; echo "$2"', "shell"), [])
+
+    def test_http_status(self) -> None:
+        self.assertEqual(values('[ "$code" = 200 ]', "shell"), [])
+        self.assertEqual(values("return Err(laravel::abort(404));", "rust"), [])
+
+
+class Paths(unittest.TestCase):
+    def test_tests_fixtures_and_docs_are_skipped(self) -> None:
+        for path in ["demo/ingestion/tests/x.py", "docs/a.md", "apps/web/resources/js/samples/a.ts", "spikes/x/a.rs"]:
+            self.assertIsNone(magic_numbers.language(path), path)
+
+    def test_languages(self) -> None:
+        self.assertEqual(magic_numbers.language("deployments/compose/compose.yaml"), "compose")
+        self.assertEqual(magic_numbers.language("crates/control-plane/src/runs.rs"), "rust")
+
+    def test_allow_list_entries_have_reasons(self) -> None:
+        files, _ = magic_numbers.load_allow()
+        self.assertIn("crates/connector-sdk/src/sha256.rs", files)
+
+
+if __name__ == "__main__":
+    unittest.main()
