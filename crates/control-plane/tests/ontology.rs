@@ -46,6 +46,29 @@ fn classes_and_properties_come_from_the_engine() {
     assert_eq!(props[0]["kind"], "relation");
     assert_eq!(props[1]["kind"], "attribute");
     assert_eq!(props[1]["column"], "line_amount");
+    // Reasoning, quality checks and SHACL, with the fixed arguments the fake
+    // engine insists on (a wrong argument would come back as a tool error).
+    assert_eq!(answer["reasoning"]["profile"], "owl-rl");
+    assert_eq!(answer["reasoning"]["inferred_count"], 1);
+    assert_eq!(
+        answer["inferred"],
+        json!([{"subject": "https://e/r#Refund",
+                "predicate": "http://www.w3.org/2000/01/rdf-schema#subClassOf",
+                "object": "https://e/r#Thing"}])
+    );
+    assert_eq!(answer["validation"]["shapes"], "shapes.ttl");
+    assert_eq!(answer["validation"]["conforms"], false);
+    let findings = answer["findings"].as_array().expect("findings");
+    let sources: Vec<_> = findings
+        .iter()
+        .map(|f| f["source"].as_str().unwrap_or(""))
+        .collect();
+    assert_eq!(sources, ["lint", "shacl"], "{findings:?}");
+    assert_eq!(
+        findings[0]["entity"], "https://e/r#Refund",
+        "angle brackets dropped"
+    );
+    assert_eq!(findings[1]["severity"], "violation");
 }
 
 #[test]
@@ -125,6 +148,26 @@ fn the_pinned_engine_reads_the_project_ontology() {
         .and_then(|c| c.iter().find(|c| c["name"] == "OrderLine"))
         .expect("OrderLine");
     assert_eq!(line["table"], "gold.fct_order_items");
+    // The real tools with the project's shapes: the draft ontology conforms
+    // except where a class still lacks a description (Refund), which lint
+    // reports too; OWL 2 RL reaches its fixpoint.
+    assert_eq!(answer["reasoning"]["profile"], "owl-rl");
+    assert_eq!(answer["reasoning"]["fixpoint_reached"], true);
+    assert_eq!(
+        answer["reasoning"]["inferred_count"].as_u64(),
+        Some(answer["inferred"].as_array().map_or(0, Vec::len) as u64)
+    );
+    assert_eq!(answer["validation"]["shapes"], "shapes.ttl", "{answer}");
+    let findings = answer["findings"].as_array().expect("findings");
+    assert!(
+        findings.iter().all(|f| f["severity"] != "error"),
+        "no tool failed: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| f["source"] == "shacl"
+            && f["entity"].as_str().is_some_and(|e| e.ends_with("#Refund"))),
+        "{findings:?}"
+    );
 }
 
 fn run(models: &[(&str, &str, Option<&[&str]>)]) -> Snapshot {
