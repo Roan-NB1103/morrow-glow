@@ -3,7 +3,7 @@
 - Status: Accepted. The founder accepted it on 2026-12-11 and merged #29 (a36ef27 on `main`). That covers the parts the agent had proposed: TLS, role-based authorization, per-person audit, and the validation plan as the v1.0.0 release check. Founder decision: sign-in through an external identity provider (OIDC) for a central team deployment is a **must requirement for v1.0.0** and is **not required for v0.1.0**. The OIDC library is not chosen yet.
 - Date: 2026-12-11
 - Deciders: founder
-- Related: D007 (authentication; decided by this record, and the `AGENTS.md` decision log entry is the founder's to update); threat model "D007: authentication approach", TM-C3, TM-E1–E6, TM-C8, TM-C9; ADR-0001 (control plane is the only policy enforcement point); ADR-0004 (preview behind Cloudflare Access); ADR-0010 (backup and restore; direction approved 2026-12-11); roadmap W10 "auth boundary/local-demo mode", v0.2.x "external OIDC", v1.0 "secure auth"
+- Related: D007 (authentication; decided by this record, and the entry in `docs/decisions.md` is the founder's to update); threat model "D007: authentication approach", TM-C3, TM-E1–E6, TM-C8, TM-C9; ADR-0001 (control plane is the only policy enforcement point); ADR-0004 (preview behind Cloudflare Access); ADR-0010 (backup and restore; direction approved 2026-12-11); roadmap W10 "auth boundary/local-demo mode", v0.2.x "external OIDC", v1.0 "secure auth"
 
 ## Context
 
