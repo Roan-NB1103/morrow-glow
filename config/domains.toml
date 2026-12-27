@@ -18,7 +18,7 @@
 
 [meta]
 # "placeholder": the values are not fixed yet (the project name is D001 and the
-#   repository owner D011, both open in AGENTS.md). Reserved names such as
+#   repository owner D011, both open in docs/decisions.md). Reserved names such as
 #   `*.example` are allowed.
 # "final": the founder has fixed the values. `check` then refuses any reserved
 #   or empty value in the identifiers and in every environment except dev.
