@@ -18,7 +18,7 @@ pub mod runs;
 pub mod store;
 pub mod token;
 
-pub use config::{Command, Config, DEFAULT_HOSTS, DEFAULT_LISTEN, help, listen_addr, parse};
+pub use config::{Command, Config, DEFAULT_HOSTS, default_listen, help, listen_addr, parse};
 pub use store::{DbtSource, Sources, Store};
 pub use token::Token;
 
@@ -52,6 +52,17 @@ pub const ROUTES: [&str; 12] = [
 ];
 /// The only principal of the local mode: whoever holds the install's token.
 pub const LOCAL_PRINCIPAL: &str = "local";
+/// The largest JSON body a POST accepts: a run request is a few dozen bytes
+/// (project choice; the 413 answer names it).
+pub const MAX_BODY_BYTES: usize = 4096;
+/// `health` gives up after this long; below the 5 s timeout of the Compose
+/// health checks that run it, so that Compose sees our message.
+const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+/// The status line of a healthy answer.
+const OK_STATUS_LINE: &[u8] = b"HTTP/1.1 200";
+/// `%` and two hexadecimal digits (RFC 3986 section 2.1).
+const PERCENT_ESCAPE_BYTES: usize = 3;
+const HEX_RADIX: u32 = 16;
 pub const OPENAPI: &str = include_str!("openapi.json");
 
 /// Headers on every response (OWASP REST Security Cheat Sheet, "Security
@@ -108,7 +119,7 @@ pub fn in_container() -> bool {
 /// The `health` command: GET /api/v1/health on `addr` must answer 200.
 pub fn probe(addr: std::net::SocketAddr, path: &str) -> Result<(), String> {
     use std::io::{Read, Write};
-    let timeout = std::time::Duration::from_secs(3);
+    let timeout = PROBE_TIMEOUT;
     let mut stream =
         std::net::TcpStream::connect_timeout(&addr, timeout).map_err(|e| format!("{addr}: {e}"))?;
     stream
@@ -118,11 +129,11 @@ pub fn probe(addr: std::net::SocketAddr, path: &str) -> Result<(), String> {
     stream
         .write_all(request.as_bytes())
         .map_err(|e| e.to_string())?;
-    let mut head = [0u8; 12];
+    let mut head = [0u8; OK_STATUS_LINE.len()];
     stream
         .read_exact(&mut head)
         .map_err(|e| format!("{addr}: {e}"))?;
-    if head == *b"HTTP/1.1 200" {
+    if head == OK_STATUS_LINE {
         Ok(())
     } else {
         Err(format!("{addr}: {}", String::from_utf8_lossy(&head)))
@@ -335,7 +346,7 @@ async fn runs_list(
         Ok(d) => d,
         Err(r) => return r,
     };
-    let mut limit = 20;
+    let mut limit = runs::DEFAULT_RUNS;
     for pair in query
         .as_deref()
         .unwrap_or("")
@@ -344,12 +355,12 @@ async fn runs_list(
     {
         match pair.split_once('=') {
             Some(("limit", v)) => match v.parse::<u32>() {
-                Ok(n) if (1..=100).contains(&n) => limit = n,
+                Ok(n) if (1..=runs::MAX_RUNS).contains(&n) => limit = n,
                 _ => {
                     return problem(
                         StatusCode::BAD_REQUEST,
                         "invalid_parameter",
-                        "limit is 1 to 100.",
+                        &format!("limit is 1 to {}.", runs::MAX_RUNS),
                     );
                 }
             },
@@ -395,11 +406,11 @@ async fn runs_launch(
                 "The body is application/json.",
             );
         }
-        if body.len() > 4096 {
+        if body.len() > MAX_BODY_BYTES {
             return problem(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "payload_too_large",
-                "The body has at most 4096 bytes.",
+                &format!("The body has at most {MAX_BODY_BYTES} bytes."),
             );
         }
         let Ok(Value::Object(fields)) = serde_json::from_slice::<Value>(&body) else {
@@ -494,9 +505,10 @@ fn query_params(raw: Option<&str>) -> Option<Vec<(String, String)>> {
         while i < bytes.len() {
             match bytes[i] {
                 b'%' => {
-                    let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
-                    out.push(u8::from_str_radix(hex, 16).ok()?);
-                    i += 3;
+                    let hex =
+                        std::str::from_utf8(bytes.get(i + 1..i + PERCENT_ESCAPE_BYTES)?).ok()?;
+                    out.push(u8::from_str_radix(hex, HEX_RADIX).ok()?);
+                    i += PERCENT_ESCAPE_BYTES;
                 }
                 b'+' => {
                     out.push(b' ');
@@ -543,14 +555,14 @@ async fn runs_events(
     let Some(params) = query_params(query.as_deref()) else {
         return bad_parameter("The query string is not valid.");
     };
-    let (mut after, mut limit) = (None, 200);
+    let (mut after, mut limit) = (None, runs::DEFAULT_EVENTS);
     for (name, value) in params {
         match name.as_str() {
             "after" if runs::valid_cursor(&value) => after = Some(value),
             "after" => return bad_parameter("after is a cursor that this API returned."),
             "limit" => match value.parse::<u32>() {
                 Ok(n) if (1..=runs::MAX_EVENTS).contains(&n) => limit = n,
-                _ => return bad_parameter("limit is 1 to 500."),
+                _ => return bad_parameter(&format!("limit is 1 to {}.", runs::MAX_EVENTS)),
             },
             _ => return bad_parameter("Unknown parameter: the parameters are after and limit."),
         }

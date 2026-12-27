@@ -41,6 +41,10 @@ pub const TOOLS: &str =
 pub const PROFILE: &str = "owl-rl";
 /// The SHACL shapes file, beside the ontology file.
 pub const SHAPES: &str = "shapes.ttl";
+/// The most classes, properties or inferred triples one answer lists: far
+/// more than the demo ontology has, small enough for one screen to draw
+/// (project choice).
+pub const MAX_TERMS: u32 = 2000;
 
 const CLASSES: &str = "PREFIX owl: <http://www.w3.org/2002/07/owl#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
@@ -50,7 +54,7 @@ SELECT ?c ?label ?comment ?parent ?table WHERE {
   OPTIONAL { ?c rdfs:comment ?comment }
   OPTIONAL { ?c rdfs:subClassOf ?parent . FILTER(isIRI(?parent)) }
   OPTIONAL { ?c <https://example.org/morrow-glow/meta#table> ?table }
-} ORDER BY ?c LIMIT 2000";
+} ORDER BY ?c";
 
 const PROPERTIES: &str = "PREFIX owl: <http://www.w3.org/2002/07/owl#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
@@ -62,7 +66,7 @@ SELECT ?p ?kind ?label ?comment ?domain ?range ?column WHERE {
   OPTIONAL { ?p rdfs:domain ?domain }
   OPTIONAL { ?p rdfs:range ?range }
   OPTIONAL { ?p <https://example.org/morrow-glow/meta#column> ?column }
-} ORDER BY ?p LIMIT 2000";
+} ORDER BY ?p";
 
 const HEADER: &str = "PREFIX owl: <http://www.w3.org/2002/07/owl#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
@@ -272,12 +276,14 @@ fn read(file: &Path, engine: &Path) -> Result<Value, String> {
         }
         let stats = session.tool("onto_stats", json!({}))?;
         let header = rows(&session.tool("onto_query", json!({"query": HEADER}))?);
-        let classes = classes(&rows(
-            &session.tool("onto_query", json!({"query": CLASSES}))?,
-        ));
-        let properties = properties(&rows(
-            &session.tool("onto_query", json!({"query": PROPERTIES}))?,
-        ));
+        let classes = classes(&rows(&session.tool(
+            "onto_query",
+            json!({"query": format!("{CLASSES} LIMIT {MAX_TERMS}")}),
+        )?));
+        let properties = properties(&rows(&session.tool(
+            "onto_query",
+            json!({"query": format!("{PROPERTIES} LIMIT {MAX_TERMS}")}),
+        )?));
         let head = header.first().cloned().unwrap_or_default();
         let mut findings = Vec::new();
         let lint = session.tool("onto_lint", json!({"input": turtle, "inline": true}))?;
@@ -305,7 +311,7 @@ fn read(file: &Path, engine: &Path) -> Result<Value, String> {
             Some(graph) if iri_ok(graph) => rows(&session.tool(
                 "onto_query",
                 json!({"query": format!(
-                    "SELECT ?s ?p ?o WHERE {{ GRAPH <{graph}> {{ ?s ?p ?o }} }} ORDER BY ?s ?p ?o LIMIT 2000"
+                    "SELECT ?s ?p ?o WHERE {{ GRAPH <{graph}> {{ ?s ?p ?o }} }} ORDER BY ?s ?p ?o LIMIT {MAX_TERMS}"
                 )}),
             )?)
             .into_iter()

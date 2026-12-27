@@ -188,13 +188,22 @@ fn subdirs(dir: &Path) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
-/// `<op name>-<7 hex>-<7 hex>` as in demo/dagster/scripts/dbt_runs.py.
+/// A dbt run directory, `<op name>-<run id prefix>-<random prefix>`, with the
+/// lengths that demo/dagster/scripts/dbt_runs.py (`RUN_DIR`) reads.
+const DBT_RUN_DIR_HEX_DIGITS: usize = 7;
+const MAX_DBT_OP_NAME_CHARS: usize = 128;
+const DBT_RUN_DIR_PARTS: usize = 3;
+
 fn is_dbt_run(name: &str) -> bool {
-    let hex = |p: &str| p.len() == 7 && p.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-    let word = |p: &str| {
-        (1..=128).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    let hex = |p: &str| {
+        p.len() == DBT_RUN_DIR_HEX_DIGITS
+            && p.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
     };
-    match name.rsplitn(3, '-').collect::<Vec<_>>()[..] {
+    let word = |p: &str| {
+        (1..=MAX_DBT_OP_NAME_CHARS).contains(&p.len())
+            && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    };
+    match name.rsplitn(DBT_RUN_DIR_PARTS, '-').collect::<Vec<_>>()[..] {
         [b, a, op] => hex(a) && hex(b) && word(op),
         _ => false,
     }

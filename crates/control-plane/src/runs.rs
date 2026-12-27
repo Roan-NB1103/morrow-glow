@@ -15,6 +15,8 @@
 //!
 //! Every start and cancel is written to standard error as one JSON audit line.
 
+use morrow_glow_connector_sdk::Timestamp;
+use morrow_glow_metadata_core::Uuid;
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -48,6 +50,29 @@ pub const TAG_IDEMPOTENCY: &str = "morrow-glow/idempotency_key";
 pub const TAG_TRIGGER: &str = "morrow-glow/trigger";
 const TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_RESPONSE: usize = 4 << 20;
+/// Read buffer for the orchestrator's answer, 16 KiB.
+const READ_CHUNK_BYTES: usize = 16 << 10;
+/// Where an HTTP/1.1 header ends, and where a chunk-size line ends (RFC 9112).
+const HEADER_END: &[u8] = b"\r\n\r\n";
+const CRLF: &[u8] = b"\r\n";
+/// A chunk size is hexadecimal (RFC 9112 section 7.1).
+const HEX_RADIX: u32 = 16;
+const MILLIS_PER_SECOND: i64 = 1000;
+
+/// Page sizes, as the OpenAPI document states them: runs a list shows by
+/// default and at most, events of one answer by default and at most, and
+/// the most bytes of each output stream (project choices: one screen of
+/// runs; one Dagster `logsForRun` page of events).
+pub const DEFAULT_RUNS: u32 = 20;
+pub const MAX_RUNS: u32 = 100;
+pub const DEFAULT_EVENTS: u32 = 200;
+pub const MAX_EVENTS: u32 = 500;
+pub const MAX_OUTPUT_BYTES: u32 = 256 << 10;
+/// The longest idempotency key, cursor and captured-file key the API
+/// accepts (OpenAPI `pattern` and `maxLength`).
+pub const MAX_KEY_CHARS: usize = 64;
+pub const MAX_CURSOR_BYTES: usize = 256;
+pub const MAX_FILE_KEY_BYTES: usize = 128;
 
 /// Fields of a run in every answer.
 const RUN_FIELDS: &str = "runId status jobName creationTime startTime endTime parentRunId rootRunId \
@@ -144,7 +169,7 @@ impl Dagster {
             .await
             .map_err(unavailable)?;
         let mut raw = Vec::new();
-        let mut chunk = [0u8; 16 << 10];
+        let mut chunk = [0u8; READ_CHUNK_BYTES];
         loop {
             let n = stream.read(&mut chunk).await.map_err(unavailable)?;
             if n == 0 {
@@ -164,13 +189,13 @@ impl Dagster {
 /// The body of an HTTP/1.1 response that answered 200.
 fn parse_response(raw: &[u8]) -> Result<Vec<u8>, Failure> {
     let split = raw
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")
+        .windows(HEADER_END.len())
+        .position(|w| w == HEADER_END)
         .ok_or_else(|| {
             Failure::Unavailable("the orchestrator closed the connection early".to_owned())
         })?;
     let head = String::from_utf8_lossy(&raw[..split]).to_ascii_lowercase();
-    let body = &raw[split + 4..];
+    let body = &raw[split + HEADER_END.len()..];
     let status = head.split(' ').nth(1).unwrap_or("");
     if status != "200" {
         return Err(Failure::Unavailable(format!(
@@ -201,21 +226,21 @@ fn parse_response(raw: &[u8]) -> Result<Vec<u8>, Failure> {
 fn dechunk(mut body: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     loop {
-        let line_end = body.windows(2).position(|w| w == b"\r\n")?;
+        let line_end = body.windows(CRLF.len()).position(|w| w == CRLF)?;
         let size_text = std::str::from_utf8(&body[..line_end]).ok()?;
-        let size = usize::from_str_radix(size_text.split(';').next()?.trim(), 16).ok()?;
-        body = &body[line_end + 2..];
+        let size = usize::from_str_radix(size_text.split(';').next()?.trim(), HEX_RADIX).ok()?;
+        body = &body[line_end + CRLF.len()..];
         if size == 0 {
             return Some(out);
         }
         out.extend_from_slice(body.get(..size)?);
-        body = body.get(size + 2..)?;
+        body = body.get(size + CRLF.len()..)?;
     }
 }
 
-/// A key of `[A-Za-z0-9_-]`, 1 to 64 characters.
+/// A key of `[A-Za-z0-9_-]`, 1 to `MAX_KEY_CHARS` characters.
 pub fn valid_key(key: &str) -> bool {
-    (1..=64).contains(&key.len())
+    (1..=MAX_KEY_CHARS).contains(&key.len())
         && key
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
@@ -223,14 +248,7 @@ pub fn valid_key(key: &str) -> bool {
 
 /// A Dagster run id (a UUID).
 pub fn valid_run_id(id: &str) -> bool {
-    id.len() == 36
-        && id.bytes().enumerate().all(|(i, b)| {
-            if matches!(i, 8 | 13 | 18 | 23) {
-                b == b'-'
-            } else {
-                b.is_ascii_hexdigit()
-            }
-        })
+    Uuid::parse(id).is_ok()
 }
 
 pub async fn list(dagster: &Dagster, limit: u32) -> Result<Value, Failure> {
@@ -355,15 +373,10 @@ pub async fn cancel(dagster: &Dagster, id: &str) -> Result<Value, Failure> {
     Ok(run(&result(answer, "TerminateRunSuccess")?["run"]))
 }
 
-/// The value of a GraphQL union when it has the expected type.
-/// The most events one call returns, and the most bytes of each output stream.
-pub const MAX_EVENTS: u32 = 500;
-pub const MAX_OUTPUT_BYTES: u32 = 256 << 10;
-
 /// A cursor the orchestrator gave out, passed back as is: base64 for events
 /// (Dagster's EventLogCursor), two byte offsets `stdout:stderr` for output.
 pub fn valid_cursor(cursor: &str) -> bool {
-    (1..=256).contains(&cursor.len())
+    (1..=MAX_CURSOR_BYTES).contains(&cursor.len())
         && cursor
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"+/=:".contains(&b))
@@ -371,7 +384,7 @@ pub fn valid_cursor(cursor: &str) -> bool {
 
 /// The key of a run's captured output file, as a LogsCapturedEvent names it.
 pub fn valid_file_key(key: &str) -> bool {
-    (1..=128).contains(&key.len())
+    (1..=MAX_FILE_KEY_BYTES).contains(&key.len())
         && key
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
@@ -529,6 +542,7 @@ pub fn clean_text(text: &str) -> String {
     out
 }
 
+/// The value of a GraphQL union when it has the expected type.
 fn result<'a>(value: &'a Value, expected: &str) -> Result<&'a Value, Failure> {
     match value["__typename"].as_str() {
         Some(t) if t == expected => Ok(value),
@@ -600,25 +614,11 @@ pub fn run(r: &Value) -> Value {
 
 /// Seconds since the Unix epoch as RFC 3339 in UTC, to the millisecond.
 pub fn rfc3339(seconds: f64) -> String {
-    let millis = (seconds * 1000.0).round() as i64;
-    let (days, ms) = (millis.div_euclid(86_400_000), millis.rem_euclid(86_400_000));
-    // Howard Hinnant's civil_from_days.
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
-        ms / 3_600_000,
-        ms / 60_000 % 60,
-        ms / 1000 % 60,
-        ms % 1000
-    )
+    // Dagster's timestamps are floats; the millisecond is the API's precision.
+    let millis = (seconds * MILLIS_PER_SECOND as f64).round() as i64;
+    let whole = Timestamp::from_unix_seconds_saturating(millis.div_euclid(MILLIS_PER_SECOND));
+    let fraction = millis.rem_euclid(MILLIS_PER_SECOND);
+    format!("{}.{fraction:03}Z", whole.to_string().trim_end_matches('Z'))
 }
 
 /// One JSON line on standard error for every change the API makes.

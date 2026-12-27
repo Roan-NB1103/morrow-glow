@@ -20,6 +20,15 @@ def values(text: str, lang: str) -> list[str]:
 
 
 class ReportsBareNumbers(unittest.TestCase):
+    def test_rust_test_module_is_not_scanned(self):
+        text = "fn f() -> u32 { 7 }\n#[cfg(test)]\nmod tests {\n    const _: u32 = 9;\n    fn g() { h(42); }\n}\n"
+        self.assertEqual([f.value for f in magic_numbers.scan_text("a.rs", text, "rust")], ["7"])
+
+    def test_rust_string_across_lines_is_not_scanned(self):
+        text = 'const Q: &str = "SELECT ?c\nWHERE { } LIMIT 2000";\nlet q = format!("a\n LIMIT 300\n"); f(5);\n'
+        self.assertEqual([f.value for f in magic_numbers.scan_text("a.rs", text, "rust")], [])
+        self.assertEqual([f.value for f in magic_numbers.scan_text("a.rs", 'let c = \'"\'; f(5);\n', "rust")], ["5"])
+
     def test_rust_literal(self) -> None:
         self.assertEqual(values("let timeout = Duration::from_secs(30);", "rust"), ["30"])
 
