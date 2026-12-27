@@ -11,4 +11,4 @@ The project rules for agents live in `AGENTS.md` and are imported here so that e
 - **Permission rules:** `.claude/settings.json` denies pushes to `main`, force-pushes, tags, merges, repository-settings API calls and reads of secret files. They are a second line of defense, not a security boundary: do not look for ways around them. If a denied action seems necessary, stop and ask the founder.
 - **GitHub API bodies:** pass PR and comment bodies from a file (`gh api ... -F body=@/path/to/file`). Deny patterns match words such as "merge" anywhere in a command line.
 - **Workflow files:** the GitHub App cannot write under `.github/workflows/`. Put workflow changes in `.github/workflows-pending/` and list the move under "Human approval required".
-- **Branches:** see "Delegation" in `AGENTS.md`.
+- **Branches:** see `AGENTS.md` 3.2 and 3.5.
