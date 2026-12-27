@@ -51,15 +51,17 @@ services:
       morrow-glow.role: job
 
   ingest:
-    # Python 3.13.18 on Debian, index digest checked 2026-12-11.
-    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    # The pipeline image (deployments/compose/pipeline/Dockerfile): the code
+    # and its packages, checked at build time.
+    image: morrow-glow-pipeline:local
+    pull_policy: never
     profiles: [ingest]
     user: "10010:10010"
     entrypoint: ["python", "-s", "/opt/morrow-glow/ingestion/ingest.py"]
     working_dir: /opt/morrow-glow/ingestion
     environment:
       HOME: /tmp
-      PYTHONPATH: /opt/morrow-glow/site
+      PYTHONPATH: /opt/morrow-glow/ingest-site
       PYTHONDONTWRITEBYTECODE: "1"
       MG_LANDING_DIR: /data/landing
       MG_SECRETS_DIR: /run/secrets
@@ -81,8 +83,6 @@ services:
         gid: "10010"
         mode: 0400
     volumes:
-      - ${MG_INGESTION_DIR:?}:/opt/morrow-glow/ingestion:ro
-      - ${MG_INGEST_SITE:?}:/opt/morrow-glow/site:ro
       - ${MG_LANDING_DIR:?}:/data/landing:ro
       - dlt-runs:/var/lib/mg-dlt-runs
     tmpfs: ["/tmp:size=256m,uid=10010,gid=10010,mode=0700"]

@@ -18,7 +18,7 @@
 # Replacing the live tables is not done here: mg_writer cannot drop or rename
 # tables (ADR-0013, decision 2). The administrator's step is printed at the
 # end. The new namespaces stay until an administrator drops them.
-# Environment: as scripts/dbt.sh (MG_DBT_RUNTIME; the stack running).
+# Environment: as scripts/dbt.sh (the stack running).
 set -eu
 dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 [ $# -eq 1 ] || { echo "usage: $0 SUFFIX   (an underscore and 1 to 30 lower-case letters or digits)" >&2; exit 2; }

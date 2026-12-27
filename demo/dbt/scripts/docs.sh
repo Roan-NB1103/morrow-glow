@@ -4,7 +4,7 @@
 # writes a static site: index.html, assets/ and the project's metadata as
 # Parquet files in info_schema/.
 # Usage: demo/dbt/scripts/docs.sh OUT_DIR     # OUT_DIR must not exist yet
-# Environment: as scripts/dbt.sh (MG_DBT_RUNTIME; the stack running, Bronze
+# Environment: as scripts/dbt.sh (the stack running, Bronze
 # loaded and the models built).
 set -eu
 dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
@@ -15,9 +15,6 @@ if [ -e "$out" ]; then
   echo "error: $out exists; give a new directory" >&2
   exit 1
 fi
-MG_DBT_RUNTIME=$(CDPATH='' cd -- "${MG_DBT_RUNTIME:-$repo/data/local/dbt-runtime}" && pwd)
-MG_DBT_DIR=$dir
-export MG_DBT_RUNTIME MG_DBT_DIR
 dc() { "$repo/deployments/compose/scripts/compose.sh" --progress quiet -f "$dir/compose.dbt.yaml" "$@"; }
 
 # /tmp in the container is a tmpfs, which `docker cp` does not see; the site
@@ -27,6 +24,7 @@ cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+"$repo/deployments/compose/scripts/images.sh" pipeline
 dc run -d --no-deps --name "$name" --entrypoint sleep dbt-reader infinity >/dev/null
 docker exec "$name" /opt/morrow-glow/dbt/scripts/entry.sh docs generate --output-dir /tmp/docs
 mkdir -p "$out"

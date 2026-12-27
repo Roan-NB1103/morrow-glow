@@ -11,7 +11,6 @@ The demo's dbt project (ADR-0012 layout: `demo/dbt/`). It builds **Silver** from
 From the repository root, with the Playground running and Bronze loaded:
 
 ```sh
-demo/dbt/scripts/install-runtime.sh          # once: dbt-oss, DuckDB library and extensions, checked against recorded hashes
 deployments/compose/scripts/compose.sh up -d --wait && deployments/compose/scripts/compose.sh wait lakehouse-bootstrap
 demo/ingestion/scripts/ingest.sh sync        # Bronze (see ../ingestion/README.md)
 demo/dbt/scripts/dbt.sh build                # Silver and Gold, as mg_writer

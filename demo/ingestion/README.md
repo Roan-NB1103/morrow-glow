@@ -22,10 +22,9 @@ In operation, Bronze is loaded by the retail daily load pipeline (on its schedul
 
 The Playground stack must be running ([`deployments/compose/README.md`](../../deployments/compose/README.md)): `deployments/compose/scripts/init-secrets.sh` once, then `deployments/compose/scripts/compose.sh up -d --wait`.
 
-```sh
-# Once: the Python packages, checked against requirements.txt (needs uv, or pip).
-demo/ingestion/scripts/install-packages.sh            # into data/local/ingest-site
+The commands run in the pipeline image (`morrow-glow-pipeline:local`), which `ingest.sh` builds first, with the packages checked against `requirements.txt`'s hashes.
 
+```sh
 # Landing batches from the generator.
 python3 demo/generator/generate.py generate --config demo/generator/generator.toml --out data/local/landing
 

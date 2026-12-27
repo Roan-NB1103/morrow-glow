@@ -1,6 +1,6 @@
 [package]
 name = "morrow-glow-cli"
-description = "Command-line interface: doctor and extract dbt; the other commands are planned (GRAND_DESIGN.md section 3)"
+description = "Command-line interface: up, status, down, token, doctor and extract; the other commands are planned (GRAND_DESIGN.md section 3)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -18,8 +18,6 @@ path = "src/main.rs"
 morrow-glow-connector-dbt.workspace = true
 morrow-glow-connector-dlt.workspace = true
 morrow-glow-connector-sdk.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
 
 [lints]

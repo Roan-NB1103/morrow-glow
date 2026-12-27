@@ -276,16 +276,24 @@ fn container_mode_binds_the_unspecified_address_only() {
 #[test]
 fn health_command_probes_a_running_server() {
     let addr = start(&[]);
-    let Ok(Command::Health(target)) = parse(["health".to_owned(), addr.to_string()]) else {
+    let Ok(Command::Health(target, path)) = parse(["health".to_owned(), addr.to_string()]) else {
         panic!("health")
     };
-    assert_eq!(probe(target), Ok(()));
+    assert_eq!(path, "/api/v1/health");
+    assert_eq!(probe(target, &path), Ok(()));
+    // Another path answers 404 here: the probe needs a 200.
+    assert!(probe(target, "/up").is_err());
     let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     let gone = closed.local_addr().expect("addr");
     drop(closed);
-    assert!(probe(gone).is_err());
+    assert!(probe(gone, "/api/v1/health").is_err());
     assert!(parse(["health".to_owned(), "0.0.0.0:8090".to_owned()]).is_err());
-    assert!(matches!(parse(["health".to_owned()]), Ok(Command::Health(a)) if a.port() == 8090));
+    assert!(matches!(parse(["health".to_owned()]), Ok(Command::Health(a, _)) if a.port() == 8090));
+    let with_path = |p: &str| parse(["health", "127.0.0.1:8000", "--path", p].map(str::to_owned));
+    assert!(matches!(with_path("/up"), Ok(Command::Health(_, p)) if p == "/up"));
+    for bad in ["up", "/", "//up", "/up?x", "/up HTTP/1.1\r\nX: y", "/a b"] {
+        assert!(with_path(bad).is_err(), "{bad:?}");
+    }
 }
 
 #[test]

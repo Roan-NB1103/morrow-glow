@@ -1,0 +1,12 @@
+# For developers and the tests only, never for users: publishes the RustFS S3
+# port on the host's 127.0.0.1 for the host-side tools (smoke test, backup and
+# restore, the integration tests' checks). scripts/compose.sh loads it after
+# compose.yaml; `morrow-glow up` does not.
+#
+# `published` only to publish the port on loopback; a container on it can
+# also reach the outside (README.md, "Known limitations").
+services:
+  rustfs:
+    networks: [internal, published]
+    ports:
+      - "127.0.0.1:${MG_RUSTFS_S3_PORT:-9000}:9000"

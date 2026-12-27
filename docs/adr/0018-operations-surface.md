@@ -30,7 +30,7 @@ Managed data platforms work this way: Databricks Jobs, dbt Cloud and Dagster+ st
 
    | Today | Becomes | For |
    |---|---|---|
-   | `deployments/compose/scripts/compose.sh`, `init-secrets.sh`, `install-packages.sh` and `install-runtime.sh` (under `demo/`) | `morrow-glow init`, `up`, `down`, `status` | admin, host |
+   | `deployments/compose/scripts/compose.sh`, `init-secrets.sh`, `install-packages.sh` and `install-runtime.sh` (under `demo/`) | `morrow-glow up`, `down`, `status`, `token` (done 2026-12-25, ADR-0019; the install scripts run inside the pipeline image's build); `morrow-glow init` | admin, host |
    | `health.sh`, `smoke-test.sh` | `morrow-glow doctor`, `morrow-glow demo verify` | admin, host |
    | `reset.sh`, `backup.sh`, `restore.sh` | `morrow-glow reset`, `backup`, `restore` | admin, host |
    | `demo/dagster/scripts/dagster.sh launch`, `maintain` | the daily schedules and the Pipelines screen's Run now; `morrow-glow pipelines run` | operator |
@@ -43,7 +43,7 @@ Managed data platforms work this way: Databricks Jobs, dbt Cloud and Dagster+ st
 ## Consequences
 
 - The READMEs lead with the UI and the schedules; scripts move under "For developers" (done for the A4 pages in this record's PR; the others as each moves).
-- The CLI work is one roadmap item after A5 ("one CLI for administrators"): the host commands first (they wrap what the scripts do today and keep their tests), then the operational commands on the Control Plane API. Until it lands the scripts stay, labelled as developer tools.
+- The CLI work is one roadmap item after A5 ("one CLI for administrators"): the host commands first (they wrap what the scripts do today and keep their tests), then the operational commands on the Control Plane API. Until it lands the scripts stay, labelled as developer tools. Amended 2026-12-25: `up`, `down`, `status` and `token` came first, before A3, with the packaging of ADR-0019 (founder, agent session).
 - Starting work without the UI stays possible for administrators, but always through the same API, so the audit log and the queue see every run.
 - A rule for contributors ("no new user-facing script; add a CLI command or a UI action") belongs in `AGENTS.md`, which only the founder changes; it is proposed in a separate PR.
 

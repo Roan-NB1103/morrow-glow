@@ -1,0 +1,15 @@
+# Build context is the repository root; send only what the image needs.
+*
+!demo/dagster/**
+!demo/dbt/**
+!demo/ingestion/**
+!demo/generator/**
+**/tests
+**/__pycache__
+**/target
+**/*.pyc
+demo/dagster/requirements.in
+demo/ingestion/requirements.in
+demo/dbt/runtime/requirements.in
+demo/*/compose*.yaml
+demo/*/README.md

@@ -16,9 +16,8 @@ fi
 dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 repo=$(CDPATH='' cd -- "$dir/../.." && pwd)
 MG_LANDING_DIR=$(CDPATH='' cd -- "${MG_LANDING_DIR:-$repo/data/local/landing}" && pwd)
-MG_INGEST_SITE=$(CDPATH='' cd -- "${MG_INGEST_SITE:-$repo/data/local/ingest-site}" && pwd)
-MG_INGESTION_DIR=$dir
-export MG_LANDING_DIR MG_INGEST_SITE MG_INGESTION_DIR
+export MG_LANDING_DIR
+"$repo/deployments/compose/scripts/images.sh" pipeline
 mkdir -p "$target"
 # Hidden entries are reports still being written; they are left out.
 "$repo/deployments/compose/scripts/compose.sh" --progress quiet -f "$dir/compose.ingest.yaml" \

@@ -26,16 +26,13 @@ Planned, not built: editing the dlt configuration and the schedules from the web
 - each pipeline with its schedule, next run and last run; **Run now** queues a retail daily load at once (after a model change, or once a failure is repaired); a failed run is retried up to twice from the assets that failed;
 - the run history; a run's page shows its **log**: the orchestrator's events (steps, materializations, checks, failures with their cause) and the raw output of its steps (the load summary of `ingest.py`, dbt's own lines), followed live while the run is active and kept for reading, searching and download afterwards; a queued or running run can be canceled there.
 
-The orchestrator runs one run at a time and queues the others. Dagster's own UI is at <http://127.0.0.1:3000> on the same machine (`MG_DAGSTER_PORT`), read-only.
+The orchestrator runs one run at a time and queues the others. Dagster's own UI is a developer's tool: `scripts/dagster.sh up` starts it, read-only, at <http://127.0.0.1:3000> (`MG_DAGSTER_PORT`; `compose.dagster.dev.yaml` publishes it); `morrow-glow up` does not.
 
-**Setting it up.** Until the `morrow-glow` CLI takes these over ([ADR-0018](../../docs/adr/0018-operations-surface.md)), the stack is installed and started with the scripts below, from the repository root, with the Playground running and landing files generated (see ../ingestion/README.md):
+**Setting it up.** `morrow-glow up` ([apps/cli](../../apps/cli/README.md)) starts the whole stack, this pipeline included. Every service of the pipeline runs from one image, `morrow-glow-pipeline:local` (`deployments/compose/pipeline/Dockerfile`): the code of this directory, of `demo/dbt`, `demo/ingestion` and the generator, Dagster, dbt-oss, dlt and DuckDB, every package checked against `requirements.txt`'s hashes when the image is built; only the landing batches are mounted. Developers start the pipeline alone, with the Playground running and landing files generated (see ../ingestion/README.md):
 
 ```sh
-demo/dbt/scripts/install-runtime.sh            # once: dbt-oss, DuckDB library and extensions (shared with the dbt project)
-demo/dagster/scripts/install-packages.sh       # once: Dagster and its packages, checked against requirements.txt (about 480 MB)
 deployments/compose/scripts/compose.sh up -d --wait && deployments/compose/scripts/compose.sh wait lakehouse-bootstrap
-demo/ingestion/scripts/install-packages.sh     # once: dlt and its packages (the daily load runs ingest.py)
-demo/dagster/scripts/dagster.sh up             # the code location, the daemon and both webservers
+demo/dagster/scripts/dagster.sh up             # builds the pipeline image; the code location, the daemon and both webservers
 ```
 
 `scripts/dagster.sh stop` stops the four containers; the run history stays in the `dagster-data` volume and dbt's run directories in the `dbt-runs` volume. `deployments/compose/scripts/reset.sh --yes` removes both together with the rest of the Playground's data.
@@ -66,7 +63,7 @@ demo/dagster/scripts/dagster.sh export-runs out/dbt-runs   # copy each kept dbt 
 | `scripts/dagster.sh` | `up`, `launch`, `maintain`, `stop`, `export-runs`, `prune-runs` |
 | `scripts/dbt_runs.py` | Run in the code location by the maintenance job and by `dagster.sh`: keeps the newest dbt run directories in the `dbt-runs` volume, or archives their `manifest.json` and `run_results.json` (standard library only) |
 | `scripts/dbt` | dbt for dagster-dbt (the packages are installed without console scripts) |
-| `scripts/install-packages.sh`, `scripts/lock.sh` | Install from and re-compile `requirements.txt` |
+| `scripts/install-packages.sh`, `scripts/lock.sh` | Install from `requirements.txt` (run by the pipeline image's build) and re-compile it |
 | `requirements.in`, `requirements.txt` | Dagster packages and dbt-oss, pinned with hashes for linux x86_64 and aarch64 |
 | `tests/integration.sh` | End-to-end test (see "Tests") |
 | `tests/check_assets.py` | Compares the webserver's asset graph with dbt's manifest and the ingestion's tables; checks the schedules, runs, the queue, failures, retries and refused mutations |

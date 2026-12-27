@@ -6,6 +6,8 @@ What "verified" means below: checked by [`scripts/smoke-test.sh`](scripts/smoke-
 
 ## Use
 
+Users start the whole product, this stack included, with `morrow-glow up` ([CLI](../../apps/cli/README.md)): it runs the steps below, builds the images (`scripts/images.sh`: `morrow-glow` for the Control Plane and the web UI, `morrow-glow-dagster` for Dagster's daemon and webservers, `morrow-glow-pipeline` for the code location with dbt and dlt), starts every service and publishes one port, the web UI's on `127.0.0.1:8000`. The commands below are for developers and tests; `scripts/compose.sh` adds `compose.dev.yaml`, which publishes RustFS's S3 port on loopback for the host-side tools.
+
 Prerequisites: Docker Engine with the Compose plugin; `curl` for the smoke test.
 
 ```sh
@@ -28,7 +30,7 @@ deployments/compose/scripts/smoke-test.sh            # acceptance test in a sepa
 
 | Service | Reach it at | Credentials |
 |---|---|---|
-| RustFS S3 API | `http://127.0.0.1:9000`, path-style addressing (`MG_RUSTFS_S3_PORT` changes the port) | `MG_RUSTFS_ACCESS_KEY` / `MG_RUSTFS_SECRET_KEY` in `secrets/compose.env` |
+| RustFS S3 API | For developers and tests: `http://127.0.0.1:9000` through `scripts/compose.sh`, which adds `compose.dev.yaml` (`MG_RUSTFS_S3_PORT` changes the port); `morrow-glow up` publishes no S3 port. From containers: `http://rustfs:9000`, path-style addressing | `MG_RUSTFS_ACCESS_KEY` / `MG_RUSTFS_SECRET_KEY` in `secrets/compose.env` |
 | PostgreSQL | No published port. `scripts/compose.sh exec postgres psql -U postgres` (Unix socket, peer authentication); services on the internal network use TCP with the password | `MG_POSTGRES_PASSWORD` in `secrets/compose.env` |
 | Polaris Iceberg REST catalog and management API | No published port: `http://polaris:8181` from containers on the internal network (`/api/catalog`, `/api/management/v1`); health on `8182` (`/q/health`). A client on the host has no access yet: the W3 writer and the W4 DuckDB integration decide how clients reach it | Realm `POLARIS`. Principal `root`, client secret `MG_POLARIS_ROOT_SECRET` (administration only). Principals `mg_writer` and `mg_reader` for catalog clients: client ID = principal name, client secrets `MG_POLARIS_WRITER_SECRET` and `MG_POLARIS_READER_SECRET`. All in `secrets/compose.env`; OAuth client credentials at `/api/catalog/v1/oauth/tokens` with scope `PRINCIPAL_ROLE:ALL` |
 
@@ -150,7 +152,7 @@ Measured on 2026-12-10 (linux/amd64, Docker Engine 29.9.3), 20 s after both serv
 | CPU at idle | below 0.1 % | below 0.1 % | not measured yet |
 | Volume after first start | about 41 MB | about 7 kB | none (state in PostgreSQL) |
 | Image size on disk | 449 MB | 502 MB | 1.17 GB; admin tool 852 MB |
-| Host ports | none | `127.0.0.1:9000` (S3; `MG_RUSTFS_S3_PORT`) | none |
+| Host ports | none | `127.0.0.1:9000` with `compose.dev.yaml` only (S3; `MG_RUSTFS_S3_PORT`) | none |
 
 From `up -d --wait` to all services healthy and the Polaris jobs completed: about 3 s without Polaris, about 8–9 s with it, images present. `lakehouse-bootstrap` then takes about 3 s on the first start and about 1 s on later starts.
 

@@ -88,3 +88,14 @@ Upstream facts (docs.github.com, read 2026-12-13): a personal account's free quo
 
 - Done by the agent (2026-12-13, without a codespace: the pinned image run with the host's Docker Engine, as uid 1000, with a canary token): `setup` and `start` succeed and the first run of every asset ends in `SUCCESS`; the UI answers on port 3000; a restart starts the stack again without a second first run; `switch` to another branch deletes all three volumes, checks out the branch and starts it with a new run history; `switch` refuses a branch that changes `.devcontainer/` (exit 3) and an invalid name (exit 2) without touching anything; the canary token is in none of the stack's containers (nine, and ten once `main` with the Dagster daemon of #51 was merged in; the checks were repeated on that merge). The watchdog's script passes six tests against a fake `gh`. Not testable here: building the docker-in-docker feature (its package hosts are not reachable from the agent's environment) and anything of Codespaces itself.
 - Founder ([H]): create the codespace once on the PR branch; setup and start finish; the UI opens after GitHub sign-in on a PC (and a phone); port 3000 is private and refused when signed out; the codespace stops after the idle timeout; the watchdog, once enabled, lists the codespace.
+
+## Amendment 2026-12-25: the codespace runs the product
+
+Since [ADR-0019](0019-one-product-one-command.md) users start the product with one command and see one web address. The codespace now does the same, so that the founder reviews what users get:
+
+- `setup` builds the `morrow-glow` command from the checkout (a static binary from `control-plane/Dockerfile`, target `cli`; no Rust toolchain in the dev container) and runs `morrow-glow up`; `start` runs `morrow-glow up` again. The host-side package sets and `uv` are no longer installed (`install-tools.sh` and `requirements-tools.txt` removed).
+- Only port 8000, the web UI, is forwarded, private as before; port 3000 and the Dagster UI are no longer forwarded. The web UI answers to the codespace's forwarding host through `WEB_ALLOWED_HOSTS` (empty unless `preview.sh` sets it) and refuses any other non-loopback host as before.
+- Sign-in is unchanged: the access token from `morrow-glow token`, printed in the codespace's own terminal.
+- Cost: the first build takes about 30 minutes of the 2-core quota, and the build cache makes one codespace about 18 GB, more than the 15 GB-months if kept a whole month (`docs/preview/codespaces.md`, "Cost guards").
+
+**Validation.** Done by the agent (2026-12-25, without a codespace): the image builds within 2 cores and 8 GB; `setup` with placeholder codespace variables starts the product and its first run, and the web UI accepts the forwarding host and refuses others. Founder ([H]): the first codespace on this branch; port 8000 opens after GitHub sign-in on a PC and is refused when signed out; signing in with the token works through the forwarded address.

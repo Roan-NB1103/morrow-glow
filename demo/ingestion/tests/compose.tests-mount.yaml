@@ -1,0 +1,7 @@
+# For the tests only: the ingestion's test files (configurations, check
+# scripts) are not in the pipeline image, so the tests mount them read-only
+# into the ingest service. MG_INGESTION_DIR is the checkout's demo/ingestion.
+services:
+  ingest:
+    volumes:
+      - ${MG_INGESTION_DIR:?}/tests:/opt/morrow-glow/ingestion/tests:ro

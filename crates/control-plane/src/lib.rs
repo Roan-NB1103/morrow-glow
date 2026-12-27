@@ -106,7 +106,7 @@ pub fn in_container() -> bool {
 }
 
 /// The `health` command: GET /api/v1/health on `addr` must answer 200.
-pub fn probe(addr: std::net::SocketAddr) -> Result<(), String> {
+pub fn probe(addr: std::net::SocketAddr, path: &str) -> Result<(), String> {
     use std::io::{Read, Write};
     let timeout = std::time::Duration::from_secs(3);
     let mut stream =
@@ -114,7 +114,7 @@ pub fn probe(addr: std::net::SocketAddr) -> Result<(), String> {
     stream
         .set_read_timeout(Some(timeout))
         .map_err(|e| e.to_string())?;
-    let request = "GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    let request = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
     stream
         .write_all(request.as_bytes())
         .map_err(|e| e.to_string())?;

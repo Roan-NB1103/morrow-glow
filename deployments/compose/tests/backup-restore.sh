@@ -20,9 +20,8 @@
 #      a new sync loads the remaining days to the same rows as the original.
 #   8. No secret value or private key in any log or output.
 #
-# Needs docker with compose, python3, curl. MG_INGEST_SITE reuses an installed
-# ingestion package directory (demo/ingestion/scripts/install-packages.sh);
-# otherwise it is installed from hashes. Prints TAP-style lines; exits 1 if a
+# Needs docker with compose, python3, curl; builds the pipeline image
+# (MG_BUILD_CA_BUNDLE as for scripts/images.sh). Prints TAP-style lines; exits 1 if a
 # check fails. Removes its projects, volumes and files at the end.
 set -u
 dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
@@ -122,18 +121,13 @@ start() { "$scripts/compose.sh" up -d --wait --wait-timeout 240 >>"$work/up.log"
 
 echo "# Backup and restore test (project $project, config $(basename "$config"), split after day $split)"
 
-# 1. Packages, the Playground and Bronze through day $split.
-if [ -n "${MG_INGEST_SITE:-}" ]; then
-  export MG_INGEST_SITE
+# 1. The pipeline image, the Playground and Bronze through day $split.
+if "$scripts/images.sh" pipeline >"$work/build.log" 2>&1; then
+  ok "pipeline image built: the ingestion's packages match requirements.txt's hashes"
 else
-  export MG_INGEST_SITE="$work/site"
-  if "$repo/demo/ingestion/scripts/install-packages.sh" "$MG_INGEST_SITE" >"$work/install.log" 2>&1; then
-    ok "ingestion packages installed from requirements.txt with hashes"
-  else
-    not_ok "ingestion packages installed from requirements.txt with hashes"
-    sed 's/^/#   /' "$work/install.log"
-    exit 1
-  fi
+  not_ok "pipeline image built from requirements.txt with hashes"
+  sed 's/^/#   /' "$work/build.log"
+  exit 1
 fi
 "$scripts/init-secrets.sh" >/dev/null
 python3 -I "$repo/demo/generator/generate.py" generate --config "$config" --out "$MG_LANDING_DIR" --through-day "$split" >/dev/null

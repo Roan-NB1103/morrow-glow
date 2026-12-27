@@ -1727,6 +1727,9 @@ def _write_atomic(path: Path, content: bytes) -> None:
         with os.fdopen(fd, "wb") as fh:
             fh.write(content)
             fh.flush()
+            # mkstemp creates 0600; the batches are synthetic and public, and the
+            # pipeline reads them as another user (demo/dagster/compose.dagster.yaml).
+            os.fchmod(fh.fileno(), 0o644)
             os.fsync(fh.fileno())
         os.replace(tmp, path)
     except BaseException:

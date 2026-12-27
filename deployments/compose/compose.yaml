@@ -63,9 +63,10 @@ services:
         mode: 0400
     volumes:
       - rustfs-data:/data
-    networks: [internal, published]
-    ports:
-      - "127.0.0.1:${MG_RUSTFS_S3_PORT:-9000}:9000"
+    # No published port: only the services of the stack reach it.
+    # compose.dev.yaml publishes the S3 port on loopback for developers' tools
+    # and the tests (scripts/compose.sh loads it).
+    networks: [internal]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     healthcheck:
