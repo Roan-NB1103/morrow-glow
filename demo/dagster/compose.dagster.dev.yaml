@@ -10,4 +10,4 @@ services:
   dagster-webserver:
     networks: [internal, published]
     ports:
-      - "127.0.0.1:${MG_DAGSTER_PORT:-3000}:3000"
+      - "127.0.0.1:${MG_DAGSTER_PORT:-${MG_DAGSTER_WEBSERVER_CONTAINER_PORT:?}}:${MG_DAGSTER_WEBSERVER_CONTAINER_PORT:?}"

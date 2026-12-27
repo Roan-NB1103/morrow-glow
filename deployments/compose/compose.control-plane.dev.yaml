@@ -8,4 +8,4 @@ services:
   control-plane:
     networks: [app, control, published]
     ports:
-      - "127.0.0.1:${MG_CONTROL_PLANE_PORT:-8090}:8090"
+      - "127.0.0.1:${MG_CONTROL_PLANE_PORT:-${MG_CONTROL_PLANE_CONTAINER_PORT:?}}:${MG_CONTROL_PLANE_CONTAINER_PORT:?}"

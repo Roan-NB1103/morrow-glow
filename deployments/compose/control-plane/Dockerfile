@@ -122,6 +122,11 @@ COPY --from=web-assets /src/apps/web/resources/views /opt/morrow-glow/web/resour
 COPY demo/dbt/catalogs.yml /opt/morrow-glow/dbt/catalogs.yml
 COPY demo/dbt/golden /opt/morrow-glow/dbt/golden
 COPY demo/ontology /opt/morrow-glow/ontology
-USER 10030:10030
-EXPOSE 8090
+# From config/defaults.env (ADR-0022), passed by scripts/images.sh; a build
+# without them fails instead of running as root.
+ARG MG_PRODUCT_UID
+ARG MG_PRODUCT_GID
+ARG MG_CONTROL_PLANE_CONTAINER_PORT
+USER ${MG_PRODUCT_UID:?}:${MG_PRODUCT_GID:?}
+EXPOSE ${MG_CONTROL_PLANE_CONTAINER_PORT:?}
 ENTRYPOINT ["/usr/local/bin/morrow-glow-control-plane"]

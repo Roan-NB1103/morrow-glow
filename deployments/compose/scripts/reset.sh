@@ -28,7 +28,9 @@ dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 env_file="${MG_COMPOSE_SECRETS_DIR:-$dir/secrets}/compose.env"
 # `down` needs no secret values, so a missing secrets file is not an error here.
 [ -f "$env_file" ] && compose_env=$env_file || compose_env=/dev/null
-dc() { docker compose --project-directory "$dir" --env-file "$compose_env" -f "$dir/compose.yaml" "$@"; }
+# Shared constants (ports, container user ids, ADR-0022) before the secrets, which win.
+defaults="$dir/../../config/defaults.env"
+dc() { docker compose --project-directory "$dir" --env-file "$defaults" --env-file "$compose_env" -f "$dir/compose.yaml" "$@"; }
 
 project=$(dc config 2>/dev/null | sed -n 's/^name: //p' | head -n 1)
 [ -n "$project" ] || { echo "error: cannot read the Compose project name" >&2; exit 2; }

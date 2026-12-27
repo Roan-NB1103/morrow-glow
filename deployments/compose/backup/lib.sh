@@ -26,7 +26,8 @@ use_project() {
 }
 dc() {
   if [ -f "$env_file" ]; then set -- --env-file "$env_file" "$@"; else set -- --env-file /dev/null "$@"; fi
-  docker compose --progress quiet --project-directory "$dir" -f "$dir/compose.yaml" "$@"
+  # Shared constants (ADR-0022) before the secrets, which win.
+  docker compose --progress quiet --project-directory "$dir" --env-file "$dir/../../config/defaults.env" -f "$dir/compose.yaml" "$@"
 }
 secret() { sed -n "s/^$1=//p" "$env_file"; }
 

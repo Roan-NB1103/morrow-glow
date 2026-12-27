@@ -55,10 +55,10 @@ services:
       - >-
         umask 077 &&
         cp /run/secrets/control_plane_token /run/mg-control-plane/token.new &&
-        chown 10030:10030 /run/mg-control-plane/token.new &&
+        chown ${MG_PRODUCT_UID:?}:${MG_PRODUCT_GID:?} /run/mg-control-plane/token.new &&
         chmod 0400 /run/mg-control-plane/token.new &&
         mv -f /run/mg-control-plane/token.new /run/mg-control-plane/token &&
-        chown 10030:10030 /run/mg-control-plane && chmod 0500 /run/mg-control-plane &&
+        chown ${MG_PRODUCT_UID:?}:${MG_PRODUCT_GID:?} /run/mg-control-plane && chmod 0500 /run/mg-control-plane &&
         cp /run/secrets/control_plane_token /run/mg-web/token.new &&
         printf 'base64:%s\n' "$$(base64 -w0 /run/secrets/web_app_key)" >/run/mg-web/app-key.new &&
         chown 10031:10031 /run/mg-web/token.new /run/mg-web/app-key.new &&
@@ -88,11 +88,11 @@ services:
       dockerfile: deployments/compose/control-plane/Dockerfile
     pull_policy: never
     profiles: [control-plane]
-    user: "10030:10030"
+    user: "${MG_PRODUCT_UID:?}:${MG_PRODUCT_GID:?}"
     # dbt-runs belongs to 10021 (dagster-data-init), dlt-runs to 10010 (dlt-runs-init).
     group_add: ["10021", "10010"]
     read_only: true
-    tmpfs: ["/tmp:size=256m,uid=10030,gid=10030,mode=0700"]
+    tmpfs: ["/tmp:size=256m,uid=${MG_PRODUCT_UID:?},gid=${MG_PRODUCT_GID:?},mode=0700"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
@@ -103,7 +103,7 @@ services:
       - --token-file
       - /run/mg-control-plane/token
       - --listen
-      - 0.0.0.0:8090
+      - 0.0.0.0:${MG_CONTROL_PLANE_CONTAINER_PORT:?}
       # The web UI calls it by its service name (CONTROL_PLANE_URL); the
       # Host check answers only loopback names otherwise.
       - --allowed-host
@@ -121,7 +121,7 @@ services:
       - --open-ontologies
       - /usr/local/bin/open-ontologies
       - --dagster-url
-      - http://dagster-webserver-ops:3000
+      - http://dagster-webserver-ops:${MG_DAGSTER_WEBSERVER_CONTAINER_PORT:?}
     volumes:
       - dbt-runs:/var/lib/mg-dbt-runs:ro
       - dlt-runs:/var/lib/mg-dlt-runs:ro
@@ -133,7 +133,7 @@ services:
     # publishes this port on loopback for developers and tests).
     networks: [app, control]
     healthcheck:
-      test: ["CMD", "/usr/local/bin/morrow-glow-control-plane", "health", "127.0.0.1:8090"]
+      test: ["CMD", "/usr/local/bin/morrow-glow-control-plane", "health", "127.0.0.1:${MG_CONTROL_PLANE_CONTAINER_PORT:?}"]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -162,18 +162,18 @@ services:
       # The address the browser uses: with https the session cookie is marked
       # Secure. A forwarding host in front of 127.0.0.1 sets it to its https
       # address (.devcontainer/preview.sh).
-      APP_URL: ${MG_WEB_URL:-http://127.0.0.1:${MG_WEB_PORT:-8000}}
+      APP_URL: ${MG_WEB_URL:-http://127.0.0.1:${MG_WEB_PORT:-${MG_WEB_CONTAINER_PORT:?}}}
       # Inside the container only; Compose publishes the port on the host's
       # 127.0.0.1 (apps/web/src/server.rs refuses any other address).
       SERVER_HOST: 0.0.0.0
-      SERVER_PORT: "8000"
+      SERVER_PORT: "${MG_WEB_CONTAINER_PORT:?}"
       WEB_CONTAINER: "true"
       # Host names besides loopback that the web UI answers to, comma-separated:
       # only a forwarding host in front of 127.0.0.1, such as a codespace's
       # private port (.devcontainer/preview.sh). Empty by default.
       WEB_ALLOWED_HOSTS: ${MG_WEB_ALLOWED_HOSTS:-}
       APP_KEY_FILE: /run/mg-web/app-key
-      CONTROL_PLANE_URL: http://control-plane:8090
+      CONTROL_PLANE_URL: http://control-plane:${MG_CONTROL_PLANE_CONTAINER_PORT:?}
       CONTROL_PLANE_TOKEN_FILE: /run/mg-web/token
     volumes:
       - web-secrets:/run/mg-web:ro
@@ -183,12 +183,12 @@ services:
       control-plane:
         condition: service_healthy
     ports:
-      - "127.0.0.1:${MG_WEB_PORT:-8000}:8000"
+      - "127.0.0.1:${MG_WEB_PORT:-${MG_WEB_CONTAINER_PORT:?}}:${MG_WEB_CONTAINER_PORT:?}"
     # `published` only to publish the port on loopback (README.md, "Known
     # limitations"); the web UI opens no connection but to the Control Plane.
     networks: [app, published]
     healthcheck:
-      test: ["CMD", "/usr/local/bin/morrow-glow-control-plane", "health", "127.0.0.1:8000", "--path", "/up"]
+      test: ["CMD", "/usr/local/bin/morrow-glow-control-plane", "health", "127.0.0.1:${MG_WEB_CONTAINER_PORT:?}", "--path", "/up"]
       interval: 10s
       timeout: 5s
       retries: 3

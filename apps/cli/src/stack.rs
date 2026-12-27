@@ -103,6 +103,10 @@ impl Checkout {
             "quiet".to_owned(),
             "--project-directory".to_owned(),
             self.root.join("deployments/compose").display().to_string(),
+            // Shared constants (ports, container user ids, ADR-0022) first:
+            // a later env file wins, so the secrets cannot be overridden by them.
+            "--env-file".to_owned(),
+            self.root.join("config/defaults.env").display().to_string(),
             "--env-file".to_owned(),
             self.env_file().display().to_string(),
         ];
@@ -509,7 +513,7 @@ mod tests {
         };
         let args = checkout.compose_args(&PROFILES, &["up"]);
         let joined = args.join(" ");
-        assert!(joined.starts_with("compose --progress quiet --project-directory /r/deployments/compose --env-file /s/compose.env"), "{joined}");
+        assert!(joined.starts_with("compose --progress quiet --project-directory /r/deployments/compose --env-file /r/config/defaults.env --env-file /s/compose.env"), "{joined}");
         assert!(!joined.contains(".dev.yaml"), "{joined}");
         assert!(
             joined.ends_with("--profile dagster --profile control-plane up"),
