@@ -559,7 +559,7 @@ async fn runs_events(
         match name.as_str() {
             "after" if runs::valid_cursor(&value) => after = Some(value),
             "after" => return bad_parameter("after is a cursor that this API returned."),
-            "limit" => match value.parse::<u32>() {
+            "limit" => match value.parse::<u64>() {
                 Ok(n) if (1..=runs::MAX_EVENTS).contains(&n) => limit = n,
                 _ => return bad_parameter(&format!("limit is 1 to {}.", runs::MAX_EVENTS)),
             },

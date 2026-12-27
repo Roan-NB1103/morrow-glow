@@ -8,9 +8,9 @@
 use std::fmt;
 use std::path::Path;
 
-/// Shortest accepted token: 32 characters from [A-Za-z0-9] carry about 190 bits.
-pub const MIN_LEN: usize = 32;
-const MAX_LEN: usize = 512;
+/// Shortest and longest accepted token; the web UI's server checks the same.
+pub const MIN_LEN: usize = morrow_glow_defaults::BEARER_MIN_CHARS;
+const MAX_LEN: usize = morrow_glow_defaults::BEARER_MAX_CHARS;
 
 /// A token; its `Debug` output never shows the value.
 #[derive(Clone, PartialEq, Eq)]

@@ -42,12 +42,14 @@ function cadence(cron: string, timezone: string | null): string {
 export default function PipelinesPage({
     pipelines,
     runs,
+    runs_shown,
     error,
     source,
     next_key,
 }: {
     pipelines: { pipelines: Pipeline[] } | null;
     runs: { runs: Run[] } | null;
+    runs_shown: number;
     error: string | null;
     source: string;
     next_key: string;
@@ -162,7 +164,7 @@ export default function PipelinesPage({
                 <CardHeader>
                     <CardTitle>Run history</CardTitle>
                     <CardDescription>
-                        The newest 25 runs of every pipeline, however they were started.
+                        The newest {runs_shown} runs of every pipeline, however they were started.
                         {active.length > 0 && ' Updating every 3 seconds.'}
                     </CardDescription>
                 </CardHeader>

@@ -19,6 +19,8 @@ name = "app"
 # Default features only (inertia, minijinja): no database, Redis, queues,
 # mail or OpenTelemetry (ADR-0017, decisions 2 and 3).
 laravel-rust = "=0.4.0"
+# Values shared with the Control Plane (config/defaults.env, ADR-0022).
+morrow-glow-defaults = { path = "../../crates/defaults" }
 serde_json = "=1.0.157"
 
 [lints.rust]

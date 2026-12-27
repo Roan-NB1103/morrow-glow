@@ -127,3 +127,15 @@ pub fn encode(value: &str) -> String {
         })
         .collect()
 }
+
+/// A run ID as the Control Plane gives it, a UUID in canonical text; any
+/// other path answers 404 without asking the Control Plane.
+pub fn run_id(id: &str) -> laravel::Result<()> {
+    let well_formed = id.len() == 36 // 32 hexadecimal digits and four hyphens
+        && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
+    if well_formed {
+        Ok(())
+    } else {
+        Err(laravel::abort(404))
+    }
+}
