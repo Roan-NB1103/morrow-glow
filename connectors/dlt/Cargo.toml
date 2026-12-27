@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 morrow-glow-connector-sdk.workspace = true
+morrow-glow-defaults.workspace = true
 morrow-glow-metadata-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true

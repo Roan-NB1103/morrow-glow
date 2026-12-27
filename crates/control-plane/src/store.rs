@@ -6,6 +6,7 @@
 use morrow_glow_connector_dbt::{CatalogMap, DbtArtifacts};
 use morrow_glow_connector_dlt::DltRun;
 use morrow_glow_connector_sdk::{ArtifactSource, ExtractError, Timestamp};
+use morrow_glow_defaults::{DBT_OP_NAME_MAX_CHARS, DBT_RUN_DIR_HEX_CHARS};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -189,17 +190,15 @@ fn subdirs(dir: &Path) -> Vec<(String, PathBuf)> {
 }
 
 /// A dbt run directory, `<op name>-<run id prefix>-<random prefix>`, with the
-/// lengths that demo/dagster/scripts/dbt_runs.py (`RUN_DIR`) reads.
-const DBT_RUN_DIR_HEX_DIGITS: usize = 7;
-const MAX_DBT_OP_NAME_CHARS: usize = 128;
-
+/// lengths of config/defaults.env, which demo/dagster/scripts/dbt_runs.py
+/// (`RUN_DIR`) reads too.
 fn is_dbt_run(name: &str) -> bool {
     let hex = |p: &str| {
-        p.len() == DBT_RUN_DIR_HEX_DIGITS
+        p.len() == DBT_RUN_DIR_HEX_CHARS
             && p.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
     };
     let word = |p: &str| {
-        (1..=MAX_DBT_OP_NAME_CHARS).contains(&p.len())
+        (1..=DBT_OP_NAME_MAX_CHARS).contains(&p.len())
             && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
     };
     let parts: Vec<&str> = name.rsplitn(3, '-').collect(); // the three parts above, from the end

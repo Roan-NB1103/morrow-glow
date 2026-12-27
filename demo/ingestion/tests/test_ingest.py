@@ -89,6 +89,12 @@ class Configuration(unittest.TestCase):
         expected = {t: ing.CHANGE_LOG if t in manifest["cdc"]["tables"] else ing.TIMESTAMP for t in ing.SOURCE_TABLES}
         self.assertEqual({t: c.mode for t, c in config["capture"].items()}, expected)
 
+    def test_name_length_comes_from_the_defaults_file(self) -> None:
+        # config/defaults.env MG_DLT_NAME_MAX_CHARS, which connectors/dlt reads too.
+        self.assertEqual(ing.NAME_MAX_CHARS, 63)
+        self.assertRegex("a" * 63, ing.NAME)
+        self.assertNotRegex("a" * 64, ing.NAME)
+
     def test_timestamp_config_differs_only_in_the_change_log_tables(self) -> None:
         timestamp_only, cdc = ing.load_config(CONFIG), ing.load_config(CONFIG_CDC)
         self.assertEqual({t: c.mode for t, c in timestamp_only["capture"].items()}, {t: ing.TIMESTAMP for t in ing.SOURCE_TABLES})

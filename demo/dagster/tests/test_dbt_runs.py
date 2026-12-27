@@ -76,6 +76,15 @@ class Prune(unittest.TestCase):
         self.assertEqual(self.names(), ["keep-me", "notes.txt", "op-1111111-aaaaaaa", "op-3333333-ccccccc", "op-ABCDEF0-1234567"])
         self.assertTrue((outside / "data").exists())
 
+    def test_run_directory_lengths_come_from_the_defaults_file(self) -> None:
+        # config/defaults.env: 7 hex characters per prefix, op names up to 128 characters.
+        self.assertEqual((dbt_runs.HEX_CHARS, dbt_runs.OP_NAME_MAX_CHARS), (7, 128))
+        self.assertTrue(dbt_runs.RUN_DIR.fullmatch("o" * 128 + "-1111111-aaaaaaa"))
+        self.assertFalse(dbt_runs.RUN_DIR.fullmatch("o" * 129 + "-1111111-aaaaaaa"))
+        self.assertFalse(dbt_runs.RUN_DIR.fullmatch("op-11111111-aaaaaaa"))
+        with self.assertRaises(LookupError):
+            dbt_runs._shared_default("MG_NO_SUCH_VALUE")
+
     def test_links_inside_a_removed_directory_are_not_followed(self) -> None:
         outside = Path(self.tmp.name) / "outside"
         outside.mkdir()

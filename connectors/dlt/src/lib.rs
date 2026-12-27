@@ -23,6 +23,7 @@ use morrow_glow_connector_sdk::{
     ArtifactDir, ArtifactSource, Attributes, ErrorCode, ExtractError, MAX_ARTIFACT_BYTES,
     Provenance, Records, Relation, RelationKind, Resource, TableLocator, Target, Timestamp,
 };
+use morrow_glow_defaults::DLT_NAME_MAX_CHARS;
 use morrow_glow_metadata_core::{CanonicalKey, Component, DltPipelineKey, JobRunKey, RunId, Uuid};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -69,10 +70,6 @@ fn inconsistent(artifact: &str, message: String) -> ExtractError {
     ExtractError::new(ErrorCode::Inconsistent, Some(artifact), message)
 }
 
-/// The longest pipeline or schema name `ingest.py` accepts (`NAME`,
-/// `^[a-z][a-z0-9_]{0,62}$`); the two must stay equal (no reason for the
-/// length is recorded there).
-const MAX_NAME_CHARS: usize = 63;
 /// `ingest.py`'s time format, and its whole-seconds part that `Timestamp`
 /// parses.
 const TIME_FORMAT: &str = "YYYY-MM-DDTHH:MM:SS.ffffffZ";
@@ -81,7 +78,7 @@ const SECONDS_PART: usize = "YYYY-MM-DDTHH:MM:SS".len();
 /// A pipeline or schema name as `ingest.py` accepts it when it writes the
 /// report. The schema name is also a file name.
 fn check_name(field: &str, value: &str) -> Result<(), ExtractError> {
-    let ok = (1..=MAX_NAME_CHARS).contains(&value.len())
+    let ok = (1..=DLT_NAME_MAX_CHARS).contains(&value.len())
         && value.as_bytes()[0].is_ascii_lowercase()
         && value
             .bytes()

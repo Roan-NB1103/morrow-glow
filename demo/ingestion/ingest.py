@@ -157,7 +157,25 @@ class IngestError(Exception):
 # Configuration
 # --------------------------------------------------------------------------------------
 
-NAME = r"^[a-z][a-z0-9_]{0,62}$"
+
+def _shared_default(key: str) -> int:
+    """A whole-number value of config/defaults.env (ADR-0022), from the nearest
+    config/defaults.env above this file: the repository, or /opt/morrow-glow
+    in the pipeline image. Rust reads the same value through morrow-glow-defaults."""
+    for parent in Path(__file__).resolve().parents:
+        path = parent / "config" / "defaults.env"
+        if path.is_file():
+            for line in path.read_text(encoding="utf-8").splitlines():
+                name, sep, value = line.partition("=")
+                if sep and name == key:
+                    return int(value)
+            raise LookupError(f"{path}: no {key}")
+    raise FileNotFoundError(f"no config/defaults.env above {__file__}")
+
+
+# The dlt extractor in connectors/dlt accepts the same names.
+NAME_MAX_CHARS = _shared_default("MG_DLT_NAME_MAX_CHARS")
+NAME = rf"^[a-z][a-z0-9_]{{0,{NAME_MAX_CHARS - 1}}}$"
 SECRET_REF = r"^[a-z][a-z0-9_]{0,62}$"
 # Path segments may not start with a dot, so neither "." nor ".." can appear.
 URL = r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*/?$"

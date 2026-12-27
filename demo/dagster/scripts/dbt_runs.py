@@ -38,7 +38,27 @@ EXIT_USAGE = 2
 # Indentation of printed JSON, for people to read.
 JSON_INDENT = 2
 
-RUN_DIR = re.compile(r"[A-Za-z0-9_]{1,128}-[0-9a-f]{7}-[0-9a-f]{7}")
+def _shared_default(key: str) -> int:
+    """A whole-number value of config/defaults.env (ADR-0022), from the nearest
+    config/defaults.env above this file: the repository, or /opt/morrow-glow
+    in the pipeline image. Rust reads the same value through morrow-glow-defaults."""
+    for parent in Path(__file__).resolve().parents:
+        path = parent / "config" / "defaults.env"
+        if path.is_file():
+            for line in path.read_text(encoding="utf-8").splitlines():
+                name, sep, value = line.partition("=")
+                if sep and name == key:
+                    return int(value)
+            raise LookupError(f"{path}: no {key}")
+    raise FileNotFoundError(f"no config/defaults.env above {__file__}")
+
+
+# <op name>-<run id prefix>-<random prefix>, as the Control Plane reads it too.
+OP_NAME_MAX_CHARS = _shared_default("MG_DBT_OP_NAME_MAX_CHARS")
+HEX_CHARS = _shared_default("MG_DBT_RUN_DIR_HEX_CHARS")
+RUN_DIR = re.compile(
+    rf"[A-Za-z0-9_]{{1,{OP_NAME_MAX_CHARS}}}-[0-9a-f]{{{HEX_CHARS}}}-[0-9a-f]{{{HEX_CHARS}}}"
+)
 ARTIFACTS = ("manifest.json", "run_results.json")
 DEFAULT_KEEP = 50
 MAX_KEEP = 10_000

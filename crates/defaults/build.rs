@@ -22,6 +22,7 @@ const UNITS: &[(&str, &str)] = &[
     ("BYTES", "u64"),
     ("COUNT", "u64"),
     ("PER_MILLE", "u16"),
+    ("CHARS", "usize"),
     ("IMAGE", "&str"),
 ];
 
