@@ -1,6 +1,6 @@
 # R0: the web UI's TypeScript
 
-- PR: (opened with this file), on `claude/r0-web-ts`
+- PR: https://github.com/Roan-NB1103/morrow-glow/pull/134
 - Summary: `tools/magic_numbers.py` measured 89 bare numbers in `apps/web/resources/js` on `main`; 88 are handled here and the last (`25` in the Pipelines text) by #133. `lib/ansi.ts` names the SGR parameters it knows (ECMA-48 section 8.3.117) in `CODE`, and the extended colour forms in `INDEXED` and `TRUE_COLOUR`. `components/OntologyGraph.tsx` keeps charge, collision gap, font size and weight per node kind in `NODE_LOOK` and link distance per edge kind in `LINK_DISTANCE`; the values are unchanged. `lib/runs.tsx` gets `shortId`, used for the seven short run IDs of the Pipelines and run pages. The other values used once carry a comment on their line. The inventory tool counts a number that is the whole value of a named JSX attribute or object property (`strokeWidth={2}`) and a Tailwind class step (`size-2`) as explained (ADR-0022 decision 7; 1 new test).
 - Evidence (measured 2026-12-27): `tools/web-check.sh` passed (format, lint, type check); the previous and the new ANSI parser give the same segments for all 190 cases (every code 0 to 109, `38;5;n` and `48;5;n` for n 0 to 19, true colour, combined attributes; Node 22 with type stripping); tool tests 22 passed.
 - Not checked: the pages were not looked at in a browser; the values that draw them are the same as before.
