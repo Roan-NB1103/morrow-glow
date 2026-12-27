@@ -16,7 +16,7 @@
 
 ## Re-plan 2026-12-27: consolidation, refactor R0, environments, then the dataset steps
 
-Founder decisions in the agent session on 2026-12-26 and 2026-12-27 (JST), after the founder ran the product in a Codespace (setup about an hour, first run green in about 4 minutes) and asked to consolidate the roadmap, the state and the documentation:
+Founder decisions in the agent session on 2026-12-26 and 2026-12-27 (JST), following the 2026-12-24 re-plan (PR #113), after the founder ran the product in a Codespace (setup about an hour, first run green in about 4 minutes) and asked to consolidate the roadmap, the state and the documentation:
 
 - **State on 2026-12-27.** A1 (live data), A2 (local sign-in) and A4 (runs started and watched from the screens, with their logs) are built on feature branches; the one-command start (`morrow-glow up`, one published URL, ADR-0019) works locally and in a Codespace; the ontology screen has its graph, reasoning, findings and mapping check (B1–B3, partial). A3 and A5 are not started. Scale-out topology (ADR-0020) is on hold until re-measured.
 - **Documentation for reading the code** (`docs/architecture/`): concept and architecture with the state of each part, component trees, sequences of the implemented and the planned flows, table- and column-level lineage, every script's inputs, outputs and tests. The project vocabulary `docs/knowledge/project.ttl` (S0) records the same parts as data and is checked on every commit.
@@ -36,25 +36,6 @@ Founder decisions in the agent session on 2026-12-26 and 2026-12-27 (JST), after
   5. Query editor and saved queries (the rest of A5).
   6. In parallel: the ontology screen (B1–B4: class to catalog and lineage links, verified findings, label layout).
   7. Then the remaining M3–M4 items: MetricFlow, the read-only MCP; project knowledge S1 (parts generated from OpenAPI, the dbt manifest, Compose and Dagster, drift flagged in CI) and S2 (agents query it through the MCP).
-
-## Re-plan 2026-12-24: operate from the screens, then the look
-
-Founder decisions in the agent session on 2026-12-24 (JST), after the frame was finished and merged (#81–#112, two days instead of five):
-
-- **First, make the screens operate the pipeline**, in this order; screen layout and visual design come after it:
-  - A1. Live data: the Control Plane in the Playground's Compose, on the running dbt and dlt records (the work paused on 2026-12-22).
-  - A2. Local-mode sign-in: the per-install secret, loopback only (ADR-0011, L2; already decided).
-  - A3. Editing the dbt project from the screens: the pipeline repository, change sets, forms for YAML, a SQL editor with the compiled SQL, checks, diff, apply. Local mode only, as ADR-0012 allows ("editing that only one person on one device can do could come earlier"): no approval, the user confirms after the checks and the diff. Team mode keeps its v1.0.0 timing.
-  - A4. Running: a run started from the screens and its result shown there; the code location reloaded after an apply.
-  - A5. Editing the dlt configuration, then a SQL query editor.
-- **Except the ontology screen**, the centerpiece, which is built up now, in parallel: a graph view of classes and relations (2D, d3-force with the project's own SVG; d3's ISC license was approved on 2026-12-22); asserted and inferred edges told apart; a findings panel (quality checks, SHACL, the catalog check); the link from each class to its Gold table, the catalog and the lineage. Proof certificates and an AI chat, as in the upstream Studio, are out of scope: the first needs the prover toolchain, the second would hand write tools to an agent (ADR-0003).
-- **Decision 1, how a run is started:** a second Dagster webserver that is not read-only, on the internal network with no published port, reached by the Control Plane only, which launches runs through Dagster's GraphQL API (`launchRun`). The published webserver stays read-only. Rejected: a launcher container of our own (more custom code, run state to rebuild); making the published webserver writable (anyone on the machine could start runs past the Control Plane, ADR-0001).
-- **Decision 2, the ontology engine's tools:** `onto_reason`, `onto_lint`, `onto_enforce` (pack `generic`) and `onto_shacl` join `onto_load`, `onto_stats` and `onto_query` on the allowlist, each verified first to work on the in-memory store only, without network or file writes. They are called only by the Control Plane with fixed arguments, never offered to agents.
-- **Decision 3, the query editor's credential:** a read-only RustFS identity limited to the catalog's prefix (TM-E6), with DuckDB's external access off, its configuration locked and only pre-fetched extensions, as the threat model recommends.
-
-- **The yardstick is the finished product, not the tests (founder, same session).** Each screen and API is designed against how the established cloud data platforms do the same thing (for example Databricks Unity Catalog, Snowflake, dbt Cloud, Dagster+): their behaviour, terms and operation feel, with specifications that are sound and idempotent. Where the frame or earlier work differs, it is rebuilt rather than patched; tests follow the product's behaviour and are not the goal.
-
-The release gates, the guardrails and the PR rules are unchanged. The weekly table stays the backlog of the later iterations.
 
 ## Re-plan 2026-12-22: the application frame first
 
