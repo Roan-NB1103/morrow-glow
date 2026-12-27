@@ -13,10 +13,14 @@ use laravel::validation::invalid;
 /// Session key set at sign-in.
 pub const SIGNED_IN: &str = "signed_in";
 
+// `max_length` takes only a literal; the build stops here if it is no longer
+// config/defaults.env's MG_BEARER_MAX_CHARS.
+const _: () = assert!(morrow_glow_defaults::BEARER_MAX_CHARS == 512);
+
 #[laravel::input]
 #[validate(anyone)]
 pub struct SignIn {
-    #[validate(required, max_length(512))]
+    #[validate(required, max_length(512))] // MG_BEARER_MAX_CHARS, checked above
     pub token: String,
 }
 

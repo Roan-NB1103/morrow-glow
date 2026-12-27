@@ -50,5 +50,5 @@ pub fn create() -> Application {
 /// Stops before serving: the configuration would break a local-mode rule.
 fn refuse(reason: &str) -> ! {
     eprintln!("error: {reason}");
-    std::process::exit(2)
+    std::process::exit(2) // a usage error, as the Control Plane's EXIT_USAGE
 }

@@ -6,6 +6,7 @@
 //! The file is read on each use, so a rotated token takes effect without a
 //! restart. It must not be readable by other users, as for an SSH key.
 
+use morrow_glow_defaults::{BEARER_MAX_CHARS, BEARER_MIN_CHARS};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -36,17 +37,16 @@ pub fn read() -> Result<String, String> {
     let text =
         std::fs::read_to_string(path).map_err(|e| format!("the token file cannot be read: {e}"))?;
     let token = text.trim_end_matches(['\n', '\r']);
-    let valid = (32..=512).contains(&token.len())
+    let valid = (BEARER_MIN_CHARS..=BEARER_MAX_CHARS).contains(&token.len())
         && token
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
     if valid {
         Ok(token.to_owned())
     } else {
-        Err(
-            "the token file does not hold a token (32 to 512 characters of A-Z a-z 0-9 - _)"
-                .to_owned(),
-        )
+        Err(format!(
+            "the token file does not hold a token ({BEARER_MIN_CHARS} to {BEARER_MAX_CHARS} characters of A-Z a-z 0-9 - _)"
+        ))
     }
 }
 

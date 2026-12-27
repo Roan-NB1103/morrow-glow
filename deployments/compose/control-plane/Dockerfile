@@ -76,6 +76,9 @@ FROM rust AS web
 ENV CARGO_TERM_PROGRESS_WHEN=never
 WORKDIR /src/apps/web
 COPY apps/web/Cargo.toml apps/web/Cargo.lock ./
+# Values shared with the Control Plane (crate morrow-glow-defaults, ADR-0022).
+COPY crates/defaults /src/crates/defaults
+COPY config/defaults.env /src/config/defaults.env
 COPY apps/web/src src
 RUN --mount=type=secret,id=ca_bundle,required=false \
     --mount=type=cache,target=/usr/local/cargo/registry,id=mg-web-registry \

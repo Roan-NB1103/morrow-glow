@@ -61,14 +61,15 @@ const MILLIS_PER_SECOND: i64 = 1000;
 /// runs; one Dagster `logsForRun` page of events).
 pub const DEFAULT_RUNS: u32 = 20;
 pub const MAX_RUNS: u32 = 100;
-pub const DEFAULT_EVENTS: u32 = 200;
-pub const MAX_EVENTS: u32 = 500;
+pub const DEFAULT_EVENTS: u64 = morrow_glow_defaults::RUN_EVENTS_DEFAULT_COUNT;
+pub const MAX_EVENTS: u64 = morrow_glow_defaults::RUN_EVENTS_MAX_COUNT;
 pub const MAX_OUTPUT_BYTES: u32 = 256 << 10;
 /// The longest idempotency key, cursor and captured-file key the API
-/// accepts (OpenAPI `pattern` and `maxLength`).
-pub const MAX_KEY_CHARS: usize = 64;
-pub const MAX_CURSOR_BYTES: usize = 256;
-pub const MAX_FILE_KEY_BYTES: usize = 128;
+/// accepts (OpenAPI `pattern` and `maxLength`); the web UI's server checks
+/// the same values.
+pub const MAX_KEY_CHARS: usize = morrow_glow_defaults::IDEMPOTENCY_KEY_MAX_CHARS;
+pub const MAX_CURSOR_BYTES: usize = morrow_glow_defaults::RUN_CURSOR_MAX_CHARS;
+pub const MAX_FILE_KEY_BYTES: usize = morrow_glow_defaults::RUN_FILE_KEY_MAX_CHARS;
 
 /// Fields of a run in every answer.
 const RUN_FIELDS: &str = "runId status jobName creationTime startTime endTime parentRunId rootRunId \
@@ -393,7 +394,7 @@ pub async fn events(
     dagster: &Dagster,
     id: &str,
     after: Option<&str>,
-    limit: u32,
+    limit: u64,
 ) -> Result<Value, Failure> {
     let query = "query Events($id: ID!, $after: String, $limit: Int) { \
          runOrError(runId: $id) { __typename ... on Run { status } ... on RunNotFoundError { message } ... on PythonError { message } } \
