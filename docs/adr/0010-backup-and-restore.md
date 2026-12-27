@@ -52,7 +52,7 @@ Timing (founder decision 2026-12-11): M2 (W5–W7) instead of W15, and at the la
 
 ## Upstream verification
 
-Done on 2026-12-13 for both candidates (`AGENTS.md` rule 2); the full comparison, restic included, is in [`spikes/w7-backup-tools/README.md`](../../spikes/w7-backup-tools/README.md). The founder chose tool chain B on 2026-12-13 (comment "Approval to plan B." on #50). The values below are for the chain the commands use.
+Done on 2026-12-13 for both candidates (`AGENTS.md` 3.3); the full comparison, restic included, is in [`spikes/w7-backup-tools/README.md`](../../spikes/w7-backup-tools/README.md). The founder chose tool chain B on 2026-12-13 (comment "Approval to plan B." on #50). The values below are for the chain the commands use.
 
 | Item | Value | Evidence (command, URL, date) |
 |---|---|---|

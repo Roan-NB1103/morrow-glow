@@ -276,7 +276,7 @@ In the Playground the dbt container has no route out, so a fetch would fail rath
 - no `dependencies.yml`, no `packages:` in `dbt_project.yml`;
 - each vendored package has its `dbt_project.yml` and a license file, and each directory in `vendor/` is listed.
 
-**Vendoring a package** (not done yet; adding a dependency is reviewed by the founder, AGENTS.md "Operating contract" 2):
+**Vendoring a package** (not done yet; adding a dependency is reviewed by the founder, AGENTS.md 3.3, "Before adding an upstream component"):
 
 1. Check the package's license, version, supported adapters and security notices, and record it in the [dependency inventory](../../docs/dependencies/inventory.toml) (source URL, release tag and commit, license).
 2. Copy that release's files, with its license, unchanged into `vendor/<name>/`. The repository's history then records exactly what is used.

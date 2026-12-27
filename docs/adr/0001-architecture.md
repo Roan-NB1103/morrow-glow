@@ -12,7 +12,7 @@
 `GRAND_DESIGN.md` §2 describes the intended product: a Rust control plane over open-source data components (Iceberg, Polaris, RustFS, dlt, dbt, Dagster, DuckDB, Open Ontologies, MetricFlow) with a read-only MCP interface. Implementation starts in M0–M1, and every later deliverable, the threat model (next M0 deliverable) and the `doctor` checks (W2) need a fixed answer to four questions:
 
 1. Which component may talk to which, and who is the single point of policy enforcement?
-2. Where does each kind of truth live (physical metadata, execution lineage, business ontology, metric semantics, policy), so that they are never conflated (non-negotiable 7, `AGENTS.md` operating rule 4)?
+2. Where does each kind of truth live (physical metadata, execution lineage, business ontology, metric semantics, policy), so that they are never conflated (non-negotiable 7, `AGENTS.md` 3.3)?
 3. How is upstream-specific code kept out of the core, so that a relicensed or abandoned upstream can be replaced (upstream risk register)?
 4. What runs where in v0.1.0, and what is reachable from outside the host?
 
