@@ -72,32 +72,32 @@ Browser / CLI / AI agent
 
 ### Component responsibility matrix
 
-Tier: **Core** = required for v0.1.0 and covered by the demo and CI; **Optional** = separate profile, not required by the demo; **Later** = design only.
+Tier: **Core** = required for v0.1.0 and covered by the demo and CI; **Optional** = separate profile, not required by the demo; **Later** = design only. State: what a test or a reproducible command shows on the date given; details per part in `docs/architecture/overview.md` and `docs/knowledge/project.ttl`.
 
-| Concern | Default | Tier | Boundary / caveat |
-|---|---|---|---|
-| Web UI | React + TypeScript pages (Inertia, shadcn/ui) in a Laravel Rust application (ADR-0017) | Core | API-driven: calls only the Control Plane; not coupled to upstream internal UI |
-| Control Plane | Rust / Axum | Core | Product identity, policies, orchestration and unified read APIs |
-| Registry and state | PostgreSQL | Core | Stable IDs, sync cursors, approvals, user metadata, not bulk lineage events |
-| Catalog | Apache Polaris | Core | Iceberg REST Catalog; not business ontology. Credential vending disabled or scoped to the demo bucket |
-| Table format | Apache Iceberg | Core | Delta Lake via future adapter, not assumed native Polaris capability |
-| Storage | S3-compatible API; **RustFS** locally (ADR-0002) | Core | Validate Iceberg/Polaris/DuckDB path in W2–3. MinIO is not used (community binaries/images stopped 2025-10). GCS/Azure via adapters only where validated |
-| Ingest | dlt | Core | Metadata, load result and lineage emitted via adapter |
-| Transform | dbt Core | Core | `manifest.json`, `run_results.json`, docs, tests. dbt Fusion (non-OSI license) must not be required |
-| Orchestrate | Dagster | Core | Assets, runs, schedules; execution truth. Webserver has no built-in auth: loopback only |
-| Query | DuckDB | Core | Embedded/per-job; no multi-tenant query service assumed. Not a security boundary by itself (§4) |
-| Ontology | Open Ontologies | **Core** (ADR-0003) | Rust RDF/OWL, SHACL, reasoning and ontology lifecycle. Pinned, network-isolated, reached only through the Control Plane; persistence/concurrency evaluated W8 |
-| Semantic metrics | MetricFlow | Core | Metric definitions/SQL compilation; test dialect support; not all engines guaranteed |
-| Agent interface | Read-only MCP gateway | Core | Explicit allowlists, bounded results, no secrets or arbitrary SQL, exfiltration controls (§4) |
-| Distributed query | Trino | Later | Query adapter and compatibility tests |
-| Compute | Spark | Later | Operator and OpenLineage integration |
-| Semantic serving | Cube Core | Optional | Separate profile; avoid competing metric sources of truth |
-| Execution lineage | OpenLineage events, optional Marquez | Optional | Distinct from Open Ontologies' ontology-operation lineage |
-| BI | Embedded demo dashboard (Core), Superset (Optional) | Core/Optional | BI is consumer, not metric source of truth |
-| Human auth | Local demo auth (Core, loopback only); OIDC via external IdP or Keycloak (Optional) | Core/Optional | Demo auth refuses to start on non-loopback bindings |
-| Secrets | Generated local secret files (Core); OpenBao/external provider (Optional) | Core/Optional | Never plaintext in repo, config exports or logs |
-| Observability | OpenTelemetry + Prometheus/Grafana | Optional | Scrub PII, SQL literals and secrets |
-| IaC | OpenTofu | Later | State encryption, protected apply, pinned providers |
+| Concern | Default | Tier | Boundary / caveat | State (2026-12-27) |
+|---|---|---|---|---|
+| Web UI | React + TypeScript pages (Inertia, shadcn/ui) in a Laravel Rust application (ADR-0017) | Core | API-driven: calls only the Control Plane; not coupled to upstream internal UI | Implemented: sign-in, catalog, lineage, pipelines, ontology; editing screens planned |
+| Control Plane | Rust / Axum | Core | Product identity, policies, orchestration and unified read APIs | Implemented: read API and runs; write API planned |
+| Registry and state | PostgreSQL | Core | Stable IDs, sync cursors, approvals, user metadata, not bulk lineage events | Planned (pulled forward for saved queries and change sets) |
+| Catalog | Apache Polaris | Core | Iceberg REST Catalog; not business ontology. Credential vending disabled or scoped to the demo bucket | Implemented |
+| Table format | Apache Iceberg | Core | Delta Lake via future adapter, not assumed native Polaris capability | Implemented |
+| Storage | S3-compatible API; **RustFS** locally (ADR-0002) | Core | Validate Iceberg/Polaris/DuckDB path in W2–3. MinIO is not used (community binaries/images stopped 2025-10). GCS/Azure via adapters only where validated | Implemented |
+| Ingest | dlt | Core | Metadata, load result and lineage emitted via adapter | Implemented |
+| Transform | dbt: dbt-oss 2 with DuckDB (ADR-0013); dbt Core 1.x fallback | Core | `manifest.json`, `run_results.json`, docs, tests. dbt Fusion (non-OSI license) must not be required | Implemented |
+| Orchestrate | Dagster | Core | Assets, runs, schedules; execution truth. Webserver has no built-in auth: loopback only | Implemented |
+| Query | DuckDB | Core | Embedded/per-job; no multi-tenant query service assumed. Not a security boundary by itself (§4) | Partial: dbt builds with DuckDB; query editor planned |
+| Ontology | Open Ontologies | **Core** (ADR-0003) | Rust RDF/OWL, SHACL, reasoning and ontology lifecycle. Pinned, network-isolated, reached only through the Control Plane; persistence/concurrency evaluated W8 | Partial: screen, reasoning, findings, mapping check |
+| Semantic metrics | MetricFlow | Core | Metric definitions/SQL compilation; test dialect support; not all engines guaranteed | Planned (golden result recorded) |
+| Agent interface | Read-only MCP gateway | Core | Explicit allowlists, bounded results, no secrets or arbitrary SQL, exfiltration controls (§4) | Planned |
+| Distributed query | Trino | Later | Query adapter and compatibility tests | — |
+| Compute | Spark | Later | Operator and OpenLineage integration | — |
+| Semantic serving | Cube Core | Optional | Separate profile; avoid competing metric sources of truth | — |
+| Execution lineage | OpenLineage events, optional Marquez | Optional | Distinct from Open Ontologies' ontology-operation lineage | — |
+| BI | Embedded demo dashboard (Core), Superset (Optional) | Core/Optional | BI is consumer, not metric source of truth | Planned |
+| Human auth | Local demo auth (Core, loopback only); OIDC via external IdP or Keycloak (Optional) | Core/Optional | Demo auth refuses to start on non-loopback bindings | Partial: local token sign-in |
+| Secrets | Generated local secret files (Core); OpenBao/external provider (Optional) | Core/Optional | Never plaintext in repo, config exports or logs | Partial: generated local files |
+| Observability | OpenTelemetry + Prometheus/Grafana | Optional | Scrub PII, SQL literals and secrets | — |
+| IaC | OpenTofu | Later | State encryption, protected apply, pinned providers | — |
 
 **Upstream validation gate:** verify actual licenses, versions, REST endpoints, Docker images, API compatibility and deployment terms in an ADR before coding each adapter. README claims are not substitutes for integration tests.
 
