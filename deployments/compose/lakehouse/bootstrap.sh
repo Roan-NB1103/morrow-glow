@@ -22,8 +22,9 @@
 # config on stdin, never a command line, the environment, a file or the log.
 set -eu
 
-POLARIS=http://polaris:8181
-S3=http://rustfs:9000
+# Container ports from config/defaults.env, passed in by compose.yaml.
+POLARIS=http://polaris:${MG_POLARIS_CATALOG_CONTAINER_PORT:?}
+S3=http://rustfs:${MG_RUSTFS_S3_CONTAINER_PORT:?}
 REGION=us-east-1
 BUCKET=warehouse
 CATALOG=playground
@@ -31,6 +32,13 @@ TABLES=/opt/morrow-glow/tables
 WRITER_GRANTS="NAMESPACE_CREATE NAMESPACE_LIST NAMESPACE_READ_PROPERTIES TABLE_CREATE TABLE_LIST TABLE_READ_PROPERTIES TABLE_WRITE_PROPERTIES TABLE_READ_DATA TABLE_WRITE_DATA"
 READER_GRANTS="NAMESPACE_LIST NAMESPACE_READ_PROPERTIES TABLE_LIST TABLE_READ_PROPERTIES TABLE_READ_DATA"
 MGMT=/api/management/v1
+# How long one request to Polaris or RustFS may take: both answer within a
+# second on the Playground (estimated); a hung server stops the job instead.
+HTTP_TIMEOUT_SECONDS=30
+# HTTP status codes the calls below accept (RFC 9110).
+HTTP_OK=200
+HTTP_CREATED=201
+HTTP_CONFLICT=409 # the object exists
 
 fail() {
   echo "error: $*" >&2
@@ -67,7 +75,7 @@ split() {
 # s3 METHOD PATH: signed request to RustFS; sets $code and $body.
 s3() {
   r=$(printf 'user = "%s:%s"\n' "$s3_key" "$s3_secret" |
-    curl -sS -m 30 -K - --aws-sigv4 "aws:amz:$REGION:s3" -w '\n%{http_code}' -X "$1" "$S3$2") || true
+    curl -sS -m "$HTTP_TIMEOUT_SECONDS" -K - --aws-sigv4 "aws:amz:$REGION:s3" -w '\n%{http_code}' -X "$1" "$S3$2") || true
   split "$r"
 }
 
@@ -75,10 +83,10 @@ s3() {
 api() {
   r=$({
     printf 'header = "Authorization: Bearer %s"\n' "$1"
-    if [ $# -ge 4 ]; then
+    if [ $# -ge 4 ]; then # a JSON body was given
       printf 'header = "Content-Type: application/json"\ndata = "%s"\n' "$(quote "$4")"
     fi
-  } | curl -sS -m 30 -K - -w '\n%{http_code}' -X "$2" "$POLARIS$3") || true
+  } | curl -sS -m "$HTTP_TIMEOUT_SECONDS" -K - -w '\n%{http_code}' -X "$2" "$POLARIS$3") || true
   split "$r"
 }
 
@@ -92,21 +100,21 @@ expect() {
   done
   msg=$(printf '%s' "$body" | jq -r '.error.message // empty' 2>/dev/null) ||
     msg=$(printf '%s' "$body" | sed -n 's/.*<Code>\([^<]*\)<\/Code>.*/\1/p')
-  fail "$what: HTTP $code${msg:+: $(printf '%s' "$msg" | head -c 300)}"
+  fail "$what: HTTP $code${msg:+: $(printf '%s' "$msg" | head -c 300)}" # the message's first 300 bytes
 }
 
 # created WHAT: log line after a create call that allows 409 (exists).
 created() {
-  if [ "$code" = 409 ]; then echo "$1: exists"; else echo "$1: created"; fi
+  if [ "$code" = "$HTTP_CONFLICT" ]; then echo "$1: exists"; else echo "$1: created"; fi
 }
 
 # token CLIENT_ID SECRET: access token of a principal (call it in an
 # assignment). The form goes through stdin: printf is a shell builtin.
 token() {
   r=$(printf 'grant_type=client_credentials&client_id=%s&client_secret=%s&scope=PRINCIPAL_ROLE:ALL' "$1" "$2" |
-    curl -sS -m 30 -w '\n%{http_code}' -d @- "$POLARIS/api/catalog/v1/oauth/tokens") || true
+    curl -sS -m "$HTTP_TIMEOUT_SECONDS" -w '\n%{http_code}' -d @- "$POLARIS/api/catalog/v1/oauth/tokens") || true
   split "$r"
-  expect "token for principal $1" 200
+  expect "token for principal $1" "$HTTP_OK"
   printf '%s' "$body" | jq -er .access_token || fail "no access token for principal $1"
 }
 
@@ -127,12 +135,12 @@ writer_secret=$(secret polaris_writer_secret)
 reader_secret=$(secret polaris_reader_secret)
 
 # 1. Bucket. RustFS answers 200 to a PUT of an existing bucket, so list first.
-s3 GET "/$BUCKET?list-type=2&max-keys=1"
-if [ "$code" = 200 ]; then
+s3 GET "/$BUCKET?list-type=2&max-keys=1" # one key is enough to see that it exists
+if [ "$code" = "$HTTP_OK" ]; then
   echo "bucket $BUCKET: exists"
 else
   s3 PUT "/$BUCKET"
-  expect "create bucket $BUCKET" 200
+  expect "create bucket $BUCKET" "$HTTP_OK"
   echo "bucket $BUCKET: created"
 fi
 
@@ -142,10 +150,10 @@ root=$(token root "$root_secret")
 # credentials, and the catalog hands none out (ADR-0002, threat model TM-D7).
 location="s3://$BUCKET/$CATALOG"
 api "$root" POST "$MGMT/catalogs" "{\"catalog\":{\"name\":\"$CATALOG\",\"type\":\"INTERNAL\",\"properties\":{\"default-base-location\":\"$location\"},\"storageConfigInfo\":{\"storageType\":\"S3\",\"allowedLocations\":[\"$location/\"],\"endpoint\":\"$S3\",\"endpointInternal\":\"$S3\",\"pathStyleAccess\":true,\"stsUnavailable\":true,\"region\":\"$REGION\"}}}"
-expect "create catalog $CATALOG" 201 409
+expect "create catalog $CATALOG" "$HTTP_CREATED" "$HTTP_CONFLICT"
 created "catalog $CATALOG"
 api "$root" GET "$MGMT/catalogs/$CATALOG"
-expect "read catalog $CATALOG" 200
+expect "read catalog $CATALOG" "$HTTP_OK"
 [ "$(printf '%s' "$body" | jq -r '.storageConfigInfo.stsUnavailable')" = true ] ||
   fail "catalog $CATALOG has credential vending on (stsUnavailable is not true; drift)"
 [ "$(printf '%s' "$body" | jq -r '.properties."default-base-location"')" = "$location" ] ||
@@ -161,41 +169,41 @@ for role in writer reader; do
   principal=mg_$role
 
   api "$root" POST "$MGMT/principal-roles" "{\"principalRole\":{\"name\":\"$role\"}}"
-  expect "create principal role $role" 201 409
+  expect "create principal role $role" "$HTTP_CREATED" "$HTTP_CONFLICT"
   created "principal role $role"
   api "$root" POST "$MGMT/catalogs/$CATALOG/catalog-roles" "{\"catalogRole\":{\"name\":\"$role\"}}"
-  expect "create catalog role $role" 201 409
+  expect "create catalog role $role" "$HTTP_CREATED" "$HTTP_CONFLICT"
   created "catalog role $role"
   for grant in $grants; do
     api "$root" PUT "$MGMT/catalogs/$CATALOG/catalog-roles/$role/grants" "{\"grant\":{\"type\":\"catalog\",\"privilege\":\"$grant\"}}"
-    expect "grant $grant to catalog role $role" 201
+    expect "grant $grant to catalog role $role" "$HTTP_CREATED"
   done
   api "$root" GET "$MGMT/catalogs/$CATALOG/catalog-roles/$role/grants"
-  expect "list grants of catalog role $role" 200
+  expect "list grants of catalog role $role" "$HTTP_OK"
   # shellcheck disable=SC2086 # $grants is a list of words
   only "catalog role $role" "$(printf 'catalog:%s ' $grants)" "$(printf '%s' "$body" | jq -r '.grants[] | "\(.type):\(.privilege)"')"
   echo "catalog role $role: grants $(printf '%s' "$grants" | tr ' ' ',')"
 
   api "$root" PUT "$MGMT/principal-roles/$role/catalog-roles/$CATALOG" "{\"catalogRole\":{\"name\":\"$role\"}}"
-  expect "assign catalog role $role to principal role $role" 201
+  expect "assign catalog role $role to principal role $role" "$HTTP_CREATED"
   api "$root" GET "$MGMT/principal-roles/$role/catalog-roles/$CATALOG"
-  expect "list catalog roles of principal role $role" 200
+  expect "list catalog roles of principal role $role" "$HTTP_OK"
   only "principal role $role" "$role" "$(printf '%s' "$body" | jq -r '.roles[].name')"
 
   # The create response holds generated credentials: drop it unread.
   api "$root" POST "$MGMT/principals" "{\"principal\":{\"name\":\"$principal\"}}"
-  case $code in 2*) body= ;; esac
-  expect "create principal $principal" 201 409
+  case $code in 2*) body= ;; esac # any success
+  expect "create principal $principal" "$HTTP_CREATED" "$HTTP_CONFLICT"
   created "principal $principal"
   # Polaris 1.9.1 accepts a chosen client ID and secret here. The response
   # repeats the secret: drop it unread.
   api "$root" POST "$MGMT/principals/$principal/reset" "{\"clientId\":\"$principal\",\"clientSecret\":\"$principal_secret\"}"
-  case $code in 2*) body= ;; esac
-  expect "set the credentials of principal $principal" 200
+  case $code in 2*) body= ;; esac # any success
+  expect "set the credentials of principal $principal" "$HTTP_OK"
   api "$root" PUT "$MGMT/principals/$principal/principal-roles" "{\"principalRole\":{\"name\":\"$role\"}}"
-  expect "assign principal role $role to principal $principal" 201
+  expect "assign principal role $role to principal $principal" "$HTTP_CREATED"
   api "$root" GET "$MGMT/principals/$principal/principal-roles"
-  expect "list principal roles of principal $principal" 200
+  expect "list principal roles of principal $principal" "$HTTP_OK"
   only "principal $principal" "$role" "$(printf '%s' "$body" | jq -r '.roles[].name')"
   echo "principal $principal: client ID $principal, principal role $role"
 done
@@ -217,10 +225,10 @@ for file in "$TABLES"/*.json; do
   request=$(jq -ce --arg t "$table" 'if has("name") then error("has a name") else .name = $t end' "$file") ||
     fail "table file $file: not a CreateTableRequest without \"name\""
   api "$root" POST "/api/catalog/v1/$CATALOG/namespaces" "{\"namespace\":[\"$namespace\"]}"
-  expect "create namespace $namespace" 200 409
+  expect "create namespace $namespace" "$HTTP_OK" "$HTTP_CONFLICT"
   created "namespace $namespace"
   api "$root" POST "/api/catalog/v1/$CATALOG/namespaces/$namespace/tables" "$request"
-  expect "create table $namespace.$table" 200 409
+  expect "create table $namespace.$table" "$HTTP_OK" "$HTTP_CONFLICT"
   created "table $namespace.$table"
   tables="$tables $namespace.$table"
 done
@@ -230,7 +238,7 @@ token mg_writer "$writer_secret" >/dev/null
 reader=$(token mg_reader "$reader_secret")
 for t in $tables; do
   api "$reader" GET "/api/catalog/v1/$CATALOG/namespaces/${t%%.*}/tables/${t#*.}"
-  expect "load table $t as mg_reader" 200
+  expect "load table $t as mg_reader" "$HTTP_OK"
 done
 body=''
 reader=''

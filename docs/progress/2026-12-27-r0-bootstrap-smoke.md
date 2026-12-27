@@ -1,0 +1,6 @@
+# R0: lakehouse bootstrap and the smoke test
+
+- PR: (opened with this file), on `claude/r0-smoke-bootstrap`, stacked on `claude/r0-shell-scripts` (both edit ADR-0022 decision 7 and the tool).
+- Summary: `deployments/compose/lakehouse/bootstrap.sh` (32 bare numbers on `main`) takes `MG_POLARIS_CATALOG_CONTAINER_PORT` and `MG_RUSTFS_S3_CONTAINER_PORT` from Compose instead of writing 8181 and 9000, names its request timeout (`HTTP_TIMEOUT_SECONDS`, 3 uses) and the HTTP statuses it accepts (`HTTP_OK`, `HTTP_CREATED`, `HTTP_CONFLICT`, 20 uses); single values carry a comment. `deployments/compose/scripts/smoke-test.sh` (86) is a test: the inventory tool now skips `*-test.sh` as it skips `tests/`, and the script reads the container ports and users from `config/defaults.env` (it wrote 9000, 8181, 5432, 70, 10000 and 10001 itself). The tool also skips digit ranges in a character class (`[A-Za-z0-9]`); 2 new tests.
+- Evidence (measured 2026-12-27): `deployments/compose/scripts/smoke-test.sh` 88 checks passed, the lakehouse bootstrap's first start, restart, drift and reset checks among them; shellcheck findings of both scripts as on `main`; tool tests 25 passed.
+- Waits on the founder: review, after the Compose PR. Next: the other scripts.

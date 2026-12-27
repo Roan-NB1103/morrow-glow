@@ -58,7 +58,7 @@
 | `npm_lockfile.py` | web lockfile: registry, integrity, license allow lists | pre-commit |
 | `web-check.sh` | web formatting, lint, type check | pre-commit |
 | `defaults.py` | check `config/defaults.env` against its rules: units, sources, ranges, no secrets (ADR-0022) | `tests/test_defaults.py` (7) |
-| `magic_numbers.py` | report bare numbers in code; exceptions with reasons in `magic_numbers_allow.toml` (ADR-0022) | `tests/test_magic_numbers.py` (23) |
+| `magic_numbers.py` | report bare numbers in code; exceptions with reasons in `magic_numbers_allow.toml` (ADR-0022) | `tests/test_magic_numbers.py` (25) |
 | `observe-egress.sh`, `observe-egress-controls.sh` | observe a container's outbound traffic; self-test | `observe-egress-controls.sh` |
 | `frame/start.sh`, `frame/open-ontologies.sh` | developer start from source; build pinned Open Ontologies | by hand |
 | `claude-hooks/install.py`, `japanese-guard.py` | the founder's Japanese-output guard for Claude Code | `claude-hooks/tests/test_japanese_guard.py` (17) |

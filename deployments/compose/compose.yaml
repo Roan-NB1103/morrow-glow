@@ -212,6 +212,9 @@ services:
     image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     user: "${MG_RUSTFS_UID:?}:${MG_RUSTFS_GID:?}"
     entrypoint: ["/bin/sh", "/opt/morrow-glow/bootstrap.sh"]
+    environment:
+      MG_POLARIS_CATALOG_CONTAINER_PORT: ${MG_POLARIS_CATALOG_CONTAINER_PORT:?}
+      MG_RUSTFS_S3_CONTAINER_PORT: ${MG_RUSTFS_S3_CONTAINER_PORT:?}
     labels:
       morrow-glow.role: job
     secrets:
