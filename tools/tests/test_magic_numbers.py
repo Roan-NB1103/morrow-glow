@@ -20,6 +20,17 @@ def values(text: str, lang: str) -> list[str]:
 
 
 class ReportsBareNumbers(unittest.TestCase):
+    def test_constant_across_lines_is_a_definition(self):
+        text = "LIMITS = (\n    (\"days\", 3, 366),\n)\nx = f(7)\n"
+        self.assertEqual([f.value for f in magic_numbers.scan_text("a.py", text, "python")], ["7"])
+
+    def test_python_text_across_lines_is_not_scanned(self):
+        text = 'text = f"""\nSHA-256 of 42 files\n"""\nx = f(7)\n'
+        self.assertEqual([f.value for f in magic_numbers.scan_text("a.py", text, "python")], ["7"])
+
+    def test_digit_groups(self):
+        self.assertEqual([f.value for f in magic_numbers.scan_text("a.py", "x = f(5_000)\n", "python")], ["5_000"])
+
     def test_rust_type_alias_is_a_definition(self):
         text = "type Pair = [u8; 2];\nfn f(x: [u8; 3]) {}\n"
         self.assertEqual([f.value for f in magic_numbers.scan_text("a.rs", text, "rust")], ["3"])
