@@ -88,6 +88,14 @@ DOCSTRING_QUOTES = ('"'*3, "'"*3)
 PROGRAMMING = ("rust", "python", "typescript")
 ARRAY_INDEX = re.compile(r"\[\s*(\w+\s*[-+]\s*)?\d+\s*\]")
 QUOTED = re.compile(r"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'")
+# A Rust test module, by convention the last item of its file: test code,
+# like the files under tests/.
+RUST_TEST_MODULE = "#[cfg(test)]"
+
+
+def open_quotes(code: str) -> int:
+    """Unescaped double quotes in a line of Rust, char literals aside."""
+    return re.sub(r"\\.", "", code).replace("'\"'", "").count('"')
 
 
 @dataclass(frozen=True)
@@ -124,8 +132,21 @@ def load_allow() -> tuple[set[str], set[tuple[str, int]]]:
 def scan_text(path: str, text: str, lang: str) -> list[Finding]:
     found = []
     in_docstring = False
+    in_string = False
     for number, raw in enumerate(text.split("\n"), start=1):
         stripped = raw.strip()
+        if lang == "rust":
+            if raw.startswith(RUST_TEST_MODULE):
+                break
+            odd = open_quotes(raw) % 2 == 1
+            if in_string:
+                # Inside a string that spans lines (a query, a help text).
+                in_string = not odd
+                continue
+            if odd:
+                in_string = True
+                raw = raw[: raw.rfind('"')]
+                stripped = raw.strip()
         if lang == "python" and (in_docstring or stripped.startswith(DOCSTRING_QUOTES)):
             # A docstring is prose, like a comment.
             quotes = sum(stripped.count(q) for q in DOCSTRING_QUOTES)

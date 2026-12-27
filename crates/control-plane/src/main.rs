@@ -4,6 +4,10 @@ use morrow_glow_control_plane::{Command, VERSION, help, in_container, parse, pro
 use std::io::Write;
 use std::process::ExitCode;
 
+/// A command line this program does not accept (the POSIX utilities' and
+/// Rust `clap`'s status for a usage error).
+const EXIT_USAGE: u8 = 2;
+
 fn main() -> ExitCode {
     let args = std::env::args_os()
         .skip(1)
@@ -11,7 +15,7 @@ fn main() -> ExitCode {
     let config = match parse(args) {
         Ok(Command::Serve(config)) if config.container && !in_container() => {
             eprintln!("error: --container is only for a process inside a container");
-            return ExitCode::from(2);
+            return ExitCode::from(EXIT_USAGE);
         }
         Ok(Command::Serve(config)) => *config,
         Ok(Command::Health(addr, path)) => {
@@ -27,7 +31,7 @@ fn main() -> ExitCode {
         Ok(Command::Version) => return print(&format!("morrow-glow-control-plane {VERSION}\n")),
         Err(message) => {
             eprintln!("error: {message}");
-            return ExitCode::from(2);
+            return ExitCode::from(EXIT_USAGE);
         }
     };
     let result = tokio::runtime::Builder::new_current_thread()

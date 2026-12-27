@@ -27,6 +27,11 @@ impl Timestamp {
             .then_some(Self(seconds))
     }
 
+    /// Seconds since the epoch, clamped to the years the format can write.
+    pub fn from_unix_seconds_saturating(seconds: i64) -> Self {
+        Self(seconds.clamp(0, MAX_SECONDS))
+    }
+
     pub fn unix_seconds(self) -> i64 {
         self.0
     }

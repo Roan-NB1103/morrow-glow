@@ -16,7 +16,10 @@ fn file_values() -> HashMap<String, String> {
 fn constants_equal_the_file() {
     let values = file_values();
     let checked = [
-        ("MG_WEB_CONTAINER_PORT", u64::from(morrow_glow_defaults::WEB_CONTAINER_PORT)),
+        (
+            "MG_WEB_CONTAINER_PORT",
+            u64::from(morrow_glow_defaults::WEB_CONTAINER_PORT),
+        ),
         (
             "MG_CONTROL_PLANE_CONTAINER_PORT",
             u64::from(morrow_glow_defaults::CONTROL_PLANE_CONTAINER_PORT),

@@ -58,7 +58,7 @@
 | `npm_lockfile.py` | web lockfile: registry, integrity, license allow lists | pre-commit |
 | `web-check.sh` | web formatting, lint, type check | pre-commit |
 | `defaults.py` | check `config/defaults.env` against its rules: units, sources, ranges, no secrets (ADR-0022) | `tests/test_defaults.py` (7) |
-| `magic_numbers.py` | report bare numbers in code; exceptions with reasons in `magic_numbers_allow.toml` (ADR-0022) | `tests/test_magic_numbers.py` (14) |
+| `magic_numbers.py` | report bare numbers in code; exceptions with reasons in `magic_numbers_allow.toml` (ADR-0022) | `tests/test_magic_numbers.py` (16) |
 | `observe-egress.sh`, `observe-egress-controls.sh` | observe a container's outbound traffic; self-test | `observe-egress-controls.sh` |
 | `frame/start.sh`, `frame/open-ontologies.sh` | developer start from source; build pinned Open Ontologies | by hand |
 | `claude-hooks/install.py`, `japanese-guard.py` | the founder's Japanese-output guard for Claude Code | `claude-hooks/tests/test_japanese_guard.py` (17) |
@@ -76,7 +76,7 @@
 | `apps/web` (unit) | 6 | `served_hosts`, token file handling | `cargo test` in `apps/web` |
 | `apps/web/tests/*` | 33 | each page passes the Control Plane's answer to its page and shows the error state when it fails (faked Control Plane); routes need a session; Host check | same |
 | `crates/control-plane` (unit) | 5 | configuration parsing, loopback refusal | `cargo test -p morrow-glow-control-plane` |
-| `crates/control-plane/tests/*` | 36 | HTTP: token and Host guards, error shapes, pagination (`http.rs` 9); overview 3, catalog 2, metrics 3, ontology 7 (real Open Ontologies binary when present), runs 9 (faked Dagster GraphQL), store 3 | same |
+| `crates/control-plane/tests/*` | 38 | HTTP: token and Host guards, error shapes, pagination (`http.rs` 9); overview 3, catalog 2, metrics 3, ontology 7 (real Open Ontologies binary when present), runs 9 (faked Dagster GraphQL), store 3; the page sizes and lengths in the code equal `openapi.json` (`openapi_limits.rs` 2) | same |
 | `crates/connector-sdk` | 12 | bounded strict reading, record sorting, SHA-256 vectors, time format | `cargo test -p morrow-glow-connector-sdk` |
 | `crates/defaults/tests/values.rs` | 1 | the build-time constants equal `config/defaults.env` | `cargo test -p morrow-glow-defaults` |
 | `crates/metadata-core` | 21 | canonical key round-trips, UUID v7 checks | `cargo test -p morrow-glow-metadata-core` |

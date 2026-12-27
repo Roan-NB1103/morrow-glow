@@ -9,7 +9,18 @@ use crate::token::Token;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-pub const DEFAULT_LISTEN: &str = "127.0.0.1:8090";
+use morrow_glow_defaults::CONTROL_PLANE_CONTAINER_PORT;
+
+/// The address `serve` and `health` use without one: loopback, on the
+/// Control Plane's port.
+pub fn default_listen() -> String {
+    format!("127.0.0.1:{CONTROL_PLANE_CONTAINER_PORT}")
+}
+/// Longer than any path of the API or the web UI's `/up`.
+const MAX_HEALTH_PATH_BYTES: usize = 64;
+/// The longest DNS name in text form (RFC 1035 section 2.3.4, without the
+/// final dot).
+const MAX_DNS_NAME_BYTES: usize = 253;
 /// The path `health` asks for unless `--path` names another one (the web
 /// UI's container asks its own server for `/up` with this binary).
 pub const HEALTH_PATH: &str = "/api/v1/health";
@@ -17,7 +28,7 @@ pub const HEALTH_PATH: &str = "/api/v1/health";
 /// A path for `health --path`: one or more `/segment`s of letters, digits,
 /// `-` and `_`, so that nothing else can be put into the request line.
 fn health_path(path: &str) -> bool {
-    path.len() <= 64
+    path.len() <= MAX_HEALTH_PATH_BYTES
         && path.starts_with('/')
         && path[1..].split('/').all(|s| {
             !s.is_empty()
@@ -55,6 +66,7 @@ pub enum Command {
 }
 
 pub fn help() -> String {
+    let default_listen = default_listen();
     format!(
         "Usage: morrow-glow-control-plane --token-file FILE [--listen ADDR] [--container]\n\
          \x20      [--allowed-host NAME]...\n\
@@ -62,7 +74,7 @@ pub fn help() -> String {
          \x20      [--ontology FILE --open-ontologies BINARY] [--environment NAME]\n\
          \x20      [--dagster-url http://HOST:PORT]\n\
          \x20      morrow-glow-control-plane health [ADDR] [--path PATH]\n\n\
-         Serves the read API on ADDR (default {DEFAULT_LISTEN}; loopback only).\n\
+         Serves the read API on ADDR (default {default_listen}; loopback only).\n\
          --token-file    the access token (one line, 32+ characters of A-Za-z0-9_-,\n\
          \x20               not readable by other users); every route but\n\
          \x20               /api/v1/health needs it as `Authorization: Bearer`\n\
@@ -101,7 +113,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
     let mut hosts: Vec<String> = DEFAULT_HOSTS.iter().map(|h| (*h).to_owned()).collect();
     let mut args = args.into_iter().peekable();
     if args.peek().is_some_and(|a| a == "health") {
-        let addr = args.nth(1).unwrap_or_else(|| DEFAULT_LISTEN.to_owned());
+        let addr = args.nth(1).unwrap_or_else(default_listen);
         let path = match (args.next().as_deref(), args.next()) {
             (None, _) => HEALTH_PATH.to_owned(),
             (Some("--path"), Some(path)) if health_path(&path) => path,
@@ -145,7 +157,8 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
             other => return Err(format!("unknown argument {other:?}; see --help")),
         }
     }
-    let text = listen.as_deref().unwrap_or(DEFAULT_LISTEN);
+    let text = listen.unwrap_or_else(default_listen);
+    let text = text.as_str();
     let listen = match listen_addr(text) {
         Err(_)
             if container
@@ -182,7 +195,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
 pub fn listen_addr(text: &str) -> Result<SocketAddr, String> {
     let addr: SocketAddr = text
         .parse()
-        .map_err(|_| format!("{text:?} is not an address such as {DEFAULT_LISTEN}"))?;
+        .map_err(|_| format!("{text:?} is not an address such as {}", default_listen()))?;
     if !addr.ip().is_loopback() {
         return Err(format!(
             "{addr} is not a loopback address: the local demo mode serves on loopback only (D007)"
@@ -194,9 +207,9 @@ pub fn listen_addr(text: &str) -> Result<SocketAddr, String> {
 /// A DNS name or a bracketed IPv6 address, lower case, without port.
 fn host_name(text: &str) -> Result<String, String> {
     let host = text.to_ascii_lowercase();
-    let bracketed = host.starts_with('[') && host.ends_with(']') && host.len() > 2;
+    let bracketed = host.starts_with('[') && host.ends_with(']') && host.len() > "[]".len();
     let dns = !host.is_empty()
-        && host.len() <= 253
+        && host.len() <= MAX_DNS_NAME_BYTES
         && host
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
