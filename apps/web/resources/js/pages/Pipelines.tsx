@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import AppLayout from '@/layouts/AppLayout';
-import { ACTIVE, duration, type Run, StatusBadge, time, TRIGGER } from '@/lib/runs';
+import { ACTIVE, duration, type Run, shortId, StatusBadge, time, TRIGGER } from '@/lib/runs';
 
 // The Control Plane's pipelines and runs APIs (GET /api/v1/pipelines, /api/v1/runs).
 interface Pipeline {
@@ -36,7 +36,7 @@ function cadence(cron: string, timezone: string | null): string {
     const zone = timezone ?? 'UTC';
     if (daily === null) return `Cron ${cron} (${zone})`;
     const [, minute, hour] = daily;
-    return `Every day at ${hour.padStart(2, '0')}:${minute.padStart(2, '0')} ${zone}`;
+    return `Every day at ${hour.padStart(2, '0')}:${minute.padStart(2, '0')} ${zone}`; // HH:MM
 }
 
 export default function PipelinesPage({
@@ -89,7 +89,7 @@ export default function PipelinesPage({
             {flash?.kind === 'started' && (
                 <p role="status" className="rounded-md border px-3 py-2 text-sm">
                     {flash.pipeline ?? 'The pipeline'} queued (run ID{' '}
-                    <code className="font-mono text-xs">{flash.run.slice(0, 8)}</code>). The orchestrator runs one at a
+                    <code className="font-mono text-xs">{shortId(flash.run)}</code>). The orchestrator runs one at a
                     time.{' '}
                     <Link className="underline" href={`/pipelines/runs/${flash.run}`}>
                         Watch its log
@@ -98,7 +98,7 @@ export default function PipelinesPage({
             )}
             {flash?.kind === 'cancel' && (
                 <p role="status" className="rounded-md border px-3 py-2 text-sm">
-                    Stopping run ID <code className="font-mono text-xs">{flash.run.slice(0, 8)}</code> was requested.
+                    Stopping run ID <code className="font-mono text-xs">{shortId(flash.run)}</code> was requested.
                 </p>
             )}
             <div className="grid gap-4 lg:grid-cols-2">
@@ -200,7 +200,7 @@ export default function PipelinesPage({
                                             <div className="text-xs text-muted-foreground">
                                                 Run ID{' '}
                                                 <code className="font-mono" title={run.id}>
-                                                    {run.id.slice(0, 8)}
+                                                    {shortId(run.id)}
                                                 </code>
                                             </div>
                                         </TableCell>
@@ -223,7 +223,7 @@ export default function PipelinesPage({
                                                 <div className="text-xs text-muted-foreground">
                                                     of run{' '}
                                                     <code className="font-mono" title={run.retry_of}>
-                                                        {run.retry_of.slice(0, 8)}
+                                                        {shortId(run.retry_of)}
                                                     </code>
                                                 </div>
                                             )}
@@ -236,7 +236,7 @@ export default function PipelinesPage({
                                                         size="sm"
                                                         variant="outline"
                                                         onClick={() => cancel(run.id)}
-                                                        aria-label={`Cancel run ${run.id.slice(0, 8)}`}
+                                                        aria-label={`Cancel run ${shortId(run.id)}`}
                                                     >
                                                         Cancel
                                                     </Button>

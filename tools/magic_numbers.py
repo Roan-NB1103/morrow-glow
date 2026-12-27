@@ -15,6 +15,10 @@ Exceptions (not reported):
   * HTTP status codes next to a word that names them, and file modes;
   * a line with a comment at its end that explains the number: a value
     used once is written where it is used (AGENTS.md section 5);
+  * in TypeScript, a number that is the whole value of a named JSX attribute
+    or object property (`strokeWidth={2}`, `margin={{ left: 8 }}`): the name
+    says what it is, as a CSS declaration does; and the number of a Tailwind
+    class (`size-2`, `max-w-64`), a step of the design scale;
   * the definition of a named constant or type, all its lines: `const`,
     `static`, Rust `type`, `readonly`,
     an UPPER_CASE assignment in shell, Python or env files;
@@ -92,6 +96,10 @@ OCTAL_MODE = re.compile(r"\b0o?[0-7]{3,4}\b")
 DOCSTRING_QUOTES = ('"'*3, "'"*3)
 PROGRAMMING = ("rust", "python", "typescript")
 ARRAY_INDEX = re.compile(r"\[\s*(\w+\s*[-+]\s*)?\d+\s*\]")
+# `name={2}` or `name: 2` followed by `}` or `,`; `a ? 2 : 3` is not one
+# (prettier writes a property as `name: value`, a conditional with spaces).
+UTILITY_CLASS = re.compile(r"\b[a-z]+(?:-[a-z]+)*-\d+\b")
+NAMED_VALUE = re.compile(r"\b[A-Za-z_]\w*(?:=\{\s*|:\s*)-?\d[\d_]*(?:\.\d+)?(?=\s*[},])")
 QUOTED = re.compile(r"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'")
 # A Rust test module, by convention the last item of its file: test code,
 # like the files under tests/.
@@ -183,6 +191,8 @@ def scan_text(path: str, text: str, lang: str) -> list[Finding]:
             # Strings hold no numeric literals, and an array index is a position,
             # not a policy (ESLint no-magic-numbers ignoreArrayIndexes).
             code = ARRAY_INDEX.sub("[ ]", QUOTED.sub('""', code))
+        if lang == "typescript":
+            code = UTILITY_CLASS.sub(" ", NAMED_VALUE.sub(" ", code))
         code = NOT_NUMBERS.sub(" ", QUOTED.sub(lambda m: NOT_NUMBERS.sub(" ", m.group(0)), code))
         for match in NUMBER.finditer(code):
             if match.group(1).replace("_", "") not in ("0", "1"):

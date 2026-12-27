@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import AppLayout from '@/layouts/AppLayout';
 import { plain } from '@/lib/ansi';
-import { ACTIVE, duration, type Run, type Status, StatusBadge, time, TRIGGER } from '@/lib/runs';
+import { ACTIVE, duration, type Run, shortId, type Status, StatusBadge, time, TRIGGER } from '@/lib/runs';
 import { cn } from '@/lib/utils';
 
 // The Control Plane's run log APIs, through this app's JSON routes
@@ -191,7 +191,7 @@ export default function PipelineRunPage({
                 .join('\n') + '\n',
         [events],
     );
-    const short = id.slice(0, 8);
+    const short = shortId(id);
     const title = run?.pipeline.title ?? run?.pipeline.name ?? 'Run';
 
     return (
@@ -265,7 +265,7 @@ export default function PipelineRunPage({
                                         <>
                                             {' of '}
                                             <Link className="underline" href={`/pipelines/runs/${run.retry_of}`}>
-                                                run {run.retry_of.slice(0, 8)}
+                                                run {shortId(run.retry_of)}
                                             </Link>
                                         </>
                                     )}

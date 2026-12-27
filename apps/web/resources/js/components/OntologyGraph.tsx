@@ -57,6 +57,16 @@ export const GRAPH_COLORS = {
     muted: '#a3a3a3',
 } as const;
 
+// The layout and look of each kind of node and edge, tuned by eye on the demo
+// ontology (about 20 classes): classes push each other apart harder and keep
+// more room than attributes; a subclass sits closer to its parent than a
+// relation's ends do.
+const NODE_LOOK = {
+    class: { charge: -700, gap: 22, fontSize: 13, fontWeight: 600 },
+    attribute: { charge: -140, gap: 14, fontSize: 10, fontWeight: 400 },
+} as const;
+const LINK_DISTANCE = { attribute: 62, subclass: 90, relation: 150 } as const;
+
 const radius = (n: GraphNode) => (n.kind === 'class' ? 9 + Math.min(n.weight, 10) * 1.2 : 5);
 
 interface View {
@@ -119,16 +129,16 @@ export default function OntologyGraph({
                 'link',
                 forceLink<SimNode, SimEdge>(simEdges)
                     .id((n) => n.id)
-                    .distance((e) => (e.kind === 'attribute' ? 62 : e.kind === 'subclass' ? 90 : 150))
+                    .distance((e) => LINK_DISTANCE[e.kind])
                     .strength((e) => (e.inferred ? 0.05 : e.kind === 'attribute' ? 0.9 : 0.5)),
             )
             .force(
                 'charge',
-                forceManyBody<SimNode>().strength((n) => (n.kind === 'class' ? -700 : -140)),
+                forceManyBody<SimNode>().strength((n) => NODE_LOOK[n.kind].charge),
             )
             .force(
                 'collide',
-                forceCollide<SimNode>((n) => radius(n) + (n.kind === 'class' ? 22 : 14)),
+                forceCollide<SimNode>((n) => radius(n) + NODE_LOOK[n.kind].gap),
             )
             .force('center', forceCenter(0, 0))
             .force('x', forceX(0).strength(0.03))
@@ -136,7 +146,7 @@ export default function OntologyGraph({
             .stop();
         // Settle before the first paint, so that the graph does not fly in.
         const fresh = simNodes.some((n) => n.x === undefined);
-        simulation.tick(fresh ? 300 : 60);
+        simulation.tick(fresh ? 300 : 60); // ticks: a full layout, or a short settle after a change
         simulation.on('tick', () => setFrame((f) => f + 1));
         sim.current = simulation;
         setFrame((f) => f + 1);
@@ -307,7 +317,7 @@ export default function OntologyGraph({
                                     x2={x2}
                                     y2={y2}
                                     stroke={color}
-                                    strokeWidth={e.kind === 'attribute' ? 1 : on ? 2 : 1.5}
+                                    strokeWidth={e.kind === 'attribute' ? 1 : on ? 2 : 1.5} // px: thicker when focused
                                     strokeDasharray={
                                         e.kind === 'subclass' ? '5 4' : e.kind === 'attribute' ? '2 3' : undefined
                                     }
@@ -321,8 +331,8 @@ export default function OntologyGraph({
                                 />
                                 {e.kind === 'relation' && e.label && (
                                     <text
-                                        x={(x1 + x2) / 2}
-                                        y={(y1 + y2) / 2 - 4}
+                                        x={(x1 + x2) / 2} // the edge's midpoint
+                                        y={(y1 + y2) / 2 - 4} // 4 px above it
                                         textAnchor="middle"
                                         fontSize={10}
                                         fill={GRAPH_COLORS.muted}
@@ -362,23 +372,25 @@ export default function OntologyGraph({
                                     }
                                 }}
                             >
-                                {/* Larger hit target than the mark. */}
-                                <circle r={r + 8} fill="transparent" />
+                                <circle
+                                    r={r + 8} // a hit target 8 px larger than the mark
+                                    fill="transparent"
+                                />
                                 {n.issue && (
-                                    <circle r={r + 4} fill="none" stroke={GRAPH_COLORS[n.issue]} strokeWidth={2} />
+                                    <circle r={r + 4} fill="none" stroke={GRAPH_COLORS[n.issue]} strokeWidth={2} /> // a ring 4 px out
                                 )}
                                 <circle
                                     r={r}
                                     fill={n.kind === 'class' ? GRAPH_COLORS.class : GRAPH_COLORS.attribute}
                                     stroke={isSel ? '#ffffff' : GRAPH_COLORS.surface}
-                                    strokeWidth={isSel ? 3 : 2}
+                                    strokeWidth={isSel ? 3 : 2} // px: thicker when selected
                                 />
                                 {showLabel && (
                                     <text
-                                        y={r + (n.issue ? 18 : 14)}
+                                        y={r + (n.issue ? 18 : 14)} // px below the mark, clear of its ring
                                         textAnchor="middle"
-                                        fontSize={n.kind === 'class' ? 13 : 10}
-                                        fontWeight={n.kind === 'class' ? 600 : 400}
+                                        fontSize={NODE_LOOK[n.kind].fontSize}
+                                        fontWeight={NODE_LOOK[n.kind].fontWeight}
                                         fill={n.kind === 'class' ? GRAPH_COLORS.text : GRAPH_COLORS.muted}
                                         paintOrder="stroke"
                                         stroke={GRAPH_COLORS.surface}
@@ -398,8 +410,10 @@ export default function OntologyGraph({
                     role="tooltip"
                     className="pointer-events-none absolute z-10 max-w-64 rounded-md border border-white/10 bg-neutral-900/95 px-2.5 py-1.5 text-xs text-neutral-100 shadow-lg"
                     style={{
-                        left: Math.min(size.w - 200, (hovered.x ?? 0) * view.k + view.x + 14),
-                        top: Math.max(4, (hovered.y ?? 0) * view.k + view.y - 14),
+                        // 14 px right of and above the pointer, kept inside the canvas
+                        // (200 px: room for the tooltip's text; 4 px from the top edge).
+                        left: Math.min(size.w - 200, (hovered.x ?? 0) * view.k + view.x + 14), // px
+                        top: Math.max(4, (hovered.y ?? 0) * view.k + view.y - 14), // px
                     }}
                 >
                     <div className="font-medium">{hovered.label}</div>

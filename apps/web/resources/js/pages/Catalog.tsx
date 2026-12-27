@@ -40,7 +40,7 @@ export default function CatalogPage({ catalog, error, source }: CatalogProps) {
                         <CardDescription>
                             From the newest dbt run
                             {catalog.run?.generated_at
-                                ? ` (${catalog.run.generated_at.slice(0, 16).replace('T', ' ')} UTC)`
+                                ? ` (${catalog.run.generated_at.slice(0, 16).replace('T', ' ')} UTC)` // to the minute
                                 : ''}
                             .{catalog.truncated && ' Only the first 500 tables are listed.'}
                         </CardDescription>
