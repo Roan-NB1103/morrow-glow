@@ -1,0 +1,7 @@
+# R0 step c, Python part 3: the demo data generator
+
+- PR: https://github.com/Roan-NB1103/morrow-glow/pull/130 (its base #129 is in `main`)
+- Summary: reworked 2026-12-27 at the founder's review: a first version named every value at the top of the file, far from its only use. Now `demo/generator/generate.py` names only values used in several places or limits (`PER_MILLE`, `PERCENT`, `CENTS_PER_UNIT`, `SECONDS_PER_HOUR`, `DATE_CHARS`, `SHIP_DAYS` 1, `DELIVERY_DAYS` 3, `RETURN_DAYS` 5, the holiday limits, `JSON_INDENT`, `EXIT_USAGE`); a value used once stays in place with a comment on its line. AGENTS.md section 5 and ADR-0022 decision 6 say so. `tools/magic_numbers.py` counts a number with a comment on its line as explained, reads digit groups (`5_000`), treats every line of a multi-line named constant as its definition, and skips Python text across lines that is not a docstring (4 new tests).
+- Evidence (measured 2026-12-27): generator tests 81 passed on Python 3.11, 3.12, 3.13 and 3.14 with the golden files unchanged; `generate.py schema` gives the same holiday name pattern; tool tests 21 passed; bare numbers in Python 0, repository 410 (`tools/magic_numbers.py report`, with the tool of this PR). `docs/architecture/scripts-and-tests.md` test counts corrected to what runs: generator 81 (listed 68), ingestion 110 (listed 92).
+- Open: part 2 (values shared by Rust and Python) waits on the founder's choice of how Python reads `config/defaults.env` outside Compose.
+- Waits on the founder: review.

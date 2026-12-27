@@ -104,7 +104,7 @@ Read `docs/architecture/` first (`overview.md`: concept, architecture and the st
 
 ## 5. Technical guardrails
 
-- **No magic numbers:** a value that is not self-evident is a named constant with its unit; values shared by several languages (ports, timeouts, limits, image names) live in one defaults file; a comment says why the value was chosen and where it comes from (a measurement, an upstream default, an ADR). Numbers in docs say whether they are measured or estimated.
+- **No magic numbers:** a value used in more than one place, or a limit or timeout someone may change, is a named constant with its unit; values shared by several languages (ports, timeouts, limits, image names) live in one defaults file; a value used once stays where it is used, with a comment on its line that says what it is. A comment says why the value was chosen and where it comes from (a measurement, an upstream default, an ADR). Numbers in docs say whether they are measured or estimated.
 - **Rust:** `cargo fmt`, `cargo clippy`, unit and integration tests, lockfile, `cargo-deny`.
 - **Python:** dependencies pinned with hashes (`uv.lock` or `--require-hashes`), deterministic fixtures, type and lint checks where practical.
 - **TypeScript:** strict types, lint, component tests, accessibility checks.

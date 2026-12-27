@@ -93,14 +93,33 @@ MANIFEST_DIR = "_manifests"
 LABEL_FILE = "SYNTHETIC-DATA.txt"
 CURRENCY = "USD"
 SECONDS_PER_DAY = 86_400
+SECONDS_PER_HOUR = 3600
+DATE_CHARS = len("YYYY-MM-DD")  # the date part of a timestamp
+CENTS_PER_UNIT = 100
+PERCENT = 100
+# Shares are given per mille: an integer out of 1000.
+PER_MILLE = 1000
+FIRST_NAME_SYLLABLES = 2
+LAST_NAME_SYLLABLES = 3
+# Order lifecycle, days after the order: shipped or cancelled, delivered, returned.
+SHIP_DAYS = 1
+DELIVERY_DAYS = 3
+RETURN_DAYS = 5
+# Holidays of [demand]: name length, and orders from an ordinary day's up to five times.
+MAX_HOLIDAY_NAME_CHARS = 40
+MIN_HOLIDAY_UPLIFT_PER_MILLE = PER_MILLE
+MAX_HOLIDAY_UPLIFT_PER_MILLE = 5000
+JSON_INDENT = 2
+EXIT_USAGE = 2  # a usage error or a run that could not start (as Rust's EXIT_USAGE)
+MAX_SHOWN_CONFLICTS = 5  # differing files named in the error; the rest are counted
 
 # Fixed fixture entities (README.md, "Fixtures").
 SCD2_CUSTOMER = "C000001"
 SCD2_OLD_SEGMENT = "standard"
 SCD2_NEW_SEGMENT = "gold"
-SCD2_CHANGE_SECOND = 12 * 3600
+SCD2_CHANGE_SECOND = 12 * SECONDS_PER_HOUR
 PRICE_PRODUCT = "P0001"
-PRICE_CHANGE_SECOND = 6 * 3600
+PRICE_CHANGE_SECOND = 6 * SECONDS_PER_HOUR
 FIXTURE_PRODUCT = "P0002"
 FIXTURE_STORE = "S01"
 
@@ -129,10 +148,10 @@ ROW_COLUMNS = {
 CDC_REINSERT_CUSTOMER = "CF00001"
 CDC_SAME_SECOND_CUSTOMER = "CF00002"
 CDC_LATE_DELETE_CUSTOMER = "CF00003"
-CDC_INSERT_SECOND = 9 * 3600
-CDC_DELETE_SECOND = 10 * 3600
-CDC_REINSERT_SECOND = 11 * 3600
-CDC_SAME_SECOND = 14 * 3600
+CDC_INSERT_SECOND = 9 * SECONDS_PER_HOUR
+CDC_DELETE_SECOND = 10 * SECONDS_PER_HOUR
+CDC_REINSERT_SECOND = 11 * SECONDS_PER_HOUR
+CDC_SAME_SECOND = 14 * SECONDS_PER_HOUR
 LATE_DELETE_DELAY = 2  # days between the late fixture delete and its batch
 
 
@@ -144,7 +163,8 @@ class GeneratorError(Exception):
 # Random numbers
 # --------------------------------------------------------------------------------------
 
-MASK64 = (1 << 64) - 1
+U64_RANGE = 1 << 64
+MASK64 = U64_RANGE - 1
 
 
 class Rng:
@@ -162,15 +182,15 @@ class Rng:
     def next_u64(self) -> int:
         self._state = (self._state + 0x9E3779B97F4A7C15) & MASK64
         z = self._state
-        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & MASK64
-        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & MASK64
-        return z ^ (z >> 31)
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & MASK64  # SplitMix64's mixing constants
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & MASK64  # (Steele, Lea and Flood, 2014)
+        return z ^ (z >> 31)  # same source
 
     def below(self, n: int) -> int:
         """Uniform integer in [0, n), by rejection sampling."""
         if n <= 0:
             raise ValueError("n must be positive")
-        limit = (1 << 64) - ((1 << 64) % n)
+        limit = U64_RANGE - (U64_RANGE % n)
         while True:
             x = self.next_u64()
             if x < limit:
@@ -181,8 +201,8 @@ class Rng:
         return low + self.below(high - low + 1)
 
     def per_mille(self, rate: int) -> bool:
-        """True with probability rate / 1000."""
-        return self.below(1000) < rate
+        """True with probability rate / PER_MILLE."""
+        return self.below(PER_MILLE) < rate
 
     def choice(self, items: Sequence[Any]) -> Any:
         return items[self.below(len(items))]
@@ -235,7 +255,7 @@ def stream(seed: int, *labels: object) -> Rng:
     """
     text = "|".join([str(seed), *(str(label) for label in labels)])
     digest = hashlib.sha256(text.encode("utf-8")).digest()
-    return Rng(int.from_bytes(digest[:8], "big"))
+    return Rng(int.from_bytes(digest[:8], "big"))  # the first 64 bits
 
 
 # --------------------------------------------------------------------------------------
@@ -452,7 +472,7 @@ class DemandConfig:
 
     def holiday_uplift(self, date: dt.date) -> int:
         """Orders of a day relative to an ordinary day, per 1000 (the largest uplift if periods overlap)."""
-        return max((h.uplift_per_mille for h in self.holidays if h.covers(date)), default=1000)
+        return max((h.uplift_per_mille for h in self.holidays if h.covers(date)), default=PER_MILLE)
 
 
 @dataclass(frozen=True)
@@ -570,16 +590,19 @@ def _parse_demand(table: Any, products: int) -> DemandConfig:
         if (
             not isinstance(name, str)
             or not name
-            or len(name) > 40
+            or len(name) > MAX_HOLIDAY_NAME_CHARS
             or not name.isascii()
             or not (name[0].islower() and all(ch.islower() or ch.isdigit() or ch == "_" for ch in name))
         ):
-            raise GeneratorError(f"{where}.name: lower-case letters, digits and _, starting with a letter, at most 40")
+            raise GeneratorError(
+                f"{where}.name: lower-case letters, digits and _, starting with a letter, at most {MAX_HOLIDAY_NAME_CHARS}"
+            )
         if name in {h.name for h in holidays}:
             raise GeneratorError(f"{where}.name: {name!r} is used twice")
         uplift = entry["uplift_per_mille"]
-        if isinstance(uplift, bool) or not isinstance(uplift, int) or not 1000 <= uplift <= 5000:
-            raise GeneratorError(f"{where}.uplift_per_mille: must be an integer between 1000 and 5000")
+        low, high = MIN_HOLIDAY_UPLIFT_PER_MILLE, MAX_HOLIDAY_UPLIFT_PER_MILLE
+        if isinstance(uplift, bool) or not isinstance(uplift, int) or not low <= uplift <= high:
+            raise GeneratorError(f"{where}.uplift_per_mille: must be an integer between {low} and {high}")
         start, end = _month_day(entry["start"], f"{where}.start"), _month_day(entry["end"], f"{where}.end")
         holidays.append(Holiday(name, start, end, uplift))
     return DemandConfig(**values, holidays=tuple(holidays))
@@ -615,7 +638,7 @@ def parse_config(data: dict[str, Any]) -> Config:
     if "demand" in data:
         values["demand"] = _parse_demand(data["demand"], values["products"])
     try:
-        values["start_date"] + dt.timedelta(days=values["days"] + 5)
+        values["start_date"] + dt.timedelta(days=values["days"] + RETURN_DAYS)
     except OverflowError:
         raise GeneratorError("config: start_date is too late for the number of days") from None
     return Config(**values)
@@ -673,13 +696,17 @@ def json_schema() -> dict[str, Any]:
             "additionalProperties": False,
             "required": list(HOLIDAY_KEYS),
             "properties": {
-                "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$", "description": "Unique name of the period."},
+                "name": {
+                    "type": "string",
+                    "pattern": f"^[a-z][a-z0-9_]{{0,{MAX_HOLIDAY_NAME_CHARS - 1}}}$",
+                    "description": "Unique name of the period.",
+                },
                 "start": {**month_day, "description": "First day of the period (MM-DD)."},
                 "end": {**month_day, "description": "Last day of the period (MM-DD)."},
                 "uplift_per_mille": {
                     "type": "integer",
-                    "minimum": 1000,
-                    "maximum": 5000,
+                    "minimum": MIN_HOLIDAY_UPLIFT_PER_MILLE,
+                    "maximum": MAX_HOLIDAY_UPLIFT_PER_MILLE,
                     "description": "Orders of a day in the period relative to an ordinary day, per 1000.",
                 },
             },
@@ -833,9 +860,9 @@ class Demand:
         weight = TOP_WEIGHT
         for pid in ranked[d.long_sellers - 1 :]:
             base[pid] = max(1, weight)
-            weight = weight * d.popularity_decay_per_mille // 1000
+            weight = weight * d.popularity_decay_per_mille // PER_MILLE
         for pid in long_sellers:
-            base[pid] = TOP_WEIGHT * d.long_seller_weight_per_mille // 1000
+            base[pid] = TOP_WEIGHT * d.long_seller_weight_per_mille // PER_MILLE
         demand = cls(long_sellers, base, {}, {}, {}, {}, {})
         for pid in product_ids:
             demand._shape(config, pid, 1)
@@ -848,7 +875,7 @@ class Demand:
         rank = stream(config.seed, "demand-launch", pid).below(len(self.base) - len(self.long_sellers) + 1)
         weight = TOP_WEIGHT
         for _ in range(rank):
-            weight = weight * d.popularity_decay_per_mille // 1000
+            weight = weight * d.popularity_decay_per_mille // PER_MILLE
         self.base[pid] = max(1, weight)
         self._shape(config, pid, day + 1)
 
@@ -875,7 +902,7 @@ class Demand:
         if steady or pid == FIXTURE_PRODUCT:
             return
         life = stream(config.seed, "lifecycle", pid)
-        for day in range(max(2, sells_from), config.days + 1):
+        for day in range(max(2, sells_from), config.days + 1):  # from day 2: never on the first day
             if life.per_mille(d.discontinue_per_mille):
                 self.discontinued[pid] = day
                 break
@@ -889,10 +916,10 @@ class Demand:
         doy = (date.timetuple().tm_yday - 1) % DAYS_PER_YEAR
         distance = abs(doy - self.peak[pid])
         distance = min(distance, DAYS_PER_YEAR - distance)
-        season = 1000 + self.amplitude[pid] * (HALF_YEAR - 2 * distance) // HALF_YEAR
-        weight = self.base[pid] * season // 1000
+        season = PER_MILLE + self.amplitude[pid] * (HALF_YEAR - 2 * distance) // HALF_YEAR  # +amplitude at the peak
+        weight = self.base[pid] * season // PER_MILLE
         if day in self.trend_days[pid]:
-            weight = weight * trend_uplift // 1000
+            weight = weight * trend_uplift // PER_MILLE
         return max(1, weight)
 
 
@@ -935,8 +962,8 @@ class Simulation:
         first = c.date_of(1)
         rng = stream(self.seed, "cities")
         names: list[str] = []
-        while len(names) < 12:
-            name = word(rng, 2) + rng.choice(CITY_SUFFIXES)
+        while len(names) < 12:  # cities
+            name = word(rng, 2) + rng.choice(CITY_SUFFIXES)  # two syllables and a suffix
             if name not in names:
                 names.append(name)
         self.cities = names
@@ -945,9 +972,9 @@ class Simulation:
             store_id = f"S{n:02d}"
             rng = stream(self.seed, "store", store_id)
             online = n == 1
-            opened = first - dt.timedelta(days=rng.between(400, 2000))
+            opened = first - dt.timedelta(days=rng.between(400, 2000))  # days before the first batch
             self.store_ids.append(store_id)
-            self.store_weights.append(40 if online else 60)
+            self.store_weights.append(40 if online else 60)  # share of orders: online 40, each physical store 60
             self.emit(
                 1,
                 "stores",
@@ -955,9 +982,9 @@ class Simulation:
                     "store_id": store_id,
                     "store_name": "Online store" if online else f"{rng.choice(self.cities)} store",
                     "store_type": "online" if online else "physical",
-                    "timezone": "UTC" if online else TIMEZONES[(n - 2) % len(TIMEZONES)],
+                    "timezone": "UTC" if online else TIMEZONES[(n - 2) % len(TIMEZONES)],  # physical stores are S02 on
                     "opened_on": opened.isoformat(),
-                    "updated_at": timestamp(opened, 9 * 3600),
+                    "updated_at": timestamp(opened, 9 * SECONDS_PER_HOUR),  # 09:00 UTC
                 },
             )
 
@@ -974,12 +1001,12 @@ class Simulation:
         product_id = f"P{n:04d}"
         rng = stream(self.seed, "product", product_id)
         category = rng.choice(sorted(CATEGORIES))
-        created = self.c.date_of(1) - dt.timedelta(days=rng.between(30, 900))
+        created = self.c.date_of(1) - dt.timedelta(days=rng.between(30, 900))  # days before the first batch
         product = Product(
             product_id=product_id,
             product_name=f"{rng.choice(ADJECTIVES)} {rng.choice(CATEGORIES[category])}",
             category=category,
-            price_cents=rng.between(3, 120) * 100 - 1,
+            price_cents=rng.between(3, 120) * CENTS_PER_UNIT - 1,  # 2.99 to 119.99
             updated_at=timestamp(launched_on or created, rng.below(SECONDS_PER_DAY)),
         )
         self.products[product_id] = product
@@ -991,8 +1018,8 @@ class Simulation:
     def _new_customer(self, n: int, created_on: dt.date, emit_day: int) -> None:
         customer_id = f"C{n:06d}"
         rng = stream(self.seed, "customer", customer_id)
-        first_name = word(rng, 2)
-        last_name = word(rng, 3)
+        first_name = word(rng, FIRST_NAME_SYLLABLES)
+        last_name = word(rng, LAST_NAME_SYLLABLES)
         segment = rng.weighted(SEGMENTS, SEGMENT_WEIGHTS)
         if customer_id == SCD2_CUSTOMER:
             segment = SCD2_OLD_SEGMENT
@@ -1016,7 +1043,7 @@ class Simulation:
         """Unit price in cents at a moment of the simulation."""
         base = self.base_prices[product_id]
         if product_id == PRICE_PRODUCT and (day, second) >= (self.c.price_change_day, PRICE_CHANGE_SECOND):
-            return base * 110 // 100
+            return base * 110 // PERCENT  # the price fixture rises by 10 %
         return base
 
     # -- one day ------------------------------------------------------------------
@@ -1041,7 +1068,7 @@ class Simulation:
         for cid in rng.sample(candidates, c.customer_changes_per_day):
             customer = self.customers[cid]
             crng = stream(self.seed, "change", day, cid)
-            if crng.per_mille(500):
+            if crng.per_mille(500):  # half the changes are segment changes, the rest city changes
                 customer.segment = crng.choice([s for s in SEGMENTS if s != customer.segment])
             else:
                 customer.city = crng.choice([x for x in self.cities if x != customer.city])
@@ -1088,10 +1115,10 @@ class Simulation:
             self.demand.launch(c, pid, day)
 
         # Orders of the day, in time order.
-        percent = WEEKDAY_PERCENT[date.weekday()] + rng.between(-10, 10)
-        count = max(1, c.orders_per_day * percent // 100)
+        percent = WEEKDAY_PERCENT[date.weekday()] + rng.between(-10, 10)  # up to 10 points of noise
+        count = max(1, c.orders_per_day * percent // PERCENT)
         if self.demand is not None and c.demand is not None:
-            count = max(1, count * c.demand.holiday_uplift(date) // 1000)
+            count = max(1, count * c.demand.holiday_uplift(date) // PER_MILLE)
             total = 0
             self.day_products = [pid for pid in self.product_ids if self.demand.on_sale(pid, day)]
             self.day_weights = []
@@ -1104,9 +1131,9 @@ class Simulation:
 
         # Fixed orders of the SCD2 customer: one before the change, one after.
         if day == c.scd2_change_day - 1:
-            self._order(day, 15 * 3600, SCD2_CUSTOMER, fixture="scd2_before")
+            self._order(day, 15 * SECONDS_PER_HOUR, SCD2_CUSTOMER, fixture="scd2_before")  # 15:00, the day before
         if day == c.scd2_change_day:
-            self._order(day, 18 * 3600, SCD2_CUSTOMER, fixture="scd2_after")
+            self._order(day, 18 * SECONDS_PER_HOUR, SCD2_CUSTOMER, fixture="scd2_after")  # 18:00, after the change
 
         return self.pending.pop(day, [])
 
@@ -1133,8 +1160,8 @@ class Simulation:
                 products = rng.weighted_distinct(self.day_products, self.day_weights, min(n_items, len(self.day_products)))
             else:
                 products = rng.sample(self.product_ids, n_items)
-            lines = [(pid, rng.weighted((1, 2, 3), (70, 22, 8))) for pid in products]
-            late_by = rng.between(1, 3) if rng.per_mille(c.late_arrival_per_mille) else 0
+            lines = [(pid, rng.weighted((1, 2, 3), (70, 22, 8))) for pid in products]  # quantity 1, 2 or 3, weighted
+            late_by = rng.between(1, 3) if rng.per_mille(c.late_arrival_per_mille) else 0  # 1 to 3 days late
             cancelled = rng.per_mille(c.cancellation_per_mille)
 
         items = []
@@ -1181,7 +1208,7 @@ class Simulation:
 
         # Payment at checkout: one method, or a gift card plus a card.
         payments: list[tuple[str, int]] = []
-        if not fixture and rng.per_mille(80):
+        if not fixture and rng.per_mille(80):  # 8 % pay partly by gift card
             gift = min(total, GIFT_CARD_CENTS)
             payments.append(("gift_card", gift))
             if total > gift:
@@ -1196,25 +1223,25 @@ class Simulation:
             self.fixtures.setdefault("scd2_orders", {})[fixture] = order_id
 
         # Lifecycle: shipped or cancelled the next day, delivered two days after shipping.
-        next_date = c.date_of(day + 1)
+        next_date = c.date_of(day + SHIP_DAYS)
         update_at = timestamp(next_date, rng.below(SECONDS_PER_DAY))
         if cancelled:
-            self.emit(at(day + 1), "orders", order_row("cancelled", update_at))
+            self.emit(at(day + SHIP_DAYS), "orders", order_row("cancelled", update_at))
             for method, cents in payments:
-                self._payment(at(day + 1), order_id, "refund", method, cents, update_at)
+                self._payment(at(day + SHIP_DAYS), order_id, "refund", method, cents, update_at)
             return
-        self.emit(at(day + 1), "orders", order_row("shipped", update_at))
-        delivered_at = timestamp(c.date_of(day + 3), rng.below(SECONDS_PER_DAY))
-        self.emit(at(day + 3), "orders", order_row("delivered", delivered_at))
+        self.emit(at(day + SHIP_DAYS), "orders", order_row("shipped", update_at))
+        delivered_at = timestamp(c.date_of(day + DELIVERY_DAYS), rng.below(SECONDS_PER_DAY))
+        self.emit(at(day + DELIVERY_DAYS), "orders", order_row("delivered", delivered_at))
 
         if not fixture and rng.per_mille(c.return_per_mille):
             item = rng.choice(items)
             quantity = rng.between(1, item["quantity"])
             refund = self.price_at(item["product_id"], day, second) * quantity
-            returned_at = timestamp(c.date_of(day + 5), rng.below(SECONDS_PER_DAY))
+            returned_at = timestamp(c.date_of(day + RETURN_DAYS), rng.below(SECONDS_PER_DAY))
             self.return_seq += 1
             self.emit(
-                at(day + 5),
+                at(day + RETURN_DAYS),
                 "returns",
                 {
                     "return_id": f"R{self.return_seq:08d}",
@@ -1227,7 +1254,7 @@ class Simulation:
                     "updated_at": returned_at,
                 },
             )
-            self._payment(at(day + 5), order_id, "refund", payments[-1][0], refund, returned_at)
+            self._payment(at(day + RETURN_DAYS), order_id, "refund", payments[-1][0], refund, returned_at)
 
     def _payment(self, day: int, order_id: str, kind: str, method: str, cents: int, at: str) -> None:
         self.payment_seq += 1
@@ -1249,7 +1276,7 @@ class Simulation:
 
 def rng_days(seed: int, n: int) -> int:
     """Days before the first batch on which initial customer n signed up."""
-    return stream(seed, "signup", n).between(1, 730)
+    return stream(seed, "signup", n).between(1, 730)  # up to two years before
 
 
 # --------------------------------------------------------------------------------------
@@ -1284,7 +1311,7 @@ def _shift(ts: str, seconds: int) -> str:
 
 
 def _day_of(config: Config, ts: str) -> int:
-    return (dt.date.fromisoformat(ts[:10]) - config.start_date).days + 1
+    return (dt.date.fromisoformat(ts[:DATE_CHARS]) - config.start_date).days + 1
 
 
 def _last_activity(days: Sequence[list[Emission]]) -> dict[tuple[str, str], str]:
@@ -1329,8 +1356,8 @@ def _last_activity(days: Sequence[list[Emission]]) -> dict[tuple[str, str], str]
 def _fixture_customer(sim: Simulation, customer_id: str) -> Customer:
     """A customer who exists from 09:00 UTC on day 1 and never orders."""
     rng = stream(sim.seed, "customer", customer_id)
-    first_name = word(rng, 2)
-    last_name = word(rng, 3)
+    first_name = word(rng, FIRST_NAME_SYLLABLES)
+    last_name = word(rng, LAST_NAME_SYLLABLES)
     created_at = timestamp(sim.c.date_of(1), CDC_INSERT_SECOND)
     return Customer(
         customer_id=customer_id,
@@ -1438,8 +1465,8 @@ def apply_cdc(config: Config, sim: Simulation) -> tuple[list[list[Emission]], li
         rate = cdc.customer_delete_per_mille if table == "customers" else cdc.product_delete_per_mille
         if not rng.per_mille(rate):
             continue
-        offset = rng.between(3600, 2 * SECONDS_PER_DAY)
-        delay = rng.between(1, 2) if rng.per_mille(cdc.late_delete_per_mille) else 0
+        offset = rng.between(SECONDS_PER_HOUR, 2 * SECONDS_PER_DAY)  # one hour to two days after
+        delay = rng.between(1, 2) if rng.per_mille(cdc.late_delete_per_mille) else 0  # 1 to 2 days late
         deleted_at = _shift(max(last[(table, key)], period_start), offset)
         if deleted_at >= period_end:
             continue
@@ -1517,7 +1544,7 @@ def dumps_row(row: dict[str, Any]) -> str:
 def to_cents(text: str) -> int:
     negative = text.startswith("-")
     whole, _, frac = text.lstrip("-").partition(".")
-    cents = int(whole) * 100 + int(frac)
+    cents = int(whole) * CENTS_PER_UNIT + int(frac)
     return -cents if negative else cents
 
 
@@ -1645,7 +1672,7 @@ def build_batches(config: Config, through: int | None = None) -> Iterable[Batch]
                     meta = sim.order_meta[row["order_id"]]
                     if meta["arrival_day"] > meta["ordered_day"]:
                         truth.late_orders.add(row["order_id"])
-                if row.get(CHANGE_OP) == "delete" and row["updated_at"][:10] < date.isoformat():
+                if row.get(CHANGE_OP) == "delete" and row["updated_at"][:DATE_CHARS] < date.isoformat():
                     truth.late_deletes += 1
                 if table in DUPLICATED_TABLES and dup_rng.per_mille(config.duplicate_per_mille):
                     lines.append(line)
@@ -1686,7 +1713,7 @@ def build_batches(config: Config, through: int | None = None) -> Iterable[Batch]
         manifest["truth_through_batch"] = truth.summary(
             fixtures, {f.name: f.facts for f in cdc_fixtures if f.complete_day <= day} if config.cdc is not None else None
         )
-        manifest_bytes = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+        manifest_bytes = (json.dumps(manifest, indent=JSON_INDENT, ensure_ascii=False) + "\n").encode("utf-8")
         yield Batch(day=day, date=date, files=files, manifest=manifest_bytes)
 
 
@@ -1767,8 +1794,8 @@ def generate(config: Config, out: Path, through: int | None = None) -> dict[str,
     # The simulation runs twice instead of keeping every batch in memory.
     conflicts = [p for step in planned() for p, c in step if state(p, c) == "differs"]
     if conflicts:
-        shown = "\n  ".join(str(p) for p in conflicts[:5])
-        more = f"\n  ... and {len(conflicts) - 5} more" if len(conflicts) > 5 else ""
+        shown = "\n  ".join(str(p) for p in conflicts[:MAX_SHOWN_CONFLICTS])
+        more = f"\n  ... and {len(conflicts) - MAX_SHOWN_CONFLICTS} more" if len(conflicts) > MAX_SHOWN_CONFLICTS else ""
         raise GeneratorError(
             "existing files differ from this configuration (another seed or configuration?); "
             f"nothing was written. Use a new output directory.\n  {shown}{more}"
@@ -1814,7 +1841,7 @@ def verify(out: Path) -> list[str]:
         for entry in manifest.get("files", []):
             rel = str(entry.get("path", ""))
             parts = Path(rel).parts
-            if len(parts) != 2 or parts[0] not in TABLES or not rel.endswith(".jsonl"):
+            if len(parts) != 2 or parts[0] not in TABLES or not rel.endswith(".jsonl"):  # <table>/<file>.jsonl
                 problems.append(f"{manifest_path}: unexpected path {rel!r}")
                 continue
             listed.add(rel)
@@ -1861,7 +1888,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.command == "schema":
-            print(json.dumps(json_schema(), indent=2))
+            print(json.dumps(json_schema(), indent=JSON_INDENT))
             return 0
         if args.command == "check-config":
             config = load_config(args.config)
@@ -1885,8 +1912,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except OSError as exc:
         print(f"could not run: {exc}", file=sys.stderr)
-        return 2
-    return 2  # pragma: no cover
+        return EXIT_USAGE
+    return EXIT_USAGE  # pragma: no cover
 
 
 if __name__ == "__main__":

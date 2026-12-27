@@ -58,7 +58,7 @@
 | `npm_lockfile.py` | web lockfile: registry, integrity, license allow lists | pre-commit |
 | `web-check.sh` | web formatting, lint, type check | pre-commit |
 | `defaults.py` | check `config/defaults.env` against its rules: units, sources, ranges, no secrets (ADR-0022) | `tests/test_defaults.py` (7) |
-| `magic_numbers.py` | report bare numbers in code; exceptions with reasons in `magic_numbers_allow.toml` (ADR-0022) | `tests/test_magic_numbers.py` (17) |
+| `magic_numbers.py` | report bare numbers in code; exceptions with reasons in `magic_numbers_allow.toml` (ADR-0022) | `tests/test_magic_numbers.py` (21) |
 | `observe-egress.sh`, `observe-egress-controls.sh` | observe a container's outbound traffic; self-test | `observe-egress-controls.sh` |
 | `frame/start.sh`, `frame/open-ontologies.sh` | developer start from source; build pinned Open Ontologies | by hand |
 | `claude-hooks/install.py`, `japanese-guard.py` | the founder's Japanese-output guard for Claude Code | `claude-hooks/tests/test_japanese_guard.py` (17) |
@@ -82,8 +82,8 @@
 | `crates/metadata-core` | 21 | canonical key round-trips, UUID v7 checks | `cargo test -p morrow-glow-metadata-core` |
 | `connectors/dbt` | 4 + 18 | demo fixtures give the expected records (6); malformed or unsupported input is refused with a stable code (12) | `cargo test -p morrow-glow-connector-dbt` |
 | `connectors/dlt` | 14 | demo fixtures (5); refusals (9) | `cargo test -p morrow-glow-connector-dlt` |
-| `demo/generator/tests/test_generate.py` | 68 | identical output for a seed on Python 3.11–3.14 (golden files), manifests, SCD2 and CDC cases, lifecycle | `python3 -m unittest` in `demo/generator` |
-| `demo/ingestion/tests/test_ingest.py` | 92 | configuration, batch checks, capture modes, mode switch, commit records, refusals | in `demo/ingestion` |
+| `demo/generator/tests/test_generate.py` | 81 | identical output for a seed on Python 3.11–3.14 (golden files), manifests, SCD2 and CDC cases, lifecycle | `python3 -m unittest` in `demo/generator` |
+| `demo/ingestion/tests/test_ingest.py` | 110 | configuration, batch checks, capture modes, mode switch, commit records, refusals | in `demo/ingestion` |
 | `demo/dagster/tests/test_dbt_runs.py` | 10 | listing and pruning of dbt run directories | in `demo/dagster` |
 | `.devcontainer/tests/test_watchdog.py` | 6 | the Codespaces watchdog workflow's stop logic (stub) | `python3 -m unittest` |
 | dbt tests (in the dbt project) | ~200 | unique, not-null, accepted values, relationships, SCD2 windows, CDC rules, deleted products keep sales; each one a Dagster asset check | every `retail_daily` run; `dbt build` |

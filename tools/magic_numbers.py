@@ -13,8 +13,10 @@ Exceptions (not reported):
     in shell and Compose, versions, dates, times, digests, IPv4 addresses,
     hexadecimal values, file descriptors, exit statuses and file modes;
   * HTTP status codes next to a word that names them, and file modes;
-  * a line that defines a named constant or type: `const`, `static`,
-    Rust `type`, `readonly`,
+  * a line with a comment at its end that explains the number: a value
+    used once is written where it is used (AGENTS.md section 5);
+  * the definition of a named constant or type, all its lines: `const`,
+    `static`, Rust `type`, `readonly`,
     an UPPER_CASE assignment in shell, Python or env files;
   * files and lines listed in tools/magic_numbers_allow.toml, each with its
     reason (for example the round constants of SHA-256, FIPS 180-4).
@@ -75,7 +77,9 @@ NOT_NUMBERS = re.compile(
     r"|\b\d+(\.\d+){3}(/\d+)?\b"             # IPv4
     r"|\b[A-Za-z_]+\d+[A-Za-z_\d]*\b"        # identifiers with digits (sha256, u64, h2)
 )
-NUMBER = re.compile(r"(?<![\w.$])(\d+)(?![\w.])")
+# Digits, with "_" between groups as Rust, Python and TypeScript allow (5_000).
+NUMBER = re.compile(r"(?<![\w.$])(\d(?:_?\d)*)(?![\w.])")
+OPENING, CLOSING = "([{", ")]}"
 # Shell syntax whose numbers are file descriptors, exit statuses or modes.
 SHELL_SYNTAX = re.compile(
     r"\d*[<>]&\d|\b\d>>?|&>|\b(exit|return|shift)\s+\d+\b"
@@ -138,6 +142,7 @@ def scan_text(path: str, text: str, lang: str) -> list[Finding]:
     found = []
     in_docstring = False
     in_string = False
+    definition_depth = 0  # open brackets of a named constant that spans lines
     for number, raw in enumerate(text.split("\n"), start=1):
         stripped = raw.strip()
         if lang == "rust":
@@ -152,16 +157,25 @@ def scan_text(path: str, text: str, lang: str) -> list[Finding]:
                 in_string = True
                 raw = raw[: raw.rfind('"')]
                 stripped = raw.strip()
-        if lang == "python" and (in_docstring or stripped.startswith(DOCSTRING_QUOTES)):
-            # A docstring is prose, like a comment.
-            quotes = sum(stripped.count(q) for q in DOCSTRING_QUOTES)
+        quotes = sum(stripped.count(q) for q in DOCSTRING_QUOTES) if lang == "python" else 0
+        if lang == "python" and (in_docstring or quotes & 1 or stripped.startswith(DOCSTRING_QUOTES)):
+            # A docstring or another text across lines (a help text, a README) is prose, like a comment.
             in_docstring = in_docstring != bool(quotes & 1)
             continue
         if not stripped or stripped.startswith(COMMENT_PREFIX[lang]):
             continue
-        if CONSTANT_DEFINITION.search(raw):
+        if definition_depth or CONSTANT_DEFINITION.search(raw):
+            # A named constant's definition, to its last line (a table of values).
+            if lang in PROGRAMMING:
+                code = QUOTED.sub('""', raw.split(" #")[0] if lang == "python" else raw.split(" //")[0])
+                opened = sum(map(code.count, OPENING)) - sum(map(code.count, CLOSING))
+                definition_depth = max(0, definition_depth + opened)
             continue
-        code = raw.split(" #")[0] if lang in ("shell", "compose", "python", "dockerfile") else raw.split(" //")[0]
+        marker = " #" if lang in ("shell", "compose", "python", "dockerfile") else " //"
+        code, _, comment = raw.partition(marker)
+        if comment.strip():
+            # A number explained by a comment on its line, used once (AGENTS.md section 5).
+            continue
         if lang in ("shell", "dockerfile"):
             code = SHELL_SYNTAX.sub(" ", code)
         code = OCTAL_MODE.sub(" ", HTTP_STATUS.sub(" ", code))
@@ -171,7 +185,7 @@ def scan_text(path: str, text: str, lang: str) -> list[Finding]:
             code = ARRAY_INDEX.sub("[ ]", QUOTED.sub('""', code))
         code = NOT_NUMBERS.sub(" ", QUOTED.sub(lambda m: NOT_NUMBERS.sub(" ", m.group(0)), code))
         for match in NUMBER.finditer(code):
-            if match.group(1) not in ("0", "1"):
+            if match.group(1).replace("_", "") not in ("0", "1"):
                 found.append(Finding(path, number, match.group(1), stripped[:MAX_SHOWN_CHARS]))
     return found
 
