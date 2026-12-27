@@ -193,3 +193,19 @@ The Control Plane reads the dbt and dlt run records from the `dbt-runs` and `dlt
 | `docs/progress` | one record per PR | Markdown |
 | `spikes/` | time-boxed experiments; not product code | mixed |
 | `tools/` | repository checks and developer tools | sh, Python |
+
+## Project knowledge: the project's own parts as data (S0 to S3)
+
+Two kinds of metadata are kept apart:
+
+- **morrow-glow's own parts** (services, commands, screens, pipeline stages, tests, decision records) change only when the project changes. They are written by hand in [`docs/knowledge/project.ttl`](../knowledge/project.ttl) and shipped with each version: added, changed or removed in the same PR as the code.
+- **Datasets that users define** change all the time. Users never maintain their metadata by hand: the product generates it from what they register (dlt sources, dbt models, Dagster assets) and from the extractors of ADR-0014. Users only map meaning (ontology classes and properties to tables and columns); a mapping whose table or column is gone is flagged on the Ontology screen, not deleted.
+
+| Stage | What | When | State |
+|---|---|---|---|
+| S0 | `project.ttl` by hand: each part with `implementedBy` (paths), `testedBy`, `decidedBy`, `dependsOn`, `reads`, `writes`, `state`. `tools/knowledge_check.py` (standard library) checks on every commit that every path exists, every reference is defined and every ADR is listed; [`shapes.ttl`](../knowledge/shapes.ttl) holds the same rules in SHACL, validated by the pinned Open Ontologies in the Control Plane's tests | now | implemented |
+| S1 | Parts generated from `openapi.json`, the dbt manifest, the Compose files and the Dagster definitions; the hand-written file keeps only what cannot be generated (decisions, intent); CI flags drift | after R0 | planned |
+| S2 | Agents query the same knowledge through the read-only MCP (M4), not by reading files | M4 | planned |
+| S3 | User agents reach data only through the semantic layer (ontology and metrics) | v0.2+ | planned |
+
+Example question an agent answers from S0: "which tests hold the ingestion, and which ADRs set it?" — `p:Ingestion p:testedBy p:TestIngestUnit , p:TestIngestE2E ; p:decidedBy p:ADR-0006 , p:ADR-0015 , p:ADR-0016`.
