@@ -170,7 +170,7 @@ Silver needs, for each change, the time at which the platform recorded it (ADR-0
 ## Tests
 
 ```sh
-python3 -m unittest discover -s demo/ingestion/tests -v     # 110 unit tests, standard library only (7 also need PyIceberg, else skipped)
+python3 -m unittest discover -s demo/ingestion/tests -v     # 111 unit tests, standard library only (7 also need PyIceberg, else skipped)
 sudo demo/ingestion/tests/integration.sh                    # end to end; root only for the packet capture
 ```
 

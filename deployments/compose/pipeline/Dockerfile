@@ -55,5 +55,7 @@ COPY demo/dagster /opt/morrow-glow/dagster
 COPY demo/dbt /opt/morrow-glow/dbt
 COPY demo/ingestion /opt/morrow-glow/ingestion
 COPY demo/generator /opt/morrow-glow/generator
+# Shared values that ingest.py and dbt_runs.py read (ADR-0022 decision 3).
+COPY config/defaults.env /opt/morrow-glow/config/defaults.env
 # No default user and no default command: each Compose service sets its own
 # (demo/dagster/compose.dagster.yaml and the files beside it).

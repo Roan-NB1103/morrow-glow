@@ -4,6 +4,7 @@
 !demo/dbt/**
 !demo/ingestion/**
 !demo/generator/**
+!config/defaults.env
 **/tests
 **/__pycache__
 **/target

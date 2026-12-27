@@ -50,6 +50,7 @@ UNITS: dict[str, tuple[str, int | None]] = {
     "BYTES": ("u64", U64_MAX),
     "COUNT": ("u64", U64_MAX),
     "PER_MILLE": ("u16", PER_MILLE_MAX),
+    "CHARS": ("usize", U32_MAX),  # usize is at least 32 bits on the targets we build
     "IMAGE": ("&str", None),
 }
 SECRET_WORDS = ("PASSWORD", "SECRET", "TOKEN", "CREDENTIAL", "PRIVATE")

@@ -36,6 +36,14 @@ fn constants_equal_the_file() {
             "MG_PRODUCT_GID",
             u64::from(morrow_glow_defaults::PRODUCT_GID),
         ),
+        (
+            "MG_DLT_NAME_MAX_CHARS",
+            morrow_glow_defaults::DLT_NAME_MAX_CHARS as u64,
+        ),
+        (
+            "MG_DBT_RUN_DIR_HEX_CHARS",
+            morrow_glow_defaults::DBT_RUN_DIR_HEX_CHARS as u64,
+        ),
     ];
     for (key, constant) in checked {
         assert_eq!(values[key], constant.to_string(), "{key}");
