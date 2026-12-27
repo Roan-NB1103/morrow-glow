@@ -12,4 +12,6 @@ if [ ! -f "$env_file" ]; then
   echo "error: $env_file not found; run scripts/init-secrets.sh first" >&2
   exit 1
 fi
-exec docker compose --project-directory "$dir" --env-file "$env_file" -f "$dir/compose.yaml" -f "$dir/compose.dev.yaml" "$@"
+# Shared constants (ports, container user ids, ADR-0022) before the secrets, which win.
+defaults="$dir/../../config/defaults.env"
+exec docker compose --project-directory "$dir" --env-file "$defaults" --env-file "$env_file" -f "$dir/compose.yaml" -f "$dir/compose.dev.yaml" "$@"

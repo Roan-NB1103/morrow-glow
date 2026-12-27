@@ -112,13 +112,14 @@ Open Ontologies tools allowed (`--tools-allow`, `ontology.rs`): `onto_load`, `on
 
 ## Shared defaults: `config/defaults.env` (ADR-0022)
 
-Values that several languages share (ports, container users), each with what it is and its source. The builds render them into constants whose doc comments carry that text, so an editor shows it on hover; nothing generated is committed, so editing a value is all it takes. Partial: the constants exist, the code is moved onto them area by area (R0 step c).
+Values that several languages share (ports, container users), each with what it is and its source. The builds render them into constants whose doc comments carry that text, so an editor shows it on hover; nothing generated is committed, so editing a value is all it takes. A port has two names: `MG_<SERVICE>_CONTAINER_PORT` here (inside the container) and the published host port set at start (`MG_WEB_PORT`; for developers `MG_RUSTFS_S3_PORT`, `MG_CONTROL_PLANE_PORT`, `MG_DAGSTER_PORT`), which defaults to it. Partial: Compose, the shell scripts and the image builds use the file; Rust, Python and the web UI follow (R0 step c).
 
 ```text
 config/defaults.env                  the values, with description and source
 ├── crates/defaults/build.rs         Rust constants on every cargo build (crate morrow-glow-defaults)
 ├── apps/web/scripts/defaults.ts     resources/js/generated/defaults.ts, run by the Vite plugin and web-check
-├── Compose and shell                read the file itself (--env-file, .)
+├── Compose and shell                read the file itself (--env-file, .); ${MG_NAME:?} stops a command that forgot it
+├── scripts/images.sh                every value as --build-arg; Dockerfiles take theirs with ARG (user, port)
 └── Python in the containers         environment variables from Compose
 tools/defaults.py check              the file's rules (units, sources, no secrets), in pre-commit
 ```

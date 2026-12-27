@@ -22,7 +22,7 @@ deployments/compose/scripts/reset.sh --yes --secrets # also delete the credentia
 deployments/compose/scripts/smoke-test.sh            # acceptance test in a separate, throwaway project, about 2 min
 ```
 
-`compose.sh` is `docker compose` with this directory's `compose.yaml` and the generated secrets file; any `docker compose` subcommand works.
+`compose.sh` is `docker compose` with this directory's `compose.yaml`, the shared constants in `config/defaults.env` (ports inside the containers, container user ids; ADR-0022) and the generated secrets file; any `docker compose` subcommand works. A plain `docker compose` without `--env-file config/defaults.env` stops with the name of the first missing value.
 
 **Upgrading an existing Playground:** run `init-secrets.sh` again before `up`. It keeps every value in `secrets/compose.env` and adds the ones it lacks (in M1: the Polaris root, writer and reader secrets); without them Compose refuses to start and names the missing variable. The data volumes are kept.
 

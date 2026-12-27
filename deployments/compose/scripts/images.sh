@@ -14,10 +14,14 @@
 set -eu
 dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 repo=$(CDPATH='' cd -- "$dir/../.." && pwd)
+# Every value of config/defaults.env (ADR-0022) as a build argument; a
+# Dockerfile declares with ARG the ones it uses.
+defaults=$(sed -n 's/^\(MG_[A-Z0-9_]*=.*\)$/\1/p' "$repo/config/defaults.env")
 build() { # Dockerfile tag [build options]
   file=$1 tag=$2
   shift 2
   set -- --file "$file" --tag "$tag" "$@"
+  for pair in $defaults; do set -- "$@" --build-arg "$pair"; done
   if [ -n "${MG_BUILD_CA_BUNDLE:-}" ]; then set -- "$@" --secret "id=ca_bundle,src=$MG_BUILD_CA_BUNDLE"; fi
   DOCKER_BUILDKIT=1 docker build --quiet "$@" "$repo" >/dev/null
 }

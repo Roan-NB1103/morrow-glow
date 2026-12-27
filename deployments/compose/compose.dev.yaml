@@ -9,4 +9,4 @@ services:
   rustfs:
     networks: [internal, published]
     ports:
-      - "127.0.0.1:${MG_RUSTFS_S3_PORT:-9000}:9000"
+      - "127.0.0.1:${MG_RUSTFS_S3_PORT:-${MG_RUSTFS_S3_CONTAINER_PORT:?}}:${MG_RUSTFS_S3_CONTAINER_PORT:?}"

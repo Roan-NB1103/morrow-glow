@@ -86,7 +86,7 @@ fi
 # The product's configuration (without the developers' override files)
 # publishes one port, the web UI's, on loopback.
 # compose.sh adds compose.dev.yaml; ask Docker Compose directly for the files alone.
-published=$(docker compose --project-directory "$compose_dir" --env-file "$MG_COMPOSE_SECRETS_DIR/compose.env" \
+published=$(docker compose --project-directory "$compose_dir" --env-file "$compose_dir/../../config/defaults.env" --env-file "$MG_COMPOSE_SECRETS_DIR/compose.env" \
   -f "$compose_dir/compose.yaml" -f "$ingestion/compose.ingest.yaml" -f "$dagster/compose.dagster.yaml" \
   -f "$compose_dir/compose.control-plane.yaml" --profile dagster --profile control-plane --profile dagster-ui \
   config --format json 2>&1 |

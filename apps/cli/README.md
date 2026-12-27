@@ -22,7 +22,7 @@ The Playground as one product (founder decision 2026-12-25): one command, one UR
 - `down` removes the containers and keeps the volumes and the credentials; `up` continues where it was. Deleting the data is a developer's step (`deployments/compose/scripts/reset.sh`).
 - `token` prints the access token that the web UI's sign-in asks for.
 
-Settings, as for the scripts: `MG_WEB_PORT` (default 8000), `MG_COMPOSE_SECRETS_DIR`, `MG_LANDING_DIR`, `COMPOSE_PROJECT_NAME`, and `MG_BUILD_CA_BUNDLE` behind a TLS-intercepting proxy. The first build compiles Open Ontologies from source (about 20 minutes); later runs take about half a minute. End-to-end test: `deployments/compose/tests/one-command.sh`.
+Settings, as for the scripts: `MG_WEB_PORT`, the host port of the web UI (default 8000, the web UI's port inside its container, `MG_WEB_CONTAINER_PORT` in `config/defaults.env`), `MG_COMPOSE_SECRETS_DIR`, `MG_LANDING_DIR`, `COMPOSE_PROJECT_NAME`, and `MG_BUILD_CA_BUNDLE` behind a TLS-intercepting proxy. The first build compiles Open Ontologies from source (about 20 minutes); later runs take about half a minute. End-to-end test: `deployments/compose/tests/one-command.sh`.
 
 ## `doctor`
 

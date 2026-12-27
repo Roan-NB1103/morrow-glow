@@ -139,7 +139,7 @@ services:
       lakehouse-bootstrap:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "python3", "-s", "-m", "dagster", "api", "grpc-health-check", "--port", "4000"]
+      test: ["CMD", "python3", "-s", "-m", "dagster", "api", "grpc-health-check", "--port", "${MG_DAGSTER_CODE_CONTAINER_PORT:?}"]
       interval: 5s
       timeout: 10s
       retries: 3
@@ -158,7 +158,7 @@ services:
       - --host
       - 0.0.0.0
       - --port
-      - "3000"
+      - "${MG_DAGSTER_WEBSERVER_CONTAINER_PORT:?}"
       - --workspace
       - /opt/morrow-glow/dagster/workspace.yaml
       # No mutations: the demo needs none through the UI, and a service
@@ -183,7 +183,7 @@ services:
         - python3
         - -I
         - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/server_info', timeout=3)"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${MG_DAGSTER_WEBSERVER_CONTAINER_PORT:?}/server_info', timeout=3)"
       interval: 5s
       timeout: 5s
       retries: 3
@@ -202,7 +202,7 @@ services:
       - --host
       - 0.0.0.0
       - --port
-      - "3000"
+      - "${MG_DAGSTER_WEBSERVER_CONTAINER_PORT:?}"
       - --workspace
       - /opt/morrow-glow/dagster/workspace.yaml
     environment:
@@ -219,7 +219,7 @@ services:
         - python3
         - -I
         - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/server_info', timeout=3)"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${MG_DAGSTER_WEBSERVER_CONTAINER_PORT:?}/server_info', timeout=3)"
       interval: 5s
       timeout: 5s
       retries: 3
