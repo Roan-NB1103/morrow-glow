@@ -23,7 +23,7 @@ use morrow_glow_connector_sdk::{
     ArtifactDir, ArtifactSource, Attributes, ErrorCode, ExtractError, MAX_ARTIFACT_BYTES,
     Provenance, Records, Relation, RelationKind, Resource, TableLocator, Target, Timestamp,
 };
-use morrow_glow_metadata_core::{CanonicalKey, Component, DltPipelineKey, JobRunKey, RunId};
+use morrow_glow_metadata_core::{CanonicalKey, Component, DltPipelineKey, JobRunKey, RunId, Uuid};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -69,10 +69,25 @@ fn inconsistent(artifact: &str, message: String) -> ExtractError {
     ExtractError::new(ErrorCode::Inconsistent, Some(artifact), message)
 }
 
+/// The longest pipeline or schema name `ingest.py` accepts (`NAME`,
+/// `^[a-z][a-z0-9_]{0,62}$`); the two must stay equal (no reason for the
+/// length is recorded there).
+const MAX_NAME_CHARS: usize = 63;
+/// A dlt load ID, `<seconds>.<fraction>`: up to 12 digits of seconds (they
+/// reach past the year 30000) and a fraction up to nanoseconds.
+const MAX_LOAD_ID_SECONDS_DIGITS: usize = 12;
+const MAX_FRACTION_DIGITS: usize = 9;
+/// `ingest.py`'s time format, and its whole-seconds part that `Timestamp`
+/// parses.
+const TIME_FORMAT: &str = "YYYY-MM-DDTHH:MM:SS.ffffffZ";
+const SECONDS_PART: usize = "YYYY-MM-DDTHH:MM:SS".len();
+/// A SHA-256 digest in hexadecimal: 32 bytes, two digits each.
+const SHA256_HEX_CHARS: usize = 64;
+
 /// A pipeline or schema name as `ingest.py` accepts it when it writes the
-/// report: `^[a-z][a-z0-9_]{0,62}$`. The schema name is also a file name.
+/// report. The schema name is also a file name.
 fn check_name(field: &str, value: &str) -> Result<(), ExtractError> {
-    let ok = (1..=63).contains(&value.len())
+    let ok = (1..=MAX_NAME_CHARS).contains(&value.len())
         && value.as_bytes()[0].is_ascii_lowercase()
         && value
             .bytes()
@@ -90,8 +105,8 @@ fn check_name(field: &str, value: &str) -> Result<(), ExtractError> {
 /// A dlt load ID: seconds and a fraction, as dlt writes it (`1765656000.123456`).
 fn check_load_id(value: &str) -> Result<(), ExtractError> {
     let ok = value.split_once('.').is_some_and(|(s, f)| {
-        (1..=12).contains(&s.len())
-            && (1..=9).contains(&f.len())
+        (1..=MAX_LOAD_ID_SECONDS_DIGITS).contains(&s.len())
+            && (1..=MAX_FRACTION_DIGITS).contains(&f.len())
             && s.bytes().chain(f.bytes()).all(|b| b.is_ascii_digit())
     });
     if ok {
@@ -108,23 +123,24 @@ fn check_load_id(value: &str) -> Result<(), ExtractError> {
 /// `YYYY-MM-DDTHH:MM:SS.ffffffZ`.
 fn check_time(field: &str, value: &str) -> Result<(), ExtractError> {
     let bytes = value.as_bytes();
-    let ok = bytes.len() == 27
-        && bytes[19] == b'.'
-        && bytes[20..26].iter().all(u8::is_ascii_digit)
-        && bytes[26] == b'Z'
-        && Timestamp::parse(&format!("{}Z", &value[..19])).is_some();
+    let last = TIME_FORMAT.len() - 1;
+    let ok = bytes.len() == TIME_FORMAT.len()
+        && bytes[SECONDS_PART] == b'.'
+        && bytes[SECONDS_PART + 1..last].iter().all(u8::is_ascii_digit)
+        && bytes[last] == b'Z'
+        && Timestamp::parse(&format!("{}Z", &value[..SECONDS_PART])).is_some();
     if ok {
         Ok(())
     } else {
         Err(invalid(
             REPORT,
-            format!("{field} {value:?} is not YYYY-MM-DDTHH:MM:SS.ffffffZ"),
+            format!("{field} {value:?} is not {TIME_FORMAT}"),
         ))
     }
 }
 
 fn check_sha256(field: &str, value: &str) -> Result<(), ExtractError> {
-    if value.len() == 64
+    if value.len() == SHA256_HEX_CHARS
         && value
             .bytes()
             .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
@@ -141,12 +157,7 @@ fn check_sha256(field: &str, value: &str) -> Result<(), ExtractError> {
 /// A UUID as PyIceberg prints a table's `table-uuid`: lower-case hex in the
 /// 8-4-4-4-12 form.
 fn check_uuid(field: &str, value: &str) -> Result<(), ExtractError> {
-    let well_formed = value.len() == 36
-        && value.bytes().enumerate().all(|(i, b)| match i {
-            8 | 13 | 18 | 23 => b == b'-',
-            _ => matches!(b, b'0'..=b'9' | b'a'..=b'f'),
-        });
-    if well_formed {
+    if Uuid::parse_canonical(value).is_ok() {
         Ok(())
     } else {
         Err(invalid(REPORT, format!("{field} is not a lower-case UUID")))

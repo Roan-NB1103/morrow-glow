@@ -12,6 +12,7 @@
 //! them is a later, separate decision (D011), so the command runs inside a
 //! checkout of the repository.
 
+use morrow_glow_defaults::WEB_CONTAINER_PORT;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -72,7 +73,8 @@ impl Checkout {
             .map_or_else(|| root.join("deployments/compose/secrets"), PathBuf::from);
         let landing =
             set("MG_LANDING_DIR").map_or_else(|| root.join("data/local/landing"), PathBuf::from);
-        let web_port = set("MG_WEB_PORT").unwrap_or_else(|| "8000".to_owned());
+        // The host port defaults to the web UI's port inside its container.
+        let web_port = set("MG_WEB_PORT").unwrap_or_else(|| WEB_CONTAINER_PORT.to_string());
         if !web_port.bytes().all(|b| b.is_ascii_digit()) || web_port.is_empty() {
             return Err(format!(
                 "MG_WEB_PORT must be a port number, not {web_port:?}"

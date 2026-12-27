@@ -128,7 +128,7 @@ impl Component {
             } else {
                 const HEX: &[u8; 16] = b"0123456789ABCDEF";
                 out.push('%');
-                out.push(char::from(HEX[usize::from(b >> 4)]));
+                out.push(char::from(HEX[usize::from(b >> NIBBLE_BITS)]));
                 out.push(char::from(HEX[usize::from(b & 0x0F)]));
             }
         }
@@ -144,13 +144,13 @@ impl Component {
                     out.push(c);
                     i += 1;
                 }
-                b'%' if i + 2 < b.len() => {
-                    let byte = (upper_hex(b[i + 1])? << 4) | upper_hex(b[i + 2])?;
+                b'%' if i + PERCENT_ESCAPE_BYTES <= b.len() => {
+                    let byte = (upper_hex(b[i + 1])? << NIBBLE_BITS) | upper_hex(b[i + 2])?;
                     if is_kept(byte) {
                         return Err(KeyError::Encoding);
                     }
                     out.push(byte);
-                    i += 3;
+                    i += PERCENT_ESCAPE_BYTES;
                 }
                 _ => return Err(KeyError::Encoding),
             }
@@ -165,6 +165,16 @@ impl fmt::Display for Component {
     }
 }
 
+/// `%` and two hex digits for an encoded byte, four bits per digit.
+const PERCENT_ESCAPE_BYTES: usize = "%XX".len();
+const NIBBLE_BITS: u32 = 4;
+/// Path parts of a catalog key (environment, connector, catalog); each kind
+/// below it adds one (namespace, table uuid, field or snapshot id), as the
+/// table at the top of this file lists them.
+const CATALOG_PARTS: usize = 3;
+const NAMESPACE_PARTS: usize = CATALOG_PARTS + 1;
+const TABLE_PARTS: usize = NAMESPACE_PARTS + 1;
+
 /// Bytes written as they are in a key.
 fn is_kept(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
@@ -173,7 +183,7 @@ fn is_kept(b: u8) -> bool {
 fn upper_hex(c: u8) -> Result<u8, KeyError> {
     match c {
         b'0'..=b'9' => Ok(c - b'0'),
-        b'A'..=b'F' => Ok(c - b'A' + 10),
+        b'A'..=b'F' => Ok(c - b'A' + 0xA),
         _ => Err(KeyError::Encoding),
     }
 }
@@ -482,10 +492,10 @@ impl FromStr for CanonicalKey {
             _ => {}
         }
         let wanted = match kind {
-            ResourceKind::Catalog => 3,
-            ResourceKind::Namespace => 4,
-            ResourceKind::PhysicalTable => 5,
-            ResourceKind::Column | ResourceKind::TableVersion => 6,
+            ResourceKind::Catalog => CATALOG_PARTS,
+            ResourceKind::Namespace => NAMESPACE_PARTS,
+            ResourceKind::PhysicalTable => TABLE_PARTS,
+            ResourceKind::Column | ResourceKind::TableVersion => TABLE_PARTS + 1,
             other => return Err(KeyError::Kind(other.name().to_string())),
         };
         if parts.len() != wanted {

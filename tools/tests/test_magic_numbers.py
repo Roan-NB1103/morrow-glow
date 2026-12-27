@@ -20,6 +20,10 @@ def values(text: str, lang: str) -> list[str]:
 
 
 class ReportsBareNumbers(unittest.TestCase):
+    def test_rust_type_alias_is_a_definition(self):
+        text = "type Pair = [u8; 2];\nfn f(x: [u8; 3]) {}\n"
+        self.assertEqual([f.value for f in magic_numbers.scan_text("a.rs", text, "rust")], ["3"])
+
     def test_rust_test_module_is_not_scanned(self):
         text = "fn f() -> u32 { 7 }\n#[cfg(test)]\nmod tests {\n    const _: u32 = 9;\n    fn g() { h(42); }\n}\n"
         self.assertEqual([f.value for f in magic_numbers.scan_text("a.rs", text, "rust")], ["7"])

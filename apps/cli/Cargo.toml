@@ -18,6 +18,7 @@ path = "src/main.rs"
 morrow-glow-connector-dbt.workspace = true
 morrow-glow-connector-dlt.workspace = true
 morrow-glow-connector-sdk.workspace = true
+morrow-glow-defaults.workspace = true
 serde_json.workspace = true
 
 [lints]

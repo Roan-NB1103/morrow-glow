@@ -234,6 +234,7 @@ dependencies = [
  "morrow-glow-connector-dbt",
  "morrow-glow-connector-dlt",
  "morrow-glow-connector-sdk",
+ "morrow-glow-defaults",
  "serde_json",
 ]
 
