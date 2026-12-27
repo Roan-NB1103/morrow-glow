@@ -450,6 +450,22 @@ watch = { method = "npm", package = "recharts" }
 redistribution = "bundled"
 
 [[component]]
+name = "d3-force"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "3.0.0"
+pin = "\"d3-force\": \"3.0.0\""
+pinned_in = ["apps/web/package.json"]
+license = "ISC"
+license_checked = 2026-12-24
+license_source = "npm registry metadata (d3-force 3.0.0 and its dependencies d3-dispatch, d3-quadtree, d3-timer, all ISC, in apps/web/package-lock.json); d3's ISC license approved by the founder on 2026-12-22"
+watch = { method = "npm", package = "d3-force" }
+redistribution = "bundled"
+notes = "Layout of the ontology graph (roadmap re-plan 2026-12-24, B1); the drawing is the project's own SVG."
+
+[[component]]
 name = "class-variance-authority"
 concern = "Web UI"
 tier = "Core"
