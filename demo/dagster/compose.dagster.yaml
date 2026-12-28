@@ -42,8 +42,8 @@ x-dagster: &dagster
   image: morrow-glow-pipeline:local
   pull_policy: never
   profiles: [dagster]
-  user: "10021:10021"
-  tmpfs: ["/tmp:size=512m,uid=10021,gid=10021,mode=0700"]
+  user: "${MG_DAGSTER_UID:?}:${MG_DAGSTER_GID:?}"
+  tmpfs: ["/tmp:size=512m,uid=${MG_DAGSTER_UID:?},gid=${MG_DAGSTER_GID:?},mode=0700"]
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
 
@@ -72,10 +72,10 @@ services:
       - /bin/sh
       - -c
       - >-
-        for dm in /var/lib/dagster:700 /var/lib/mg-dbt-runs:750; do
+        for dm in /var/lib/dagster:0700 /var/lib/mg-dbt-runs:0750; do
         d=$${dm%:*}; m=$${dm#*:};
-        [ "$$(stat -c %u:%g:%a "$$d")" = 10021:10021:$$m ] ||
-        { chown 10021:10021 "$$d" && chmod "0$$m" "$$d"; } || exit 1;
+        [ "$$(stat -c %u:%g:0%a "$$d")" = ${MG_DAGSTER_UID:?}:${MG_DAGSTER_GID:?}:$$m ] ||
+        { chown ${MG_DAGSTER_UID:?}:${MG_DAGSTER_GID:?} "$$d" && chmod "$$m" "$$d"; } || exit 1;
         done
     volumes:
       - dagster-data:/var/lib/dagster
@@ -93,7 +93,7 @@ services:
     entrypoint: ["/opt/morrow-glow/dagster/scripts/entry.sh"]
     # The dlt-runs volume's group: the Bronze ingestion (src/mg_dagster/bronze.py)
     # writes its run reports there, as demo/ingestion/scripts/ingest.sh does.
-    group_add: ["10010"]
+    group_add: ["${MG_INGEST_GID:?}"]
     environment:
       <<: *environment
       MG_POLARIS_PRINCIPAL: mg_writer
@@ -103,8 +103,8 @@ services:
       MG_LANDING_DIR: /data/landing
       MG_DLT_RUNS_DIR: /var/lib/mg-dlt-runs
       # Schedules (src/mg_dagster/definitions.py, maintenance.py): cron, in this time zone.
-      MG_PIPELINE_SCHEDULE: ${MG_PIPELINE_SCHEDULE:-0 6 * * *}
-      MG_MAINTENANCE_SCHEDULE: ${MG_MAINTENANCE_SCHEDULE:-30 5 * * *}
+      MG_PIPELINE_SCHEDULE: ${MG_PIPELINE_SCHEDULE:-0 6 * * *} # every day at 06:00
+      MG_MAINTENANCE_SCHEDULE: ${MG_MAINTENANCE_SCHEDULE:-30 5 * * *} # 05:30, before the daily load
       MG_SCHEDULE_TIMEZONE: ${MG_SCHEDULE_TIMEZONE:-UTC}
       # dagster-dbt puts each dbt invocation's target directory under this
       # path; dbt parse at start-up keeps the project's own target/ (ADR-0014).
@@ -114,16 +114,16 @@ services:
       DO_NOT_TRACK: "1"
     secrets:
       - source: polaris_writer_secret
-        uid: "10021"
-        gid: "10021"
+        uid: "${MG_DAGSTER_UID:?}"
+        gid: "${MG_DAGSTER_GID:?}"
         mode: 0400
       - source: rustfs_access_key
-        uid: "10021"
-        gid: "10021"
+        uid: "${MG_DAGSTER_UID:?}"
+        gid: "${MG_DAGSTER_GID:?}"
         mode: 0400
       - source: rustfs_secret_key
-        uid: "10021"
-        gid: "10021"
+        uid: "${MG_DAGSTER_UID:?}"
+        gid: "${MG_DAGSTER_GID:?}"
         mode: 0400
     volumes:
       - dagster-data:/var/lib/dagster
@@ -142,7 +142,7 @@ services:
       test: ["CMD", "python3", "-s", "-m", "dagster", "api", "grpc-health-check", "--port", "${MG_DAGSTER_CODE_CONTAINER_PORT:?}"]
       interval: 5s
       timeout: 10s
-      retries: 3
+      retries: ${MG_HEALTHCHECK_RETRIES_COUNT:?}
       start_period: 120s
       start_interval: 2s
 
@@ -183,10 +183,10 @@ services:
         - python3
         - -I
         - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${MG_DAGSTER_WEBSERVER_CONTAINER_PORT:?}/server_info', timeout=3)"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${MG_DAGSTER_WEBSERVER_CONTAINER_PORT:?}/server_info', timeout=${MG_DAGSTER_PROBE_TIMEOUT_SECONDS:?})"
       interval: 5s
       timeout: 5s
-      retries: 3
+      retries: ${MG_HEALTHCHECK_RETRIES_COUNT:?}
       start_period: 60s
       start_interval: 1s
 
@@ -219,10 +219,10 @@ services:
         - python3
         - -I
         - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${MG_DAGSTER_WEBSERVER_CONTAINER_PORT:?}/server_info', timeout=3)"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${MG_DAGSTER_WEBSERVER_CONTAINER_PORT:?}/server_info', timeout=${MG_DAGSTER_PROBE_TIMEOUT_SECONDS:?})"
       interval: 5s
       timeout: 5s
-      retries: 3
+      retries: ${MG_HEALTHCHECK_RETRIES_COUNT:?}
       start_period: 60s
       start_interval: 1s
 
@@ -250,7 +250,7 @@ services:
       test: ["CMD", "python3", "-s", "-m", "dagster._daemon", "liveness-check"]
       interval: 10s
       timeout: 10s
-      retries: 3
+      retries: ${MG_HEALTHCHECK_RETRIES_COUNT:?}
       start_period: 60s
       start_interval: 2s
 

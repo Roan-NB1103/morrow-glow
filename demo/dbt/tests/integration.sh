@@ -38,6 +38,9 @@ dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 repo=$(CDPATH='' cd -- "$dir/../.." && pwd)
 compose_dir=$repo/deployments/compose
 ingestion=$repo/demo/ingestion
+# The containers' users (config/defaults.env, ADR-0022).
+# shellcheck source=SCRIPTDIR/../../../config/defaults.env
+. "$repo/config/defaults.env"
 project="mg-dbt-$$"
 work=$(mktemp -d)
 probe="$project-dbt"
@@ -95,7 +98,7 @@ fi
 
 # 2. The project parses with no network at all (definitions, Jinja, contracts).
 image=$(sed -n 's/^ *image: //p' "$dir/compose.dbt.yaml" | head -1)
-docker run --rm --network none --user 10020:10020 -e HOME=/tmp -e PYTHONPATH=/opt/morrow-glow/site \
+docker run --rm --network none --user "$MG_DBT_UID:$MG_DBT_GID" -e HOME=/tmp -e PYTHONPATH=/opt/morrow-glow/site \
   -e PYTHONDONTWRITEBYTECODE=1 -e DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false -e DO_NOT_TRACK=1 \
   --entrypoint sh "$image" -c \
   'mkdir /tmp/p && cd /opt/morrow-glow/dbt && cp -R dbt_project.yml catalogs.yml macros models data-tests /tmp/p/ &&
@@ -127,8 +130,8 @@ printf 'packages:\n  - local: vendor/mg_vendor_probe\n' >"$vp/packages.yml"
 echo 'select {{ mg_vendor_probe.mg_vendor_probe_answer() }} as answer' >"$vp/models/probe/vendor_probe.sql"
 for name in polaris_reader_secret rustfs_access_key rustfs_secret_key; do echo dummy >"$work/dummy-secrets/$name"; done
 chmod -R a+rX "$vp" "$work/dummy-secrets"
-docker run --rm --network none --user 10020:10020 --cap-drop ALL --security-opt no-new-privileges:true \
-  --tmpfs /tmp:size=512m,uid=10020,gid=10020,mode=0700 -e HOME=/tmp -e PYTHONPATH=/opt/morrow-glow/site \
+docker run --rm --network none --user "$MG_DBT_UID:$MG_DBT_GID" --cap-drop ALL --security-opt no-new-privileges:true \
+  --tmpfs "/tmp:size=512m,uid=$MG_DBT_UID,gid=$MG_DBT_GID,mode=0700" -e HOME=/tmp -e PYTHONPATH=/opt/morrow-glow/site \
   -e PYTHONDONTWRITEBYTECODE=1 -e DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false -e DO_NOT_TRACK=1 \
   -e MG_POLARIS_PRINCIPAL=mg_reader -v "$vp:/opt/morrow-glow/dbt:ro" -v "$work/dummy-secrets:/run/secrets:ro" \
   --entrypoint /opt/morrow-glow/dbt/scripts/entry.sh "$image" compile --select vendor_probe >"$work/vendor-probe.out" 2>&1

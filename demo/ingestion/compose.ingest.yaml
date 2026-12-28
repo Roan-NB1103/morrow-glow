@@ -16,7 +16,7 @@
 services:
   dlt-runs-init:
     # One-shot job: gives the dlt-runs volume to the ingest container's user
-    # and group 10010. The group may write too (2770, setgid: new entries
+    # and group (MG_INGEST_UID and MG_INGEST_GID, config/defaults.env). The group may write too (2770, setgid: new entries
     # belong to the group): the Dagster code location joins it to load Bronze
     # (demo/dagster/compose.dagster.yaml), the Control Plane to read the run
     # reports (deployments/compose/compose.control-plane.yaml). ingest.py
@@ -24,22 +24,22 @@ services:
     # without group write get it.
     # The only root process of this file, with no network and the two
     # capabilities it needs: CHOWN, and FOWNER to set the mode of a volume
-    # that is already the user's. Its group is 10010: without CAP_FSETID the
+    # that is already the user's. Its group is MG_INGEST_GID: without CAP_FSETID the
     # kernel drops the setgid bit for a caller outside the directory's group,
     # and without CAP_DAC_OVERRIDE only the group lets it search the 2770
     # volume. Idempotent.
     image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
     # Also before the Dagster code location, which loads Bronze too
-    # (demo/dagster/compose.dagster.yaml; it joins the group 10010).
+    # (demo/dagster/compose.dagster.yaml; it joins the group MG_INGEST_GID).
     profiles: [ingest, dagster]
-    user: "0:10010"
+    user: "0:${MG_INGEST_GID:?}"
     entrypoint:
       - /bin/sh
       - -c
       - >-
-        [ "$$(stat -c %u:%g:%a /var/lib/mg-dlt-runs)" = 10010:10010:2770 ] ||
-        { chown 10010:10010 /var/lib/mg-dlt-runs && chmod 2770 /var/lib/mg-dlt-runs; } &&
-        find /var/lib/mg-dlt-runs -mindepth 1 -type d ! -perm -2070 -exec chmod g+rwxs {} +
+        [ "$$(stat -c %u:%g:0%a /var/lib/mg-dlt-runs)" = ${MG_INGEST_UID:?}:${MG_INGEST_GID:?}:02770 ] ||
+        { chown ${MG_INGEST_UID:?}:${MG_INGEST_GID:?} /var/lib/mg-dlt-runs && chmod 2770 /var/lib/mg-dlt-runs; } &&
+        find /var/lib/mg-dlt-runs -mindepth 1 -type d ! -perm -02070 -exec chmod g+rwxs {} +
     volumes:
       - dlt-runs:/var/lib/mg-dlt-runs
     network_mode: none
@@ -56,7 +56,7 @@ services:
     image: morrow-glow-pipeline:local
     pull_policy: never
     profiles: [ingest]
-    user: "10010:10010"
+    user: "${MG_INGEST_UID:?}:${MG_INGEST_GID:?}"
     entrypoint: ["python", "-s", "/opt/morrow-glow/ingestion/ingest.py"]
     working_dir: /opt/morrow-glow/ingestion
     environment:
@@ -71,21 +71,21 @@ services:
       DLT_USE_JSON: simplejson
     secrets:
       - source: polaris_writer_secret
-        uid: "10010"
-        gid: "10010"
+        uid: "${MG_INGEST_UID:?}"
+        gid: "${MG_INGEST_GID:?}"
         mode: 0400
       - source: rustfs_access_key
-        uid: "10010"
-        gid: "10010"
+        uid: "${MG_INGEST_UID:?}"
+        gid: "${MG_INGEST_GID:?}"
         mode: 0400
       - source: rustfs_secret_key
-        uid: "10010"
-        gid: "10010"
+        uid: "${MG_INGEST_UID:?}"
+        gid: "${MG_INGEST_GID:?}"
         mode: 0400
     volumes:
       - ${MG_LANDING_DIR:?}:/data/landing:ro
       - dlt-runs:/var/lib/mg-dlt-runs
-    tmpfs: ["/tmp:size=256m,uid=10010,gid=10010,mode=0700"]
+    tmpfs: ["/tmp:size=256m,uid=${MG_INGEST_UID:?},gid=${MG_INGEST_GID:?},mode=0700"]
     networks: [internal]
     restart: "no"
     cap_drop: [ALL]

@@ -10,7 +10,7 @@ services:
     image: morrow-glow-pipeline:local
     pull_policy: never
     profiles: [test]
-    user: "10010:10010"
+    user: "${MG_INGEST_UID:?}:${MG_INGEST_GID:?}"
     entrypoint: ["python", "-s", "/opt/morrow-glow/tests/check_bronze.py"]
     environment:
       HOME: /tmp
@@ -18,21 +18,21 @@ services:
       PYTHONDONTWRITEBYTECODE: "1"
     secrets:
       - source: polaris_reader_secret
-        uid: "10010"
-        gid: "10010"
+        uid: "${MG_INGEST_UID:?}"
+        gid: "${MG_INGEST_GID:?}"
         mode: 0400
       - source: rustfs_access_key
-        uid: "10010"
-        gid: "10010"
+        uid: "${MG_INGEST_UID:?}"
+        gid: "${MG_INGEST_GID:?}"
         mode: 0400
       - source: rustfs_secret_key
-        uid: "10010"
-        gid: "10010"
+        uid: "${MG_INGEST_UID:?}"
+        gid: "${MG_INGEST_GID:?}"
         mode: 0400
     volumes:
       - ${MG_INGESTION_DIR:?}/tests:/opt/morrow-glow/tests:ro
       - ${MG_LANDING_DIR:?}:/data/landing:ro
-    tmpfs: ["/tmp:size=64m,uid=10010,gid=10010,mode=0700"]
+    tmpfs: ["/tmp:size=64m,uid=${MG_INGEST_UID:?},gid=${MG_INGEST_GID:?},mode=0700"]
     networks: [internal]
     restart: "no"
     cap_drop: [ALL]
@@ -41,7 +41,7 @@ services:
     # Python 3.13.18 on Debian, index digest checked 2026-12-11.
     image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
     profiles: [test]
-    user: "10010:10010"
+    user: "${MG_INGEST_UID:?}:${MG_INGEST_GID:?}"
     entrypoint: ["python", "-s", "/opt/morrow-glow/tests/catalog_gate.py"]
     environment:
       PYTHONDONTWRITEBYTECODE: "1"

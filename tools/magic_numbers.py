@@ -13,6 +13,9 @@ Exceptions (not reported):
     in shell and Compose, versions, dates, times, digests, IPv4 addresses,
     hexadecimal values, file descriptors, exit statuses and file modes;
   * HTTP status codes next to a word that names them, and file modes;
+  * in shell, Compose and Dockerfiles, a number that ends a hyphenated name
+    (`scram-sha-256`, `utf-8`); Compose files get the shell rules too, since
+    their commands are shell;
   * a line with a comment at its end that explains the number: a value
     used once is written where it is used (AGENTS.md section 5);
   * in TypeScript, a number that is the whole value of a named JSX attribute
@@ -98,6 +101,7 @@ PROGRAMMING = ("rust", "python", "typescript")
 ARRAY_INDEX = re.compile(r"\[\s*(\w+\s*[-+]\s*)?\d+\s*\]")
 # `name={2}` or `name: 2` followed by `}` or `,`; `a ? 2 : 3` is not one
 # (prettier writes a property as `name: value`, a conditional with spaces).
+HYPHENATED_NAME = re.compile(r"\b[A-Za-z]+(?:-[A-Za-z]+)*-\d+\b")
 UTILITY_CLASS = re.compile(r"\b[a-z]+(?:-[a-z]+)*-\d+\b")
 NAMED_VALUE = re.compile(r"\b[A-Za-z_]\w*(?:=\{\s*|:\s*)-?\d[\d_]*(?:\.\d+)?(?=\s*[},])")
 QUOTED = re.compile(r"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'")
@@ -184,8 +188,8 @@ def scan_text(path: str, text: str, lang: str) -> list[Finding]:
         if comment.strip():
             # A number explained by a comment on its line, used once (AGENTS.md section 5).
             continue
-        if lang in ("shell", "dockerfile"):
-            code = SHELL_SYNTAX.sub(" ", code)
+        if lang in ("shell", "compose", "dockerfile"):
+            code = SHELL_SYNTAX.sub(" ", HYPHENATED_NAME.sub(" ", code))
         code = OCTAL_MODE.sub(" ", HTTP_STATUS.sub(" ", code))
         if lang in PROGRAMMING:
             # Strings hold no numeric literals, and an array index is a position,
