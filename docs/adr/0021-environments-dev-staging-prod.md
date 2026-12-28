@@ -78,12 +78,6 @@ The flow from access to promotion is drawn in `docs/architecture/sequences.md`, 
 - Two tabs on dev and prod: actions in each reach only its environment (end-to-end test).
 - A change set goes dev → staging → prod with its history complete on the table's History tab.
 
-## Pipeline runs: a container per run (2026-12-28)
-
-The founder chose, in the agent session on 2026-12-28, that each pipeline run starts in a new container of the pipeline image that holds only its environment's secrets and is removed when the run ends (Dagster's `DockerRunLauncher`; `K8sRunLauncher` on Kubernetes later, ADR-0020). The webserver, the daemon and one code location stay shared and hold no data secrets; nothing per environment stays running. A long-running code location per environment was rejected: it keeps idle processes for environments nobody uses, unlike the per-run compute of cloud data platforms. One code location holding every environment's secrets was rejected: it breaks decision 2.
-
-Measured on 2026-12-28 (`spikes/e2-run-launcher/README.md`): about 6 to 10 s more per run than today, most of it dbt's parse at the container's start, which E2 moves to image build and apply time; the same idle memory. Before E2 ships, the founder decides how the daemon reaches the Docker API (a path allowlist is not enough: a container create can mount the host) and the new license `CNRI-Python` of the launcher's dependency `regex`.
-
 ## Migration
 
 Rename `playground` to `prod` and `mg_writer`/`mg_reader` to the `prod_` pair in the bootstrap, the Compose files, the secrets file (new keys added by `init-secrets.sh`, existing values kept) and the tests; create `dev` and `staging` with their buckets and principals; move the web and API routes under the environment segment. An existing installation is migrated by `morrow-glow up`: the bootstrap creates what is missing. Polaris has no catalog rename, so `prod` is a new catalog; the demo's data is synthetic and deterministic, so the first run after the upgrade reloads `prod` from the landing batches (about 1 min 45 s, measured), and `playground` is dropped only after that run is green. A real deployment with data that cannot be reloaded would register the existing tables in the new catalog instead (Iceberg `registerTable`); that path is designed when such a deployment exists.

@@ -3,10 +3,10 @@
 Question: if every Dagster run starts in a new container of the pipeline image
 (Dagster's `DockerRunLauncher`) instead of a new process in the long-running
 code location's container, how much later does the first step start, and
-what does it cost in memory? The founder chose this design on 2026-12-28 (it
-keeps each environment's secrets in its own run containers, ADR-0021
-decision 2, and nothing per environment stays running); the spike measures it
-before E2 is built.
+what does it cost in memory? It is one candidate for E2 (it keeps each
+environment's secrets in its own run containers, ADR-0021 decision 2, and
+nothing per environment stays running). These are measurements only: no
+run-start design is decided yet.
 
 Pass criteria, set before the measurement: at most 30 s added per run, the
 same idle memory, and a Docker API filter that refuses everything but what
