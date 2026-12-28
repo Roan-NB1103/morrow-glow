@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import sys
 import unittest
 from pathlib import Path
@@ -141,6 +143,32 @@ class Paths(unittest.TestCase):
         files, _ = magic_numbers.load_allow()
         self.assertIn("crates/connector-sdk/src/sha256.rs", files)
 
+
+
+class CheckMode(unittest.TestCase):
+    """`check`, as pre-commit runs it: exit 1 and a hint on a finding, 0 otherwise."""
+
+    def run_check(self, findings):
+        saved = magic_numbers.scan
+        magic_numbers.scan = lambda root: findings
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(err):
+                code = magic_numbers.main(["magic_numbers.py", "check"])
+        finally:
+            magic_numbers.scan = saved
+        return code, out.getvalue(), err.getvalue()
+
+    def test_finding_fails_with_a_hint(self):
+        code, out, err = self.run_check([magic_numbers.Finding("a.sh", 3, "30", "sleep 30")])
+        self.assertEqual(code, 1)
+        self.assertIn("a.sh:3: 30: sleep 30", out)
+        self.assertIn("config/defaults.env", err)
+
+    def test_no_finding_passes(self):
+        code, _, err = self.run_check([])
+        self.assertEqual(code, 0)
+        self.assertNotIn("config/defaults.env", err)
 
 if __name__ == "__main__":
     unittest.main()

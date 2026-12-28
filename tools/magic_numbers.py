@@ -34,6 +34,7 @@ tests, fixtures, golden files, docs, spikes, lockfiles or generated files.
 Usage:
   python3 tools/magic_numbers.py report [--by-file]   list findings
   python3 tools/magic_numbers.py check                exit 1 on any finding
+                                                      (pre-commit runs it on every commit)
 
 Exit codes: 0 no findings (or report printed), 1 findings in check mode,
 2 could not run. Standard library only; Python 3.11+ (tomllib).
@@ -115,6 +116,13 @@ RUST_TEST_MODULE = "#[cfg(test)]"
 MAX_SHOWN_CHARS = 120
 # Exit status for a usage error or a run that could not start (as Rust's EXIT_USAGE).
 EXIT_USAGE = 2
+# What to do about a finding, printed when check fails (ADR-0022 decisions 6 and 7).
+FIX_HINT = (
+    "magic_numbers: give each value a name with its unit (in config/defaults.env when several "
+    "files or languages share it), or, for a value used once, a comment at the end of its line "
+    "that says what it is; a published algorithm's constants go in tools/magic_numbers_allow.toml "
+    "with a reason (ADR-0022)"
+)
 
 
 def open_quotes(code: str) -> int:
@@ -240,7 +248,10 @@ def main(argv: list[str]) -> int:
         for f in findings:
             print(f"{f.path}:{f.line}: {f.value}: {f.text}")
     print(f"magic_numbers: {len(findings)} bare number(s)", file=sys.stderr)
-    return 1 if argv[1] == "check" and findings else 0
+    if argv[1] == "check" and findings:
+        print(FIX_HINT, file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

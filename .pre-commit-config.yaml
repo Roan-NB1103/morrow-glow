@@ -45,6 +45,16 @@ repos:
         pass_filenames: false
         files: ^(config/defaults\.env|tools/defaults\.py)$
 
+      # Every commit, all files: a full scan takes about 0.3 s (measured
+      # 2026-12-28), and a change to the allow list or the rules can expose
+      # findings in files the commit does not touch.
+      - id: bare-numbers
+        name: bare numbers in code (ADR-0022)
+        language: python
+        entry: python tools/magic_numbers.py check
+        pass_filenames: false
+        always_run: true
+
       - id: project-knowledge
         name: project vocabulary (paths, references, decision records)
         language: python
