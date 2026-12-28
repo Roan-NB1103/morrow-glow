@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import sys
 import unittest
 from pathlib import Path
@@ -62,6 +64,12 @@ class ReportsBareNumbers(unittest.TestCase):
     def test_shell_argument_count_and_mkdir_mode(self):
         text = '[ $# -ge 2 ] || usage\nmkdir -p -m 700 /tmp/a\nsleep 2\n'
         self.assertEqual([f.value for f in magic_numbers.scan_text("a.sh", text, "shell")], ["2"])
+
+    def test_image_tag_that_is_one_number(self):
+        text = "image: redis:8\nservices: {a: {image: \"node:22@sha256:abc\"}}\nurl: http://localhost:8080\n"
+        self.assertEqual([f.value for f in magic_numbers.scan_text("compose.yaml", text, "compose")], ["8080"])
+        docker = "FROM node:22@sha256:abc AS build\nFROM --platform=linux/amd64 python:3 AS run\nEXPOSE 9000\n"
+        self.assertEqual([f.value for f in magic_numbers.scan_text("Dockerfile", docker, "dockerfile")], ["9000"])
 
     def test_character_class_range(self):
         text = "case $v in *[!A-Za-z0-9]*) ;; esac\ngrep '^[0-9]$' f\ncase $s in *[!0-9]*) ;; esac\nsleep 3\n"
@@ -141,6 +149,32 @@ class Paths(unittest.TestCase):
         files, _ = magic_numbers.load_allow()
         self.assertIn("crates/connector-sdk/src/sha256.rs", files)
 
+
+
+class CheckMode(unittest.TestCase):
+    """`check`, as pre-commit runs it: exit 1 and a hint on a finding, 0 otherwise."""
+
+    def run_check(self, findings):
+        saved = magic_numbers.scan
+        magic_numbers.scan = lambda root: findings
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(err):
+                code = magic_numbers.main(["magic_numbers.py", "check"])
+        finally:
+            magic_numbers.scan = saved
+        return code, out.getvalue(), err.getvalue()
+
+    def test_finding_fails_with_a_hint(self):
+        code, out, err = self.run_check([magic_numbers.Finding("a.sh", 3, "30", "sleep 30")])
+        self.assertEqual(code, 1)
+        self.assertIn("a.sh:3: 30: sleep 30", out)
+        self.assertIn("config/defaults.env", err)
+
+    def test_no_finding_passes(self):
+        code, _, err = self.run_check([])
+        self.assertEqual(code, 0)
+        self.assertNotIn("config/defaults.env", err)
 
 if __name__ == "__main__":
     unittest.main()
