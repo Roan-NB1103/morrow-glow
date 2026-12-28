@@ -33,6 +33,6 @@ for image in "$@"; do
       build "$dir/pipeline/Dockerfile" morrow-glow-pipeline:local
       ;;
     app) build "$dir/control-plane/Dockerfile" morrow-glow:local ;;
-    *) sed -n '3,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    *) sed -n '3,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;; # the Usage lines of the header
   esac
 done

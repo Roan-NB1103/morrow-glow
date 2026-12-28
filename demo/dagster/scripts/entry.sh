@@ -83,7 +83,7 @@ python3 -s -c 'import sys; sys.argv[0] = "dg"; from dagster_dg_cli.cli import ma
 # (the integration test searches the volume for every secret value).
 umask 027
 if [ "$#" -eq 0 ]; then
-  exec python3 -s -m dagster api grpc --host 0.0.0.0 --port 4000 --module-name mg_dagster.definitions \
+  exec python3 -s -m dagster api grpc --host 0.0.0.0 --port "${MG_DAGSTER_CODE_CONTAINER_PORT:?}" --module-name mg_dagster.definitions \
     --working-directory /tmp/dagster --location-name demo
 fi
 exec "$@"

@@ -49,6 +49,7 @@ class ReportsBareNumbers(unittest.TestCase):
     def test_compose_hyphenated_name_and_shell_rules(self):
         text = (
             "ARGS: --auth-host=scram-sha-256\n"
+            "dir: fixtures/demo-2026-12-13\n"
             "cmd: umask 077 && sleep 5\n"
         )
         self.assertEqual([f.value for f in magic_numbers.scan_text("c.yaml", text, "compose")], ["5"])
@@ -58,8 +59,12 @@ class ReportsBareNumbers(unittest.TestCase):
             self.assertIsNone(magic_numbers.language(path), path)
         self.assertEqual(magic_numbers.language("deployments/compose/scripts/health.sh"), "shell")
 
+    def test_shell_argument_count_and_mkdir_mode(self):
+        text = '[ $# -ge 2 ] || usage\nmkdir -p -m 700 /tmp/a\nsleep 2\n'
+        self.assertEqual([f.value for f in magic_numbers.scan_text("a.sh", text, "shell")], ["2"])
+
     def test_character_class_range(self):
-        text = "case $v in *[!A-Za-z0-9]*) ;; esac\ngrep '^[0-9]$' f\nsleep 3\n"
+        text = "case $v in *[!A-Za-z0-9]*) ;; esac\ngrep '^[0-9]$' f\ncase $s in *[!0-9]*) ;; esac\nsleep 3\n"
         self.assertEqual([f.value for f in magic_numbers.scan_text("a.sh", text, "shell")], ["3"])
 
     def test_digit_groups(self):

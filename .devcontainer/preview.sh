@@ -25,7 +25,7 @@
 set -eu
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 state=$repo/data/local/preview
-port=${MG_WEB_PORT:-8000}
+port=${MG_WEB_PORT:-8000} # the CLI's default web UI port
 mkdir -p "$state/bin"
 cd "$repo"
 
@@ -59,15 +59,19 @@ step() {
 
 cli() { "$state/bin/morrow-glow" "$@"; }
 
+# The Docker daemon of a codespace starts in well under a minute (estimated);
+# three minutes leave room on a busy host.
+DOCKER_START_TIMEOUT_SECONDS=180
+DOCKER_POLL_SECONDS=2
 wait_for_docker() {
   i=0
   until docker info >/dev/null 2>&1; do
     i=$((i + 1))
-    if [ "$i" -gt 90 ]; then
-      echo "the Docker daemon did not start within 180 s"
+    if [ "$i" -gt "$((DOCKER_START_TIMEOUT_SECONDS / DOCKER_POLL_SECONDS))" ]; then
+      echo "the Docker daemon did not start within $DOCKER_START_TIMEOUT_SECONDS s"
       return 1
     fi
-    sleep 2
+    sleep "$DOCKER_POLL_SECONDS"
   done
 }
 
@@ -145,7 +149,7 @@ status() {
     echo "docker:  not running, or setup has not run"
   fi
   echo "web UI:  $(ui_address)"
-  echo "disk:    $(df -h "$repo" | awk 'NR == 2 { print $3 " used of " $2 }')"
+  echo "disk:    $(df -h "$repo" | awk 'NR == 2 { print $3 " used of " $2 }')" # df's line for the file system, after its header
 }
 
 case "${1:-}" in
@@ -169,7 +173,7 @@ case "${1:-}" in
     status
     ;;
   *)
-    sed -n '4,8s/^# \{0,1\}//p' "$0" >&2
+    sed -n '4,8s/^# \{0,1\}//p' "$0" >&2 # the Usage lines of the header
     exit 2
     ;;
 esac

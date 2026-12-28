@@ -8,8 +8,14 @@ AGE_IMAGE=morrow-glow-age:$AGE_VERSION
 # rclone 1.76.1, multi-arch index digest checked 2026-12-13 (docs/dependencies/inventory.toml).
 RCLONE_IMAGE=rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
 CATALOG=playground
+# How long one request to Polaris may take; it answers within a second on the
+# Playground (estimated).
+HTTP_TIMEOUT_SECONDS=10
 backup_dir=$dir/backup
 repo_dir=$(CDPATH='' cd -- "$dir/../.." && pwd)
+# The container ports that compose.yaml uses (ADR-0022).
+# shellcheck source=../../../config/defaults.env
+. "$repo_dir/config/defaults.env"
 
 die() {
   echo "error: $*" >&2
@@ -42,7 +48,7 @@ inside_repo() {
 }
 
 sha256() {
-  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi # SHA-256, as sha256sum | cut -d ' ' -f 1
 }
 pinned() { awk -v f="$1" '$2 == f { print $1 }' "$backup_dir/age.sha256"; }
 
@@ -101,7 +107,8 @@ read_recipient() {
     die "$1 holds a private key (identity); give the public key (recipient) file instead"
   fi
   keys=$(grep -v '^[[:space:]]*\(#\|$\)' "$1")
-  printf '%s\n' "$keys" | grep -Eqx 'age1pq1[02-9ac-hj-np-z]{1000,}|age1[02-9ac-hj-np-z]{58}' && [ "$(printf '%s\n' "$keys" | wc -l)" -eq 1 ] ||
+  printf '%s\n' "$keys" | grep -Eqx 'age1pq1[02-9ac-hj-np-z]{1000,}|age1[02-9ac-hj-np-z]{58}' && # Bech32 recipients: post-quantum (long) or X25519 (58 characters)
+    [ "$(printf '%s\n' "$keys" | wc -l)" -eq 1 ] ||
     die "$1 must hold exactly one age public key (age1...)"
   printf '%s\n' "$keys"
 }
@@ -110,8 +117,8 @@ read_recipient() {
 rclone_conf() {
   (
     umask 077
-    printf '[rustfs]\ntype = s3\nprovider = Other\nendpoint = http://rustfs:9000\nregion = us-east-1\nforce_path_style = true\naccess_key_id = %s\nsecret_access_key = %s\n' \
-      "$(secret MG_RUSTFS_ACCESS_KEY)" "$(secret MG_RUSTFS_SECRET_KEY)" >"$1"
+    printf '[rustfs]\ntype = s3\nprovider = Other\nendpoint = http://rustfs:%s\nregion = us-east-1\nforce_path_style = true\naccess_key_id = %s\nsecret_access_key = %s\n' \
+      "$MG_RUSTFS_S3_CONTAINER_PORT" "$(secret MG_RUSTFS_ACCESS_KEY)" "$(secret MG_RUSTFS_SECRET_KEY)" >"$1"
   )
 }
 # rclone_run CONF DIR ARGS...: rclone on the project's internal network (no
@@ -127,13 +134,13 @@ rclone_run() {
 # token PRINCIPAL SECRET_NAME: an OAuth token for a catalog principal, or nothing.
 token() {
   printf 'grant_type=client_credentials&client_id=%s&client_secret=%s&scope=PRINCIPAL_ROLE:ALL' "$1" "$(secret "$2")" |
-    docker exec -i "$(dc ps -q polaris)" curl -s -m 10 -d @- http://127.0.0.1:8181/api/catalog/v1/oauth/tokens |
+    docker exec -i "$(dc ps -q polaris)" curl -s -m "$HTTP_TIMEOUT_SECONDS" -d @- "http://127.0.0.1:$MG_POLARIS_CATALOG_CONTAINER_PORT/api/catalog/v1/oauth/tokens" |
     python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("access_token", ""))' 2>/dev/null
 }
 # catalog_get TOKEN PATH: GET a catalog API path of the Playground catalog.
 catalog_get() {
   printf 'header = "Authorization: Bearer %s"\n' "$1" |
-    docker exec -i "$(dc ps -q polaris)" curl -s -m 10 -K - "http://127.0.0.1:8181/api/catalog/v1/$CATALOG$2"
+    docker exec -i "$(dc ps -q polaris)" curl -s -m "$HTTP_TIMEOUT_SECONDS" -K - "http://127.0.0.1:$MG_POLARIS_CATALOG_CONTAINER_PORT/api/catalog/v1/$CATALOG$2"
 }
 
 # catalog_tables OUT: "NAMESPACE.TABLE METADATA-LOCATION" for every table of the

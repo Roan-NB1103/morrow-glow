@@ -15,7 +15,7 @@ wait_s=0
 while [ $# -gt 0 ]; do
   case $1 in
     --wait) [ $# -ge 2 ] || { echo "error: --wait needs SECONDS" >&2; exit 2; }; wait_s=$2; shift 2 ;;
-    -h|--help) sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    -h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
     *) echo "error: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -62,7 +62,7 @@ deadline=$(($(date +%s) + wait_s))
 while :; do
   out=$(report 2>&1) && { printf '%s\n' "$out"; exit 0; }
   [ "$(date +%s)" -lt "$deadline" ] || break
-  sleep 2
+  sleep 2 # seconds between reports
 done
 printf '%s\n' "$out"
 exit 1

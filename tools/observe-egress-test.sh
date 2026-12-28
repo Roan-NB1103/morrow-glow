@@ -4,7 +4,7 @@
 # TEST-NET-1 address and to the bridge gateway (the host) and makes an MX query must
 # report all four (exit 1); a failing or missing target must exit 2.
 #
-# Usage: sudo tools/observe-egress-controls.sh
+# Usage: sudo tools/observe-egress-test.sh
 # Exit 0 when both controls behave as expected, 1 otherwise.
 set -eu
 

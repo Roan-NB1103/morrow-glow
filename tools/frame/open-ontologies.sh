@@ -31,7 +31,7 @@ if [[ $actual != "$COMMIT" ]]; then
   echo "error: tag $TAG is commit $actual, expected $COMMIT; not building" >&2
   exit 1
 fi
-echo "building Open Ontologies $TAG ($COMMIT); this takes about 20 minutes" >&2
+echo "building Open Ontologies $TAG ($COMMIT); this takes about 20 minutes" >&2 # estimated
 CARGO_TARGET_DIR=$cache/target cargo build --locked --release --bin open-ontologies \
   --manifest-path "$cache/src/Cargo.toml" >&2
 echo "$binary"

@@ -28,7 +28,7 @@ case "${1:-}" in
   logs) dc logs control-plane web ;;
   down) dc rm -s -f web control-plane ;;
   *)
-    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2 # the header without its line for developers
     exit 2
     ;;
 esac

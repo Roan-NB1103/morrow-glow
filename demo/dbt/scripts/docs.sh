@@ -30,4 +30,4 @@ docker exec "$name" /opt/morrow-glow/dbt/scripts/entry.sh docs generate --output
 mkdir -p "$out"
 docker exec "$name" tar -C /tmp/docs -cf - . | tar -C "$out" -xf -
 echo "Docs site in $out. View it on loopback only, for example:"
-echo "  python3 -m http.server --bind 127.0.0.1 --directory $out 8080"
+echo "  python3 -m http.server --bind 127.0.0.1 --directory $out 8080" # any free port

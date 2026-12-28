@@ -96,6 +96,8 @@ services:
     group_add: ["${MG_INGEST_GID:?}"]
     environment:
       <<: *environment
+      # The gRPC port of the code server (scripts/entry.sh); workspace.yaml names it too.
+      MG_DAGSTER_CODE_CONTAINER_PORT: ${MG_DAGSTER_CODE_CONTAINER_PORT:?}
       MG_POLARIS_PRINCIPAL: mg_writer
       # The Bronze ingestion: demo/ingestion, its packages, the landing batches.
       MG_INGESTION_DIR: /opt/morrow-glow/ingestion

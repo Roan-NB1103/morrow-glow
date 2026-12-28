@@ -21,14 +21,19 @@
 # Environment: as scripts/dbt.sh (the stack running).
 set -eu
 dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
-[ $# -eq 1 ] || { echo "usage: $0 SUFFIX   (an underscore and 1 to 30 lower-case letters or digits)" >&2; exit 2; }
+# Longest SUFFIX: keeps silver<SUFFIX> and gold<SUFFIX> short namespace names.
+SUFFIX_MAX_CHARS=30
+# Row limit of dbt show, above every demo table's size (estimated), so that a
+# whole table is compared; dbt show's own default is 5.
+SHOW_MAX_ROWS=1000000
+[ $# -eq 1 ] || { echo "usage: $0 SUFFIX   (an underscore and 1 to $SUFFIX_MAX_CHARS lower-case letters or digits)" >&2; exit 2; }
 suffix=$1
 case $suffix in
   _*) ;;
   *) echo "error: SUFFIX must start with an underscore" >&2; exit 2 ;;
 esac
-if ! printf '%s' "$suffix" | grep -Eqx '_[a-z0-9]{1,30}'; then
-  echo "error: SUFFIX must be an underscore and 1 to 30 lower-case letters or digits" >&2
+if ! printf '%s' "$suffix" | grep -Eqx "_[a-z0-9]{1,$SUFFIX_MAX_CHARS}"; then
+  echo "error: SUFFIX must be an underscore and 1 to $SUFFIX_MAX_CHARS lower-case letters or digits" >&2
   exit 2
 fi
 work=$(mktemp -d)
@@ -38,7 +43,7 @@ dbt() { "$dir/scripts/dbt.sh" "$@"; }
 vars="{mg_schema_suffix: '$suffix'}"
 echo "# 1. dbt run into silver$suffix and gold$suffix from Bronze, as mg_writer"
 if ! dbt run --vars "$vars" >"$work/run.out" 2>&1; then
-  grep -E '^(Summary|Failure|  )' "$work/run.out" | tail -20
+  grep -E '^(Summary|Failure|  )' "$work/run.out" | tail -20 # the last failures
   echo "error: the rebuild failed" >&2
   exit 1
 fi
@@ -52,8 +57,8 @@ grep -E '^ *(Failed|Warning) ' "$work/test.out" || true
 echo "# 3. compare with silver and gold, as mg_reader"
 status=0
 for layer in silver gold; do
-  dbt --reader show --output json --limit 1000000 --inline "$(python3 "$dir/tests/check_$layer.py" dump-sql)" >"$work/live-$layer.out" 2>&1
-  dbt --reader show --output json --limit 1000000 \
+  dbt --reader show --output json --limit "$SHOW_MAX_ROWS" --inline "$(python3 "$dir/tests/check_$layer.py" dump-sql)" >"$work/live-$layer.out" 2>&1
+  dbt --reader show --output json --limit "$SHOW_MAX_ROWS" \
     --inline "$(python3 "$dir/tests/check_$layer.py" dump-sql --suffix "$suffix")" >"$work/rebuilt-$layer.out" 2>&1
   python3 "$dir/scripts/compare_dumps.py" "$work/live-$layer.out" "$work/rebuilt-$layer.out" || status=1
 done

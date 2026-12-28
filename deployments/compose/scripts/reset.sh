@@ -19,7 +19,7 @@ for arg in "$@"; do
   case $arg in
     --yes) yes=1 ;;
     --secrets) secrets=1 ;;
-    -h|--help) sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    -h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
     *) echo "error: unknown argument $arg" >&2; exit 2 ;;
   esac
 done

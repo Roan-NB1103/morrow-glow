@@ -25,7 +25,7 @@ umask 077
 dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 
 usage() {
-  sed -n '2,23s/^# \{0,1\}//p' "$0" >&2
+  awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0" >&2
   exit 2
 }
 verify=0
@@ -35,7 +35,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --verify) verify=1; shift ;;
     --identity) [ $# -ge 2 ] || usage; identity=$2; shift 2 ;;
-    -h | --help) sed -n '2,23s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    -h | --help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
     -*) echo "error: unknown option $1" >&2; usage ;;
     *) [ -z "$archive" ] || usage; archive=$1; shift ;;
   esac
@@ -101,6 +101,12 @@ summary=$(python3 -I "$backup_dir/archive.py" unpack "$work/backup.tar" "$work/s
 rm -f "$work/backup.tar"
 note "Archive checked: $summary"
 
+# How long the services may take to become healthy: PostgreSQL and RustFS
+# start in seconds; Polaris, a JVM, in about a minute (estimated).
+DATA_START_TIMEOUT_SECONDS=120
+CATALOG_START_TIMEOUT_SECONDS=240
+# Lines of the Compose log shown when a start fails.
+LOG_TAIL_LINES=3
 # 3. Restore: secrets file, catalog, objects (ADR-0010 rule 2), then the stack.
 created=1
 mkdir -p "$(dirname -- "$env_file")"
@@ -108,9 +114,9 @@ chmod 700 "$(dirname -- "$env_file")"
 (set -C && cat "$work/stage/compose.env" >"$env_file") || die "cannot write $env_file"
 chmod 600 "$env_file"
 note "Restoring project $project: PostgreSQL and RustFS"
-dc up -d --wait --wait-timeout 120 postgres rustfs >"$work/up.log" 2>&1 || die "PostgreSQL and RustFS did not start: $(tail -n 3 "$work/up.log")"
+dc up -d --wait --wait-timeout "$DATA_START_TIMEOUT_SECONDS" postgres rustfs >"$work/up.log" 2>&1 || die "PostgreSQL and RustFS did not start: $(tail -n "$LOG_TAIL_LINES" "$work/up.log")"
 if ! { dc up -d polaris-db-setup && dc wait polaris-db-setup; } >>"$work/up.log" 2>&1; then
-  die "polaris-db-setup failed: $(tail -n 3 "$work/up.log")"
+  die "polaris-db-setup failed: $(tail -n "$LOG_TAIL_LINES" "$work/up.log")"
 fi
 note "Restoring project $project: catalog"
 # The archive is not authenticated: whoever has the public key can make one.
@@ -136,8 +142,8 @@ rclone_run "$work/rclone.conf" "$work/stage/objects" check /data rustfs: --one-w
 # dump, and metadata files of the same or a later version than a table's current one. Polaris must run
 # to load the tables, and it reads their metadata from RustFS.
 note "Restoring project $project: catalog server"
-if ! dc up -d --wait --wait-timeout 240 polaris >>"$work/up.log" 2>&1; then
-  die "Polaris did not start: $(tail -n 3 "$work/up.log")"
+if ! dc up -d --wait --wait-timeout "$CATALOG_START_TIMEOUT_SECONDS" polaris >>"$work/up.log" 2>&1; then
+  die "Polaris did not start: $(tail -n "$LOG_TAIL_LINES" "$work/up.log")"
 fi
 catalog_tables "$work/tables.txt" || die "the restored catalog cannot be read"
 mkdir "$work/lists"
@@ -150,8 +156,8 @@ if [ -s "$work/lists/unreferenced.txt" ]; then
 fi
 rm -f "$work/rclone.conf"
 note "Restoring project $project: starting the stack"
-if ! { dc up -d --wait --wait-timeout 240 && dc wait lakehouse-bootstrap; } >>"$work/up.log" 2>&1; then
-  die "the stack did not start: $(tail -n 3 "$work/up.log")"
+if ! { dc up -d --wait --wait-timeout "$CATALOG_START_TIMEOUT_SECONDS" && dc wait lakehouse-bootstrap; } >>"$work/up.log" 2>&1; then
+  die "the stack did not start: $(tail -n "$LOG_TAIL_LINES" "$work/up.log")"
 fi
 
 # 4. Check.
