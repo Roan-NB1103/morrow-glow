@@ -62,7 +62,7 @@ LANGUAGES = {
 }
 SKIP_PATH = re.compile(
     r"(^|/)(docs|spikes|tests?|fixtures|samples|golden|generated|node_modules|target)/"
-    r"|(^|/)test_[^/]*$|_test\.[a-z]+$|\.d\.ts$|(^|/)vendor/"
+    r"|(^|/)test_[^/]*$|[_-]test\.[a-z]+$|\.d\.ts$|(^|/)vendor/"
 )
 COMMENT_PREFIX = {
     "shell": ("#",), "compose": ("#",), "dockerfile": ("#",), "python": ("#",),
@@ -76,7 +76,8 @@ CONSTANT_DEFINITION = re.compile(
 )
 # Text that contains digits but is not a bare number.
 NOT_NUMBERS = re.compile(
-    r"\b\d+\.\d+(\.\d+)*([-+][\w.]+)?\b"     # versions, decimals
+    r"(?<=[\[A-Za-z-])[A-Za-z]*\d-\d(?![\d-])" # ranges in a character class ([0-9], [A-Za-z0-9])
+    r"|\b\d+\.\d+(\.\d+)*([-+][\w.]+)?\b"     # versions, decimals
     r"|\b\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?\b"   # dates
     r"|\b\d{1,2}:\d{2}(:\d{2})?\b"           # times
     r"|\b(sha256:)?[0-9a-f]{12,}\b"          # digests

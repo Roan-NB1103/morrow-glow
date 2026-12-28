@@ -53,6 +53,15 @@ class ReportsBareNumbers(unittest.TestCase):
         )
         self.assertEqual([f.value for f in magic_numbers.scan_text("c.yaml", text, "compose")], ["5"])
 
+    def test_test_scripts_are_skipped(self):
+        for path in ("deployments/compose/scripts/smoke-test.sh", "demo/x/tests/integration.sh", "a_test.py"):
+            self.assertIsNone(magic_numbers.language(path), path)
+        self.assertEqual(magic_numbers.language("deployments/compose/scripts/health.sh"), "shell")
+
+    def test_character_class_range(self):
+        text = "case $v in *[!A-Za-z0-9]*) ;; esac\ngrep '^[0-9]$' f\nsleep 3\n"
+        self.assertEqual([f.value for f in magic_numbers.scan_text("a.sh", text, "shell")], ["3"])
+
     def test_digit_groups(self):
         self.assertEqual([f.value for f in magic_numbers.scan_text("a.py", "x = f(5_000)\n", "python")], ["5_000"])
 

@@ -6,6 +6,9 @@
 set -u
 
 compose_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+# The container ports and users that compose.yaml uses (ADR-0022).
+# shellcheck source=SCRIPTDIR/../../../config/defaults.env
+. "$compose_dir/../../config/defaults.env"
 scripts="$compose_dir/scripts"
 project="mg-smoke-$$"
 port=${MG_SMOKE_S3_PORT:-19000}
@@ -138,7 +141,7 @@ check "PostgreSQL has no published port" sh -c "[ -z \"\$(docker port $pg)\" ]"
 check "Polaris has no published port" sh -c "[ -z \"\$(docker port $pl)\" ]"
 check "RustFS publishes only on 127.0.0.1" loopback_only "$fs"
 check "PostgreSQL publishes only on 127.0.0.1 (none)" loopback_only "$pg"
-probe=$(docker create -p 5432 "$(docker inspect -f '{{.Config.Image}}' "$pg")")
+probe=$(docker create -p "$MG_POSTGRES_CONTAINER_PORT" "$(docker inspect -f '{{.Config.Image}}' "$pg")")
 if loopback_only "$probe"; then
   not_ok "the loopback check flags a port published on all interfaces"
 else
@@ -161,9 +164,9 @@ done
 expect "containers mount only the project's named volumes (no anonymous volumes)" "$anon" 0
 
 # 7. Secrets inside containers: owned by the service user, mode 0400.
-check "PostgreSQL secret file is 0400 and owned by uid 70" sh -c "[ \"\$(docker exec $pg stat -c '%a %u' /run/secrets/postgres_password)\" = '400 70' ]"
-check "RustFS secret file is 0400 and owned by uid 10001" sh -c "[ \"\$(docker exec $fs stat -c '%a %u' /run/secrets/rustfs_secret_key)\" = '400 10001' ]"
-check "Polaris secret files are 0400 and owned by uid 10000" sh -c "[ \"\$(docker exec $pl stat -c '%a %u' /run/secrets/polaris_db_password /run/secrets/rustfs_secret_key | sort -u)\" = '400 10000' ]"
+check "PostgreSQL secret file is 0400 and owned by uid $MG_POSTGRES_UID" sh -c "[ \"\$(docker exec $pg stat -c '%a %u' /run/secrets/postgres_password)\" = '400 $MG_POSTGRES_UID' ]"
+check "RustFS secret file is 0400 and owned by uid $MG_RUSTFS_UID" sh -c "[ \"\$(docker exec $fs stat -c '%a %u' /run/secrets/rustfs_secret_key)\" = '400 $MG_RUSTFS_UID' ]"
+check "Polaris secret files are 0400 and owned by uid $MG_POLARIS_UID" sh -c "[ \"\$(docker exec $pl stat -c '%a %u' /run/secrets/polaris_db_password /run/secrets/rustfs_secret_key | sort -u)\" = '400 $MG_POLARIS_UID' ]"
 
 # 8. RustFS: console off, health on the loopback port, credentials enforced.
 check "RustFS update check is off" sh -c "docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $fs | grep -qx 'RUSTFS_CHECK_UPDATE=false'"
@@ -179,15 +182,15 @@ s3() { # s3 USER_EXPR SECRET_EXPR CURL_ARGS...: signed request from inside the c
 real_user='$(cat /run/secrets/rustfs_access_key)'
 # shellcheck disable=SC2016
 real_key='$(cat /run/secrets/rustfs_secret_key)'
-code=$(s3 rustfsadmin rustfsadmin http://127.0.0.1:9000/)
+code=$(s3 rustfsadmin rustfsadmin http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/)
 expect "RustFS rejects the well-known default credential" "$code" 403
-code=$(s3 "$real_user" wrong-secret-0123456789 http://127.0.0.1:9000/)
+code=$(s3 "$real_user" wrong-secret-0123456789 http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/)
 expect "RustFS rejects a wrong secret" "$code" 403
-code=$(s3 "$real_user" "$real_key" -X PUT http://127.0.0.1:9000/smoke-bucket)
+code=$(s3 "$real_user" "$real_key" -X PUT http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/smoke-bucket)
 expect "RustFS creates a bucket with the generated credential" "$code" 200
-code=$(s3 "$real_user" "$real_key" -X PUT --data-binary smoke-payload http://127.0.0.1:9000/smoke-bucket/hello.txt)
+code=$(s3 "$real_user" "$real_key" -X PUT --data-binary smoke-payload http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/smoke-bucket/hello.txt)
 expect "RustFS stores an object" "$code" 200
-body=$(docker exec "$fs" sh -c "curl -s -m 10 --aws-sigv4 'aws:amz:us-east-1:s3' --user \"$real_user:$real_key\" http://127.0.0.1:9000/smoke-bucket/hello.txt")
+body=$(docker exec "$fs" sh -c "curl -s -m 10 --aws-sigv4 'aws:amz:us-east-1:s3' --user \"$real_user:$real_key\" http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/smoke-bucket/hello.txt")
 expect "RustFS returns the stored object" "$body" smoke-payload
 
 # 9. Secret values do not leak into container metadata, logs or the rendered config.
@@ -230,7 +233,7 @@ root_secret=$(sed -n 's/^MG_POLARIS_ROOT_SECRET=//p' "$work/good/compose.env")
 # secret is in no command line.
 principal_token() {
   printf 'grant_type=client_credentials&client_id=%s&client_secret=%s&scope=PRINCIPAL_ROLE:ALL' "$1" "$2" |
-    docker exec -i "$pl" curl -s -m 10 -w '\n%{http_code}' -d @- http://127.0.0.1:8181/api/catalog/v1/oauth/tokens
+    docker exec -i "$pl" curl -s -m 10 -w '\n%{http_code}' -d @- http://127.0.0.1:$MG_POLARIS_CATALOG_CONTAINER_PORT/api/catalog/v1/oauth/tokens
 }
 polaris_token() { principal_token root "$1"; }
 # access_token RESPONSE: the access token in a principal_token response.
@@ -245,7 +248,7 @@ polaris_call() {
     if [ -n "${4:-}" ]; then
       printf 'header = "Content-Type: application/json"\ndata = "%s"\n' "$(printf '%s' "$4" | sed 's/["\\]/\\&/g')"
     fi
-  } | docker exec -i "$pl" curl -s -m 10 -K - -X "$2" -w '\n%{http_code}' "http://127.0.0.1:8181$3")
+  } | docker exec -i "$pl" curl -s -m 10 -K - -X "$2" -w '\n%{http_code}' "http://127.0.0.1:$MG_POLARIS_CATALOG_CONTAINER_PORT$3")
   code=$(printf '%s\n' "$r" | tail -n 1)
   body=$(printf '%s\n' "$r" | sed '$d')
   r=
@@ -264,9 +267,9 @@ token=$(access_token "$response")
 response=
 code=$(polaris_api POST /api/management/v1/catalogs '{"catalog":{"name":"gcs_probe","type":"INTERNAL","properties":{"default-base-location":"gs://probe/gcs_probe"},"storageConfigInfo":{"storageType":"GCS","allowedLocations":["gs://probe/"]}}}' | awk '{print $NF}')
 expect "Polaris refuses a catalog on GCS storage (only S3 enabled)" "$code" 400
-code=$(polaris_api POST /api/management/v1/catalogs '{"catalog":{"name":"smoke_catalog","type":"INTERNAL","properties":{"default-base-location":"s3://smoke-bucket/smoke_catalog"},"storageConfigInfo":{"storageType":"S3","allowedLocations":["s3://smoke-bucket/"],"endpoint":"http://rustfs:9000","pathStyleAccess":true,"stsUnavailable":true,"region":"us-east-1"}}}' | awk '{print $NF}')
+code=$(polaris_api POST /api/management/v1/catalogs '{"catalog":{"name":"smoke_catalog","type":"INTERNAL","properties":{"default-base-location":"s3://smoke-bucket/smoke_catalog"},"storageConfigInfo":{"storageType":"S3","allowedLocations":["s3://smoke-bucket/"],"endpoint":"http://rustfs:'"$MG_RUSTFS_S3_CONTAINER_PORT"'","pathStyleAccess":true,"stsUnavailable":true,"region":"us-east-1"}}}' | awk '{print $NF}')
 expect "Polaris creates a catalog on RustFS without credential vending" "$code" 201
-expect "Polaris reaches RustFS on the internal network" "$(docker exec "$pl" curl -s -m 5 -o /dev/null -w '%{http_code}' http://rustfs:9000/health)" 200
+expect "Polaris reaches RustFS on the internal network" "$(docker exec "$pl" curl -s -m 5 -o /dev/null -w '%{http_code}' http://rustfs:$MG_RUSTFS_S3_CONTAINER_PORT/health)" 200
 
 # 12. Lakehouse bootstrap job: bucket, catalog without credential vending,
 # least-privilege principals, and the demo table with its metadata in RustFS.
@@ -276,11 +279,11 @@ lb=$(dc "$project" "$work/good" ps -aq lakehouse-bootstrap)
 expect "lakehouse-bootstrap creates 10 objects on the first start and reports completion" \
   "$(lb_log | grep -c ': created$'):$(lb_log | grep -c '^lakehouse bootstrap complete: catalog playground, tables: demo.events$')" 10:1
 # docker cp also reads an exited container; tar lists mode and owner, never the content.
-expect "lakehouse-bootstrap secret files are 0400 and owned by uid 10001" \
+expect "lakehouse-bootstrap secret files are 0400 and owned by uid $MG_RUSTFS_UID" \
   "$(for f in rustfs_access_key rustfs_secret_key polaris_root_secret polaris_writer_secret polaris_reader_secret; do
     docker cp "$lb:/run/secrets/$f" - 2>/dev/null | tar -tvf - | awk '{print $1, $2}'
-  done | sort | uniq -c | awk '{print $1, $2, $3}')" '5 -r-------- 10001/10001'
-expect "the bucket warehouse exists" "$(s3 "$real_user" "$real_key" -I http://127.0.0.1:9000/warehouse)" 200
+  done | sort | uniq -c | awk '{print $1, $2, $3}')" "5 -r-------- $MG_RUSTFS_UID/$MG_RUSTFS_GID"
+expect "the bucket warehouse exists" "$(s3 "$real_user" "$real_key" -I http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/warehouse)" 200
 polaris_call "$token" GET /api/management/v1/catalogs/playground
 expect "catalog playground: vending off (stsUnavailable), base location s3://warehouse/playground" \
   "$code:$(json '[.storageConfigInfo.stsUnavailable, .properties."default-base-location"] | join(" ")')" '200:true s3://warehouse/playground'
@@ -335,7 +338,7 @@ case $events_meta:$smoke_meta in
   *) not_ok "table metadata is written under s3://warehouse/playground/<namespace>/<table>/metadata/ (got '$events_meta' '$smoke_meta')" ;;
 esac
 expect "the metadata files named by Polaris exist in RustFS" \
-  "$(s3 "$real_user" "$real_key" -I "http://127.0.0.1:9000/${events_meta#s3://}"):$(s3 "$real_user" "$real_key" -I "http://127.0.0.1:9000/${smoke_meta#s3://}")" 200:200
+  "$(s3 "$real_user" "$real_key" -I "http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/${events_meta#s3://}"):$(s3 "$real_user" "$real_key" -I "http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/${smoke_meta#s3://}")" 200:200
 
 # 13. Restart without the volumes: the catalogs, tables and secrets must
 # survive, and both bootstrap jobs must find everything in place.
@@ -363,7 +366,7 @@ if dc "$project" "$work/good" up -d --wait --wait-timeout 180 >"$work/up-restart
   polaris_call "$reader" GET "$tables/smoke_w"
   expect "after a restart the committed property of smoke_w is still there" \
     "$code:$(json '."metadata-location" + " " + .metadata.properties.smoke')" "200:$smoke_meta persisted"
-  expect "after a restart the metadata file is still in RustFS" "$(s3 "$real_user" "$real_key" -I "http://127.0.0.1:9000/${events_meta#s3://}")" 200
+  expect "after a restart the metadata file is still in RustFS" "$(s3 "$real_user" "$real_key" -I "http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/${events_meta#s3://}")" 200
 else
   not_ok "the stack restarts with its data"
   sed 's/^/#   /' "$work/up-restart.log"
@@ -427,7 +430,7 @@ docker volume create --label "com.docker.compose.project=$project" --label com.d
 in_project "$project" "$work/good" "$scripts/reset.sh" >"$work/reset-dry.out" 2>&1
 rc=$?
 expect "reset.sh without --yes exits 0 and lists the volumes, the overlay's too" "$rc:$(grep -c '^  volume ' "$work/reset-dry.out")" 0:3
-code=$(s3 "$real_user" "$real_key" http://127.0.0.1:9000/smoke-bucket/hello.txt)
+code=$(s3 "$real_user" "$real_key" http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/smoke-bucket/hello.txt)
 expect "the dry run keeps the data" "$(volumes):$code" 3:200
 check "reset.sh --yes succeeds" in_project "$project" "$work/good" "$scripts/reset.sh" --yes
 expect "reset.sh --yes removes the project's containers and volumes, the overlay's too" "$(running_count "$project"):$(volumes)" 0:0
@@ -437,7 +440,7 @@ if dc "$project" "$work/good" up -d --wait --wait-timeout 180 >"$work/up2.log" 2
   pg=$(dc "$project" "$work/good" ps -q postgres)
   fs=$(dc "$project" "$work/good" ps -q rustfs)
   pl=$(dc "$project" "$work/good" ps -q polaris)
-  code=$(s3 "$real_user" "$real_key" http://127.0.0.1:9000/smoke-bucket/hello.txt)
+  code=$(s3 "$real_user" "$real_key" http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/smoke-bucket/hello.txt)
   expect "after reset the stack starts empty (object gone)" "$code" 404
   check "after reset the kept PostgreSQL password still works" sh -c "[ \"\$(docker exec $pg sh -c 'PGPASSWORD=\$(cat /run/secrets/postgres_password) psql -h 127.0.0.1 -U postgres -d postgres -tAc \"select 1\"')\" = 1 ]"
   response=$(polaris_token "$root_secret")
