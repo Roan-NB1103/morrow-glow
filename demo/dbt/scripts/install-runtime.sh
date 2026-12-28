@@ -34,12 +34,12 @@ else
   # 2.28 on aarch64, and the legacy names), or wheels such as cffi's
   # manylinux_2_17 ones are not found.
   case $machine in
-    x86_64) oldest=5 legacy="manylinux2014_x86_64 manylinux2010_x86_64 manylinux1_x86_64" ;;
-    *) oldest=17 legacy="manylinux2014_$machine" ;;
+    x86_64) oldest=5 legacy="manylinux2014_x86_64 manylinux2010_x86_64 manylinux1_x86_64" ;; # glibc 2.5 (manylinux1, PEP 513)
+    *) oldest=17 legacy="manylinux2014_$machine" ;; # glibc 2.17 (manylinux2014, PEP 599)
   esac
   set --
   for p in $legacy; do set -- "$@" --platform "$p"; done
-  v=28
+  v=28 # glibc 2.28, the newest that the manylinux_2_28 target accepts
   while [ "$v" -ge "$oldest" ]; do
     set -- "$@" --platform "manylinux_2_${v}_$machine"
     v=$((v - 1))

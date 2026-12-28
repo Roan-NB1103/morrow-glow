@@ -76,7 +76,7 @@ CONSTANT_DEFINITION = re.compile(
 )
 # Text that contains digits but is not a bare number.
 NOT_NUMBERS = re.compile(
-    r"(?<=[\[A-Za-z-])[A-Za-z]*\d-\d(?![\d-])" # ranges in a character class ([0-9], [A-Za-z0-9])
+    r"(?<=[\[!^A-Za-z-])[A-Za-z]*\d-\d(?![\d-])" # ranges in a character class ([0-9], [A-Za-z0-9])
     r"|\b\d+\.\d+(\.\d+)*([-+][\w.]+)?\b"     # versions, decimals
     r"|\b\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?\b"   # dates
     r"|\b\d{1,2}:\d{2}(:\d{2})?\b"           # times
@@ -88,10 +88,12 @@ NOT_NUMBERS = re.compile(
 # Digits, with "_" between groups as Rust, Python and TypeScript allow (5_000).
 NUMBER = re.compile(r"(?<![\w.$])(\d(?:_?\d)*)(?![\w.])")
 OPENING, CLOSING = "([{", ")]}"
-# Shell syntax whose numbers are file descriptors, exit statuses or modes.
+# Shell syntax whose numbers are file descriptors, exit statuses, modes or
+# the number of arguments a command takes.
 SHELL_SYNTAX = re.compile(
     r"\d*[<>]&\d|\b\d>>?|&>|\b(exit|return|shift)\s+\d+\b"
-    r"|\b(chmod|umask|install\s+-m)\s+-?\w*\s*0?[0-7]{3,4}\b|\$\{?\d\}?|\$#"
+    r"|\b(chmod|umask|install\s+-m)\s+-?\w*\s*0?[0-7]{3,4}\b|\bmkdir\s+(-p\s+)?-m\s*0?[0-7]{3,4}\b"
+    r"|\$#\s+-(eq|ne|lt|le|gt|ge)\s+\d+\b|\$\{?\d\}?|\$#"
 )
 # HTTP status codes next to a word that names them (RFC 9110).
 HTTP_STATUS = re.compile(r"(?i)(status|code|http|abort)\S{0,24}?\s*(==|!=|=|-eq|-ne|:|\()?\s*['\"]?[1-5]\d\d\b")
@@ -102,7 +104,7 @@ PROGRAMMING = ("rust", "python", "typescript")
 ARRAY_INDEX = re.compile(r"\[\s*(\w+\s*[-+]\s*)?\d+\s*\]")
 # `name={2}` or `name: 2` followed by `}` or `,`; `a ? 2 : 3` is not one
 # (prettier writes a property as `name: value`, a conditional with spaces).
-HYPHENATED_NAME = re.compile(r"\b[A-Za-z]+(?:-[A-Za-z]+)*-\d+\b")
+HYPHENATED_NAME = re.compile(r"\b[A-Za-z]+(?:-[A-Za-z]+)*-\d+\b(?!-\d)")  # not a date (demo-2026-12-13)
 UTILITY_CLASS = re.compile(r"\b[a-z]+(?:-[a-z]+)*-\d+\b")
 NAMED_VALUE = re.compile(r"\b[A-Za-z_]\w*(?:=\{\s*|:\s*)-?\d[\d_]*(?:\.\d+)?(?=\s*[},])")
 QUOTED = re.compile(r"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'")

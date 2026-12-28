@@ -50,8 +50,8 @@ launch() {
 case "${1:-}" in
   up)
     "$repo/deployments/compose/scripts/images.sh" pipeline
-    dc up -d --wait --wait-timeout 300 dagster-webserver dagster-webserver-ops dagster-daemon
-    echo "ok: Dagster webserver (read-only) at http://127.0.0.1:${MG_DAGSTER_PORT:-3000}"
+    dc up -d --wait --wait-timeout 300 dagster-webserver dagster-webserver-ops dagster-daemon # seconds; the first start loads the dbt project
+    echo "ok: Dagster webserver (read-only) at http://127.0.0.1:${MG_DAGSTER_PORT:-3000}" # the published port's default (compose.dagster.yaml)
     ;;
   launch)
     # The webserver accepts no mutations (README.md, "Security"), so the run is

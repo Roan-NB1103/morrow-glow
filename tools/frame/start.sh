@@ -73,7 +73,7 @@ else
   token_dir=${XDG_CONFIG_HOME:-$HOME/.config}/morrow-glow
   token_file=$token_dir/frame-token
   if [[ ! -s $token_file ]]; then
-    (umask 077 && mkdir -p "$token_dir" && LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 43 > "$token_file")
+    (umask 077 && mkdir -p "$token_dir" && LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c "$MG_BEARER_GENERATED_CHARS" > "$token_file")
   fi
   chmod 600 "$token_file"
   token_note="the token in $token_file"
@@ -122,7 +122,7 @@ echo "start: building (first run takes a few minutes)"
 )
 
 wait_for() { # url, name
-  for _ in $(seq 1 50); do
+  for _ in $(seq 1 50); do # up to about 60 s, with the 1 s probes
     curl -sf -o /dev/null --max-time 1 "$1" && return 0
     sleep 0.2
   done
@@ -156,5 +156,5 @@ echo "start: open http://127.0.0.1:$web_port and sign in with $token_note"
 echo "start: data: $source_note; Ctrl-C stops"
 wait -n "${pids[@]}" || true
 echo "start: a process ended; logs:" >&2
-tail -n 20 "$work/control-plane.log" "$work/web.log" >&2
+tail -n 20 "$work/control-plane.log" "$work/web.log" >&2 # the end of each log
 exit 1

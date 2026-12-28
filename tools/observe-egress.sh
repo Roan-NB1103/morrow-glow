@@ -18,7 +18,7 @@
 # Linux only; needs root (nsenter), tcpdump and docker.
 set -eu
 
-duration=60
+duration=60 # seconds the target runs; -t changes it
 action=
 while getopts t:x: opt; do
   case $opt in
@@ -67,7 +67,7 @@ tries=0
 until grep -q 'listening on' "$work/tcpdump.log" 2>/dev/null; do
   kill -0 "$tcpdump_pid" 2>/dev/null || die "tcpdump did not start: $(cat "$work/tcpdump.log")"
   tries=$((tries + 1))
-  [ "$tries" -le 100 ] || die "tcpdump not capturing after 10 s"
+  [ "$tries" -le 100 ] || die "tcpdump not capturing after 10 s" # 100 tries, 0.1 s apart
   sleep 0.1
 done
 
@@ -90,7 +90,7 @@ tcpdump -nn -r "$work/capture.pcap" 2>/dev/null >"$work/packets.txt" || { echo "
 # port, so those packets are decoded as DNS explicitly; other resolvers use port 53.
 {
   tcpdump -nn -r "$work/capture.pcap" -T domain 'udp and dst host 127.0.0.11' 2>/dev/null
-  tcpdump -nn -r "$work/capture.pcap" 'dst port 53 and not dst host 127.0.0.11' 2>/dev/null
+  tcpdump -nn -r "$work/capture.pcap" 'dst port 53 and not dst host 127.0.0.11' 2>/dev/null # DNS
 } | sed -n 's/.* [0-9]*[+%]* [A-Z][A-Z0-9]*? \([^ ]*\) .*/\1/p' |  # any query type (A?, MX?, SVCB?, ...)
   grep -v '\.127\.in-addr\.arpa\.$' | sort -u >"$work/dns.txt" || true  # loopback reverse lookups are local
 # Outbound attempts: TCP SYNs and UDP datagrams to anything but loopback (which includes
@@ -100,7 +100,7 @@ awk -v p="$own." '
   / > / {
     for (i = 1; i <= NF; i++) if ($i == ">") { dst = $(i + 1); break }
     sub(/:$/, "", dst)
-    if (dst ~ /^127\./ || index(dst, p) == 1) next
+    if (dst ~ /^127\./ || index(dst, p) == 1) next # loopback or own address
     if ($0 ~ /Flags \[S\]/ || $0 ~ / UDP, / || $0 ~ /\.53: /) print dst
   }' "$work/packets.txt" | sed 's/\.\([0-9]*\)$/:\1/' | sort | uniq -c >"$work/outbound.txt"
 

@@ -60,7 +60,7 @@ These run on developer machines and in CI, not in a profile, so they are outside
 
 ```sh
 sudo tools/observe-egress.sh [-t SECONDS] [-x COMMAND] -- [DOCKER_RUN_OPTIONS...] IMAGE [ARGS...]
-sudo tools/observe-egress-controls.sh   # self-test of the observer (10 checks), about 30 s
+sudo tools/observe-egress-test.sh   # self-test of the observer (10 checks), about 30 s
 ```
 
 The observer starts a holder container on a fresh bridge network, runs `tcpdump` inside the holder's network namespace, then starts the target in that namespace. It prints the DNS names queried and the outbound TCP and UDP attempts, and exits 0 when there were none, 1 when there were, 2 when the observation failed. `-x` runs a host command after start-up to exercise the service; `$EGRESS_CONTAINER` names the target. The target's logs are not printed, because some images write secrets to them (F3). The target starts only once `tcpdump` reports that it is capturing. Exit 2 also covers an incomplete observation: setup failed, or the target exited with a non-zero code and nothing was seen (its code paths may not have run). DNS questions of any type are reported (A, AAAA, MX, SVCB, ...).

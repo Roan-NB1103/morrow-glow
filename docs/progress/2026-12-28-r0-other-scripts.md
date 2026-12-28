@@ -1,0 +1,6 @@
+# R0: the other shell scripts
+
+- PR: (opened with this file), on `claude/r0-other-scripts`, stacked on `claude/r0-smoke-bootstrap` (all three edit ADR-0022 decision 7 and the tool).
+- Summary: the last 79 lines with bare numbers (measured on `main` with #135 and #136), in 25 scripts. Shared values come from `config/defaults.env`: the backup library's Polaris and RustFS ports (it wrote 8181 and 9000), the Dagster code server's port (entry.sh wrote 4000; Compose now passes `MG_DAGSTER_CODE_CONTAINER_PORT`), and the generated Control Plane bearer length, new key `MG_BEARER_GENERATED_CHARS` = 43, which init-secrets.sh and the frame both wrote. Timeouts and limits used more than once are named in their script (restore.sh, preview.sh, rebuild.sh, init-secrets.sh); single values carry a comment. backup, health, reset and restore print their help from their header comment instead of fixed line ranges. `tools/observe-egress-controls.sh` is a test and is renamed `observe-egress-test.sh`. The tool skips a shell argument count and `mkdir -m`, and dates no longer break the hyphenated-name rule; 1 new test, 2 extended.
+- Evidence (measured 2026-12-28): see the PR.
+- Waits on the founder: review, after #135 and #136. Next: step d, `magic_numbers.py check` in pre-commit.

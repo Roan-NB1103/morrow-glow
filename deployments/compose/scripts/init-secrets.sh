@@ -11,8 +11,17 @@ umask 077
 dir=${MG_COMPOSE_SECRETS_DIR:-$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)/secrets}
 file="$dir/compose.env"
 
-# Every value of the stack, as NAME:LENGTH. Lengths are characters from [A-Za-z0-9].
-values="MG_POSTGRES_PASSWORD:40 MG_RUSTFS_ACCESS_KEY:20 MG_RUSTFS_SECRET_KEY:40 MG_POLARIS_DB_PASSWORD:40 MG_POLARIS_ROOT_SECRET:40 MG_POLARIS_WRITER_SECRET:40 MG_POLARIS_READER_SECRET:40 MG_CONTROL_PLANE_TOKEN:43 MG_WEB_APP_KEY:32"
+# Lengths, in characters from [A-Za-z0-9] (5.95 bits each): passwords and
+# secrets 40 (238 bits); the S3 access key 20, as AWS access key IDs; the web
+# server's session key 32, the 32-byte key it reads (compose.control-plane.yaml
+# hands it over base64-encoded).
+# shellcheck source=../../../config/defaults.env
+. "$(CDPATH='' cd -- "$(dirname -- "$0")/../../.." && pwd)/config/defaults.env"
+SECRET_CHARS=40
+ACCESS_KEY_CHARS=20
+APP_KEY_CHARS=32
+# Every value of the stack, as NAME:LENGTH.
+values="MG_POSTGRES_PASSWORD:$SECRET_CHARS MG_RUSTFS_ACCESS_KEY:$ACCESS_KEY_CHARS MG_RUSTFS_SECRET_KEY:$SECRET_CHARS MG_POLARIS_DB_PASSWORD:$SECRET_CHARS MG_POLARIS_ROOT_SECRET:$SECRET_CHARS MG_POLARIS_WRITER_SECRET:$SECRET_CHARS MG_POLARIS_READER_SECRET:$SECRET_CHARS MG_CONTROL_PLANE_TOKEN:$MG_BEARER_GENERATED_CHARS MG_WEB_APP_KEY:$APP_KEY_CHARS"
 
 # rand LENGTH: LENGTH random characters from [A-Za-z0-9].
 rand() {

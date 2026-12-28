@@ -22,7 +22,7 @@ umask 077
 dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 
 usage() {
-  sed -n '2,20s/^# \{0,1\}//p' "$0" >&2
+  awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0" >&2
   exit 2
 }
 [ $# -ge 1 ] || usage
@@ -30,7 +30,7 @@ command=$1
 shift
 case $command in
   keygen | create) ;;
-  -h | --help) sed -n '2,20s/^# \{0,1\}//p' "$0"; exit 0 ;;
+  -h | --help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
   *) usage ;;
 esac
 target=
