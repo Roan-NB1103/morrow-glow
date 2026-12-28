@@ -3,7 +3,11 @@
 # launcher (a new process in the long-running code location's container) and
 # with Dagster's DockerRunLauncher (a new container per run, removed after).
 #
-# Usage: spikes/e2-run-launcher/e2e.sh current|docker
+# Usage: spikes/e2-run-launcher/e2e.sh current|current-fast|docker
+#
+# current-fast is current with the daemon's queue checked every second
+# instead of Dagster's default 5 s (dequeue_interval_seconds): the warm
+# session's best case.
 #
 # Starts its own Compose project as demo/dagster/tests/integration.sh does,
 # launches retail_daily RUNS times one after the other (the first loads every
@@ -18,7 +22,7 @@
 set -u
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 repo=$(CDPATH='' cd -- "$here/../.." && pwd)
-mode=${1:?usage: e2e.sh current|docker}
+mode=${1:?usage: e2e.sh current|current-fast|docker}
 # shellcheck source=SCRIPTDIR/../../config/defaults.env
 . "$repo/config/defaults.env"
 runs=3 # one full load, then two runs with nothing new
@@ -29,7 +33,7 @@ export COMPOSE_PROJECT_NAME="$project" MG_COMPOSE_SECRETS_DIR="$work/secrets" MG
 export MG_RUSTFS_S3_PORT=19760 MG_DAGSTER_PORT=13060 # loopback ports that do not clash with a running stack
 
 files="-f $repo/demo/ingestion/compose.ingest.yaml -f $repo/demo/dbt/compose.dbt.yaml -f $repo/demo/dagster/compose.dagster.yaml -f $repo/demo/dagster/compose.dagster.dev.yaml"
-[ "$mode" = docker ] && files="$files -f $work/compose.spike.yaml"
+[ "$mode" != current ] && files="$files -f $work/compose.spike.yaml"
 # shellcheck disable=SC2086 # $files is a list of options
 dc() { "$compose_dir/scripts/compose.sh" --progress quiet $files "$@"; }
 
@@ -44,6 +48,21 @@ python3 "$repo/demo/generator/generate.py" generate --config "$repo/demo/generat
   --out "$MG_LANDING_DIR" >/dev/null
 chmod -R a+rX "$work"
 "$compose_dir/scripts/init-secrets.sh" >/dev/null
+
+if [ "$mode" = current-fast ]; then
+  mkdir -m 755 "$work/instance"
+  sed 's/^    max_concurrent_runs: 1$/    max_concurrent_runs: 1\n    dequeue_interval_seconds: 1/' \
+    "$repo/demo/dagster/instance/dagster.yaml" >"$work/instance/dagster.yaml"
+  grep -q 'dequeue_interval_seconds: 1' "$work/instance/dagster.yaml" || { echo "error: queue setting not found" >&2; exit 1; }
+  cat >"$work/compose.spike.yaml" <<YAML
+services:
+  dagster-daemon:
+    environment:
+      DAGSTER_HOME: /opt/spike/instance
+    volumes:
+      - $work/instance:/opt/spike/instance:ro
+YAML
+fi
 
 if [ "$mode" = docker ]; then
   docker_gid=$(stat -c %g /var/run/docker.sock)

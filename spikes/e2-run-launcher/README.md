@@ -19,6 +19,8 @@ spikes/e2-run-launcher/startup.sh            # start-up parts, 5 new containers 
 spikes/e2-run-launcher/startup.sh --double   # the same with every SQL model copied once
 spikes/e2-run-launcher/e2e.sh current        # 3 runs of retail_daily, today's launcher
 spikes/e2-run-launcher/e2e.sh docker         # 3 runs, a container per run
+spikes/e2-run-launcher/e2e.sh current-fast   # 3 runs, today's launcher, queue checked every 1 s
+spikes/e2-run-launcher/session-start.sh      # a warm editing session, from create to usable
 ```
 
 `e2e.sh docker` needs the two spike images, built from the pipeline images
@@ -79,6 +81,56 @@ on the runs with nothing new, and is gone when the run ends.
 - **Growth with the project:** doubling the models adds 0.4 s to building
   the definitions and 0.3 s to the parse; checks were not doubled.
 - **Idle memory is unchanged**, and per environment nothing stays running.
+
+## A warm editing session (candidate, not decided)
+
+Second candidate, compared at the founder's request on 2026-12-28: in dev, a
+code location container for one editor is started when the pipeline editor
+is opened and stopped when nobody uses it (as dbt's Studio IDE starts a
+development session when it opens and stops it one hour after the last
+compile, preview or run, docs.getdbt.com, checked 2026-12-28). Runs from that
+editor run inside it, like Dagster+'s non-isolated runs ("a standing, shared
+container for each code location", tag `dagster/isolation: disabled`,
+dagster.io run-isolation page); staging and prod runs, started by schedules
+and promotions, keep a container per run (as Databricks recommends its
+slower standard mode for scheduled jobs). OSS Dagster 1.13.33 has no such
+tag (no `dagster/isolation` in its source): it needs a run launcher of our
+own that sends a run to the session's code location or to a new container.
+
+Measured 2026-12-28:
+
+- Session start to usable (`session-start.sh`, create to first healthy gRPC
+  check, median of 5): 21.2 s (19.3 to 22.1 s; 32.3 s on the first round,
+  cold disk cache). Most of it is entry.sh's dbt parse (7.2 s) and two
+  definition loads; with the manifest built into the image it would be about
+  14 s, estimated.
+- A run in a warm session (`e2e.sh current-fast`): queued to run start 7.5,
+  7.0 and 6.5 s, against 7.4 to 10.5 s with Dagster's default 5 s queue check
+  and 14.2 to 15.3 s with a container per run. What remains is the run
+  process's own start (imports and definitions, about 4 s, `startup.sh`) and
+  the queue check.
+- Memory while warm: 144 MiB before the first run, 465 MiB after three runs
+  (the session's code location keeps what the runs loaded); nothing when no
+  session is open.
+
+Design points for the session, from the founder's review of 2026-12-28:
+
+- One session per user, browser (user agent) and pipeline: every tab of that
+  key reaches the same container, the same draft and the same run; a second
+  tab never starts a second container, keeps a second draft or starts a
+  second run (an edit carries the draft version it was made on and a stale
+  one is refused; a run request for the draft version already running
+  returns that run).
+- Liveness by a lease, not by page events: one tab per browser holds a Web
+  Lock for the key and renews the lease; the others follow it through a
+  BroadcastChannel and take the lock over when that tab closes. Chrome checks
+  the timers of a page hidden for 5 minutes only once a minute
+  (developer.chrome.com, "Heavy throttling of chained JS timers", Chrome 88),
+  so the lease must outlast a minute without renewal; a close sends a release
+  (sendBeacon on pagehide) as a hint only, and an idle limit stops a session
+  kept open with nobody editing or running.
+- Starting is idempotent and authorized: concurrent starts for one key make
+  one container; a user has a bounded number of sessions.
 
 ## Not passed yet: the Docker API filter
 
