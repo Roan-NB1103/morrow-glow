@@ -24,10 +24,10 @@
 | `scripts/control-plane.sh up\|build\|token` | developers | Control Plane and web UI on the stack | secrets, images | running services, token | `tests/control-plane.sh` |
 | `scripts/backup.sh keygen\|create` | developers | encrypted archive of secrets, Polaris catalog, RustFS objects (age) | recipient key | archive | `tests/backup-restore.sh` |
 | `scripts/restore.sh [--verify]` | developers | restore into an empty project, or verify an archive | identity, archive | restored project | `tests/backup-restore.sh` |
-| `scripts/smoke-test.sh` | developers, CI | acceptance of PostgreSQL, RustFS, Polaris in a throwaway project | Docker, curl | exit 0 only if every check passes (88 checks) | — (it is the test) |
+| `scripts/smoke-test.sh` | developers, CI | acceptance of PostgreSQL, RustFS, Polaris in a throwaway project | Docker, curl | exit 0 only if every check passes (94 checks) | — (it is the test) |
 | `polaris/db-setup.sh` | container | Polaris role, database, schema; idempotent | secret files | database | `smoke-test.sh` |
 | `polaris/run.sh server\|bootstrap` | container | start Polaris; bootstrap realm `POLARIS` once | secret files | server, realm | `smoke-test.sh` |
-| `lakehouse/bootstrap.sh` | container | bucket, catalog without credential vending, principals, namespaces, tables; idempotent | secret files, `tables/*.json` | catalog state; principals' secrets | `smoke-test.sh` |
+| `lakehouse/bootstrap.sh` | container | per environment a bucket, a catalog without credential vending and its principals, granted on that catalog only (checked); namespaces, tables; idempotent | secret files, `MG_ENVIRONMENT_NAMES`, `tables/*.json` | catalog state; principals' secrets | `smoke-test.sh` |
 | `backup/lib.sh`, `backup/archive.py` | backup scripts | shared functions; archive format | — | — | `tests/backup-restore.sh` |
 
 ### Pipelines (`demo/`)
@@ -93,7 +93,7 @@
 
 | Script | What it guarantees |
 |---|---|
-| `deployments/compose/scripts/smoke-test.sh` | the lakehouse: services healthy, loopback only, no default credentials, catalog without credential vending, principals' least privilege, persistence across restart (88 checks) |
+| `deployments/compose/scripts/smoke-test.sh` | the lakehouse: services healthy, loopback only, no default credentials, catalog without credential vending, principals' least privilege, persistence across restart (94 checks) |
 | `demo/ingestion/tests/integration.sh` (+ `check_bronze.py`, `check_commits.py`, `check_snapshots.py`, `catalog_gate.py`) | incremental loads in two steps, each file loaded once, changed files refused, a load killed in the middle completes without duplicates; Bronze equals the landing batches |
 | `demo/dbt/tests/integration.sh` (+ `check_silver.py`, `check_gold.py`, `check_asof.py`, `check_metrics.py`, `check_packages.py`, `capture_scenario.py`) | Silver and Gold equal values computed independently from the landing files; as-of reads; golden metric; vendored packages only; capture-mode scenario |
 | `demo/dagster/tests/integration.sh` (+ `check_assets.py`, `ui_hosts.mjs`) | the asset graph, a full `retail_daily` run, failure and retry, the read-only webserver refuses mutations |

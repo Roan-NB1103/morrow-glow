@@ -215,6 +215,8 @@ services:
     environment:
       MG_POLARIS_CATALOG_CONTAINER_PORT: ${MG_POLARIS_CATALOG_CONTAINER_PORT:?}
       MG_RUSTFS_S3_CONTAINER_PORT: ${MG_RUSTFS_S3_CONTAINER_PORT:?}
+      # The environments; the six polaris_<env>_* secrets below follow this list.
+      MG_ENVIRONMENT_NAMES: ${MG_ENVIRONMENT_NAMES:?}
     labels:
       morrow-glow.role: job
     secrets:
@@ -235,6 +237,30 @@ services:
         gid: "${MG_RUSTFS_GID:?}"
         mode: 0400
       - source: polaris_reader_secret
+        uid: "${MG_RUSTFS_UID:?}"
+        gid: "${MG_RUSTFS_GID:?}"
+        mode: 0400
+      - source: polaris_dev_writer_secret
+        uid: "${MG_RUSTFS_UID:?}"
+        gid: "${MG_RUSTFS_GID:?}"
+        mode: 0400
+      - source: polaris_dev_reader_secret
+        uid: "${MG_RUSTFS_UID:?}"
+        gid: "${MG_RUSTFS_GID:?}"
+        mode: 0400
+      - source: polaris_staging_writer_secret
+        uid: "${MG_RUSTFS_UID:?}"
+        gid: "${MG_RUSTFS_GID:?}"
+        mode: 0400
+      - source: polaris_staging_reader_secret
+        uid: "${MG_RUSTFS_UID:?}"
+        gid: "${MG_RUSTFS_GID:?}"
+        mode: 0400
+      - source: polaris_prod_writer_secret
+        uid: "${MG_RUSTFS_UID:?}"
+        gid: "${MG_RUSTFS_GID:?}"
+        mode: 0400
+      - source: polaris_prod_reader_secret
         uid: "${MG_RUSTFS_UID:?}"
         gid: "${MG_RUSTFS_GID:?}"
         mode: 0400
@@ -271,6 +297,19 @@ secrets:
     environment: MG_POLARIS_WRITER_SECRET
   polaris_reader_secret:
     environment: MG_POLARIS_READER_SECRET
+  # Client secrets of the principals of each environment (ADR-0021 decision 2).
+  polaris_dev_writer_secret:
+    environment: MG_POLARIS_DEV_WRITER_SECRET
+  polaris_dev_reader_secret:
+    environment: MG_POLARIS_DEV_READER_SECRET
+  polaris_staging_writer_secret:
+    environment: MG_POLARIS_STAGING_WRITER_SECRET
+  polaris_staging_reader_secret:
+    environment: MG_POLARIS_STAGING_READER_SECRET
+  polaris_prod_writer_secret:
+    environment: MG_POLARIS_PROD_WRITER_SECRET
+  polaris_prod_reader_secret:
+    environment: MG_POLARIS_PROD_READER_SECRET
 
 networks:
   # No outbound access and no published ports.

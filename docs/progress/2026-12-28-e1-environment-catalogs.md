@@ -1,0 +1,7 @@
+# E1: a catalog, bucket and principals per environment (ADR-0021)
+
+- PR: (opened with this file), on `claude/e1-environment-catalogs`.
+- Summary: first step of the environments foundation (ADR-0021 decisions 1 and 2). `config/defaults.env` lists the environments (`MG_ENVIRONMENT_NAMES=dev,staging,prod`, new kind `NAMES`, rendered for Rust and TypeScript too). `init-secrets.sh` adds a writer and a reader secret per environment to an existing secrets file. The lakehouse bootstrap creates per environment the bucket `warehouse-<env>`, the catalog `<env>` and the principals `<env>_writer` and `<env>_reader`, granted on that catalog only, and stops on drift when a principal role holds a role in another catalog. `playground` and `mg_writer`/`mg_reader` stay until the pipelines move to `prod` (E2, E3). Backup and restore list the tables of every catalog, because a restore removes the objects of tables it does not list; an archive without the new catalogs still restores: the restore adds the secrets it lacks, and checks only the archive's catalogs against the restored files (both found by restoring an archive made on `main`).
+- Evidence (measured 2026-12-28): see the PR.
+- Known limitation: all principals still reach storage through the one RustFS root key; per-environment storage identities come with TM-E6.
+- Waits on the founder: review. Next: E2, the pipelines per environment, the demo on `prod`.

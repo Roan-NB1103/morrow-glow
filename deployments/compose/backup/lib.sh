@@ -7,6 +7,7 @@ AGE_VERSION=1.4.0
 AGE_IMAGE=morrow-glow-age:$AGE_VERSION
 # rclone 1.76.1, multi-arch index digest checked 2026-12-13 (docs/dependencies/inventory.toml).
 RCLONE_IMAGE=rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
+# The Playground's catalog before ADR-0021, kept until prod has its data.
 CATALOG=playground
 # How long one request to Polaris may take; it answers within a second on the
 # Playground (estimated).
@@ -137,43 +138,87 @@ token() {
     docker exec -i "$(dc ps -q polaris)" curl -s -m "$HTTP_TIMEOUT_SECONDS" -d @- "http://127.0.0.1:$MG_POLARIS_CATALOG_CONTAINER_PORT/api/catalog/v1/oauth/tokens" |
     python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("access_token", ""))' 2>/dev/null
 }
+# catalog_in CATALOG TOKEN PATH: GET a catalog API path of CATALOG.
+catalog_in() {
+  printf 'header = "Authorization: Bearer %s"\n' "$2" |
+    docker exec -i "$(dc ps -q polaris)" curl -s -m "$HTTP_TIMEOUT_SECONDS" -K - "http://127.0.0.1:$MG_POLARIS_CATALOG_CONTAINER_PORT/api/catalog/v1/$1$3"
+}
 # catalog_get TOKEN PATH: GET a catalog API path of the Playground catalog.
-catalog_get() {
-  printf 'header = "Authorization: Bearer %s"\n' "$1" |
-    docker exec -i "$(dc ps -q polaris)" curl -s -m "$HTTP_TIMEOUT_SECONDS" -K - "http://127.0.0.1:$MG_POLARIS_CATALOG_CONTAINER_PORT/api/catalog/v1/$CATALOG$2"
+catalog_get() { catalog_in "$CATALOG" "$@"; }
+
+# catalogs: "CATALOG PRINCIPAL_PREFIX SECRET_PREFIX" per line, for every catalog
+# that Polaris holds: one per environment (ADR-0021), and playground. A
+# catalog the bootstrap does not create is an error: its tables could not be
+# listed, and a restore would remove their objects. A catalog of the list that
+# Polaris lacks (an archive made before it existed) is left out: it has no
+# tables yet; the bootstrap creates it after the restore.
+catalogs() {
+  root=$(token root MG_POLARIS_ROOT_SECRET)
+  [ -n "$root" ] || { note "root cannot sign in"; return 1; }
+  held=$(printf 'header = "Authorization: Bearer %s"\n' "$root" |
+    docker exec -i "$(dc ps -q polaris)" curl -s -m "$HTTP_TIMEOUT_SECONDS" -K - "http://127.0.0.1:$MG_POLARIS_CATALOG_CONTAINER_PORT/api/management/v1/catalogs" |
+    python3 -I -c 'import json,sys; print(" ".join(sorted(c["name"] for c in json.load(sys.stdin)["catalogs"])))') ||
+    { note "cannot list the catalogs"; return 1; }
+  root=
+  known=" $(printf '%s' "$MG_ENVIRONMENT_NAMES" | tr , ' ') $CATALOG "
+  for catalog in $held; do
+    case $known in
+      *" $catalog "*) ;;
+      *) note "catalog $catalog is not one of the bootstrap's:$known"; return 1 ;;
+    esac
+    if [ "$catalog" = "$CATALOG" ]; then
+      printf '%s mg_ MG_POLARIS_\n' "$catalog"
+    else
+      printf '%s %s_ MG_POLARIS_%s_\n' "$catalog" "$catalog" "$(printf '%s' "$catalog" | tr '[:lower:]' '[:upper:]')"
+    fi
+  done
 }
 
-# catalog_tables OUT: "NAMESPACE.TABLE METADATA-LOCATION" for every table of the
-# catalog, loaded as mg_reader, sorted. Fails if a table does not load.
+# catalog_tables OUT: "CATALOG.NAMESPACE.TABLE METADATA-LOCATION" for every
+# table of every catalog, each loaded as that catalog's reader, sorted. Fails
+# if a table does not load: a restore removes the objects of tables it does not
+# list (archive.py unreferenced), so every catalog must be listed.
 catalog_tables() {
-  reader=$(token mg_reader MG_POLARIS_READER_SECRET)
-  [ -n "$reader" ] || { note "mg_reader cannot sign in"; return 1; }
-  namespaces=$(catalog_get "$reader" /namespaces |
-    python3 -I -c 'import json,sys; print(" ".join(".".join(n) for n in json.load(sys.stdin)["namespaces"]))') ||
-    { note "cannot list the namespaces of catalog $CATALOG"; return 1; }
   : >"$1"
-  for ns in $namespaces; do
-    tables=$(catalog_get "$reader" "/namespaces/$ns/tables" |
-      python3 -I -c 'import json,sys; print(" ".join(i["name"] for i in json.load(sys.stdin)["identifiers"]))') ||
-      { note "cannot list the tables of $ns"; return 1; }
-    for t in $tables; do
-      location=$(catalog_get "$reader" "/namespaces/$ns/tables/$t" |
-        python3 -I -c 'import json,sys; print(json.load(sys.stdin)["metadata-location"])') ||
-        { note "$ns.$t does not load"; return 1; }
-      printf '%s.%s %s\n' "$ns" "$t" "$location" >>"$1"
+  catalogs >"$work/catalogs.txt" || return 1
+  while read -r catalog principal secret_prefix; do
+    reader=$(token "${principal}reader" "${secret_prefix}READER_SECRET")
+    [ -n "$reader" ] || { note "${principal}reader cannot sign in"; return 1; }
+    namespaces=$(catalog_in "$catalog" "$reader" /namespaces |
+      python3 -I -c 'import json,sys; print(" ".join(".".join(n) for n in json.load(sys.stdin)["namespaces"]))') ||
+      { note "cannot list the namespaces of catalog $catalog"; return 1; }
+    for ns in $namespaces; do
+      tables=$(catalog_in "$catalog" "$reader" "/namespaces/$ns/tables" |
+        python3 -I -c 'import json,sys; print(" ".join(i["name"] for i in json.load(sys.stdin)["identifiers"]))') ||
+        { note "cannot list the tables of $catalog.$ns"; return 1; }
+      for t in $tables; do
+        location=$(catalog_in "$catalog" "$reader" "/namespaces/$ns/tables/$t" |
+          python3 -I -c 'import json,sys; print(json.load(sys.stdin)["metadata-location"])') ||
+          { note "$catalog.$ns.$t does not load"; return 1; }
+        printf '%s.%s.%s %s\n' "$catalog" "$ns" "$t" "$location" >>"$1"
+      done
     done
-  done
+  done <"$work/catalogs.txt"
   reader=
   sort -o "$1" "$1"
 }
 
-# check_restored OBJECTS_DIR: both principals sign in, and every table of the
-# catalog loads as mg_reader and names a metadata file that is among the
-# restored objects. Writes the tables to $work/tables.txt.
+# check_restored OBJECTS_DIR: every catalog of the bootstrap exists, each
+# writer signs in, every table loads as its catalog's reader, and every table
+# of a catalog in $work/archived-catalogs.txt (the archive's) names a metadata
+# file that is among the restored objects; a catalog the bootstrap added after
+# the restore has only the tables it created. Writes the tables to
+# $work/tables.txt.
 check_restored() {
-  [ -n "$(token mg_writer MG_POLARIS_WRITER_SECRET)" ] || { note "mg_writer cannot sign in"; return 1; }
   catalog_tables "$work/tables.txt" || return 1
+  expected=$(($(printf '%s\n' "$MG_ENVIRONMENT_NAMES" | tr , '\n' | wc -l) + 1)) # the environments and playground
+  [ "$(wc -l <"$work/catalogs.txt")" -eq "$expected" ] ||
+    { note "the restored catalog lacks one of the bootstrap's $expected catalogs"; return 1; }
+  while read -r _catalog principal secret_prefix; do
+    [ -n "$(token "${principal}writer" "${secret_prefix}WRITER_SECRET")" ] || { note "${principal}writer cannot sign in"; return 1; }
+  done <"$work/catalogs.txt"
   while read -r table location; do
+    grep -qx "${table%%.*}" "$work/archived-catalogs.txt" || continue
     case $location in
       s3://*/*) key=${location#s3://} ;;
       *) note "$table: unexpected metadata location $location"; return 1 ;;

@@ -52,9 +52,12 @@ UNITS: dict[str, tuple[str, int | None]] = {
     "PER_MILLE": ("u16", PER_MILLE_MAX),
     "CHARS": ("usize", U32_MAX),  # usize is at least 32 bits on the targets we build
     "IMAGE": ("&str", None),
+    "NAMES": ("&str", None),  # a comma-separated list of names, no spaces (shell sources the file)
 }
 SECRET_WORDS = ("PASSWORD", "SECRET", "TOKEN", "CREDENTIAL", "PRIVATE")
 KEY = re.compile(r"^MG_[A-Z0-9_]+$")
+# A NAMES value: lowercase names, comma-separated, no spaces (shell sources the file unquoted).
+NAME_LIST = re.compile(r"[a-z][a-z0-9_]*(,[a-z][a-z0-9_]*)*")
 
 
 @dataclass(frozen=True)
@@ -111,6 +114,8 @@ def parse(text: str) -> tuple[list[Value], list[str]]:
         elif UNITS[unit][1] is not None:
             if not value.isdigit() or int(value) > UNITS[unit][1]:
                 problems.append(f"{where}: {key}={value} is not a whole number up to {UNITS[unit][1]}")
+        elif unit == "NAMES" and not NAME_LIST.fullmatch(value):
+            problems.append(f"{where}: {key}={value} is not a comma-separated list of lowercase names")
         if not any(c.startswith("Source:") for c in comment):
             problems.append(f"{where}: {key} has no comment line starting 'Source:'")
         if not any(not c.startswith("Source:") for c in comment):
