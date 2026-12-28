@@ -13,6 +13,8 @@ Exceptions (not reported):
     in shell and Compose, versions, dates, times, digests, IPv4 addresses,
     hexadecimal values, file descriptors, exit statuses and file modes;
   * HTTP status codes next to a word that names them, and file modes;
+  * an image tag that is a single number (`image: redis:8`, `FROM node:22@sha256:...`):
+    a version, like `18.7`, that an upgrade may write in that form;
   * in shell, Compose and Dockerfiles, a number that ends a hyphenated name
     (`scram-sha-256`, `utf-8`); Compose files get the shell rules too, since
     their commands are shell;
@@ -79,6 +81,7 @@ CONSTANT_DEFINITION = re.compile(
 NOT_NUMBERS = re.compile(
     r"(?<=[\[!^A-Za-z-])[A-Za-z]*\d-\d(?![\d-])" # ranges in a character class ([0-9], [A-Za-z0-9])
     r"|\b\d+\.\d+(\.\d+)*([-+][\w.]+)?\b"     # versions, decimals
+    r"|(?:\bimage:\s*|\bFROM\s+(?:--platform=\S+\s+)?)[\"']?[\w./-]+:\d+(?![\d.])" # an image tag that is one number (node:22)
     r"|\b\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?\b"   # dates
     r"|\b\d{1,2}:\d{2}(:\d{2})?\b"           # times
     r"|\b(sha256:)?[0-9a-f]{12,}\b"          # digests

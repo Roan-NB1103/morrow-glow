@@ -65,6 +65,12 @@ class ReportsBareNumbers(unittest.TestCase):
         text = '[ $# -ge 2 ] || usage\nmkdir -p -m 700 /tmp/a\nsleep 2\n'
         self.assertEqual([f.value for f in magic_numbers.scan_text("a.sh", text, "shell")], ["2"])
 
+    def test_image_tag_that_is_one_number(self):
+        text = "image: redis:8\nservices: {a: {image: \"node:22@sha256:abc\"}}\nurl: http://localhost:8080\n"
+        self.assertEqual([f.value for f in magic_numbers.scan_text("compose.yaml", text, "compose")], ["8080"])
+        docker = "FROM node:22@sha256:abc AS build\nFROM --platform=linux/amd64 python:3 AS run\nEXPOSE 9000\n"
+        self.assertEqual([f.value for f in magic_numbers.scan_text("Dockerfile", docker, "dockerfile")], ["9000"])
+
     def test_character_class_range(self):
         text = "case $v in *[!A-Za-z0-9]*) ;; esac\ngrep '^[0-9]$' f\ncase $s in *[!0-9]*) ;; esac\nsleep 3\n"
         self.assertEqual([f.value for f in magic_numbers.scan_text("a.sh", text, "shell")], ["3"])
