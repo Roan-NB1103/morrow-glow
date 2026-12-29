@@ -29,7 +29,10 @@ repos:
         language: python
         entry: python tools/license_watch.py
         pass_filenames: false
-        files: ^(docs/dependencies/inventory\.toml|tools/license_watch\.py|GRAND_DESIGN\.md|rust-toolchain\.toml|\.github/requirements-ci\.txt|.*\.ya?ml)$
+        # On every commit: it reads pins from many kinds of files (Compose
+        # files, Dockerfiles, lockfiles), and a list of file patterns missed
+        # Dockerfiles once (#143). Offline; 0.6 s measured on 2026-12-29.
+        always_run: true
 
       - id: domains
         name: domain configuration (offline consistency, ADR-0009)
