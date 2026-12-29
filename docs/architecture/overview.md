@@ -1,7 +1,7 @@
 # Architecture overview
 
 > Entry point for reading the code against the specification. State as of 2026-12-26 (branch `claude/docs-architecture`, which describes the work on the unmerged branches A1, A2, A4, packaging and B1 as well as `main`).
-> Read next: [components](components.md) · [sequences](sequences.md) · [lineage](lineage.md) · [scripts and tests](scripts-and-tests.md).
+> Read next: [components](components.md) · [interfaces](interfaces.md) · [sequences](sequences.md) · [lineage](lineage.md) · [scripts and tests](scripts-and-tests.md).
 > Normative intent stays in [`GRAND_DESIGN.md`](../../GRAND_DESIGN.md) and the [ADRs](../adr/); this page says what exists, what is partial and what is planned, and where to find it.
 
 ## Core concept
