@@ -19,7 +19,10 @@ use morrow_glow_connector_sdk::Timestamp;
 use morrow_glow_metadata_core::Uuid;
 use serde_json::{Value, json};
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+use crate::http1;
+use bytes::Bytes;
+use http_body_util::Full;
 
 /// The code location of the demo (demo/dagster) and its pipeline.
 pub const LOCATION: &str = "demo";
@@ -50,9 +53,6 @@ pub const TAG_IDEMPOTENCY: &str = "morrow-glow/idempotency_key";
 pub const TAG_TRIGGER: &str = "morrow-glow/trigger";
 const TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_RESPONSE: usize = 4 << 20;
-/// Where an HTTP/1.1 header ends, and where a chunk-size line ends (RFC 9112).
-const HEADER_END: &[u8] = b"\r\n\r\n";
-const CRLF: &[u8] = b"\r\n";
 const MILLIS_PER_SECOND: i64 = 1000;
 
 /// Page sizes, as the OpenAPI document states them: runs a list shows by
@@ -146,93 +146,34 @@ impl Dagster {
             .ok_or_else(|| Failure::Error("the orchestrator's answer has no data".to_owned()))
     }
 
-    /// A minimal HTTP/1.1 client: one request per connection, the body of a
-    /// 200 answer (Content-Length, chunked, or until the connection closes).
+    /// The body of a 200 answer to a POST.
     async fn post(&self, path: &str, body: &str) -> Result<Vec<u8>, Failure> {
-        let unavailable = |e: std::io::Error| {
-            Failure::Unavailable(format!("the orchestrator is not reachable: {e}"))
-        };
-        let mut stream = tokio::net::TcpStream::connect((self.host.as_str(), self.port))
+        let request = hyper::Request::post(path)
+            .header("host", format!("{}:{}", self.host, self.port))
+            .header("content-type", "application/json")
+            .header("accept", "application/json")
+            .body(Full::new(Bytes::from(body.to_owned())))
+            .map_err(|e| Failure::Error(format!("not a request to the orchestrator: {e}")))?;
+        let response = http1::exchange(&self.host, self.port, request, MAX_RESPONSE)
             .await
-            .map_err(unavailable)?;
-        let request = format!(
-            "POST {path} HTTP/1.1\r\nHost: {}:{}\r\nContent-Type: application/json\r\nAccept: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            self.host,
-            self.port,
-            body.len()
-        );
-        stream
-            .write_all(request.as_bytes())
-            .await
-            .map_err(unavailable)?;
-        let mut raw = Vec::new();
-        let mut chunk = [0u8; 16 << 10]; // read buffer, 16 KiB
-        loop {
-            let n = stream.read(&mut chunk).await.map_err(unavailable)?;
-            if n == 0 {
-                break;
-            }
-            raw.extend_from_slice(&chunk[..n]);
-            if raw.len() > MAX_RESPONSE {
-                return Err(Failure::Error(
-                    "the orchestrator's answer is too large".to_owned(),
-                ));
-            }
+            .map_err(|e| match e {
+                http1::Error::Unreachable(e) => {
+                    Failure::Unavailable(format!("the orchestrator is not reachable: {e}"))
+                }
+                http1::Error::TooLarge => {
+                    Failure::Error("the orchestrator's answer is too large".to_owned())
+                }
+                http1::Error::Broken(e) => {
+                    Failure::Unavailable(format!("the orchestrator's answer was broken: {e}"))
+                }
+            })?;
+        if response.status != http1::OK {
+            return Err(Failure::Unavailable(format!(
+                "the orchestrator answered HTTP {}",
+                response.status
+            )));
         }
-        parse_response(&raw)
-    }
-}
-
-/// The body of an HTTP/1.1 response that answered 200.
-fn parse_response(raw: &[u8]) -> Result<Vec<u8>, Failure> {
-    let split = raw
-        .windows(HEADER_END.len())
-        .position(|w| w == HEADER_END)
-        .ok_or_else(|| {
-            Failure::Unavailable("the orchestrator closed the connection early".to_owned())
-        })?;
-    let head = String::from_utf8_lossy(&raw[..split]).to_ascii_lowercase();
-    let body = &raw[split + HEADER_END.len()..];
-    let status = head.split(' ').nth(1).unwrap_or("");
-    if status != "200" {
-        return Err(Failure::Unavailable(format!(
-            "the orchestrator answered HTTP {status}"
-        )));
-    }
-    let header = |name: &str| {
-        head.lines().find_map(|l| {
-            l.strip_prefix(name)
-                .and_then(|v| v.strip_prefix(':'))
-                .map(str::trim)
-        })
-    };
-    if header("transfer-encoding").is_some_and(|v| v.contains("chunked")) {
-        return dechunk(body).ok_or_else(|| {
-            Failure::Error("the orchestrator sent a broken chunked body".to_owned())
-        });
-    }
-    match header("content-length").and_then(|v| v.parse::<usize>().ok()) {
-        Some(n) if n <= body.len() => Ok(body[..n].to_vec()),
-        Some(_) => Err(Failure::Unavailable(
-            "the orchestrator's answer was cut off".to_owned(),
-        )),
-        None => Ok(body.to_vec()),
-    }
-}
-
-fn dechunk(mut body: &[u8]) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    loop {
-        let line_end = body.windows(CRLF.len()).position(|w| w == CRLF)?;
-        let size_text = std::str::from_utf8(&body[..line_end]).ok()?;
-        // A chunk size is hexadecimal (RFC 9112 section 7.1).
-        let size = usize::from_str_radix(size_text.split(';').next()?.trim(), 16).ok()?; // hex
-        body = &body[line_end + CRLF.len()..];
-        if size == 0 {
-            return Some(out);
-        }
-        out.extend_from_slice(body.get(..size)?);
-        body = body.get(size + CRLF.len()..)?;
+        Ok(response.body.to_vec())
     }
 }
 
@@ -666,22 +607,6 @@ mod tests {
             ),
             (Some("some_job"), Some("other"))
         );
-    }
-
-    #[test]
-    fn responses_are_parsed() {
-        let plain = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}";
-        assert_eq!(parse_response(plain).unwrap(), b"{}");
-        let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{\"\r\n3;x=1\r\na\":\r\n2\r\n1}\r\n0\r\n\r\n";
-        assert_eq!(parse_response(chunked).unwrap(), b"{\"a\":1}");
-        assert!(matches!(
-            parse_response(b"HTTP/1.1 502 Bad\r\n\r\n"),
-            Err(Failure::Unavailable(_))
-        ));
-        assert!(matches!(
-            parse_response(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n{}"),
-            Err(Failure::Unavailable(_))
-        ));
     }
 
     #[test]

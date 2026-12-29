@@ -11,6 +11,7 @@
 
 pub mod catalog;
 mod config;
+mod http1;
 pub mod metrics;
 pub mod ontology;
 pub mod overview;
