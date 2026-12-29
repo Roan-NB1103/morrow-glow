@@ -70,7 +70,7 @@ repos:
         language: python
         entry: python -m unittest discover -s tools/tests
         pass_filenames: false
-        files: ^(tools/knowledge_check\.py|tools/magic_numbers.*|tools/defaults\.py|config/defaults\.env|tools/tests/|docs/knowledge/)
+        files: ^(tools/knowledge_check\.py|tools/magic_numbers.*|tools/defaults\.py|config/defaults\.env|tools/tests/|docs/knowledge/|docs/README\.md|docs/architecture/interfaces\.md)
 
       - id: demo-generator-tests
         name: demo data generator (unit tests)

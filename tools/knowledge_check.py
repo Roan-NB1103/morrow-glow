@@ -4,13 +4,25 @@ The vocabulary (S0) says where each part of morrow-glow is implemented, which
 tests hold it and which decision records set it. This check keeps those claims
 true, offline and with the standard library only:
 
-  1. every path (p:implementedBy, p:documentedIn, p:path) exists;
-  2. every reference (p:testedBy, p:decidedBy, p:dependsOn, p:reads, p:writes)
-     names a resource defined in the file, of the expected kind;
+  1. every path (project:implementedBy, project:documentedIn, project:path)
+     exists;
+  2. every reference (project:testedBy, project:decidedBy, project:dependsOn,
+     project:reads, project:writes, project:provides, project:consumes) names
+     a resource defined in the file, of the expected kind;
   3. every part has a label and a state of implemented, partial or planned,
      and an implemented or partial part names its code (p:implementedBy);
   4. every decision record in docs/adr/ (except the template) is listed, and
-     every listed one points to its own file.
+     every listed one points to its own file;
+  5. every interface has a label, a state and a project:specifiedIn whose
+     file and section exist, and the interfaces equal the entries of the
+     overview in docs/architecture/interfaces.md, both ways;
+  6. every route of the Control Plane's openapi.json is named in
+     interfaces.md;
+  7. the map docs/README.md links every document of the repository (Markdown
+     and Turtle files, except per-PR progress files, test fixtures and spike
+     results; decision records through docs/adr/, which check 4 covers), and
+     every relative link of the map and of interfaces.md resolves, sections
+     included.
 
 It reads the subset of Turtle the file uses: @prefix lines, prefixed names,
 IRIs in angle brackets, plain string literals, `a`, `;`, `,` and `.`; no
@@ -25,7 +37,9 @@ cannot be read or parsed.
 
 from __future__ import annotations
 
+import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -33,10 +47,22 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_FILE = ROOT / "docs" / "knowledge" / "project.ttl"
 ADR_DIR = ROOT / "docs" / "adr"
 ADR_TEMPLATE = "0000-template.md"
+MAP = "docs/README.md"
+INTERFACES = "docs/architecture/interfaces.md"
+OPENAPI = "crates/control-plane/src/openapi.json"
+# Documents the map need not link one by one: progress files (one per PR),
+# recorded test fixtures and generated spike results.
+UNLISTED = re.compile(r"^docs/progress/|/fixtures/|^spikes/[^/]+/results/")
+# Directories the map may link as a whole, because another check lists each
+# file in them (check 4 for decision records).
+LISTED_ELSEWHERE = ("docs/adr/",)
+INTERFACE_ENTRY = re.compile(r"^\| \[([A-Z][A-Z0-9-]*)\]\(#")
+LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*$")
 # Exit status when the input could not be read (as Rust's EXIT_USAGE).
 EXIT_USAGE = 2
 
-PREFIX = "p"
+PREFIX = "project"
 STATES = ("implemented", "partial", "planned")
 PATH_PROPERTIES = ("implementedBy", "documentedIn", "path")
 # Reference property -> the kinds of resource it may point to.
@@ -47,6 +73,8 @@ REFERENCES = {
     "dependsOn": PART_KINDS,
     "reads": ("DataLayer",),
     "writes": ("DataLayer",),
+    "provides": ("Interface",),
+    "consumes": ("Interface",),
 }
 ADR_FILE = re.compile(r"^docs/adr/(\d{4})-[a-z0-9-]+\.md$")
 
@@ -161,29 +189,42 @@ def check(text: str, root: Path, adr_dir: Path | None) -> list[str]:
         for prop in PATH_PROPERTIES:
             for path in values.get(prop, []):
                 if path.startswith("/") or ".." in Path(path).parts:
-                    problems.append(f"p:{name} {prop} {path!r}: must be a path inside the repository")
+                    problems.append(f"project:{name} {prop} {path!r}: must be a path inside the repository")
                 elif not (root / path).exists():
-                    problems.append(f"p:{name} {prop} {path!r}: no such file or directory")
+                    problems.append(f"project:{name} {prop} {path!r}: no such file or directory")
         for prop, allowed in REFERENCES.items():
             for ref in values.get(prop, []):
                 target = local(ref)
                 if target is None or target not in kinds:
-                    problems.append(f"p:{name} {prop} {ref}: not defined in this file")
+                    problems.append(f"project:{name} {prop} {ref}: not defined in this file")
                 elif not kinds[target] & set(allowed):
-                    problems.append(f"p:{name} {prop} {ref}: is a {sorted(kinds[target])[0]}, expected {' or '.join(allowed)}")
+                    problems.append(f"project:{name} {prop} {ref}: is a {sorted(kinds[target])[0]}, expected {' or '.join(allowed)}")
         if kinds.get(name, set()) & set(PART_KINDS):
             if not values.get("rdfs:label"):
-                problems.append(f"p:{name}: has no rdfs:label")
+                problems.append(f"project:{name}: has no rdfs:label")
             states = values.get("state", [])
             if len(states) != 1 or states[0] not in STATES:
-                problems.append(f"p:{name}: needs exactly one state of {', '.join(STATES)}")
+                problems.append(f"project:{name}: needs exactly one state of {', '.join(STATES)}")
             elif states[0] != "planned" and not values.get("implementedBy"):
-                problems.append(f"p:{name}: is {states[0]} but names no code (implementedBy)")
+                problems.append(f"project:{name}: is {states[0]} but names no code (implementedBy)")
+        if "Interface" in kinds.get(name, set()):
+            if not values.get("rdfs:label"):
+                problems.append(f"project:{name}: has no rdfs:label")
+            states = values.get("state", [])
+            if len(states) != 1 or states[0] not in STATES:
+                problems.append(f"project:{name}: needs exactly one state of {', '.join(STATES)}")
+            specs = values.get("specifiedIn", [])
+            if len(specs) != 1:
+                problems.append(f"project:{name}: needs exactly one specifiedIn (path#anchor)")
+            else:
+                problem = broken_link(root, root, specs[0])
+                if problem:
+                    problems.append(f"project:{name} specifiedIn {specs[0]!r}: {problem}")
         if "Decision" in kinds.get(name, set()):
             paths = values.get("path", [])
             match = ADR_FILE.match(paths[0]) if len(paths) == 1 else None
             if not match or f"ADR-{match.group(1)}" != name:
-                problems.append(f"p:{name}: needs one path docs/adr/{name[4:]}-<title>.md")
+                problems.append(f"project:{name}: needs one path docs/adr/{name[4:]}-<title>.md")
 
     if adr_dir is not None:
         listed = {values["path"][0] for name, values in props.items()
@@ -192,7 +233,109 @@ def check(text: str, root: Path, adr_dir: Path | None) -> list[str]:
             rel = adr.relative_to(root).as_posix()
             if adr.name != ADR_TEMPLATE and rel not in listed:
                 problems.append(f"{rel}: decision record not listed in the vocabulary")
+    if (root / INTERFACES).exists():
+        declared = {name for name, k in kinds.items() if "Interface" in k}
+        problems += check_interfaces(root, declared)
     return problems
+
+
+def slug(heading: str) -> str:
+    """The anchor GitHub gives a Markdown heading."""
+    text = heading.strip().lower().replace("`", "")
+    text = re.sub(r"[^\w\- ]", "", text)
+    return text.replace(" ", "-")
+
+
+def anchors(file: Path) -> set[str]:
+    found = set()
+    for line in file.read_text(encoding="utf-8").splitlines():
+        m = HEADING.match(line)
+        if m:
+            found.add(slug(m.group(1)))
+    return found
+
+
+def broken_link(root: Path, base: Path, target: str) -> str | None:
+    """Why a relative link from a file in `base` does not resolve, else None."""
+    if re.match(r"^[a-z]+:", target):
+        return None
+    path, _, anchor = target.partition("#")
+    file = (base / path).resolve() if path else None
+    if file is not None:
+        try:
+            file.relative_to(root.resolve())
+        except ValueError:
+            return "points outside the repository"
+        if not file.exists():
+            return "no such file or directory"
+    if anchor:
+        if file is None or file.suffix == ".md":
+            if anchor not in anchors(file):
+                return f"no section #{anchor}"
+    return None
+
+
+def links(root: Path, rel: str) -> list[tuple[str, str | None]]:
+    """Each relative link of a Markdown file with why it is broken, or None."""
+    file = root / rel
+    found = []
+    for target in LINK.findall(file.read_text(encoding="utf-8")):
+        if target.startswith("#"):
+            target = rel.rsplit("/", 1)[-1] + target
+        found.append((target, broken_link(root, file.parent, target)))
+    return found
+
+
+def check_interfaces(root: Path, declared: set[str]) -> list[str]:
+    """Checks 5 and 6: the overview of interfaces.md equals the declared
+    interfaces, and it names every route of openapi.json."""
+    problems = []
+    text = (root / INTERFACES).read_text(encoding="utf-8")
+    listed = {m.group(1) for line in text.splitlines() if (m := INTERFACE_ENTRY.match(line))}
+    for name in sorted(listed - declared):
+        problems.append(f"{INTERFACES}: {name} has no project:{name} a project:Interface")
+    for name in sorted(declared - listed):
+        problems.append(f"project:{name}: not in the overview of {INTERFACES}")
+    spec = root / OPENAPI
+    if spec.exists():
+        for route in sorted(json.loads(spec.read_text(encoding="utf-8")).get("paths", {})):
+            if not re.search(re.escape(route) + r"(?![\w/{])", text):
+                problems.append(f"{INTERFACES}: route {route} of {OPENAPI} is not named")
+    return problems
+
+
+def check_map(root: Path, documents: list[str]) -> list[str]:
+    """Check 7: the map links every document, and its links and those of
+    interfaces.md resolve."""
+    if not (root / MAP).exists():
+        return [f"{MAP}: the map of documents is missing"]
+    problems = []
+    for rel in (MAP, INTERFACES):
+        if (root / rel).exists():
+            for target, problem in links(root, rel):
+                if problem:
+                    problems.append(f"{rel}: link {target}: {problem}")
+    linked = set()
+    for target, problem in links(root, MAP):
+        if not problem and not re.match(r"^[a-z]+:", target):
+            path = target.partition("#")[0]
+            full = ((root / MAP).parent / path).resolve() if path else (root / MAP).resolve()
+            rel = full.relative_to(root.resolve()).as_posix()
+            linked.add(rel + "/" if full.is_dir() else rel)
+    for rel in documents:
+        if rel == MAP or UNLISTED.search(rel):
+            continue
+        if rel in linked or any(rel.startswith(d) and d in linked for d in LISTED_ELSEWHERE):
+            continue
+        problems.append(f"{rel}: document not linked from the map {MAP}")
+    return problems
+
+
+def tracked_documents(root: Path) -> list[str]:
+    """The repository's Markdown and Turtle files, as git tracks them."""
+    out = subprocess.run(["git", "ls-files", "-z", "*.md", "*.ttl"], cwd=root,
+                         capture_output=True, check=True).stdout
+    return sorted(p for p in out.decode("utf-8").split("\0") if p)
 
 
 def main(argv: list[str]) -> int:
@@ -200,7 +343,9 @@ def main(argv: list[str]) -> int:
     try:
         text = file.read_text(encoding="utf-8")
         problems = check(text, ROOT, ADR_DIR)
-    except (OSError, ParseError) as error:
+        if file == DEFAULT_FILE:
+            problems += check_map(ROOT, tracked_documents(ROOT))
+    except (OSError, ParseError, subprocess.CalledProcessError) as error:
         print(f"knowledge_check: {file}: {error}", file=sys.stderr)
         return EXIT_USAGE
     for line in problems:

@@ -39,7 +39,7 @@ Contract: `openapi.json`, served at `GET /api/v1/openapi.json`. The router and t
 | `GET /api/v1/catalog` | newest dbt manifest and run results, `catalogs.yml` | `catalog.rs` |
 | `GET /api/v1/metrics` | `demo/dbt/golden/demo.json` | `metrics.rs` |
 | `GET /api/v1/ontology` | `demo/ontology/retail.ttl`, `shapes.ttl`, dbt YAML (IF-ONTO) | `ontology.rs` |
-| `GET /api/v1/pipelines`, `GET/POST /api/v1/runs`, `GET /api/v1/runs/{id}`, `POST .../cancel`, `GET .../events`, `GET .../output` | Dagster (IF-DAGSTER-GQL) | `runs.rs` |
+| `GET /api/v1/pipelines`, `GET`/`POST /api/v1/runs`, `GET /api/v1/runs/{id}`, `POST /api/v1/runs/{id}/cancel`, `GET /api/v1/runs/{id}/events`, `GET /api/v1/runs/{id}/output` | Dagster (IF-DAGSTER-GQL) | `runs.rs` |
 
 Tests: `crates/control-plane/tests` (fake orchestrator; pins our side), [`control-plane.sh`](../../deployments/compose/tests/control-plane.sh) (real stack: a run started twice with one idempotency key, events, output, cancel).
 

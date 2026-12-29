@@ -2,33 +2,47 @@
 # SHACL by Open Ontologies when the pinned binary is present
 # (crates/control-plane/tests/ontology.rs). tools/knowledge_check.py checks the
 # same rules and the paths on every commit without the engine.
+# Prefixes: `project:` is this project's vocabulary (project.ttl); `shape:`
+# names the rules below; `sh:` is the W3C's SHACL, `rdfs:` RDF Schema, `xsd:`
+# XML Schema datatypes.
 @prefix sh:   <http://www.w3.org/ns/shacl#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
-@prefix p:    <https://example.org/morrow-glow/project#> .
+@prefix project: <https://example.org/morrow-glow/project#> .
 @prefix shape: <https://example.org/morrow-glow/project-shapes#> .
 
 # Every part has one label and one state.
 shape:PartDescribed a sh:NodeShape ;
-    sh:targetClass p:Service , p:Job , p:Library , p:Command , p:Screen , p:PipelineStage , p:DataLayer , p:Part ;
+    sh:targetClass project:Service , project:Job , project:Library , project:Command , project:Screen , project:PipelineStage , project:DataLayer , project:Part ;
     sh:property [ sh:path rdfs:label ; sh:minCount 1 ; sh:maxCount 1 ;
                   sh:message "A part needs exactly one label." ] ,
-                [ sh:path p:state ; sh:minCount 1 ; sh:maxCount 1 ;
+                [ sh:path project:state ; sh:minCount 1 ; sh:maxCount 1 ;
                   sh:in ( "implemented" "partial" "planned" ) ;
                   sh:message "A part needs one state: implemented, partial or planned." ] ,
-                [ sh:path p:testedBy ; sh:class p:Test ;
+                [ sh:path project:testedBy ; sh:class project:Test ;
                   sh:message "testedBy points to a Test." ] ,
-                [ sh:path p:decidedBy ; sh:class p:Decision ;
+                [ sh:path project:decidedBy ; sh:class project:Decision ;
                   sh:message "decidedBy points to a Decision." ] .
 
 # Every test and decision has one path.
 shape:TestLocated a sh:NodeShape ;
-    sh:targetClass p:Test ;
-    sh:property [ sh:path p:path ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+    sh:targetClass project:Test ;
+    sh:property [ sh:path project:path ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
                   sh:message "A test needs exactly one path." ] .
 
 shape:DecisionLocated a sh:NodeShape ;
-    sh:targetClass p:Decision ;
-    sh:property [ sh:path p:path ; sh:minCount 1 ; sh:maxCount 1 ;
+    sh:targetClass project:Decision ;
+    sh:property [ sh:path project:path ; sh:minCount 1 ; sh:maxCount 1 ;
                   sh:pattern "^docs/adr/[0-9]{4}-[a-z0-9-]+\\.md$" ;
                   sh:message "A decision needs one path docs/adr/NNNN-title.md." ] .
+
+# Every interface has one label, one state and one place where it is specified.
+shape:InterfaceSpecified a sh:NodeShape ;
+    sh:targetClass project:Interface ;
+    sh:property [ sh:path rdfs:label ; sh:minCount 1 ; sh:maxCount 1 ;
+                  sh:message "An interface needs exactly one label." ] ,
+                [ sh:path project:state ; sh:minCount 1 ; sh:maxCount 1 ;
+                  sh:in ( "implemented" "partial" "planned" ) ;
+                  sh:message "An interface needs one state: implemented, partial or planned." ] ,
+                [ sh:path project:specifiedIn ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+                  sh:message "An interface needs exactly one specifiedIn (path#anchor)." ] .
