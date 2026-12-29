@@ -78,6 +78,21 @@ The flow from access to promotion is drawn in `docs/architecture/sequences.md`, 
 - Two tabs on dev and prod: actions in each reach only its environment (end-to-end test).
 - A change set goes dev → staging → prod with its history complete on the table's History tab.
 
+## Amendments
+
+### 2026-12-29: how pipeline runs start, and leaving an editor with unsaved edits
+
+Approved by the founder in the agent session on 2026-12-29, after the measurements in `spikes/e2-run-launcher/README.md` (2026-12-28). The goal weighed: the shortest wait from a run request to its first step, with no memory held for environments nobody uses.
+
+16. **Runs in dev start in a warm editing session; runs in staging and prod start in a new container each.**
+    - Opening a pipeline editor in dev starts a code location container for that editor, holding only dev's secrets; runs started from the editor run inside it (as Dagster+'s non-isolated runs). It stops when its lease lapses or after an idle limit.
+    - One session per user, browser (user agent) and pipeline: every tab of that key reaches the same container, the same draft and the same run. A second tab never starts a second container, keeps a second draft or starts a second run: an edit carries the draft version it was made on and a stale one is refused; a run request for the draft version already running returns that run; concurrent starts for one key make one container.
+    - Liveness is a lease, not page events: one tab per browser holds a Web Lock for the key and renews the lease, the others follow it and take over when it closes. The lease outlasts a minute without renewal, because Chrome checks the timers of a page hidden for 5 minutes only once a minute. A close sends a release as a hint only.
+    - Staging and prod runs, started by schedules, promotions and the run buttons, each start a new container of the pipeline image with only that environment's secrets, removed when the run ends (Dagster's `DockerRunLauncher`; `K8sRunLauncher` on Kubernetes later, ADR-0020).
+    - Measured on 2026-12-28: queued to run start 6.5 to 7.5 s in a warm session with the queue checked every second, 14.2 to 15.3 s with a container per run, 7.4 to 10.5 s today; a session is usable 21.2 s (median) after it starts.
+    - Still open, decided before E2 ships: how the daemon and the session starter reach the Docker API (a path allowlist is not enough: a container create can mount the host), and the license `CNRI-Python` of the launcher's dependency `regex`.
+17. **Leaving any editing screen with unsaved edits asks first.** When the browser's close control, `Ctrl+W` or a reload would discard edits not yet saved to the change set, the page asks the browser for its leave-page confirmation (`beforeunload` with `preventDefault()`, added only while such edits exist). Browsers show their own generic text, which the page cannot change, and mobile browsers do not show it reliably (MDN, checked 2026-12-29). Every editing screen uses the same rule.
+
 ## Migration
 
 Rename `playground` to `prod` and `mg_writer`/`mg_reader` to the `prod_` pair in the bootstrap, the Compose files, the secrets file (new keys added by `init-secrets.sh`, existing values kept) and the tests; create `dev` and `staging` with their buckets and principals; move the web and API routes under the environment segment. An existing installation is migrated by `morrow-glow up`: the bootstrap creates what is missing. Polaris has no catalog rename, so `prod` is a new catalog; the demo's data is synthetic and deterministic, so the first run after the upgrade reloads `prod` from the landing batches (about 1 min 45 s, measured), and `playground` is dropped only after that run is green. A real deployment with data that cannot be reloaded would register the existing tables in the new catalog instead (Iceberg `registerTable`); that path is designed when such a deployment exists.
