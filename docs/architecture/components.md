@@ -91,6 +91,8 @@ crates/control-plane/src
 ├── catalog.rs    GET /catalog: dbt sources and models of the newest dbt run,
 │                 layer, columns, tests, table-level depends_on edges
 ├── metrics.rs    GET /metrics: golden revenue result (until MetricFlow)
+├── sigv4.rs      AWS Signature Version 4 for the object store reads
+│                 (E2b part 2; not yet called)
 ├── ontology.rs   GET /ontology: Open Ontologies over stdio (MCP JSON-RPC),
 │                 tool allowlist; classes, properties, inferred edges,
 │                 findings (lint, rule pack, SHACL), mapping check vs dbt run

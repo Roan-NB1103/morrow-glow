@@ -37,17 +37,27 @@ allow = [
   "atomic-waker",         # hyper
   "axum",
   "axum-core",            # axum
+  "block-buffer", # sha2
   "bytes",                # axum, hyper, http
+  "cfg-if", # cpufeatures, sha2
+  "cmov", # ctutils
+  "const-oid", # digest
+  "cpufeatures", # sha2
+  "crypto-common", # digest
+  "ctutils", # digest
+  "digest", # hmac, sha2
   "errno",                # signal-hook-registry
   "form_urlencoded",      # axum
   "futures-core",         # axum, hyper, tower
   "futures-task",         # futures-util
   "futures-util",         # axum, tower
+  "hmac", # Control Plane object store reads (SigV4)
   "http",                 # axum, hyper
   "http-body",            # axum, hyper
   "http-body-util",       # axum
   "httparse",             # hyper
   "httpdate",             # hyper
+  "hybrid-array", # crypto-common, digest
   "hyper",                # axum
   "hyper-util",           # axum
   "itoa",          # serde_json
@@ -67,6 +77,7 @@ allow = [
   "serde_json",
   "serde_path_to_error",  # axum
   "serde_urlencoded",     # axum (query strings)
+  "sha2", # Control Plane object store reads (SigV4)
   "signal-hook-registry", # tokio (signals)
   "slab",                 # futures-util
   "smallvec",             # hyper
@@ -79,6 +90,7 @@ allow = [
   "tower-layer",          # axum, tower
   "tower-service",        # axum, hyper-util, tower
   "try-lock",             # want
+  "typenum", # hybrid-array
   "unicode-ident", # proc-macro2, syn
   "want",                 # hyper client (docker-gate)
   "wasi",                 # mio (WASI targets only)

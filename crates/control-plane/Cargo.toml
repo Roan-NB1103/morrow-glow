@@ -14,12 +14,14 @@ path = "src/main.rs"
 
 [dependencies]
 axum.workspace = true
+hmac.workspace = true
 morrow-glow-connector-dbt.workspace = true
 morrow-glow-connector-dlt.workspace = true
 morrow-glow-connector-sdk.workspace = true
 morrow-glow-defaults.workspace = true
 morrow-glow-metadata-core.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 
 [lints]
