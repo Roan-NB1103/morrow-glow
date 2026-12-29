@@ -10,6 +10,8 @@
 
 Build a **fully open-source, vendor-neutral, self-hostable, semantic-first modern data platform**. It should feel like one product while retaining replaceable, independently deployable components. First public release is a **reproducible local end-to-end reference demo**, not a production-ready enterprise service. The founder maintains it **best-effort**, and may later offer paid consulting, training and deployment services without making core features proprietary.
 
+**v1.0 goal (founder decision 2026-12-29, [ADR-0023](docs/adr/0023-light-and-full-profiles.md)):** a playground on one computer (the *Light* profile, 16 GB of memory with Docker) where a learner experiences modern data development end to end, from dlt, dbt and Dagster to the semantic layer and the ontology, before facing the infrastructure and IAM of a production platform. The production topology (*Full*: Kubernetes, cloud profiles, external identity provider, high availability) is the track after v1.0.
+
 **Three simultaneous outcomes:** (1) demonstrable engineering portfolio with real runnable evidence, (2) educational OSS usable without vendor accounts, (3) a credible foundation for optional enterprise adoption and professional services.
 
 **Decision rule when outcomes conflict:** reproducibility and safety of the educational demo > depth of verified evidence > breadth of integrations > enterprise extensibility. Showing more components never justifies an unverified or unsafe one.
@@ -176,6 +178,8 @@ Profiles are **operational choices**, provider adapters are **implementation cho
 | Production | Specification only | Kubernetes + external persistent services | OIDC + workload identity | Future supported profile |
 | Enterprise | Specification only | HA Kubernetes | External IdP, KMS, policy | Future |
 | Custom | Documented interfaces | User-managed | User-managed OIDC/workload identity | Expert users |
+
+**Light and Full** (ADR-0023): *Light* is the Playground profile, and v1.0 completes it within a budget of 1.5 GiB idle and 4 GiB at the peak, measured by the one-command test. *Full* is the Production profile, the track after v1.0. Both share the data contracts, definitions, environments, API and screens.
 
 Example **proposed** config:
 

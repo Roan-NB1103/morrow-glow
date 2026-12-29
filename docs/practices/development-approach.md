@@ -10,6 +10,8 @@ A living record of how this project plans and builds, written from what went wro
 4. **A change to the estimate is a change request.** A component, package or service not in the estimate is proposed before it is implemented, with what it adds and why, and the estimate is updated in the same PR. (2026-12-29)
 5. **Measure the whole product, not a part.** Baselines are taken on the stack users run (`morrow-glow up`), idle and under a run. A figure for three services was once used as the platform's memory. (2026-12-29)
 
+6. **Fix the target machine and the profiles first, with a budget that a test measures.** Say on what hardware the product must run and split profiles where one machine cannot hold everything; a budget nobody measures is not one. (2026-12-29: v1.0 had mixed a playground for one computer with a production topology; ADR-0023 split them into Light and Full.)
+
 ## 2. Verify before using a fact as a reason
 
 1. **Check external facts in primary sources first**: the vendor's documentation, the registry (PyPI, crates.io, npm), the license file. Record the URL and the date. A fact recalled from memory is not a reason. (2026-12-29: Docker practice was cited from memory; the noexec behaviour of volumes was assumed and was wrong.)

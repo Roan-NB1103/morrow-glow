@@ -143,13 +143,15 @@ What could fail and how to restore previous state.
 
 ## Beyond v0.1.0 (outcome-driven, not fixed dates)
 
+Since ADR-0023 (2026-12-29), the Kubernetes, cloud, external sign-in, high-availability and optional-engine items of the rows below are the **Full** track, after v1.0; their other items (CDC stage 2, OpenLineage depth, policies and data contracts) stay on the way to the Light playground.
+
 | Stage | Technical scope | OSS/community | Business readiness |
 |---|---|---|---|
 | v0.2.x | Helm (no third-party chart catalogs), tested k3s; external OIDC; secure upgrade/backups; CDC stage 2 (ADR-0016, founder decision 2026-12-15): a source PostgreSQL in an optional Compose profile read with dlt's `pg_replication`, adopted after a spike | Phase O if triggered: Code of Conduct, contributor onboarding, triage labels, maintainers guide | Portfolio talks, optional Sponsors |
 | v0.3.x | GKE reference profile, OpenTofu, workload identity, managed PostgreSQL | Cloud deployment guide, reproducible tests | Paid architecture assessment only if demand |
 | v0.4.x | EKS/AKS profiles; compatibility matrix; optional Trino/Spark/Delta | Provider-specific contributor ownership | Fixed-scope paid PoC |
 | v0.5.x | Cube optional serving, OpenLineage depth, policy and data contracts | Governance refinement, multi-maintainer release review | Workshops/training |
-| v1.0 candidate | Proven upgrade path, backup/restore, secure auth, observability, tested production topology. **Must** (founder decision 2026-12-11): Team mode with sign-in through an external identity provider (OIDC), [ADR-0011](docs/adr/0011-authentication-delegation.md). Planned with Team mode (founder decision 2026-12-11): pipeline definitions editable from the GUI, with review and administrator elevation, [ADR-0012](docs/adr/0012-gui-editable-pipeline-definitions.md) | Explicit support matrix and security response process | Limited professional support with separate contract |
+| v1.0 candidate | The Light playground complete ([ADR-0023](docs/adr/0023-light-and-full-profiles.md), founder decision 2026-12-29): the learner's path from dlt to the ontology and the MCP tested end to end on one computer, within 1.5 GiB idle and 4 GiB peak, on x86_64 and arm64; proven upgrade path and backup/restore; the concept map to Fabric, AWS, Google Cloud and Snowflake. Team mode with an external identity provider ([ADR-0011](docs/adr/0011-authentication-delegation.md)) and GUI editing with review ([ADR-0012](docs/adr/0012-gui-editable-pipeline-definitions.md)) move to the Full track | Explicit support matrix and security response process | Limited professional support with separate contract |
 
 No automatic promotion to `stable` because of version number. Production claims require evidence from deployment, recovery and security tests.
 

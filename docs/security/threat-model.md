@@ -160,7 +160,7 @@ The founder decided D007 on 2026-12-11 (see the end of this section and [ADR-001
 
 Recommended decision for the founder: **L2 for the Playground, E1 for any exposed profile; v0.1.0 supports only L2.** Latest point to decide: before the W10 auth boundary deliverable.
 
-**Founder decision of 2026-12-11:** sign-in through an external identity provider (E1, "Team mode") is a must requirement for v1.0.0 and is not required for v0.1.0. The design of Team mode is in [ADR-0011](../adr/0011-authentication-delegation.md), accepted on 2026-12-11 (#29). It also makes TLS, role-based authorization, per-person audit and its validation plan v1.0.0 requirements.
+**Founder decision of 2026-12-11:** sign-in through an external identity provider (E1, "Team mode") is a must requirement for v1.0.0 and is not required for v0.1.0. The design of Team mode is in [ADR-0011](../adr/0011-authentication-delegation.md), accepted on 2026-12-11 (#29). It also makes TLS, role-based authorization, per-person audit and its validation plan v1.0.0 requirements. Amended 2026-12-29 (ADR-0023): these are requirements of the Full profile; v1.0 is the Light playground in Local mode (L2).
 
 ## Accepted risks (Phase P)
 
