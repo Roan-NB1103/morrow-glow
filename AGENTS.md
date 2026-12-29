@@ -93,6 +93,14 @@ morrow-glow is a founder-led, best-effort, fully open-source data platform, curr
 
 Read `docs/architecture/` first (`overview.md`: concept, architecture and the state of each part; then `components.md`, `sequences.md`, `lineage.md`, `scripts-and-tests.md`) and `docs/knowledge/project.ttl` (each part's code, tests and decision records). Answer from the code, these files, the ADRs and the component READMEs; say which file a claim comes from, and say when something is planned rather than implemented. A change that adds, moves or removes a part, a test or an ADR updates `project.ttl` and the architecture page in the same PR (`tools/knowledge_check.py` runs on every commit). Open decisions (D001 and the others) are in [`docs/decisions.md`](docs/decisions.md).
 
+### 3.8 Design review at every PR and milestone
+
+Applies before each PR is implemented and again before it is opened, and at the start and the completion of every milestone.
+
+- **Simple means the best fit for the whole system.** When adding or changing a feature (reusing what exists, writing code, refactoring, or adding a library or component), weigh the whole architecture, not only the feature: review and tidy the solution at each level, the service ecosystem, the services, the workflows, the components and the scripts. First inventory what the repository already has for the capability (every workspace's manifests and lock files, crates, images, scripts). Fewest new dependencies or most reuse is not the test by itself.
+- **Independent critical review.** A reviewer (a subagent) gets the goal, the constraints, the founder's definitions and the agent's proposal as claims to test, and is asked to refute them, not to confirm the expected result. It returns, per claim, supporting and refuting evidence with sources and a support rate, the strongest alternative at each level, what already exists that the change should reuse or duplicates, defects in the change, and its own design; each statement marked verified or inferred.
+- **The most reliable information is right, not the agent's first view.** Do not assume a judgement, or one's own reading of a concept the founder defined, is correct. Reconcile it with the shared understanding in the session, the review with its refutations and research in primary sources; verify the reviewer's claims before acting on them; act on the result with the highest confidence. Report the claims, their support rates and what changed to the founder with the plan or the PR.
+
 ## 4. Escalation triggers: stop and ask the founder
 
 - An upstream license conflicts, or changes on an upgrade.

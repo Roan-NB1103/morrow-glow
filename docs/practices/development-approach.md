@@ -28,6 +28,9 @@ A living record of how this project plans and builds, written from what went wro
 
 1. **Nothing is written as decided before the founder approves it.** Proposals are labelled as proposals; approvals are recorded with their date and source. (2026-12-28)
 2. **A decision question carries its whole context**: what each term means, why the choice exists, each option's intent and impact, measured or estimated, and a recommendation. One decision per question. (2026-12-29)
+3. **Judge "simple" across the whole system, before building.** Inventory what the repository already has, then compare the options at each level: the service ecosystem, the services, the workflows, the components and the scripts. Counting new dependencies is not enough: #148 first shipped a hand-written HTTP/1.1 parser as "no new crate" while hyper's client was already used by the Docker API filter in the same workspace. (2026-12-29)
+4. **A reviewer is useful only when it tries to refute.** Give it the goal, the constraints and the proposal as claims to test, and ask per claim for supporting and refuting evidence with sources and a support rate. A review steered toward the expected answer is the author reviewing their own work. The first critical review of E2b part 2 found a missing network, a duplicated test set-up and four defects that the earlier, narrower review had not. (2026-12-29)
+5. **The most reliable information is right, not one's first view.** Reconcile a judgement, and one's own reading of a defined concept, with the shared understanding, the refutations and primary sources, and verify a reviewer's claims before acting on them. (2026-12-29)
 
 ## 5. Requirements before a redesign
 
