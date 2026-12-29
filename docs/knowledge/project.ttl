@@ -145,6 +145,7 @@ p:ADR-0022 a p:Decision ; rdfs:label "ADR-0022 Named values and shared defaults"
 
 p:TestCli a p:Test ; rdfs:label "CLI unit and integration tests" ; p:path "apps/cli/tests" .
 p:TestWeb a p:Test ; rdfs:label "Web UI tests against a faked Control Plane" ; p:path "apps/web/tests" .
+p:TestDockerGateDocker a p:Test ; rdfs:label "Docker API filter on a real Docker daemon" ; p:path "crates/docker-gate/tests/docker/run.sh" .
 p:TestDockerGate a p:Test ; rdfs:label "Docker API filter rules against recorded docker-py requests" ; p:path "crates/docker-gate/tests" .
 p:TestControlPlane a p:Test ; rdfs:label "Control Plane HTTP, catalog, ontology and runs tests" ; p:path "crates/control-plane/tests" .
 p:TestConnectorDbt a p:Test ; rdfs:label "dbt extractor fixtures and refusals" ; p:path "connectors/dbt/tests" .
@@ -234,9 +235,9 @@ p:SharedDefaults a p:Library ; rdfs:label "Shared defaults (config/defaults.env 
     p:implementedBy "config/defaults.env" , "tools/defaults.py" , "crates/defaults/build.rs" , "apps/web/scripts/defaults.ts" ; p:decidedBy p:ADR-0022 .
 p:ConnectorSdk a p:Library ; rdfs:label "Connector SDK (bounded reading, records)" ; p:state "implemented" ;
     p:implementedBy "crates/connector-sdk/src" ; p:decidedBy p:ADR-0014 .
-p:DockerGate a p:Library ; rdfs:label "Docker API filter rules (which container creates and calls the launchers may make)" ; p:state "partial" ;
+p:DockerGate a p:Service ; rdfs:label "Docker API filter (morrow-glow-docker-gate: rules and proxy)" ; p:state "partial" ;
     p:implementedBy "crates/docker-gate/src" ; p:documentedIn "docs/architecture/components.md" ;
-    p:testedBy p:TestDockerGate ; p:decidedBy p:ADR-0021 .
+    p:testedBy p:TestDockerGate , p:TestDockerGateDocker ; p:decidedBy p:ADR-0021 .
 p:MetadataCore a p:Library ; rdfs:label "Metadata core (canonical keys, IDs)" ; p:state "implemented" ;
     p:implementedBy "crates/metadata-core/src" ; p:decidedBy p:ADR-0007 .
 p:ConnectorDbt a p:Library ; rdfs:label "dbt metadata extractor" ; p:state "implemented" ;

@@ -1,6 +1,6 @@
 [package]
 name = "morrow-glow-docker-gate"
-description = "Rules for the filter in front of the Docker API (ADR-0021 decision 16)"
+description = "Filter in front of the Docker API: rules and the proxy that applies them (ADR-0021 decision 16)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,11 @@ publish.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+bytes.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

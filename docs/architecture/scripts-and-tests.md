@@ -79,6 +79,7 @@
 | `crates/control-plane/tests/*` | 38 | HTTP: token and Host guards, error shapes, pagination (`http.rs` 9); overview 3, catalog 2, metrics 3, ontology 7 (real Open Ontologies binary when present), runs 9 (faked Dagster GraphQL), store 3; the page sizes and lengths in the code equal `openapi.json` (`openapi_limits.rs` 2) | same |
 | `crates/connector-sdk` | 12 | bounded strict reading, record sorting, SHA-256 vectors, time format | `cargo test -p morrow-glow-connector-sdk` |
 | `crates/defaults/tests/values.rs` | 1 | the build-time constants equal `config/defaults.env` | `cargo test -p morrow-glow-defaults` |
+| `crates/docker-gate/tests/rules.rs` | 7 | the filter's rules against the requests docker-py 7.2.0 sends; 46 widening or malformed requests refused | `cargo test -p morrow-glow-docker-gate` |
 | `crates/metadata-core` | 21 | canonical key round-trips, UUID v7 checks | `cargo test -p morrow-glow-metadata-core` |
 | `connectors/dbt` | 4 + 18 | demo fixtures give the expected records (6); malformed or unsupported input is refused with a stable code (12) | `cargo test -p morrow-glow-connector-dbt` |
 | `connectors/dlt` | 14 | demo fixtures (5); refusals (9) | `cargo test -p morrow-glow-connector-dlt` |
@@ -97,6 +98,7 @@
 | `demo/ingestion/tests/integration.sh` (+ `check_bronze.py`, `check_commits.py`, `check_snapshots.py`, `catalog_gate.py`) | incremental loads in two steps, each file loaded once, changed files refused, a load killed in the middle completes without duplicates; Bronze equals the landing batches |
 | `demo/dbt/tests/integration.sh` (+ `check_silver.py`, `check_gold.py`, `check_asof.py`, `check_metrics.py`, `check_packages.py`, `capture_scenario.py`) | Silver and Gold equal values computed independently from the landing files; as-of reads; golden metric; vendored packages only; capture-mode scenario |
 | `demo/dagster/tests/integration.sh` (+ `check_assets.py`, `ui_hosts.mjs`) | the asset graph, a full `retail_daily` run, failure and retry, the read-only webserver refuses mutations |
+| `crates/docker-gate/tests/docker/run.sh` (+ `check.py`) | the Docker API filter on a real Docker daemon: an allowed run end to end; 9 widening creates, a pull, an exec and calls on a container made outside the gate refused, with no container created; inside the run, a read-only root, `noexec` on tmpfs, no network out and a non-root user (26 checks) |
 | `deployments/compose/tests/control-plane.sh` | the Control Plane reads the pipeline's run volumes while it runs |
 | `deployments/compose/tests/one-command.sh` | `morrow-glow up` from a checkout: every service healthy, only `127.0.0.1:8000` published, token sign-in, each page shows data, not the error state (16 checks) |
 | `deployments/compose/tests/backup-restore.sh` | backup, restore into an empty project and verify; key handling |

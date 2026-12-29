@@ -4,8 +4,8 @@
 //! host's `/` or run privileged, which is root on the host. The launchers (the
 //! Dagster daemon, the dev session starter) therefore never get the socket:
 //! they talk to the filter, and the filter forwards only the requests these
-//! rules allow. This crate holds the rules alone, with no I/O; the proxy that
-//! applies them is a separate part.
+//! rules allow. This crate holds the rules (`route`, `create`, no I/O) and
+//! the proxy that applies them ([`proxy`]).
 //!
 //! The rules allow the calls Dagster's `DockerRunLauncher` makes through
 //! docker-py 7.2.0 (recorded in `tests/fixtures/`), and nothing else. A
@@ -15,10 +15,11 @@
 //! unseen.
 
 mod create;
+pub mod proxy;
 mod route;
 
 pub use create::check_create;
-pub use route::{Route, route};
+pub use route::{Action, Route, route};
 
 use serde::Deserialize;
 use std::collections::BTreeMap;

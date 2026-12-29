@@ -47,8 +47,8 @@ pub fn route(method: &str, target: &str) -> Result<Route, Denial> {
         ("POST", ["containers", id, "stop"]) => (container(id, Action::Stop)?, &["t"]),
         ("POST", ["containers", id, "wait"]) => (container(id, Action::Wait)?, &["condition"]),
         ("DELETE", ["containers", id]) => (container(id, Action::Remove)?, &["v", "force"]),
-        ("GET", ["networks", id]) => (Route::NetworkInspect { id: name(id)? }, &[]),
-        ("POST", ["networks", id, "connect"]) => (Route::NetworkConnect { id: name(id)? }, &[]),
+        ("GET", ["networks", id]) => (Route::NetworkInspect { id: plain(id)? }, &[]),
+        ("POST", ["networks", id, "connect"]) => (Route::NetworkConnect { id: plain(id)? }, &[]),
         _ => return deny(format!("{method} {path} is not a call the launchers need")),
     };
     for pair in query.split('&').filter(|pair| !pair.is_empty()) {
@@ -58,21 +58,21 @@ pub fn route(method: &str, target: &str) -> Result<Route, Denial> {
                 "query parameter {key:?} is not allowed on {method} {path}"
             ));
         }
-        name(value)?;
+        plain(value)?;
     }
     Ok(found)
 }
 
 fn container(id: &str, action: Action) -> Result<Route, Denial> {
     Ok(Route::Container {
-        id: name(id)?,
+        id: plain(id)?,
         action,
     })
 }
 
 /// IDs, names and query values: letters, digits, `_`, `.` and `-` only, so no
 /// percent-encoding or path tricks reach Docker.
-fn name(text: &str) -> Result<String, Denial> {
+pub(crate) fn plain(text: &str) -> Result<String, Denial> {
     let plain = text
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'));
