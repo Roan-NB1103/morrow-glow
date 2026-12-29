@@ -124,6 +124,19 @@ config/defaults.env                  the values, with description and source
 tools/defaults.py check              the file's rules (units, sources, no secrets), in pre-commit
 ```
 
+## Docker API filter rules: `crates/docker-gate` (Rust, partial)
+
+The launchers that start containers (the Dagster daemon for staging and prod runs, the dev session starter) never get the Docker socket (ADR-0021 decision 16). They will talk to a filter that forwards only what these rules allow; the proxy itself is not built yet.
+
+```text
+crates/docker-gate/src
+├── lib.rs     Policy (per environment, JSON): image, entrypoint, user, groups, network, labels, binds, tmpfs, limits
+├── route.rs   the calls allowed: ping, version, container create, inspect, start, stop, wait, remove, network inspect and connect
+└── create.rs  the create body: every field that widens a container's reach must match the policy; unknown non-null fields are refused
+```
+
+Required on every create: the policy's image, entrypoint and user, a read-only root file system, `noexec,nosuid` tmpfs, all capabilities dropped, no-new-privileges, the environment's network, memory and process limits within the policy. Refused: other mounts, privileged mode, added capabilities, other networks, pulls and any other API call. Tests replay the requests docker-py 7.2.0 sends for Dagster's `DockerRunLauncher` (`crates/docker-gate/tests/fixtures/`).
+
 ## Metadata libraries: `crates/connector-sdk`, `connectors/*`, `crates/metadata-core` (Rust)
 
 The read-only metadata extractors of ADR-0014: they read a tool's own artifacts after a run and emit resources and relations with provenance. The Control Plane links them as libraries; `morrow-glow extract` runs them on the command line.
