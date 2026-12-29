@@ -1,0 +1,28 @@
+# Development approach: best practices
+
+A living record of how this project plans and builds, written from what went wrong. Japanese version: [`development-approach.ja.md`](development-approach.ja.md); the two are kept in step in the same PR. Each entry says what to do, why, and the case that taught it. New entries go at the end of their section with the date they were learnt.
+
+## 1. Estimate the whole before building a part
+
+1. **Make the full estimate first, then the milestone.** Before work on a milestone starts, write down where the plan lands: every component, package, service, secret, volume and bucket it adds, with licenses; container count, idle and peak memory, image sizes, disk; the availability target and the recommended deployment. Keep it in [`docs/plan/estimate.md`](../plan/estimate.md) and update it in the PR that changes it. (2026-12-29: packages were proposed one at a time during the environments milestone, and the founder could not see how far the system would grow.)
+2. **Say which release the estimate covers.** State the scope (v0.1.0 preview, v1.0) and what is outside it. A plan "to the end of the milestone" read as the whole plan. (2026-12-29)
+3. **Non-functional requirements are part of the estimate.** Availability, recovery, the deployment target and resource limits are decided, or marked as open decisions, before the design that depends on them. (2026-12-29)
+4. **A change to the estimate is a change request.** A component, package or service not in the estimate is proposed before it is implemented, with what it adds and why, and the estimate is updated in the same PR. (2026-12-29)
+5. **Measure the whole product, not a part.** Baselines are taken on the stack users run (`morrow-glow up`), idle and under a run. A figure for three services was once used as the platform's memory. (2026-12-29)
+
+## 2. Verify before using a fact as a reason
+
+1. **Check external facts in primary sources first**: the vendor's documentation, the registry (PyPI, crates.io, npm), the license file. Record the URL and the date. A fact recalled from memory is not a reason. (2026-12-29: Docker practice was cited from memory; the noexec behaviour of volumes was assumed and was wrong.)
+2. **"Not verified" is not an answer.** When a decision needs a fact, verify it before asking; if it cannot be verified in time, say how and when it will be (a spike, a measurement) rather than presenting a guess. (2026-12-29)
+3. **Align with vendor practice first.** Before designing a mechanism, look at how established data-platform products do it, and say where the design differs and why. (2026-12-20)
+4. **Label every number** as measured (with the command and date), taken from a document (with the link), or estimated (with the basis). (2026-12-25)
+
+## 3. Prove that it works
+
+1. **Show that a check fires.** A new check or hook is shown failing on a violation before it is trusted; a check that was never seen to fail may never run. (2026-12-29: a pre-commit hook's file pattern skipped Dockerfiles, #143.)
+2. **Run the configuration before claiming it.** A Compose path, an entrypoint or a permission is exercised end to end; a silent success is not evidence. (2026-12-29: a relative mount created an empty directory and the setup job exited 0.)
+
+## 4. Decisions
+
+1. **Nothing is written as decided before the founder approves it.** Proposals are labelled as proposals; approvals are recorded with their date and source. (2026-12-28)
+2. **A decision question carries its whole context**: what each term means, why the choice exists, each option's intent and impact, measured or estimated, and a recommendation. One decision per question. (2026-12-29)
