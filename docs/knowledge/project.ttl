@@ -147,6 +147,7 @@ p:ADR-0023 a p:Decision ; rdfs:label "ADR-0023 Light and Full profiles; v1.0 is 
 p:TestCli a p:Test ; rdfs:label "CLI unit and integration tests" ; p:path "apps/cli/tests" .
 p:TestWeb a p:Test ; rdfs:label "Web UI tests against a faked Control Plane" ; p:path "apps/web/tests" .
 p:TestDockerGateDocker a p:Test ; rdfs:label "Docker API filter on a real Docker daemon" ; p:path "crates/docker-gate/tests/docker/run.sh" .
+p:TestObjectsLive a p:Test ; rdfs:label "Control Plane object store reader on a real RustFS" ; p:path "crates/control-plane/tests/objects/run.sh" .
 p:TestDockerGate a p:Test ; rdfs:label "Docker API filter rules against recorded docker-py requests" ; p:path "crates/docker-gate/tests" .
 p:TestControlPlane a p:Test ; rdfs:label "Control Plane HTTP, catalog, ontology and runs tests" ; p:path "crates/control-plane/tests" .
 p:TestConnectorDbt a p:Test ; rdfs:label "dbt extractor fixtures and refusals" ; p:path "connectors/dbt/tests" .
@@ -199,8 +200,8 @@ p:Web a p:Service ; rdfs:label "Web UI (service web)" ; p:state "implemented" ;
     p:dependsOn p:ControlPlane ; p:testedBy p:TestWeb , p:TestOneCommand ; p:decidedBy p:ADR-0017 , p:ADR-0011 .
 p:ControlPlane a p:Service ; rdfs:label "Control Plane API v1 (service control-plane)" ; p:state "implemented" ;
     p:implementedBy "crates/control-plane/src" , "crates/control-plane/src/openapi.json" ; p:documentedIn "docs/architecture/components.md" ;
-    p:dependsOn p:DagsterWebserverOps , p:OpenOntologies ; p:testedBy p:TestControlPlane , p:TestControlPlaneE2E ;
-    p:decidedBy p:ADR-0001 , p:ADR-0018 .
+    p:dependsOn p:DagsterWebserverOps , p:OpenOntologies ; p:testedBy p:TestControlPlane , p:TestControlPlaneE2E , p:TestObjectsLive ;
+    p:decidedBy p:ADR-0001 , p:ADR-0018 , p:ADR-0021 .
 p:OpenOntologies a p:Service ; rdfs:label "Open Ontologies (child process of the Control Plane)" ; p:state "partial" ;
     p:implementedBy "crates/control-plane/src/ontology.rs" , "tools/frame/open-ontologies.sh" ;
     p:reads p:Gold ; p:testedBy p:TestControlPlane ; p:decidedBy p:ADR-0003 .

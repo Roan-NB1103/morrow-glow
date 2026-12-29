@@ -91,6 +91,11 @@ crates/control-plane/src
 ├── catalog.rs    GET /catalog: dbt sources and models of the newest dbt run,
 │                 layer, columns, tests, table-level depends_on edges
 ├── metrics.rs    GET /metrics: golden revenue result (until MetricFlow)
+├── http1.rs      minimal HTTP/1.1 client for the internal services
+│                 (the orchestrator, the object store)
+├── objects.rs    reads from the object store (S3 API, Signature Version 4):
+│                 run logs and artifacts in runs-<env> (E2b part 2; not yet
+│                 called by an endpoint)
 ├── ontology.rs   GET /ontology: Open Ontologies over stdio (MCP JSON-RPC),
 │                 tool allowlist; classes, properties, inferred edges,
 │                 findings (lint, rule pack, SHACL), mapping check vs dbt run
