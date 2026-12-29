@@ -1,7 +1,7 @@
 # Architecture overview
 
 > Entry point for reading the code against the specification. State as of 2026-12-26 (branch `claude/docs-architecture`, which describes the work on the unmerged branches A1, A2, A4, packaging and B1 as well as `main`).
-> Read next: [components](components.md) · [sequences](sequences.md) · [lineage](lineage.md) · [scripts and tests](scripts-and-tests.md).
+> Read next: [components](components.md) · [interfaces](interfaces.md) · [sequences](sequences.md) · [lineage](lineage.md) · [scripts and tests](scripts-and-tests.md).
 > Normative intent stays in [`GRAND_DESIGN.md`](../../GRAND_DESIGN.md) and the [ADRs](../adr/); this page says what exists, what is partial and what is planned, and where to find it.
 
 ## Core concept
@@ -203,9 +203,9 @@ Two kinds of metadata are kept apart:
 
 | Stage | What | When | State |
 |---|---|---|---|
-| S0 | `project.ttl` by hand: each part with `implementedBy` (paths), `testedBy`, `decidedBy`, `dependsOn`, `reads`, `writes`, `state`. `tools/knowledge_check.py` (standard library) checks on every commit that every path exists, every reference is defined and every ADR is listed; [`shapes.ttl`](../knowledge/shapes.ttl) holds the same rules in SHACL, validated by the pinned Open Ontologies in the Control Plane's tests | now | implemented |
+| S0 | `project.ttl` by hand: each part with `implementedBy` (paths), `testedBy`, `decidedBy`, `dependsOn`, `reads`, `writes`, `state`, and the interfaces it `provides` or `consumes` (one `project:Interface` per entry of [`interfaces.md`](interfaces.md)). The map [`docs/README.md`](../README.md) is the entry point: situations to documents. `tools/knowledge_check.py` (standard library) checks on every commit that every path exists, every reference is defined and every ADR is listed; with `--repository` (before a PR and in CI, not on commit) that the interfaces match `interfaces.md` and `openapi.json` and that the map links every document with no broken link; [`shapes.ttl`](../knowledge/shapes.ttl) holds the same rules in SHACL, validated by the pinned Open Ontologies in the Control Plane's tests | now | implemented |
 | S1 | Parts generated from `openapi.json`, the dbt manifest, the Compose files and the Dagster definitions; the hand-written file keeps only what cannot be generated (decisions, intent); CI flags drift | after R0 | planned |
 | S2 | Agents query the same knowledge through the read-only MCP (M4), not by reading files | M4 | planned |
 | S3 | User agents reach data only through the semantic layer (ontology and metrics) | v0.2+ | planned |
 
-Example question an agent answers from S0: "which tests hold the ingestion, and which ADRs set it?" — `p:Ingestion p:testedBy p:TestIngestUnit , p:TestIngestE2E ; p:decidedBy p:ADR-0006 , p:ADR-0015 , p:ADR-0016`.
+Example question an agent answers from S0: "which tests hold the ingestion, and which ADRs set it?" — `project:Ingestion project:testedBy project:TestIngestUnit , project:TestIngestE2E ; project:decidedBy project:ADR-0006 , project:ADR-0015 , project:ADR-0016`.

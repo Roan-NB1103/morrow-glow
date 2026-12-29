@@ -1,0 +1,177 @@
+# Interfaces
+
+Every interface between morrow-glow's parts, and between them and the upstream components they call: what is called, which behaviour of the other side the code relies on, and the test that pins that behaviour. Implemented and planned, in one place.
+
+**Spec first:** a change to an interface changes this page first; the rule is `AGENTS.md` 3.3.
+
+Not repeated here: request and response schemas of our API (`openapi.json`), upstream versions and licences ([`inventory.toml`](../dependencies/inventory.toml)), the role of each Compose service ([`components.md`](components.md)), the order of calls in a flow ([`sequences.md`](sequences.md)), acceptance criteria of a milestone (the [requirements ledgers](../requirements/)).
+
+State: `implemented` (a test holds it on `main`), `partial` (said what is missing), `planned` (with the ADR or roadmap item that plans it).
+
+## Overview
+
+| ID | From → to | Protocol | State |
+|---|---|---|---|
+| [API-CP](#api-cp-control-plane-api) | web app, CLI, tests → Control Plane | HTTP/JSON, OpenAPI 3.1, `/api/v1` | implemented |
+| [IF-WEB](#if-web-web-app-pages) | browser → web app | HTTP, server-rendered pages | implemented |
+| [IF-ARTIFACTS](#if-artifacts-dbt-and-dlt-run-records) | dbt, dlt → Control Plane | files on shared volumes | implemented; moves to S3 (planned, E2b part 2) |
+| [IF-DAGSTER-GQL](#if-dagster-gql-dagster-graphql) | Control Plane → `dagster-webserver-ops` | Dagster GraphQL over HTTP/1.1 | implemented |
+| [IF-DAGSTER-CODE](#if-dagster-code-code-server) | Dagster webservers, daemon → `dagster-code` | Dagster gRPC code server | implemented |
+| [IF-DAGSTER-LOGS](#if-dagster-logs-compute-logs-on-s3) | run worker → RustFS; Control Plane → RustFS | Dagster compute-log objects on S3 | planned (E2b part 2) |
+| [IF-S3](#if-s3-rustfs-s3) | bootstrap, CLI doctor, pipeline, Polaris → RustFS | S3 REST, SigV4, path-style | implemented (Control Plane reader planned) |
+| [IF-POLARIS](#if-polaris-polaris) | bootstrap, pipeline → Polaris | Iceberg REST catalog; Polaris management API v1 | implemented (collector planned, ADR-0008) |
+| [IF-POSTGRES](#if-postgres-databases) | Polaris, Dagster → PostgreSQL | PostgreSQL wire protocol | implemented |
+| [IF-ONTO](#if-onto-open-ontologies) | Control Plane → Open Ontologies | MCP, JSON-RPC over stdio | implemented (real-engine test conditional) |
+| [IF-DOCKER](#if-docker-docker-api-subset) | run launchers → `docker-gate` → Docker Engine | Docker Engine API subset | partial: no launcher uses the gate yet (E2b) |
+| [IF-CLI](#if-cli-cli-and-docker-compose) | CLI → Docker CLI and Compose | processes | implemented |
+| [IF-HEALTH](#if-health-health-checks) | Compose → every service | health-check commands | implemented |
+| [API-MCP](#planned-interfaces-of-our-own) | agents → Control Plane | MCP, read-only | planned (M4) |
+
+## API-CP: Control Plane API
+
+Contract: `openapi.json`, served at `GET /api/v1/openapi.json`. The router and the contract share one route list (`ROUTES` in [`lib.rs`](../../crates/control-plane/src/lib.rs)) and a test fails when they differ; [`openapi_limits.rs`](../../crates/control-plane/tests/openapi_limits.rs) checks that the contract's limits equal the code's constants. 
+
+| Route | Source of truth | Module |
+|---|---|---|
+| `GET /api/v1/health` | process | `lib.rs` (no token) |
+| `GET /api/v1/openapi.json` | the bundled contract | `lib.rs` |
+| `GET /api/v1/overview` | dbt and dlt run records (IF-ARTIFACTS) | `overview.rs` |
+| `GET /api/v1/catalog` | newest dbt manifest and run results, `catalogs.yml` | `catalog.rs` |
+| `GET /api/v1/metrics` | `demo/dbt/golden/demo.json` | `metrics.rs` |
+| `GET /api/v1/ontology` | `demo/ontology/retail.ttl`, `shapes.ttl`, dbt YAML (IF-ONTO) | `ontology.rs` |
+| `GET /api/v1/pipelines`, `GET`/`POST /api/v1/runs`, `GET /api/v1/runs/{id}`, `POST /api/v1/runs/{id}/cancel`, `GET /api/v1/runs/{id}/events`, `GET /api/v1/runs/{id}/output` | Dagster (IF-DAGSTER-GQL) | `runs.rs` |
+
+Tests: `crates/control-plane/tests` (fake orchestrator; pins our side), [`control-plane.sh`](../../deployments/compose/tests/control-plane.sh) (real stack: a run started twice with one idempotency key, events, output, cancel).
+
+Planned (ADR-0021 decision 8): the environment becomes part of every path, `/api/v1/environments/{env}/...`, and a request for another environment's data is refused (ledger RUN-07). The example endpoints in `GRAND_DESIGN.md` section 6 (`/catalogs`, `/system/health`, ...) predate both the implemented names and decision 8; which names stand is open for the founder.
+
+## IF-WEB: web app pages
+
+The web app holds no data of its own; each page reads API-CP; the browser talks only to the web app (ADR-0017).
+
+| Route | Handler | Control Plane call |
+|---|---|---|
+| `GET /sign-in`, `POST /sign-in`, `POST /sign-out` | `session` | — (token compared locally) |
+| `GET /overview` | `overview::show` | `GET /api/v1/overview` |
+| `GET /catalog` · `GET /lineage` | `catalog::show` · `catalog::lineage` | `GET /api/v1/catalog` |
+| `GET /metrics` | `metrics::show` | `GET /api/v1/metrics` |
+| `GET /ontology` | `ontology::show` | `GET /api/v1/ontology` |
+| `GET /pipelines` · `POST /runs` · `POST /runs/{run}/cancel` | `pipelines` | `GET /api/v1/pipelines`, `GET /api/v1/runs`, `POST /api/v1/runs`, `POST /api/v1/runs/{id}/cancel` |
+| `GET /pipelines/runs/{run}` (+ `/events`, `/output`, `/cancel`) | `run_logs` | `GET /api/v1/runs/{id}`, `/events`, `/output`, `POST .../cancel` |
+| `GET /agent-audit` | `agent_audit::show` | — (labelled sample data) |
+
+Tests: `apps/web/tests`.
+
+## IF-ARTIFACTS: dbt and dlt run records
+
+The Control Plane reads what the pipeline records as it runs, on the volumes `dbt-runs` (written by `dagster-code`) and `dlt-runs` (written by `ingest` and the daily load), mounted read-only through the volumes' groups ([`compose.control-plane.yaml`](../../deployments/compose/compose.control-plane.yaml)).
+
+| Record | Behaviour relied on | Test |
+|---|---|---|
+| dbt `manifest.json`, `run_results.json` | schema exactly `manifest/v12` and `run-results/v6` ([`connectors/dbt/src/artifacts.rs`](../../connectors/dbt/src/artifacts.rs)); another version is refused, not guessed | `connectors/dbt/tests` (recorded runs), `control-plane.sh` (live) |
+| dlt `load.json` | the project's own format written by `ingest.py`, unknown fields refused ([`connectors/dlt/src/artifacts.rs`](../../connectors/dlt/src/artifacts.rs)) | `connectors/dlt/tests`, `control-plane.sh` |
+
+Planned (ledger RUN-06): these records move to the environment's run bucket on RustFS and the two volumes go; the reader then uses IF-S3.
+
+## IF-DAGSTER-GQL: Dagster GraphQL
+
+The Control Plane calls the second, internal webserver `dagster-webserver-ops` (no published port; roadmap "Re-plan 2026-12-24", decision 1) at `POST /graphql`, through the HTTP/1 client in [`http1.rs`](../../crates/control-plane/src/http1.rs).
+
+| Call | Used for | Behaviour relied on |
+|---|---|---|
+| `runsOrError(limit)` | run list | a union result whose `__typename` names success or error |
+| `schedulesOrError(repositorySelector)` | pipelines with their schedules | — |
+| `runOrError(runId)` | one run | `RunNotFoundError` for an unknown id |
+| `runsOrError(filter: {tags})` | idempotency: the run of a key | the key is the run tag `morrow-glow/idempotency_key`; a tag filter returns the runs that carry it |
+| `launchRun(executionParams)` | start a run | `LaunchRunSuccess` carries the run id |
+| `terminateRun(runId)` | cancel | — |
+| `logsForRun(runId, afterCursor, limit)` | a page of events | `EventConnection` with a cursor to resume from |
+| `capturedLogs(logKey: [runId, "compute_logs", file], cursor, limit)` | stdout and stderr | the webserver reads its own instance's compute-log manager; for staging and prod replaced by IF-DAGSTER-LOGS |
+
+Tests: `crates/control-plane/tests/runs.rs` (fake), `control-plane.sh` (real webserver).
+
+## IF-DAGSTER-CODE: code server
+
+The webservers and the daemon load the definitions from `dagster-code` over Dagster's gRPC code-server API, at the port named in [`workspace.yaml`](../../demo/dagster/workspace.yaml) and [`compose.dagster.yaml`](../../demo/dagster/compose.dagster.yaml); health by `dagster api grpc-health-check`. Tests: [`demo/dagster/tests/integration.sh`](../../demo/dagster/tests/integration.sh).
+
+## IF-DAGSTER-LOGS: compute logs on S3
+
+Planned (E2b part 2, ADR-0021; ledger RUN-06, RUN-07, RUN-08). Run workers write compute logs with `dagster_aws.s3.compute_log_manager.S3ComputeLogManager` into one bucket per environment (name proposed in PR #150, not decided); the Control Plane reads them directly, so the webserver and the daemon hold no storage key.
+
+Behaviour of the writer, read in the source at the pinned version (`dagster_aws/s3/compute_log_manager.py`, `dagster/_core/storage/cloud_storage_compute_log_manager.py`). None is pinned by a test yet; each needs a test against the real run worker on RustFS before the reader relies on it:
+
+| ID | Behaviour |
+|---|---|
+| IF-DAGSTER-LOGS-1 | Object key `{prefix}/storage/{run_id}/compute_logs/{file}.out` for stdout and `.err` for stderr, `ContentType: text/plain` |
+| IF-DAGSTER-LOGS-2 | With `upload_interval` unset (default `None`) nothing is uploaded until the step ends; with it set, partial logs go to `{key}.partial` each interval; an empty partial is not uploaded |
+| IF-DAGSTER-LOGS-3 | A log counts as complete when its final `.err` object exists; with `skip_empty_files` on, an empty stderr is never uploaded, so the log never counts as complete; a `.partial` object stays after the final upload |
+| IF-DAGSTER-LOGS-4 | A log longer than `DAGSTER_TRUNCATE_COMPUTE_LOGS_UPLOAD_BYTES` (default 50 MiB) is truncated before upload |
+| IF-DAGSTER-LOGS-5 | The local copy in `local_dir` holds the whole log until upload and is deleted after it; the directory must be writable in the run container |
+
+## IF-S3: RustFS S3
+
+Path-style S3 REST with Signature V4, region `us-east-1`, on the internal network only. Every caller today holds the root key (separate keys per environment are TM-E6, ledger ENV-05).
+
+| Caller | Calls |
+|---|---|
+| [`bootstrap.sh`](../../deployments/compose/lakehouse/bootstrap.sh) | `GET /{bucket}?list-type=2&max-keys=1`, then `PUT /{bucket}` if missing (curl `--aws-sigv4`, in the RustFS image) |
+| CLI `doctor` ([`doctor.rs`](../../apps/cli/src/doctor.rs)) | `GET /` signed with RustFS's well-known default credential, inside the RustFS container; passes only when it is refused (`403`) |
+| Polaris, pipeline (PyIceberg, DuckDB) | table data and metadata in `warehouse-<env>` (credential vending off) |
+| Control Plane (planned, PRs #149, #150) | `GET /{bucket}/{key}` with `Range: bytes={offset}-`, a reader key per environment |
+
+| ID | Behaviour relied on | Test |
+|---|---|---|
+| IF-S3-1 | Every request must carry `x-amz-content-sha256` (curl 7.76 in the Polaris image sends none, so the bootstrap runs in the RustFS image) | `smoke-test.sh` (bootstrap succeeds) |
+| IF-S3-2 | `PUT` of an existing bucket answers `200`, so existence is checked with a list first | `smoke-test.sh` |
+| IF-S3-3 | A ranged GET answers `206` with the requested range and `416` past the end; the reader accepts `200` only at offset 0 | planned: `objects_live.rs` (PR #150) |
+| IF-S3-4 | A missing key answers `404` with code `NoSuchKey`; a refusal `403` with its code (`AccessDenied`, `SignatureDoesNotMatch`, `RequestTimeTooSkewed`) | planned: `objects_live.rs` |
+
+## IF-POLARIS: Polaris
+
+Credential vending is off; clients reach storage with their own key (ledger ENV-01).
+
+- **Management API v1** (`/api/management/v1`), bootstrap only: `catalogs`, `catalog-roles` and their `grants`, `principal-roles`, `principals` and their `principal-roles`, `principals/{name}/reset`.
+- **Iceberg REST catalog** (`/api/catalog/v1`): `oauth/tokens` (client credentials), namespaces and tables; used by the bootstrap and the pipeline, and planned for the collector (ADR-0008).
+
+Tests: [`smoke-test.sh`](../../deployments/compose/scripts/smoke-test.sh) (catalogs, principals and their isolation: ledger ENV-01 to ENV-03).
+
+## IF-POSTGRES: databases
+
+Polaris keeps its metastore in the database `polaris` (schema `polaris_schema`, JDBC, [`compose.yaml`](../../deployments/compose/compose.yaml)); Dagster keeps its instance storage (runs, event logs, schedules) in the database `dagster`, made by `dagster-db-setup` (ledger RUN-05). Tests: `smoke-test.sh`, `demo/dagster/tests/integration.sh`.
+
+## IF-ONTO: Open Ontologies
+
+The Control Plane starts the engine as a child process and speaks MCP over stdio (newline-delimited JSON-RPC, `protocolVersion` `2025-06-18`); the engine has no network port. Enabled tools only (`--tools-allow` in [`ontology.rs`](../../crates/control-plane/src/ontology.rs)): `onto_load`, `onto_stats`, `onto_query`, `onto_reason`, `onto_lint`, `onto_enforce`, `onto_shacl`. The binary is built from the pinned source and not shipped by the project.
+
+Tests: `crates/control-plane/tests/ontology.rs` against a fake engine; the real engine only when `MG_OPEN_ONTOLOGIES` names the built binary (otherwise that test does nothing).
+
+## IF-DOCKER: Docker API subset
+
+Partial: [`docker-gate`](../../crates/docker-gate/) is built and tested, but no Compose file runs it yet; the launchers of staging and prod runs will reach the Docker Engine only through it (ADR-0021 decision 16, E2b). It passes these calls and refuses the rest ([`route.rs`](../../crates/docker-gate/src/route.rs)): `GET|HEAD /_ping`, `GET /version`, `POST /containers/create` (body checked against the environment's policy, [`create.rs`](../../crates/docker-gate/src/create.rs)), `GET /containers/{id}/json`, `POST /containers/{id}/start|stop|wait`, `DELETE /containers/{id}`, `GET /networks/{id}`, `POST /networks/{id}/connect`, with an optional version prefix. Calls on a container it did not create are refused.
+
+Tests: [`rules.rs`](../../crates/docker-gate/tests/rules.rs) with requests recorded from docker-py, [`tests/docker/run.sh`](../../crates/docker-gate/tests/docker/run.sh) (real engine).
+
+## IF-CLI: CLI and Docker Compose
+
+`morrow-glow up`, `down` and `status` run `docker compose` with the product's files and profiles ([`stack.rs`](../../apps/cli/src/stack.rs)); `doctor` runs `docker` and `docker exec` checks ([`doctor.rs`](../../apps/cli/src/doctor.rs)). Tests: `apps/cli/tests`, [`one-command.sh`](../../deployments/compose/tests/one-command.sh).
+
+## IF-HEALTH: health checks
+
+| Service | Check |
+|---|---|
+| PostgreSQL | `pg_isready` |
+| RustFS | `GET /health` |
+| Polaris | `GET /q/health` on the management port |
+| Dagster webservers | `GET /server_info` |
+| `dagster-code` | `dagster api grpc-health-check` |
+| Control Plane, web app | `morrow-glow-control-plane health` against `GET /api/v1/health` and the web app's `GET /up` |
+
+Tests: [`health.sh`](../../deployments/compose/scripts/health.sh), `smoke-test.sh`.
+
+## Planned interfaces of our own
+
+| ID | What | Plan |
+|---|---|---|
+| API-CP environments | `/api/v1/environments/{env}/...` for every route | ADR-0021 decision 8 |
+| API-MCP | read-only MCP for agents: tool allowlist, authorization per call, bounded queries, audit | roadmap M4; `AGENTS.md` 5 |
+| API-CP further endpoints | assets, lineage, ontology changes plan, metrics query, deployment status | `GRAND_DESIGN.md` section 6 (names open, see API-CP) |
