@@ -53,6 +53,14 @@ Not chosen, with the reason:
 | Recommended machine | 4 vCPUs, 8 GiB, 30 GiB disk; Docker given at least 4 GiB | the peak memory above; CPU reached 285% of one core during a run (measured, `docs/preview/stage-2-plan.md`), and a dev session can run next to a prod run |
 | Availability | no target: HA is a non-goal of v0.1.0 (`GRAND_DESIGN.md`). On one cloud VM the provider's SLA bounds it: Compute Engine single instance ≥ 99.9% a month ([SLA](https://cloud.google.com/compute/sla)); upgrades stop the stack while `up` restarts it | document |
 
+### Added to v1.0 by ADR-0023 (decisions 7 to 9)
+
+| Item | Adds | Basis |
+|---|---|---|
+| Learning paths | exercise content, one screen of exercises and progress; checks through dbt tests, Dagster asset checks and the API | no new component expected (estimated); checked when the exercise list is written |
+| Prebuilt distribution | published CLI binaries and images, signed, SBOM and provenance, x86_64 and arm64; the release tools of section 2 | images about 2.9 GB as listed (measured); waits on D001, D011 and the founder's approval |
+| First-run time | a timing in `deployments/compose/tests/one-command.sh` | target proposed after the first measurement |
+
 ## 3. After v0.1.0 (rough): mostly the Full track
 
 | Stage | Adds | Where it runs | Source |
