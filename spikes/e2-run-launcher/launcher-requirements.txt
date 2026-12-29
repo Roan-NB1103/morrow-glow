@@ -1,0 +1,11 @@
+# Spike only (not in the product images): the Dagster Docker run launcher and
+# what it needs beyond the pipeline image. Versions as of 2026-12-28; requests
+# and urllib3 are already in the image (demo/dagster/requirements.txt).
+dagster-docker==0.29.33 \
+    --hash=sha256:b8d96f5048fc8f14ead5c0732f925f0c1680eb700c07ede3a7b6759356fcc1c5
+docker==7.2.0 \
+    --hash=sha256:a3f45fdeb9165e2d25d9a1d02ddf3bc70fb572cf5ebbf9b58558c22caf29b71f
+docker-image-py==0.2.0 \
+    --hash=sha256:de6fa26bb4f90a1ad54be1dabc3cb0447007c37e396a5f2bfce5a4aadf15f0c9
+regex==2026.12.31 \
+    --hash=sha256:2cb2c902ea780ffbed211193c31f305be94436f88f21b2124997cca341fd481c

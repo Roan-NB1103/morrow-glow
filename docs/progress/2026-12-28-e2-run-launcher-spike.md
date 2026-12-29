@@ -1,0 +1,7 @@
+# 2026-12-28: spike, a container per pipeline run (ADR-0021, E2)
+
+- PR: https://github.com/Roan-NB1103/morrow-glow/pull/140 (draft)
+- Summary: measured Dagster's `DockerRunLauncher` (a new container per run) against today's launcher on the demo pipeline. Nothing is decided by this PR: the founder has not approved a run-start design yet; the measurements feed that comparison.
+- Evidence (measured 2026-12-28, 4 CPUs, 16 GB): `spikes/e2-run-launcher/startup.sh` and `e2e.sh current|docker`. About 6 to 10 s more per run (queued to run start 7.4–10.5 s today, 14.2–15.3 s per container), most of it dbt's parse at start (7.2 s); idle memory 747 and 745 MiB; the run container peaks at 905 MiB and is gone after the run.
+- Waits on the founder: how the daemon reaches the Docker API (a body-checking filter of our own, rootless Docker or Podman, or Kubernetes later), and the new license CNRI-Python (`regex`, needed by `dagster-docker`).
+- Second candidate, measured the same day at the founder's request (`session-start.sh`, `e2e.sh current-fast`): a warm dev editing session is usable 21.2 s (median) after it is started; a run in it starts 6.5–7.5 s after it is queued with the queue checked every second; it holds 144 MiB before the first run and 465 MiB after three. Design points (one session per user, browser and pipeline; a lease that survives background-tab throttling) are in the spike README.
