@@ -86,7 +86,7 @@ The same in a Turtle file:
 Where it runs:
 
 - **pre-commit:** the hook `domains` runs `check` on every commit. The hook `domains-selftest` runs `selftest` when the tool changes.
-- **CI:** a step "Domain configuration (offline)" in the hygiene job, staged in `.github/workflows-pending/ci.yml`. Agents cannot write `.github/workflows/`, so the founder moves it.
+- **CI:** the step "Domain configuration (offline, ADR-0009)" in the hygiene job of `.github/workflows/ci.yml`.
 
 ### Changing a value
 
