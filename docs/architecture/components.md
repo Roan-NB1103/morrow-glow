@@ -59,16 +59,7 @@ apps/web
                      MetricChart · LogViewer · ControlPlaneError · ui/ (shadcn)
 ```
 
-| Route | Handler | Control Plane call |
-|---|---|---|
-| `GET /sign-in`, `POST /sign-in`, `POST /sign-out` | `session` | — (token compared locally) |
-| `GET /overview` | `overview::show` | `GET /api/v1/overview` |
-| `GET /catalog` · `GET /lineage` | `catalog::show` · `catalog::lineage` | `GET /api/v1/catalog` |
-| `GET /metrics` | `metrics::show` | `GET /api/v1/metrics` |
-| `GET /ontology` | `ontology::show` | `GET /api/v1/ontology` |
-| `GET /pipelines` · `POST /runs` · `POST /runs/{run}/cancel` | `pipelines` | `GET /api/v1/pipelines`, `GET /api/v1/runs`, `POST /api/v1/runs`, `POST /api/v1/runs/{id}/cancel` |
-| `GET /pipelines/runs/{run}` (+ `/events`, `/output`, `/cancel`) | `run_logs` | `GET /api/v1/runs/{id}`, `/events`, `/output`, `POST .../cancel` |
-| `GET /agent-audit` | `agent_audit::show` | — (labelled sample data) |
+Pages and the Control Plane call behind each: [`interfaces.md`, IF-WEB](interfaces.md#if-web-web-app-pages).
 
 Inputs: `APP_KEY`, `APP_URL`, `CONTROL_PLANE_URL`, `CONTROL_PLANE_TOKEN_FILE`, `WEB_ALLOWED_HOSTS` (Compose, `compose.control-plane.yaml`). Output: HTML and Inertia JSON on port 8000.
 
@@ -100,15 +91,7 @@ crates/control-plane/src
                   /output: Dagster GraphQL on dagster-webserver-ops
 ```
 
-| Route | Source of truth | Module |
-|---|---|---|
-| `GET /api/v1/health` | process | `lib.rs` (no token) |
-| `GET /api/v1/openapi.json` | the bundled contract | `lib.rs` |
-| `GET /api/v1/overview` | dbt and dlt run records | `overview.rs` |
-| `GET /api/v1/catalog` | newest dbt manifest and run results, `catalogs.yml` | `catalog.rs` |
-| `GET /api/v1/metrics` | `demo/dbt/golden/demo.json` | `metrics.rs` |
-| `GET /api/v1/ontology` | `demo/ontology/retail.ttl`, `shapes.ttl`, dbt YAML | `ontology.rs` |
-| `GET /api/v1/pipelines`, `GET/POST /api/v1/runs`, `GET /api/v1/runs/{id}`, `POST .../cancel`, `GET .../events`, `GET .../output` | Dagster | `runs.rs` |
+Routes, their source of truth and module: [`interfaces.md`, API-CP](interfaces.md#api-cp-control-plane-api); the contract is `openapi.json`.
 
 Open Ontologies tools allowed (`--tools-allow`, `ontology.rs`): `onto_load`, `onto_stats`, `onto_query`, and since B1 (decision 2 of 2026-12-24) `onto_reason` (OWL 2 RL, inferences in their own graph), `onto_lint`, `onto_enforce` (pack `generic`) and `onto_shacl` (`shapes.ttl`). All are called with fixed arguments; nothing a caller sends reaches the engine. The child gets a fresh data directory, an empty environment and a time limit, and the answer is cached until the ontology file or the engine changes.
 
