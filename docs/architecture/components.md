@@ -91,8 +91,8 @@ crates/control-plane/src
 ├── catalog.rs    GET /catalog: dbt sources and models of the newest dbt run,
 │                 layer, columns, tests, table-level depends_on edges
 ├── metrics.rs    GET /metrics: golden revenue result (until MetricFlow)
-├── http1.rs      minimal HTTP/1.1 client for the internal services
-│                 (the orchestrator, the object store)
+├── http1.rs      HTTP/1.1 client for the internal services on hyper's
+│                 client (the orchestrator, the object store)
 ├── objects.rs    reads from the object store (S3 API, byte ranges): run logs
 │                 and artifacts in runs-<env> (E2b part 2; not yet called by
 │                 an endpoint)

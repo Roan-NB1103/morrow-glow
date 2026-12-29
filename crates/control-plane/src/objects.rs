@@ -9,15 +9,18 @@
 use crate::http1;
 pub use crate::sigv4::Credentials;
 use crate::sigv4::{self, EMPTY_SHA256};
+use bytes::Bytes;
+use http_body_util::Full;
 use morrow_glow_connector_sdk::Timestamp;
 use std::time::Duration;
 
 /// The service name in an S3 request's signature scope.
 const SERVICE: &str = "s3";
-/// How long a read may take, and the room left for the head of an answer
-/// beyond its body.
+/// How long a read may take, and the room left beyond the bytes asked for,
+/// so that an error answer (an S3 XML document of a few hundred bytes) is
+/// read whole even when few bytes are asked for.
 const TIMEOUT: Duration = Duration::from_secs(15);
-const HEAD_ALLOWANCE: usize = 64 << 10;
+const ERROR_ALLOWANCE: usize = 64 << 10;
 /// The longest object key S3 accepts, in bytes (S3 user guide, "Naming
 /// Amazon S3 objects").
 const MAX_KEY_BYTES: usize = 1024;
@@ -119,17 +122,17 @@ impl ObjectStore {
                 amz_date: &amz_date,
             },
         );
-        let request = format!(
-            "GET {path} HTTP/1.1\r\nHost: {host}\r\nRange: {range}\r\nx-amz-content-sha256: {EMPTY_SHA256}\r\nx-amz-date: {amz_date}\r\nAuthorization: {authorization}\r\nConnection: close\r\n\r\n"
-        );
+        let request = hyper::Request::get(path.as_str())
+            .header("host", host.as_str())
+            .header("range", range.as_str())
+            .header("x-amz-content-sha256", EMPTY_SHA256)
+            .header("x-amz-date", amz_date.as_str())
+            .header("authorization", authorization)
+            .body(Full::new(Bytes::new()))
+            .map_err(|e| Failure::Error(format!("not a request to the object store: {e}")))?;
         let answer = tokio::time::timeout(
             TIMEOUT,
-            http1::exchange(
-                &self.host,
-                self.port,
-                request.as_bytes(),
-                max + HEAD_ALLOWANCE,
-            ),
+            http1::exchange(&self.host, self.port, request, max + ERROR_ALLOWANCE),
         )
         .await
         .map_err(|_| Failure::Unavailable("the object store did not answer in time".to_owned()))?
@@ -140,13 +143,13 @@ impl ObjectStore {
             http1::Error::TooLarge => {
                 Failure::Error("the object store sent more than was asked for".to_owned())
             }
-            http1::Error::CutOff | http1::Error::Broken => {
-                Failure::Unavailable("the object store's answer was cut off or broken".to_owned())
+            http1::Error::Broken(e) => {
+                Failure::Unavailable(format!("the object store's answer was broken: {e}"))
             }
         })?;
         let code = || error_code(&answer.body).unwrap_or_default();
         match answer.status {
-            http1::OK | http1::PARTIAL_CONTENT => Ok(Object::Found(answer.body)),
+            http1::OK | http1::PARTIAL_CONTENT => Ok(Object::Found(answer.body.to_vec())),
             // The range starts at or after the end of the object.
             http1::RANGE_NOT_SATISFIABLE => Ok(Object::Found(Vec::new())),
             http1::NOT_FOUND if code() == "NoSuchKey" => Ok(Object::Missing),
