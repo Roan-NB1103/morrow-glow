@@ -168,7 +168,7 @@ Nothing changes: MCP stays read-only, and agents get no write tools. A later opt
 
 ### Founder decisions on the open questions (2026-12-11)
 
-1. **Target release for GUI editing.** Decided as proposed: after v0.1.0, together with Team mode, which is a v1.0.0 must (ADR-0011). Editing that only one person on one device can do (Local mode) could come earlier.
+1. **Target release for GUI editing.** Decided as proposed: after v0.1.0, together with Team mode, which is a v1.0.0 must (ADR-0011). Editing that only one person on one device can do (Local mode) could come earlier. Amended 2026-12-29 by ADR-0023: Local-mode editing is part of the Light playground (v1.0); review and administrator elevation come with Team mode in the Full profile.
 2. **Default protection of production in Team mode.** Decided as proposed: protected by default; an elevated administrator can lift it, and lifting it is audited. The alternative is no protected target by default, which is more convenient but means that one administrator can change production alone.
 
 ## Upstream verification

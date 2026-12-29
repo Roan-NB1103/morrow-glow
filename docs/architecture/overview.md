@@ -112,7 +112,7 @@ What each state means in detail:
 |---|---|---|---|
 | Web UI | implemented | 10 screens: sign-in, Overview, Catalog, Lineage, Pipelines, run detail, Ontology, Metrics, Agent audit, error | editing screens (A3, A5), query editor, final visual design |
 | Control Plane | implemented | read API v1 (13 routes, [`openapi.json`](../../crates/control-plane/src/openapi.json)), run launch and cancel, per-install token | persistent registry, write APIs for editing, MCP |
-| Local sign-in | implemented | per-install token exchanged for a session (ADR-0011, Local mode) | Team mode with OIDC (v1.0 must) |
+| Local sign-in | implemented | per-install token exchanged for a session (ADR-0011, Local mode) | Team mode with OIDC (must of the Full profile, ADR-0023) |
 | Pipelines | implemented | generator → dlt → Bronze → dbt Silver/Gold with ~200 tests as Dagster asset checks; CDC stage 1 | editing from the UI |
 | Lakehouse | implemented | Polaris on RustFS and PostgreSQL, writer and reader principals, no credential vending | read-only storage identity for queries (TM-E6) |
 | Ontology | partial | ontology loaded through Open Ontologies; reasoning (OWL 2 RL), lint, rule pack and SHACL findings; graph view with asserted and inferred edges, inspector, classes; mapping check against the newest dbt run | verifying the findings against the specification, links from each class to catalog and lineage, label layout (B1–B4) |

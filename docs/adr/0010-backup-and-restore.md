@@ -71,7 +71,7 @@ Positive:
 
 - A lost or encrypted device no longer means lost data, provided the user keeps an off-device copy.
 - Registry IDs survive a rebuild, so references stay valid.
-- The same commands serve the central Team-mode deployment, which the founder made a must for v1.0.0 (D007, 2026-12-11).
+- The same commands serve the central Team-mode deployment, which the founder made a must for v1.0.0 (D007, 2026-12-11); since ADR-0023 (2026-12-29) a must of the Full profile.
 
 Negative and limitations:
 

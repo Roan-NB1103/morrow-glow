@@ -2,6 +2,10 @@
 
 Written 2026-12-29 at the founder's request, before E2b part 2. Rough by design past v0.1.0. Every figure says where it comes from: **measured** (command and date), **document** (link, read 2026-12-29), **registry** (PyPI, crates.io, npm, read 2026-12-29) or **estimated** (with its basis). Updated in the PR that changes it ([practices](../practices/development-approach.md), 1.4).
 
+## Profiles (ADR-0023, 2026-12-29)
+
+v1.0 is the **Light** playground: sections 1 and 2, on one computer, within **1.5 GiB idle and 4 GiB at the peak** (16 GB host, Docker's default 8 GB: [Docker Desktop](https://docs.docker.com/desktop/settings-and-maintenance/settings/), [WSL 2](https://learn.microsoft.com/windows/wsl/wsl-config#wslconfig)). Section 3 is the **Full** track after v1.0, except the Light items named there.
+
 ## 1. Today (`main` 6c6eb93)
 
 Measured on 2026-12-29 with `morrow-glow up` in a throwaway project and `docker stats` sampled about every 2 seconds:
@@ -49,7 +53,15 @@ Not chosen, with the reason:
 | Recommended machine | 4 vCPUs, 8 GiB, 30 GiB disk; Docker given at least 4 GiB | the peak memory above; CPU reached 285% of one core during a run (measured, `docs/preview/stage-2-plan.md`), and a dev session can run next to a prod run |
 | Availability | no target: HA is a non-goal of v0.1.0 (`GRAND_DESIGN.md`). On one cloud VM the provider's SLA bounds it: Compute Engine single instance ≥ 99.9% a month ([SLA](https://cloud.google.com/compute/sla)); upgrades stop the stack while `up` restarts it | document |
 
-## 3. After v0.1.0 (rough)
+### Added to v1.0 by ADR-0023 (decisions 7 to 9)
+
+| Item | Adds | Basis |
+|---|---|---|
+| Learning paths | exercise content, one screen of exercises and progress; checks through dbt tests, Dagster asset checks and the API | no new component expected (estimated); checked when the exercise list is written |
+| Prebuilt distribution | published CLI binaries and images, signed, SBOM and provenance, x86_64 and arm64; the release tools of section 2 | images about 2.9 GB as listed (measured); waits on D001, D011 and the founder's approval |
+| First-run time | a timing in `deployments/compose/tests/one-command.sh` | target proposed after the first measurement |
+
+## 3. After v0.1.0 (rough): mostly the Full track
 
 | Stage | Adds | Where it runs | Source |
 |---|---|---|---|
@@ -63,7 +75,7 @@ The default local stack stops growing at v0.1.0: later stages add optional profi
 
 ## 4. Open decisions this estimate raises
 
-- **Availability target for v1.0.** Not set anywhere. A target such as 99.9% a month needs more than one replica of the Control Plane and Polaris, PostgreSQL with a standby, and RustFS or a cloud object store with redundancy; it decides the production topology.
+- **Availability target of the Full profile** (no longer a v1.0 question, ADR-0023). Not set anywhere. A target such as 99.9% a month needs more than one replica of the Control Plane and Polaris, PostgreSQL with a standby, and RustFS or a cloud object store with redundancy; it decides the production topology.
 - **New licenses** if their components are adopted: MPL-2.0 (OpenTofu, OpenBao), AGPL-3.0 (Grafana; or Prometheus' own UI only).
 - **D004**: MetricFlow on dbt-oss 2 (spike).
 - **Polaris memory** (the largest idle service, 331 MiB): the lighter-catalog comparison, deferred by the founder on 2026-12-29.

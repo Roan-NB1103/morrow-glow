@@ -37,6 +37,8 @@ Sign-in is delegated to the organization's identity provider through OpenID Conn
 | v0.1.0 | Local mode only: the loopback Playground with per-install secret auth (L2 in the threat model). Team mode is not required and not claimed. Accepted with this record: the W10 auth boundary is built so that OIDC plugs in later without changing the API's authorization model. |
 | v1.0.0 | **Must (founder decision):** Team mode, in which people sign in through an external identity provider (OIDC). Also required, confirmed by the founder with this record: TLS, role-based authorization and per-person audit as designed below, and the validation plan below as the release check. Backup of the central state is covered separately (ADR-0010; direction approved 2026-12-11, built in M2). |
 
+Amended 2026-12-29 by [ADR-0023](0023-light-and-full-profiles.md) (founder decision in the agent session): v1.0 is the Light playground in Local mode; the v1.0.0 must above applies to the Full profile, the track after v1.0.
+
 ### Design of Team mode
 
 1. **Division of responsibility.**
