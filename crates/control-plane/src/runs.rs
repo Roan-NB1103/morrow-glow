@@ -21,6 +21,8 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 use crate::http1;
+use bytes::Bytes;
+use http_body_util::Full;
 
 /// The code location of the demo (demo/dagster) and its pipeline.
 pub const LOCATION: &str = "demo";
@@ -146,13 +148,13 @@ impl Dagster {
 
     /// The body of a 200 answer to a POST.
     async fn post(&self, path: &str, body: &str) -> Result<Vec<u8>, Failure> {
-        let request = format!(
-            "POST {path} HTTP/1.1\r\nHost: {}:{}\r\nContent-Type: application/json\r\nAccept: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            self.host,
-            self.port,
-            body.len()
-        );
-        let response = http1::exchange(&self.host, self.port, request.as_bytes(), MAX_RESPONSE)
+        let request = hyper::Request::post(path)
+            .header("host", format!("{}:{}", self.host, self.port))
+            .header("content-type", "application/json")
+            .header("accept", "application/json")
+            .body(Full::new(Bytes::from(body.to_owned())))
+            .map_err(|e| Failure::Error(format!("not a request to the orchestrator: {e}")))?;
+        let response = http1::exchange(&self.host, self.port, request, MAX_RESPONSE)
             .await
             .map_err(|e| match e {
                 http1::Error::Unreachable(e) => {
@@ -161,11 +163,8 @@ impl Dagster {
                 http1::Error::TooLarge => {
                     Failure::Error("the orchestrator's answer is too large".to_owned())
                 }
-                http1::Error::CutOff => {
-                    Failure::Unavailable("the orchestrator's answer was cut off".to_owned())
-                }
-                http1::Error::Broken => {
-                    Failure::Error("the orchestrator sent a broken answer".to_owned())
+                http1::Error::Broken(e) => {
+                    Failure::Unavailable(format!("the orchestrator's answer was broken: {e}"))
                 }
             })?;
         if response.status != http1::OK {
@@ -174,7 +173,7 @@ impl Dagster {
                 response.status
             )));
         }
-        Ok(response.body)
+        Ok(response.body.to_vec())
     }
 }
 

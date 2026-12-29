@@ -1,151 +1,124 @@
-//! A minimal HTTP/1.1 client for the Control Plane's calls to the services
-//! on its internal networks (the orchestrator; the object store next): one
-//! request per connection, `Connection: close`, the answer read to the end.
+//! The Control Plane's HTTP/1.1 client for the services on its internal
+//! networks (the orchestrator; the object store next): one request per
+//! connection on hyper's own client, as the Docker API filter does
+//! (`crates/docker-gate/src/proxy.rs`), the answer read whole up to a limit.
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-/// Where an HTTP/1.1 header ends, and where a chunk-size line ends (RFC 9112).
-const HEADER_END: &[u8] = b"\r\n\r\n";
-const CRLF: &[u8] = b"\r\n";
+use bytes::Bytes;
+use http_body_util::{BodyExt, Full, Limited};
+use hyper::Request;
+use hyper_util::rt::TokioIo;
 
 /// The HTTP status codes the callers tell apart (RFC 9110 section 15).
 pub const OK: u16 = 200;
 
-/// Why an exchange failed: no answer (`Unreachable`, with the I/O error),
-/// an answer larger than the caller allows, or one that is not HTTP/1.1.
+/// Why an exchange failed: no connection (`Unreachable`, with the I/O
+/// error), an answer larger than the caller allows, or one that is not
+/// HTTP/1.1 or was cut off (`Broken`, with hyper's error).
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     Unreachable(String),
     TooLarge,
-    CutOff,
-    Broken,
+    Broken(String),
 }
 
-/// The status, the header lines in lower case and the body of an answer.
+/// The status and the body of an answer.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Response {
     pub status: u16,
-    head: String,
-    pub body: Vec<u8>,
+    pub body: Bytes,
 }
 
-impl Response {
-    /// The value of a header, given in lower case.
-    pub fn header(&self, name: &str) -> Option<&str> {
-        self.head.lines().find_map(|l| {
-            l.strip_prefix(name)
-                .and_then(|v| v.strip_prefix(':'))
-                .map(str::trim)
-        })
-    }
-}
-
-/// Sends `request` (head and body) to `host:port` and reads the answer, at
-/// most `max` bytes of it.
+/// Sends `request` to `host:port` and reads the answer, at most `max` bytes
+/// of body. The request carries its own `Host` header.
 pub async fn exchange(
     host: &str,
     port: u16,
-    request: &[u8],
+    request: Request<Full<Bytes>>,
     max: usize,
 ) -> Result<Response, Error> {
-    let unreachable = |e: std::io::Error| Error::Unreachable(e.to_string());
-    let mut stream = tokio::net::TcpStream::connect((host, port))
+    let stream = tokio::net::TcpStream::connect((host, port))
         .await
-        .map_err(unreachable)?;
-    stream.write_all(request).await.map_err(unreachable)?;
-    let mut raw = Vec::new();
-    let mut chunk = [0u8; 16 << 10]; // read buffer, 16 KiB
-    loop {
-        let n = stream.read(&mut chunk).await.map_err(unreachable)?;
-        if n == 0 {
-            break;
-        }
-        raw.extend_from_slice(&chunk[..n]);
-        if raw.len() > max {
-            return Err(Error::TooLarge);
-        }
-    }
-    parse(&raw)
-}
-
-/// An HTTP/1.1 answer: Content-Length, chunked, or until the connection
-/// closed.
-pub fn parse(raw: &[u8]) -> Result<Response, Error> {
-    let split = raw
-        .windows(HEADER_END.len())
-        .position(|w| w == HEADER_END)
-        .ok_or(Error::CutOff)?;
-    let head = String::from_utf8_lossy(&raw[..split]).to_ascii_lowercase();
-    let body = &raw[split + HEADER_END.len()..];
-    let status = head
-        .split(' ')
-        .nth(1)
-        .and_then(|s| s.parse::<u16>().ok())
-        .ok_or(Error::Broken)?;
-    let mut response = Response {
-        status,
-        head,
-        body: Vec::new(),
-    };
-    response.body = if response
-        .header("transfer-encoding")
-        .is_some_and(|v| v.contains("chunked"))
-    {
-        dechunk(body).ok_or(Error::Broken)?
-    } else {
-        match response
-            .header("content-length")
-            .and_then(|v| v.parse::<usize>().ok())
-        {
-            Some(n) if n <= body.len() => body[..n].to_vec(),
-            Some(_) => return Err(Error::CutOff),
-            None => body.to_vec(),
-        }
-    };
-    Ok(response)
-}
-
-fn dechunk(mut body: &[u8]) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    loop {
-        let line_end = body.windows(CRLF.len()).position(|w| w == CRLF)?;
-        let size_text = std::str::from_utf8(&body[..line_end]).ok()?;
-        // A chunk size is hexadecimal (RFC 9112 section 7.1).
-        let size = usize::from_str_radix(size_text.split(';').next()?.trim(), 16).ok()?; // hex
-        body = &body[line_end + CRLF.len()..];
-        if size == 0 {
-            return Some(out);
-        }
-        out.extend_from_slice(body.get(..size)?);
-        body = body.get(size + CRLF.len()..)?;
-    }
+        .map_err(|e| Error::Unreachable(e.to_string()))?;
+    let broken = |e: hyper::Error| Error::Broken(e.to_string());
+    let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
+        .await
+        .map_err(broken)?;
+    tokio::spawn(connection);
+    let (parts, body) = sender
+        .send_request(request)
+        .await
+        .map_err(broken)?
+        .into_parts();
+    let body = Limited::new(body, max)
+        .collect()
+        .await
+        .map_err(|e| match e.downcast::<hyper::Error>() {
+            Ok(e) => broken(*e),
+            Err(_) => Error::TooLarge,
+        })?
+        .to_bytes();
+    Ok(Response {
+        status: parts.status.as_u16(),
+        body,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
 
-    #[test]
-    fn responses_are_parsed() {
-        let plain = parse(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}").unwrap();
+    /// Answers one connection with `answer`, as written, then closes it.
+    async fn server(answer: &'static [u8]) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut head = [0u8; 1024]; // the test's request fits
+            let _ = stream.read(&mut head).await;
+            stream.write_all(answer).await.unwrap();
+        });
+        port
+    }
+
+    async fn get(port: u16, max: usize) -> Result<Response, Error> {
+        let request = Request::get("/x")
+            .header("host", "test")
+            .body(Full::new(Bytes::new()))
+            .unwrap();
+        exchange("127.0.0.1", port, request, max).await
+    }
+
+    #[tokio::test]
+    async fn answers_are_read_or_refused() {
+        let port = server(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await;
         assert_eq!(
-            (plain.status, plain.body.as_slice()),
-            (200, b"{}".as_slice())
+            get(port, 2).await,
+            Ok(Response {
+                status: 200,
+                body: Bytes::from_static(b"ok")
+            })
         );
-        let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{\"\r\n3;x=1\r\na\":\r\n2\r\n1}\r\n0\r\n\r\n";
-        assert_eq!(parse(chunked).unwrap().body, b"{\"a\":1}");
-        let partial =
-            parse(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-1/9\r\n\r\nab").unwrap();
+        let port = server(
+            b"HTTP/1.1 206 Partial Content\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n",
+        )
+        .await;
         assert_eq!(
-            (partial.status, partial.header("content-range")),
-            (206, Some("bytes 0-1/9"))
+            get(port, 5).await.unwrap().body,
+            Bytes::from_static(b"abcde")
         );
-        assert_eq!(parse(b"HTTP/1.1 502 Bad\r\n\r\n").unwrap().status, 502);
-        assert_eq!(
-            parse(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n{}"),
-            Err(Error::CutOff)
-        );
-        assert_eq!(parse(b"HTTP/1.1 200 OK\r\n"), Err(Error::CutOff));
-        assert_eq!(parse(b"garbage\r\n\r\n"), Err(Error::Broken));
+        let port = server(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n").await;
+        assert_eq!(get(port, 1).await.unwrap().status, 502);
+        let port = server(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc").await;
+        assert_eq!(get(port, 2).await, Err(Error::TooLarge));
+        let port = server(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc").await;
+        assert!(matches!(get(port, 10).await, Err(Error::Broken(_))));
+        let port = server(b"not http\r\n\r\n").await;
+        assert!(matches!(get(port, 10).await, Err(Error::Broken(_))));
+        let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = closed.local_addr().unwrap().port();
+        drop(closed);
+        assert!(matches!(get(port, 10).await, Err(Error::Unreachable(_))));
     }
 }

@@ -14,6 +14,10 @@ path = "src/main.rs"
 
 [dependencies]
 axum.workspace = true
+bytes.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
 morrow-glow-connector-dbt.workspace = true
 morrow-glow-connector-dlt.workspace = true
 morrow-glow-connector-sdk.workspace = true
