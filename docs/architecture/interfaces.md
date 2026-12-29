@@ -117,14 +117,14 @@ Path-style S3 REST with Signature V4, region `us-east-1`, on the internal networ
 | [`bootstrap.sh`](../../deployments/compose/lakehouse/bootstrap.sh) | `GET /{bucket}?list-type=2&max-keys=1`, then `PUT /{bucket}` if missing (curl `--aws-sigv4`, in the RustFS image) |
 | CLI `doctor` ([`doctor.rs`](../../apps/cli/src/doctor.rs)) | `GET /` signed with RustFS's well-known default credential, inside the RustFS container; passes only when it is refused (`403`) |
 | Polaris, pipeline (PyIceberg, DuckDB) | table data and metadata in `warehouse-<env>` (credential vending off) |
-| Control Plane (planned, PRs #149, #150) | `GET /{bucket}/{key}` with `Range: bytes={offset}-`, a reader key per environment |
+| Control Plane ([`objects.rs`](../../crates/control-plane/src/objects.rs), PR #150; not called by an endpoint yet) | `GET /{bucket}/{key}` with `Range: bytes={offset}-{last}`, a reader key per environment (policy: `s3:GetObject` on its own bucket) |
 
 | ID | Behaviour relied on | Test |
 |---|---|---|
 | IF-S3-1 | Every request must carry `x-amz-content-sha256` (curl 7.76 in the Polaris image sends none, so the bootstrap runs in the RustFS image) | `smoke-test.sh` (bootstrap succeeds) |
 | IF-S3-2 | `PUT` of an existing bucket answers `200`, so existence is checked with a list first | `smoke-test.sh` |
-| IF-S3-3 | A ranged GET answers `206` with the requested range and `416` past the end; the reader accepts `200` only at offset 0 | planned: `objects_live.rs` (PR #150) |
-| IF-S3-4 | A missing key answers `404` with code `NoSuchKey`; a refusal `403` with its code (`AccessDenied`, `SignatureDoesNotMatch`, `RequestTimeTooSkewed`) | planned: `objects_live.rs` |
+| IF-S3-3 | A ranged GET answers `206` with `Content-Range: bytes {first}-{last}/{size}`; a range at or past the end, and any range of an empty object, answers `416` with code `InvalidRange`. The reader takes `206` only when the range starts at the offset asked for, and `200` (a server that ignored the range) only at offset 0 and no longer than asked | [`objects/run.sh`](../../crates/control-plane/tests/objects/run.sh) (RustFS 1.0.7); the `200` and mismatch cases in `objects.rs` unit tests |
+| IF-S3-4 | A missing key in the reader's own bucket answers `404` with code `NoSuchKey`, also without `s3:ListBucket` (measured on RustFS 1.0.7; AWS S3 answers `403` there); a refusal answers `403` with its code, which the reader keeps: `AccessDenied` (another environment's bucket, present key or not), `SignatureDoesNotMatch` (wrong secret), `InvalidAccessKeyId` (unknown key). `RequestTimeTooSkewed` (clock skew) is not pinned | [`objects/run.sh`](../../crates/control-plane/tests/objects/run.sh) |
 
 ## IF-POLARIS: Polaris
 
