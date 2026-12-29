@@ -78,7 +78,9 @@ allow = [
   "tower",                # axum
   "tower-layer",          # axum, tower
   "tower-service",        # axum, hyper-util, tower
+  "try-lock",             # want
   "unicode-ident", # proc-macro2, syn
+  "want",                 # hyper client (docker-gate)
   "wasi",                 # mio (WASI targets only)
   "windows-link",         # tokio, windows-sys (Windows only)
   "windows-sys",          # errno, mio, socket2 (Windows only)

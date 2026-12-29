@@ -124,14 +124,16 @@ config/defaults.env                  the values, with description and source
 tools/defaults.py check              the file's rules (units, sources, no secrets), in pre-commit
 ```
 
-## Docker API filter rules: `crates/docker-gate` (Rust, partial)
+## Docker API filter: `crates/docker-gate` (Rust, partial)
 
-The launchers that start containers (the Dagster daemon for staging and prod runs, the dev session starter) never get the Docker socket (ADR-0021 decision 16). They will talk to a filter that forwards only what these rules allow; the proxy itself is not built yet.
+The launchers that start containers (the Dagster daemon for staging and prod runs, the dev session starter) never get the Docker socket (ADR-0021 decision 16). They talk to `morrow-glow-docker-gate`, which listens on its own Unix socket (mode 0660), applies these rules and forwards only what they allow; a refused request gets Docker's error shape with status 403 and never reaches Docker; every decision is one JSON line on standard error. Settings: `MG_DOCKER_GATE_SOCKET`, `MG_DOCKER_GATE_UPSTREAM`, `MG_DOCKER_GATE_POLICIES` (a list of policies; a create picks the one its `morrow-glow.environment` label names). No launcher uses it yet (E2b).
 
 ```text
 crates/docker-gate/src
 ├── lib.rs     Policy (per environment, JSON): image, entrypoint, user, groups, network, labels, binds, tmpfs, limits
 ├── route.rs   the calls allowed: ping, version, container create, inspect, start, stop, wait, remove, network inspect and connect
+├── proxy.rs   the gate: own socket, body limit 1 MiB, own-container tracking (or labels and image looked up), forwarding
+├── main.rs    the command
 └── create.rs  the create body: every field that widens a container's reach must match the policy; unknown non-null fields are refused
 ```
 
