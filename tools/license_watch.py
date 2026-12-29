@@ -218,6 +218,8 @@ def check_pins(components: list[dict], report: Report) -> None:
             for ref in FROM_LINE.findall(path.read_text(encoding="utf-8", errors="replace")):
                 if re.fullmatch(r"[a-z0-9_-]+", ref):
                     continue  # an earlier stage of the same file
+                if LOCAL_IMAGE.match(ref):
+                    continue  # the project's own local image, whose Dockerfile is checked too
                 digest = DIGEST.search(ref)
                 if not digest:
                     report.error(f"{rel}: base image '{ref}' is not pinned by digest")
