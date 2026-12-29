@@ -18,7 +18,6 @@
 use morrow_glow_connector_sdk::Timestamp;
 use morrow_glow_metadata_core::Uuid;
 use serde_json::{Value, json};
-use std::time::Duration;
 
 use crate::http1;
 use bytes::Bytes;
@@ -51,7 +50,6 @@ pub const PIPELINES: [(&str, &str, &str); 2] = [
 pub const TAG_LAUNCHED_BY: &str = "morrow-glow/launched_by";
 pub const TAG_IDEMPOTENCY: &str = "morrow-glow/idempotency_key";
 pub const TAG_TRIGGER: &str = "morrow-glow/trigger";
-const TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_RESPONSE: usize = 4 << 20;
 const MILLIS_PER_SECOND: i64 = 1000;
 
@@ -120,11 +118,7 @@ impl Dagster {
     /// POSTs a GraphQL document; the `data` of the answer.
     pub async fn graphql(&self, query: &str, variables: Value) -> Result<Value, Failure> {
         let body = json!({"query": query, "variables": variables}).to_string();
-        let answer = tokio::time::timeout(TIMEOUT, self.post("/graphql", &body))
-            .await
-            .map_err(|_| {
-                Failure::Unavailable("the orchestrator did not answer in time".to_owned())
-            })??;
+        let answer = self.post("/graphql", &body).await?;
         let value: Value = serde_json::from_slice(&answer)
             .map_err(|e| Failure::Error(format!("the orchestrator sent invalid JSON: {e}")))?;
         if let Some(errors) = value
@@ -157,15 +151,8 @@ impl Dagster {
         let response = http1::exchange(&self.host, self.port, request, MAX_RESPONSE)
             .await
             .map_err(|e| match e {
-                http1::Error::Unreachable(e) => {
-                    Failure::Unavailable(format!("the orchestrator is not reachable: {e}"))
-                }
-                http1::Error::TooLarge => {
-                    Failure::Error("the orchestrator's answer is too large".to_owned())
-                }
-                http1::Error::Broken(e) => {
-                    Failure::Unavailable(format!("the orchestrator's answer was broken: {e}"))
-                }
+                http1::Error::TooLarge => Failure::Error(format!("the orchestrator: {e}")),
+                e => Failure::Unavailable(format!("the orchestrator: {e}")),
             })?;
         if response.status != http1::OK {
             return Err(Failure::Unavailable(format!(
