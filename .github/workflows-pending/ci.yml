@@ -78,3 +78,9 @@ jobs:
           set -euo pipefail
           python3 tools/domains.py selftest
           python3 tools/domains.py check
+
+      - name: Project knowledge and document map (offline)
+        run: |
+          set -euo pipefail
+          python3 tools/knowledge_check.py
+          python3 tools/knowledge_check.py --repository

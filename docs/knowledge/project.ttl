@@ -7,8 +7,8 @@
 #
 # Read by people and agents, from the map docs/README.md. Checked on every
 # commit by tools/knowledge_check.py (every path exists, every reference is
-# defined, every implemented part names its code, the interfaces match
-# docs/architecture/interfaces.md) and, when the pinned Open
+# defined, every implemented part names its code; with --repository, before
+# a PR and in CI, that the interfaces match docs/architecture/interfaces.md) and, when the pinned Open
 # Ontologies binary is present, with shapes.ttl beside this file.
 #
 # Namespace: example.org is a placeholder until D001 decides the project's

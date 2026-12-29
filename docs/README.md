@@ -1,6 +1,6 @@
 # Map of the project's documents
 
-Read this first, as a person or an agent. Find the situation you are in and read what it lists, in order; then follow the links of the knowledge graph [`knowledge/project.ttl`](knowledge/project.ttl), which ties each part of the project to its code, tests, decision records, documents and interfaces. Every document is listed once under [By kind](#by-kind); `tools/knowledge_check.py` fails a commit that adds a document without listing it here, or that leaves a link of this page or of [`interfaces.md`](architecture/interfaces.md) broken.
+Read this first, as a person or an agent. Find the situation you are in and read what it lists, in order; then follow the links of the knowledge graph [`knowledge/project.ttl`](knowledge/project.ttl), which ties each part of the project to its code, tests, decision records, documents and interfaces. Every document is listed once under [By kind](#by-kind). A document missing here, or a broken link of this page or of [`interfaces.md`](architecture/interfaces.md), is reported, with the line to add or fix, by `pre-commit run --hook-stage manual project-documents` (agents run it before a PR; CI runs it on each PR). It does not stop a commit.
 
 Which documents instruct agents is said in [`AGENTS.md`](../AGENTS.md) section 1; everything else here is information.
 

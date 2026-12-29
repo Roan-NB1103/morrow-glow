@@ -10,15 +10,22 @@ true, offline and with the standard library only:
      project:reads, project:writes, project:provides, project:consumes) names
      a resource defined in the file, of the expected kind;
   3. every part has a label and a state of implemented, partial or planned,
-     and an implemented or partial part names its code (p:implementedBy);
+     and an implemented or partial part names its code (project:implementedBy);
   4. every decision record in docs/adr/ (except the template) is listed, and
      every listed one points to its own file;
   5. every interface has a label, a state and a project:specifiedIn whose
-     file and section exist, and the interfaces equal the entries of the
-     overview in docs/architecture/interfaces.md, both ways;
-  6. every route of the Control Plane's openapi.json is named in
+     file exists.
+
+With --repository it checks, instead, that the repository's documents agree
+(run by agents before a PR, in CI, and on demand with
+`pre-commit run --hook-stage manual project-documents`):
+
+  6. the interfaces of the vocabulary equal the entries of the
+     overview in docs/architecture/interfaces.md, both ways, and the section
+     each project:specifiedIn names exists;
+  7. every route of the Control Plane's openapi.json is named in
      interfaces.md;
-  7. the map docs/README.md links every document of the repository (Markdown
+  8. the map docs/README.md links every document of the repository (Markdown
      and Turtle files, except per-PR progress files, test fixtures and spike
      results; decision records through docs/adr/, which check 4 covers), and
      every relative link of the map and of interfaces.md resolves, sections
@@ -30,7 +37,7 @@ blank nodes, collections or multi-line strings. Anything else is reported as
 an error rather than skipped. The full RDF and SHACL check runs in the
 Control Plane's tests when the pinned Open Ontologies binary is present.
 
-Usage: python3 tools/knowledge_check.py [FILE]   (default docs/knowledge/project.ttl)
+Usage: python3 tools/knowledge_check.py [--repository] [FILE]   (default docs/knowledge/project.ttl)
 Exit status: 0 when every check passes, 1 when a check fails, 2 when the file
 cannot be read or parsed.
 """
@@ -38,6 +45,7 @@ cannot be read or parsed.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -47,6 +55,9 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_FILE = ROOT / "docs" / "knowledge" / "project.ttl"
 ADR_DIR = ROOT / "docs" / "adr"
 ADR_TEMPLATE = "0000-template.md"
+# Checks 5 to 7 read the whole repository and may ask for edits in other
+# files, so they run on demand and in CI, not on every commit.
+REPOSITORY_FLAG = "--repository"
 MAP = "docs/README.md"
 INTERFACES = "docs/architecture/interfaces.md"
 OPENAPI = "crates/control-plane/src/openapi.json"
@@ -217,7 +228,9 @@ def check(text: str, root: Path, adr_dir: Path | None) -> list[str]:
             if len(specs) != 1:
                 problems.append(f"project:{name}: needs exactly one specifiedIn (path#anchor)")
             else:
-                problem = broken_link(root, root, specs[0])
+                # The file only: a renamed heading must not stop a commit;
+                # the section is checked with --repository.
+                problem = broken_link(root, root, specs[0].partition("#")[0])
                 if problem:
                     problems.append(f"project:{name} specifiedIn {specs[0]!r}: {problem}")
         if "Decision" in kinds.get(name, set()):
@@ -233,9 +246,6 @@ def check(text: str, root: Path, adr_dir: Path | None) -> list[str]:
             rel = adr.relative_to(root).as_posix()
             if adr.name != ADR_TEMPLATE and rel not in listed:
                 problems.append(f"{rel}: decision record not listed in the vocabulary")
-    if (root / INTERFACES).exists():
-        declared = {name for name, k in kinds.items() if "Interface" in k}
-        problems += check_interfaces(root, declared)
     return problems
 
 
@@ -286,26 +296,43 @@ def links(root: Path, rel: str) -> list[tuple[str, str | None]]:
     return found
 
 
-def check_interfaces(root: Path, declared: set[str]) -> list[str]:
-    """Checks 5 and 6: the overview of interfaces.md equals the declared
+def declared_interfaces(text: str) -> dict[str, str]:
+    """Each project:Interface of the vocabulary with its specifiedIn ("" if none)."""
+    _, triples = parse(text)
+    names = {local(s) for s, p, (_, o) in triples if p == "a" and local(o) == "Interface" and local(s)}
+    specs = {local(s): o[1:-1] for s, p, (k, o) in triples
+             if local(s) in names and local(p) == "specifiedIn" and k == "string"}
+    return {name: specs.get(name, "") for name in names}
+
+
+def check_interfaces(root: Path, declared: dict[str, str]) -> list[str]:
+    """Checks 6 and 7: the overview of interfaces.md equals the declared
     interfaces, and it names every route of openapi.json."""
     problems = []
+    for name, spec in sorted(declared.items()):
+        problem = broken_link(root, root, spec) if spec else None
+        if problem:
+            problems.append(f"project:{name} specifiedIn {spec!r}: {problem}; point it at a "
+                            f"heading of {INTERFACES}")
     text = (root / INTERFACES).read_text(encoding="utf-8")
     listed = {m.group(1) for line in text.splitlines() if (m := INTERFACE_ENTRY.match(line))}
-    for name in sorted(listed - declared):
-        problems.append(f"{INTERFACES}: {name} has no project:{name} a project:Interface")
-    for name in sorted(declared - listed):
-        problems.append(f"project:{name}: not in the overview of {INTERFACES}")
+    for name in sorted(listed - set(declared)):
+        problems.append(f"{INTERFACES}: {name} has no project:{name} a project:Interface; "
+                        f"add it to the interfaces section of {DEFAULT_FILE.relative_to(ROOT).as_posix()}")
+    for name in sorted(set(declared) - listed):
+        problems.append(f"project:{name}: not in the overview of {INTERFACES}; "
+                        f"add a row | [{name}](#section) | ... | or remove the resource")
     spec = root / OPENAPI
     if spec.exists():
         for route in sorted(json.loads(spec.read_text(encoding="utf-8")).get("paths", {})):
             if not re.search(re.escape(route) + r"(?![\w/{])", text):
-                problems.append(f"{INTERFACES}: route {route} of {OPENAPI} is not named")
+                problems.append(f"{INTERFACES}: route {route} of {OPENAPI} is not named; "
+                                f"write it in full in the API-CP route table")
     return problems
 
 
 def check_map(root: Path, documents: list[str]) -> list[str]:
-    """Check 7: the map links every document, and its links and those of
+    """Check 8: the map links every document, and its links and those of
     interfaces.md resolve."""
     if not (root / MAP).exists():
         return [f"{MAP}: the map of documents is missing"]
@@ -314,7 +341,8 @@ def check_map(root: Path, documents: list[str]) -> list[str]:
         if (root / rel).exists():
             for target, problem in links(root, rel):
                 if problem:
-                    problems.append(f"{rel}: link {target}: {problem}")
+                    problems.append(f"{rel}: link {target}: {problem}; fix the link or "
+                                    f"the heading it points to (anchors follow GitHub's heading ids)")
     linked = set()
     for target, problem in links(root, MAP):
         if not problem and not re.match(r"^[a-z]+:", target):
@@ -327,7 +355,9 @@ def check_map(root: Path, documents: list[str]) -> list[str]:
             continue
         if rel in linked or any(rel.startswith(d) and d in linked for d in LISTED_ELSEWHERE):
             continue
-        problems.append(f"{rel}: document not linked from the map {MAP}")
+        problems.append(f"{rel}: document not linked from the map {MAP}; add "
+                        f"[{Path(rel).name}]({os.path.relpath(root / rel, (root / MAP).parent)}) "
+                        f"to its row under 'By kind' (and to a situation that needs it)")
     return problems
 
 
@@ -339,12 +369,17 @@ def tracked_documents(root: Path) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    file = Path(argv[1]) if len(argv) > 1 else DEFAULT_FILE
+    args = argv[1:]
+    repository = REPOSITORY_FLAG in args
+    args = [a for a in args if a != REPOSITORY_FLAG]
+    file = Path(args[0]) if args else DEFAULT_FILE
     try:
         text = file.read_text(encoding="utf-8")
-        problems = check(text, ROOT, ADR_DIR)
-        if file == DEFAULT_FILE:
+        if repository:
+            problems = check_interfaces(ROOT, declared_interfaces(text))
             problems += check_map(ROOT, tracked_documents(ROOT))
+        else:
+            problems = check(text, ROOT, ADR_DIR)
     except (OSError, ParseError, subprocess.CalledProcessError) as error:
         print(f"knowledge_check: {file}: {error}", file=sys.stderr)
         return EXIT_USAGE

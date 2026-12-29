@@ -74,7 +74,7 @@ class KnowledgeCheck(unittest.TestCase):
         out = self.run_check('project:ADR-0002 a project:Decision ; project:path "docs/adr/0001-first.md" .\n')
         self.assertIn("project:ADR-0002: needs one path", "\n".join(out))
 
-    # -- interfaces (checks 5 and 6) --------------------------------------
+    # -- interfaces (check 5 on commit; 6 and 7 with --repository) --------
 
     def write_interfaces(self, ids: list[str], routes: str = "") -> None:
         (self.root / "docs" / "architecture").mkdir(parents=True, exist_ok=True)
@@ -98,16 +98,27 @@ class KnowledgeCheck(unittest.TestCase):
         self.assertIn("project:IF-A: needs exactly one state", out)
         self.assertIn("project:IF-A: needs exactly one specifiedIn", out)
 
-    def test_specification_section_must_exist(self) -> None:
-        self.write_interfaces(["IF-A"])
-        out = "\n".join(self.run_check(self.interface("IF-A", f"{kc.INTERFACES}#gone")))
-        self.assertIn("no section #gone", out)
+    def check_repository(self, body: str) -> list[str]:
+        return kc.check_interfaces(self.root, kc.declared_interfaces(HEAD + body))
 
-    def test_interfaces_match_both_ways(self) -> None:
+    def test_specification_file_on_commit_section_on_demand(self) -> None:
+        self.write_interfaces(["IF-A"])
+        body = self.interface("IF-A", f"{kc.INTERFACES}#gone")
+        self.assertEqual(self.run_check(body), [], "a renamed heading does not stop a commit")
+        out = "\n".join(self.check_repository(body))
+        self.assertIn("no section #gone", out)
+        self.assertIn("point it at a heading", out)
+        gone = self.interface("IF-A", "docs/missing.md#if-a")
+        self.assertIn("no such file", "\n".join(self.run_check(gone)))
+
+    def test_interfaces_match_both_ways_with_fix_hints(self) -> None:
         self.write_interfaces(["IF-A", "IF-B"])
-        out = "\n".join(self.run_check(self.interface("IF-A") + self.interface("IF-C", f"{kc.INTERFACES}#if-a")))
-        self.assertIn("IF-B has no project:IF-B", out)
+        body = self.interface("IF-A") + self.interface("IF-C", f"{kc.INTERFACES}#if-a")
+        self.assertEqual(self.run_check(body), [], "not checked on commit")
+        out = "\n".join(self.check_repository(body))
+        self.assertIn("IF-B has no project:IF-B a project:Interface; add it to the interfaces section", out)
         self.assertIn("project:IF-C: not in the overview", out)
+        self.assertIn("add a row | [IF-C](#section)", out)
 
     def test_consumes_points_to_an_interface(self) -> None:
         body = 'project:X a project:Service ; rdfs:label "x" ; project:state "planned" ; project:consumes project:Test .\n'
@@ -118,10 +129,12 @@ class KnowledgeCheck(unittest.TestCase):
         spec = self.root / kc.OPENAPI
         spec.parent.mkdir(parents=True)
         spec.write_text('{"paths": {"/api/v1/runs/{id}": {}, "/api/v1/runs/{id}/events": {}, "/api/v1/runs/{id}/output": {}}}')
-        out = self.run_check(self.interface("IF-A"))
-        self.assertEqual(out, [f"{kc.INTERFACES}: route /api/v1/runs/{{id}}/output of {kc.OPENAPI} is not named"])
+        self.assertEqual(self.run_check(self.interface("IF-A")), [], "not checked on commit")
+        out = self.check_repository(self.interface("IF-A"))
+        self.assertEqual(len(out), 1, out)
+        self.assertIn(f"route /api/v1/runs/{{id}}/output of {kc.OPENAPI} is not named; write it in full", out[0])
 
-    # -- the map (check 7) ------------------------------------------------
+    # -- the map (check 8, with --repository) ----------------------------
 
     def write_map(self, text: str) -> None:
         (self.root / kc.MAP).write_text(text)
@@ -131,13 +144,15 @@ class KnowledgeCheck(unittest.TestCase):
         (self.root / "docs" / "guide.md").write_text("# Guide\n")
         self.write_map("[readme](../README.md), [decisions](adr/)\n")
         docs = ["README.md", "docs/guide.md", "docs/adr/0001-first.md", "docs/progress/2026-01-01-x.md", "a/fixtures/b.md"]
-        self.assertEqual(kc.check_map(self.root, docs), [f"docs/guide.md: document not linked from the map {kc.MAP}"])
+        out = kc.check_map(self.root, docs)
+        self.assertEqual(len(out), 1, out)
+        self.assertIn(f"docs/guide.md: document not linked from the map {kc.MAP}; add [guide.md](guide.md) to its row under 'By kind'", out[0])
 
     def test_broken_links_and_sections_are_reported(self) -> None:
         (self.root / "docs" / "guide.md").write_text("# Guide\n\n## Web UI: `apps/web` (Rust + React)\n")
         self.write_map("[a](gone.md) [b](guide.md#nowhere) [c](guide.md#web-ui-appsweb-rust--react) [d](https://example.org) [e](#by-kind)\n")
         out = "\n".join(kc.check_map(self.root, []))
-        self.assertIn("link gone.md: no such file", out)
+        self.assertIn("link gone.md: no such file or directory; fix the link or the heading", out)
         self.assertIn("link guide.md#nowhere: no section #nowhere", out)
         self.assertIn("no section #by-kind", out)
         self.assertNotIn("web-ui", out)
@@ -145,6 +160,13 @@ class KnowledgeCheck(unittest.TestCase):
 
     def test_shipped_map_and_interfaces_pass(self) -> None:
         self.assertEqual(kc.check_map(kc.ROOT, kc.tracked_documents(kc.ROOT)), [])
+        text = kc.DEFAULT_FILE.read_text(encoding="utf-8")
+        self.assertEqual(kc.check_interfaces(kc.ROOT, kc.declared_interfaces(text)), [])
+
+    def test_commit_check_ignores_the_map(self) -> None:
+        self.write_map("[a](gone.md)\n")
+        (self.root / "docs" / "new.md").write_text("# New, not in the map\n")
+        self.assertEqual(self.run_check(""), [], "the commit check reads only the vocabulary")
 
     def test_unsupported_syntax_is_an_error(self) -> None:
         with self.assertRaises(kc.ParseError):
