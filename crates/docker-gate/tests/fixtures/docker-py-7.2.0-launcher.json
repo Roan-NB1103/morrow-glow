@@ -1,0 +1,96 @@
+[
+ {
+  "body": {
+   "AttachStderr": false,
+   "AttachStdin": false,
+   "AttachStdout": false,
+   "Cmd": [
+    "dagster",
+    "api",
+    "execute_run",
+    "{}"
+   ],
+   "Entrypoint": [
+    "/opt/morrow-glow/entry.sh"
+   ],
+   "Env": [
+    "DAGSTER_RUN_JOB_NAME=retail_daily"
+   ],
+   "HostConfig": {
+    "AutoRemove": true,
+    "Binds": [
+     "mg_dagster-data:/var/lib/dagster:rw",
+     "/srv/mg/secrets/prod/polaris_writer_secret:/run/secrets/polaris_writer_secret:ro"
+    ],
+    "CapDrop": [
+     "ALL"
+    ],
+    "GroupAdd": [
+     "10010"
+    ],
+    "Memory": 2147483648,
+    "NetworkMode": "mg_internal",
+    "PidsLimit": 512,
+    "ReadonlyRootfs": true,
+    "SecurityOpt": [
+     "no-new-privileges:true"
+    ],
+    "Tmpfs": {
+     "/tmp": "size=512m,noexec,nosuid,nodev"
+    }
+   },
+   "Image": "morrow-glow-pipeline:local",
+   "Labels": {
+    "morrow-glow.environment": "prod",
+    "morrow-glow.run": "r1"
+   },
+   "NetworkDisabled": false,
+   "NetworkingConfig": {
+    "mg_internal": null
+   },
+   "OpenStdin": false,
+   "StdinOnce": false,
+   "Tty": false,
+   "User": "10021:10021",
+   "Volumes": {
+    "/run/secrets/polaris_writer_secret": {},
+    "/var/lib/dagster": {}
+   }
+  },
+  "method": "POST",
+  "path": "/v1.45/containers/create?name=mg-run-r1"
+ },
+ {
+  "body": null,
+  "method": "GET",
+  "path": "/v1.45/containers/c0ffee/json"
+ },
+ {
+  "body": null,
+  "method": "GET",
+  "path": "/v1.45/networks/mg_internal"
+ },
+ {
+  "body": {
+   "Container": "c0ffee",
+   "EndpointConfig": {}
+  },
+  "method": "POST",
+  "path": "/v1.45/networks/n1/connect"
+ },
+ {
+  "body": null,
+  "method": "POST",
+  "path": "/v1.45/containers/c0ffee/start"
+ },
+ {
+  "body": null,
+  "method": "GET",
+  "path": "/v1.45/containers/c0ffee/json"
+ },
+ {
+  "body": null,
+  "method": "POST",
+  "path": "/v1.45/containers/c0ffee/stop?t=10"
+ }
+]

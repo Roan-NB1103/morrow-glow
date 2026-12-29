@@ -1,0 +1,16 @@
+{
+  "environment": "prod",
+  "image": "morrow-glow-pipeline:local",
+  "entrypoint": ["/opt/morrow-glow/entry.sh"],
+  "user": "10021:10021",
+  "group_add": ["10010"],
+  "network": "mg_internal",
+  "labels": {"morrow-glow.environment": "prod"},
+  "binds": [
+    {"source": "mg_dagster-data", "target": "/var/lib/dagster", "read_only": false},
+    {"source": "/srv/mg/secrets/prod/polaris_writer_secret", "target": "/run/secrets/polaris_writer_secret", "read_only": true}
+  ],
+  "tmpfs": ["/tmp"],
+  "max_memory_bytes": 4294967296,
+  "max_pids": 1024
+}
