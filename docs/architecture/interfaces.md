@@ -75,7 +75,7 @@ Planned (ledger RUN-06): these records move to the environment's run bucket on R
 
 ## IF-DAGSTER-GQL: Dagster GraphQL
 
-The Control Plane calls the second, internal webserver `dagster-webserver-ops` (no published port; roadmap "Re-plan 2026-12-24", decision 1) at `POST /graphql`, through the HTTP/1 client in [`http1.rs`](../../crates/control-plane/src/http1.rs).
+The Control Plane calls the second, internal webserver `dagster-webserver-ops` (no published port; roadmap "Re-plan 2026-12-24", decision 1) at `POST /graphql`, through the HTTP/1 client in [`http1.rs`](../../crates/control-plane/src/http1.rs); one call, connection included, has 15 s (`http1::TIMEOUT`, a project choice), after which the Control Plane answers that the orchestrator is unavailable.
 
 | Call | Used for | Behaviour relied on |
 |---|---|---|
