@@ -5,13 +5,19 @@
 # the product itself, ADR-0014 and ADR-0021). Business concepts of the demo
 # data live in demo/ontology/retail.ttl, not here.
 #
-# Read by people and agents (AGENTS.md, "Reading order"). Checked on every
+# Read by people and agents, from the map docs/README.md. Checked on every
 # commit by tools/knowledge_check.py (every path exists, every reference is
-# defined, every implemented part names its code) and, when the pinned Open
+# defined, every implemented part names its code; with --repository, before
+# a PR and in CI, that the interfaces match docs/architecture/interfaces.md) and, when the pinned Open
 # Ontologies binary is present, with shapes.ttl beside this file.
 #
 # Namespace: example.org is a placeholder until D001 decides the project's
 # IRI namespace, as in the retail ontology.
+#
+# Prefixes: `project:` names this project's own classes, properties and
+# resources (project:ControlPlane, project:testedBy); `rdf:`, `rdfs:`, `owl:`
+# and `xsd:` are the W3C's standard vocabularies (RDF, RDF Schema, OWL, XML
+# Schema datatypes), used for types, labels, comments and value types.
 #
 # Scaling plan (docs/architecture/overview.md, "Project knowledge"):
 #   S0 now: this file, by hand.
@@ -25,7 +31,7 @@
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix owl:  <http://www.w3.org/2002/07/owl#> .
 @prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
-@prefix p:    <https://example.org/morrow-glow/project#> .
+@prefix project: <https://example.org/morrow-glow/project#> .
 
 <https://example.org/morrow-glow/project> a owl:Ontology ;
     rdfs:label "morrow-glow project vocabulary" ;
@@ -34,270 +40,362 @@
 
 # ---------------------------------------------------------------- classes
 
-p:Part a owl:Class ;
+project:Part a owl:Class ;
     rdfs:label "Part" ;
     rdfs:comment "Something the project ships or plans to ship: a service, library, command, screen, pipeline stage or data layer." .
 
-p:Service a owl:Class ; rdfs:subClassOf p:Part ;
+project:Service a owl:Class ; rdfs:subClassOf project:Part ;
     rdfs:label "Service" ;
     rdfs:comment "A long-running process of the stack (a Compose service)." .
 
-p:Job a owl:Class ; rdfs:subClassOf p:Part ;
+project:Job a owl:Class ; rdfs:subClassOf project:Part ;
     rdfs:label "Job" ;
     rdfs:comment "A one-shot container that prepares the stack at start-up." .
 
-p:Library a owl:Class ; rdfs:subClassOf p:Part ;
+project:Library a owl:Class ; rdfs:subClassOf project:Part ;
     rdfs:label "Library" ;
     rdfs:comment "A Rust crate or Python package used by services and commands." .
 
-p:Command a owl:Class ; rdfs:subClassOf p:Part ;
+project:Command a owl:Class ; rdfs:subClassOf project:Part ;
     rdfs:label "Command" ;
     rdfs:comment "A command-line entry point for users or administrators (ADR-0018)." .
 
-p:Screen a owl:Class ; rdfs:subClassOf p:Part ;
+project:Screen a owl:Class ; rdfs:subClassOf project:Part ;
     rdfs:label "Screen" ;
     rdfs:comment "A page of the web UI." .
 
-p:PipelineStage a owl:Class ; rdfs:subClassOf p:Part ;
+project:PipelineStage a owl:Class ; rdfs:subClassOf project:Part ;
     rdfs:label "Pipeline stage" ;
     rdfs:comment "A step that moves or transforms the demo data." .
 
-p:DataLayer a owl:Class ; rdfs:subClassOf p:Part ;
+project:DataLayer a owl:Class ; rdfs:subClassOf project:Part ;
     rdfs:label "Data layer" ;
     rdfs:comment "Where data is kept between stages: landing files or an Iceberg namespace." .
 
-p:Test a owl:Class ;
+project:Test a owl:Class ;
     rdfs:label "Test" ;
     rdfs:comment "An automated test suite or end-to-end script (docs/architecture/scripts-and-tests.md)." .
 
-p:Decision a owl:Class ;
+project:Decision a owl:Class ;
     rdfs:label "Decision" ;
     rdfs:comment "An architecture decision record in docs/adr/." .
 
+project:Interface a owl:Class ;
+    rdfs:label "Interface" ;
+    rdfs:comment "A way parts talk to each other or to an upstream component: an API, a protocol, a file or object layout. Not a part: an upstream interface is not shipped by the project. Specified in docs/architecture/interfaces.md." .
+
 # ------------------------------------------------------------- properties
 
-p:state a owl:DatatypeProperty ;
+project:state a owl:DatatypeProperty ;
     rdfs:label "state" ;
     rdfs:comment "implemented (tested), partial or planned, as in docs/architecture/overview.md." ;
-    rdfs:domain p:Part ; rdfs:range xsd:string .
+    rdfs:domain project:Part ; rdfs:range xsd:string .
 
-p:implementedBy a owl:DatatypeProperty ;
+project:implementedBy a owl:DatatypeProperty ;
     rdfs:label "implemented by" ;
     rdfs:comment "A repository path (file or directory) holding the part's code or configuration." ;
-    rdfs:domain p:Part ; rdfs:range xsd:string .
+    rdfs:domain project:Part ; rdfs:range xsd:string .
 
-p:documentedIn a owl:DatatypeProperty ;
+project:documentedIn a owl:DatatypeProperty ;
     rdfs:label "documented in" ;
     rdfs:comment "A repository path of the part's documentation." ;
-    rdfs:domain p:Part ; rdfs:range xsd:string .
+    rdfs:domain project:Part ; rdfs:range xsd:string .
 
-p:path a owl:DatatypeProperty ;
+project:path a owl:DatatypeProperty ;
     rdfs:label "path" ;
     rdfs:comment "The repository path of a test or a decision record." ;
     rdfs:range xsd:string .
 
-p:testedBy a owl:ObjectProperty ;
+project:testedBy a owl:ObjectProperty ;
     rdfs:label "tested by" ;
-    rdfs:domain p:Part ; rdfs:range p:Test .
+    rdfs:domain project:Part ; rdfs:range project:Test .
 
-p:decidedBy a owl:ObjectProperty ;
+project:decidedBy a owl:ObjectProperty ;
     rdfs:label "decided by" ;
-    rdfs:domain p:Part ; rdfs:range p:Decision .
+    rdfs:domain project:Part ; rdfs:range project:Decision .
 
-p:dependsOn a owl:ObjectProperty ;
+project:dependsOn a owl:ObjectProperty ;
     rdfs:label "depends on" ;
     rdfs:comment "The part calls or needs the other part at run time." ;
-    rdfs:domain p:Part ; rdfs:range p:Part .
+    rdfs:domain project:Part ; rdfs:range project:Part .
 
-p:reads a owl:ObjectProperty ;
+project:reads a owl:ObjectProperty ;
     rdfs:label "reads" ;
-    rdfs:domain p:Part ; rdfs:range p:DataLayer .
+    rdfs:domain project:Part ; rdfs:range project:DataLayer .
 
-p:writes a owl:ObjectProperty ;
+project:writes a owl:ObjectProperty ;
     rdfs:label "writes" ;
-    rdfs:domain p:Part ; rdfs:range p:DataLayer .
+    rdfs:domain project:Part ; rdfs:range project:DataLayer .
+
+project:specifiedIn a owl:DatatypeProperty ;
+    rdfs:label "specified in" ;
+    rdfs:comment "The repository path and section (path#anchor) where an interface is specified." ;
+    rdfs:domain project:Interface ; rdfs:range xsd:string .
+
+project:provides a owl:ObjectProperty ;
+    rdfs:label "provides" ;
+    rdfs:comment "The part answers or produces this interface." ;
+    rdfs:domain project:Part ; rdfs:range project:Interface .
+
+project:consumes a owl:ObjectProperty ;
+    rdfs:label "consumes" ;
+    rdfs:comment "The part calls or reads this interface and relies on its behaviour." ;
+    rdfs:domain project:Part ; rdfs:range project:Interface .
+
+# -------------------------------------------------------------- interfaces
+
+# One resource per entry of docs/architecture/interfaces.md (checked both ways).
+
+project:API-CP a project:Interface ; rdfs:label "Control Plane API" ; project:state "implemented" ;
+    project:specifiedIn "docs/architecture/interfaces.md#api-cp-control-plane-api" .
+project:IF-WEB a project:Interface ; rdfs:label "Web app pages" ; project:state "implemented" ;
+    project:specifiedIn "docs/architecture/interfaces.md#if-web-web-app-pages" .
+project:IF-ARTIFACTS a project:Interface ; rdfs:label "dbt and dlt run records" ; project:state "implemented" ;
+    project:specifiedIn "docs/architecture/interfaces.md#if-artifacts-dbt-and-dlt-run-records" .
+project:IF-DAGSTER-GQL a project:Interface ; rdfs:label "Dagster GraphQL" ; project:state "implemented" ;
+    project:specifiedIn "docs/architecture/interfaces.md#if-dagster-gql-dagster-graphql" .
+project:IF-DAGSTER-CODE a project:Interface ; rdfs:label "Dagster code server" ; project:state "implemented" ;
+    project:specifiedIn "docs/architecture/interfaces.md#if-dagster-code-code-server" .
+project:IF-DAGSTER-LOGS a project:Interface ; rdfs:label "Dagster compute logs on S3" ; project:state "planned" ;
+    project:specifiedIn "docs/architecture/interfaces.md#if-dagster-logs-compute-logs-on-s3" .
+project:IF-S3 a project:Interface ; rdfs:label "RustFS S3" ; project:state "implemented" ;
+    project:specifiedIn "docs/architecture/interfaces.md#if-s3-rustfs-s3" .
+project:IF-POLARIS a project:Interface ; rdfs:label "Polaris catalog and management APIs" ; project:state "implemented" ;
+    project:specifiedIn "docs/architecture/interfaces.md#if-polaris-polaris" .
+project:IF-POSTGRES a project:Interface ; rdfs:label "PostgreSQL databases" ; project:state "implemented" ;
+    project:specifiedIn "docs/architecture/interfaces.md#if-postgres-databases" .
+project:IF-ONTO a project:Interface ; rdfs:label "Open Ontologies over MCP" ; project:state "implemented" ;
+    project:specifiedIn "docs/architecture/interfaces.md#if-onto-open-ontologies" .
+project:IF-DOCKER a project:Interface ; rdfs:label "Docker API subset" ; project:state "partial" ;
+    project:specifiedIn "docs/architecture/interfaces.md#if-docker-docker-api-subset" .
+project:IF-CLI a project:Interface ; rdfs:label "CLI and Docker Compose" ; project:state "implemented" ;
+    project:specifiedIn "docs/architecture/interfaces.md#if-cli-cli-and-docker-compose" .
+project:IF-HEALTH a project:Interface ; rdfs:label "Health checks" ; project:state "implemented" ;
+    project:specifiedIn "docs/architecture/interfaces.md#if-health-health-checks" .
+project:API-MCP a project:Interface ; rdfs:label "Read-only MCP for agents" ; project:state "planned" ;
+    project:specifiedIn "docs/architecture/interfaces.md#planned-interfaces-of-our-own" .
+
+project:ControlPlane project:provides project:API-CP .
+project:Web project:consumes project:API-CP .
+project:Web project:provides project:IF-WEB .
+project:DagsterDefinitions project:provides project:IF-ARTIFACTS .
+project:Ingestion project:provides project:IF-ARTIFACTS .
+project:ControlPlane project:consumes project:IF-ARTIFACTS .
+project:DagsterWebserverOps project:provides project:IF-DAGSTER-GQL .
+project:ControlPlane project:consumes project:IF-DAGSTER-GQL .
+project:DagsterCode project:provides project:IF-DAGSTER-CODE .
+project:DagsterDaemon project:consumes project:IF-DAGSTER-CODE .
+project:DagsterWebserverOps project:consumes project:IF-DAGSTER-CODE .
+project:ControlPlane project:consumes project:IF-DAGSTER-LOGS .
+project:RustFS project:provides project:IF-S3 .
+project:LakehouseBootstrap project:consumes project:IF-S3 .
+project:Cli project:consumes project:IF-S3 .
+project:Polaris project:consumes project:IF-S3 .
+project:Ingestion project:consumes project:IF-S3 .
+project:DbtProject project:consumes project:IF-S3 .
+project:Polaris project:provides project:IF-POLARIS .
+project:LakehouseBootstrap project:consumes project:IF-POLARIS .
+project:Ingestion project:consumes project:IF-POLARIS .
+project:DbtProject project:consumes project:IF-POLARIS .
+project:PostgreSQL project:provides project:IF-POSTGRES .
+project:Polaris project:consumes project:IF-POSTGRES .
+project:DagsterDbSetup project:consumes project:IF-POSTGRES .
+project:DagsterDaemon project:consumes project:IF-POSTGRES .
+project:DagsterWebserverOps project:consumes project:IF-POSTGRES .
+project:OpenOntologies project:provides project:IF-ONTO .
+project:ControlPlane project:consumes project:IF-ONTO .
+project:DockerGate project:provides project:IF-DOCKER .
+project:Cli project:consumes project:IF-CLI .
+project:PostgreSQL project:provides project:IF-HEALTH .
+project:RustFS project:provides project:IF-HEALTH .
+project:Polaris project:provides project:IF-HEALTH .
+project:DagsterCode project:provides project:IF-HEALTH .
+project:DagsterWebserverOps project:provides project:IF-HEALTH .
+project:ControlPlane project:provides project:IF-HEALTH .
+project:Web project:provides project:IF-HEALTH .
+project:McpGateway project:provides project:API-MCP .
 
 # -------------------------------------------------------------- decisions
 
-p:ADR-0001 a p:Decision ; rdfs:label "ADR-0001 Architecture" ; p:path "docs/adr/0001-architecture.md" .
-p:ADR-0002 a p:Decision ; rdfs:label "ADR-0002 Local object store: RustFS" ; p:path "docs/adr/0002-local-object-store-rustfs.md" .
-p:ADR-0003 a p:Decision ; rdfs:label "ADR-0003 Open Ontologies as a core component" ; p:path "docs/adr/0003-open-ontologies-as-core.md" .
-p:ADR-0004 a p:Decision ; rdfs:label "ADR-0004 Preview environment" ; p:path "docs/adr/0004-preview-environment.md" .
-p:ADR-0005 a p:Decision ; rdfs:label "ADR-0005 Project name and namespaces" ; p:path "docs/adr/0005-project-name-and-namespaces.md" .
-p:ADR-0006 a p:Decision ; rdfs:label "ADR-0006 Iceberg writer and catalog principals" ; p:path "docs/adr/0006-iceberg-writer.md" .
-p:ADR-0007 a p:Decision ; rdfs:label "ADR-0007 Canonical resource IDs" ; p:path "docs/adr/0007-canonical-resource-ids.md" .
-p:ADR-0008 a p:Decision ; rdfs:label "ADR-0008 Polaris collector" ; p:path "docs/adr/0008-polaris-collector.md" .
-p:ADR-0009 a p:Decision ; rdfs:label "ADR-0009 Domain configuration" ; p:path "docs/adr/0009-domain-configuration.md" .
-p:ADR-0010 a p:Decision ; rdfs:label "ADR-0010 Backup and restore" ; p:path "docs/adr/0010-backup-and-restore.md" .
-p:ADR-0011 a p:Decision ; rdfs:label "ADR-0011 Authentication" ; p:path "docs/adr/0011-authentication-delegation.md" .
-p:ADR-0012 a p:Decision ; rdfs:label "ADR-0012 GUI-editable pipeline definitions" ; p:path "docs/adr/0012-gui-editable-pipeline-definitions.md" .
-p:ADR-0013 a p:Decision ; rdfs:label "ADR-0013 dbt v2 with the DuckDB driver" ; p:path "docs/adr/0013-dbt-v2-with-duckdb-driver.md" .
-p:ADR-0014 a p:Decision ; rdfs:label "ADR-0014 dbt and dlt metadata extractors" ; p:path "docs/adr/0014-dbt-and-dlt-metadata-extractors.md" .
-p:ADR-0015 a p:Decision ; rdfs:label "ADR-0015 Run provenance" ; p:path "docs/adr/0015-run-provenance.md" .
-p:ADR-0016 a p:Decision ; rdfs:label "ADR-0016 Change data capture" ; p:path "docs/adr/0016-change-data-capture.md" .
-p:ADR-0017 a p:Decision ; rdfs:label "ADR-0017 Laravel Rust web application" ; p:path "docs/adr/0017-laravel-rust-web-application.md" .
-p:ADR-0018 a p:Decision ; rdfs:label "ADR-0018 Operations surface" ; p:path "docs/adr/0018-operations-surface.md" .
-p:ADR-0019 a p:Decision ; rdfs:label "ADR-0019 One command, one URL" ; p:path "docs/adr/0019-packaging-one-command.md" .
-p:ADR-0021 a p:Decision ; rdfs:label "ADR-0021 Environments dev, staging, prod" ; p:path "docs/adr/0021-environments-dev-staging-prod.md" .
-p:ADR-0022 a p:Decision ; rdfs:label "ADR-0022 Named values and shared defaults" ; p:path "docs/adr/0022-named-values-and-shared-defaults.md" .
-p:ADR-0023 a p:Decision ; rdfs:label "ADR-0023 Light and Full profiles; v1.0 is the Light playground" ; p:path "docs/adr/0023-light-and-full-profiles.md" .
+project:ADR-0001 a project:Decision ; rdfs:label "ADR-0001 Architecture" ; project:path "docs/adr/0001-architecture.md" .
+project:ADR-0002 a project:Decision ; rdfs:label "ADR-0002 Local object store: RustFS" ; project:path "docs/adr/0002-local-object-store-rustfs.md" .
+project:ADR-0003 a project:Decision ; rdfs:label "ADR-0003 Open Ontologies as a core component" ; project:path "docs/adr/0003-open-ontologies-as-core.md" .
+project:ADR-0004 a project:Decision ; rdfs:label "ADR-0004 Preview environment" ; project:path "docs/adr/0004-preview-environment.md" .
+project:ADR-0005 a project:Decision ; rdfs:label "ADR-0005 Project name and namespaces" ; project:path "docs/adr/0005-project-name-and-namespaces.md" .
+project:ADR-0006 a project:Decision ; rdfs:label "ADR-0006 Iceberg writer and catalog principals" ; project:path "docs/adr/0006-iceberg-writer.md" .
+project:ADR-0007 a project:Decision ; rdfs:label "ADR-0007 Canonical resource IDs" ; project:path "docs/adr/0007-canonical-resource-ids.md" .
+project:ADR-0008 a project:Decision ; rdfs:label "ADR-0008 Polaris collector" ; project:path "docs/adr/0008-polaris-collector.md" .
+project:ADR-0009 a project:Decision ; rdfs:label "ADR-0009 Domain configuration" ; project:path "docs/adr/0009-domain-configuration.md" .
+project:ADR-0010 a project:Decision ; rdfs:label "ADR-0010 Backup and restore" ; project:path "docs/adr/0010-backup-and-restore.md" .
+project:ADR-0011 a project:Decision ; rdfs:label "ADR-0011 Authentication" ; project:path "docs/adr/0011-authentication-delegation.md" .
+project:ADR-0012 a project:Decision ; rdfs:label "ADR-0012 GUI-editable pipeline definitions" ; project:path "docs/adr/0012-gui-editable-pipeline-definitions.md" .
+project:ADR-0013 a project:Decision ; rdfs:label "ADR-0013 dbt v2 with the DuckDB driver" ; project:path "docs/adr/0013-dbt-v2-with-duckdb-driver.md" .
+project:ADR-0014 a project:Decision ; rdfs:label "ADR-0014 dbt and dlt metadata extractors" ; project:path "docs/adr/0014-dbt-and-dlt-metadata-extractors.md" .
+project:ADR-0015 a project:Decision ; rdfs:label "ADR-0015 Run provenance" ; project:path "docs/adr/0015-run-provenance.md" .
+project:ADR-0016 a project:Decision ; rdfs:label "ADR-0016 Change data capture" ; project:path "docs/adr/0016-change-data-capture.md" .
+project:ADR-0017 a project:Decision ; rdfs:label "ADR-0017 Laravel Rust web application" ; project:path "docs/adr/0017-laravel-rust-web-application.md" .
+project:ADR-0018 a project:Decision ; rdfs:label "ADR-0018 Operations surface" ; project:path "docs/adr/0018-operations-surface.md" .
+project:ADR-0019 a project:Decision ; rdfs:label "ADR-0019 One command, one URL" ; project:path "docs/adr/0019-packaging-one-command.md" .
+project:ADR-0021 a project:Decision ; rdfs:label "ADR-0021 Environments dev, staging, prod" ; project:path "docs/adr/0021-environments-dev-staging-prod.md" .
+project:ADR-0022 a project:Decision ; rdfs:label "ADR-0022 Named values and shared defaults" ; project:path "docs/adr/0022-named-values-and-shared-defaults.md" .
+project:ADR-0023 a project:Decision ; rdfs:label "ADR-0023 Light and Full profiles; v1.0 is the Light playground" ; project:path "docs/adr/0023-light-and-full-profiles.md" .
 
 # ------------------------------------------------------------------ tests
 
-p:TestCli a p:Test ; rdfs:label "CLI unit and integration tests" ; p:path "apps/cli/tests" .
-p:TestWeb a p:Test ; rdfs:label "Web UI tests against a faked Control Plane" ; p:path "apps/web/tests" .
-p:TestDockerGateDocker a p:Test ; rdfs:label "Docker API filter on a real Docker daemon" ; p:path "crates/docker-gate/tests/docker/run.sh" .
-p:TestObjectsLive a p:Test ; rdfs:label "Control Plane object store reader on a real RustFS" ; p:path "crates/control-plane/tests/objects/run.sh" .
-p:TestDockerGate a p:Test ; rdfs:label "Docker API filter rules against recorded docker-py requests" ; p:path "crates/docker-gate/tests" .
-p:TestControlPlane a p:Test ; rdfs:label "Control Plane HTTP, catalog, ontology and runs tests" ; p:path "crates/control-plane/tests" .
-p:TestConnectorDbt a p:Test ; rdfs:label "dbt extractor fixtures and refusals" ; p:path "connectors/dbt/tests" .
-p:TestConnectorDlt a p:Test ; rdfs:label "dlt extractor fixtures and refusals" ; p:path "connectors/dlt/tests" .
-p:TestGenerator a p:Test ; rdfs:label "Generator determinism and cases" ; p:path "demo/generator/tests/test_generate.py" .
-p:TestIngestUnit a p:Test ; rdfs:label "Ingestion unit tests" ; p:path "demo/ingestion/tests/test_ingest.py" .
-p:TestIngestE2E a p:Test ; rdfs:label "Bronze end to end: incremental loads and a crash" ; p:path "demo/ingestion/tests/integration.sh" .
-p:TestDbtE2E a p:Test ; rdfs:label "Silver and Gold end to end against independently computed values" ; p:path "demo/dbt/tests/integration.sh" .
-p:TestDagsterE2E a p:Test ; rdfs:label "Dagster assets, run, failure and retry" ; p:path "demo/dagster/tests/integration.sh" .
-p:TestSmoke a p:Test ; rdfs:label "Lakehouse acceptance (smoke test)" ; p:path "deployments/compose/scripts/smoke-test.sh" .
-p:TestOneCommand a p:Test ; rdfs:label "One-command start end to end" ; p:path "deployments/compose/tests/one-command.sh" .
-p:TestControlPlaneE2E a p:Test ; rdfs:label "Control Plane on the stack while the pipeline runs" ; p:path "deployments/compose/tests/control-plane.sh" .
-p:TestBackup a p:Test ; rdfs:label "Backup and restore" ; p:path "deployments/compose/tests/backup-restore.sh" .
+project:TestCli a project:Test ; rdfs:label "CLI unit and integration tests" ; project:path "apps/cli/tests" .
+project:TestWeb a project:Test ; rdfs:label "Web UI tests against a faked Control Plane" ; project:path "apps/web/tests" .
+project:TestDockerGateDocker a project:Test ; rdfs:label "Docker API filter on a real Docker daemon" ; project:path "crates/docker-gate/tests/docker/run.sh" .
+project:TestObjectsLive a project:Test ; rdfs:label "Control Plane object store reader on a real RustFS" ; project:path "crates/control-plane/tests/objects/run.sh" .
+project:TestDockerGate a project:Test ; rdfs:label "Docker API filter rules against recorded docker-py requests" ; project:path "crates/docker-gate/tests" .
+project:TestControlPlane a project:Test ; rdfs:label "Control Plane HTTP, catalog, ontology and runs tests" ; project:path "crates/control-plane/tests" .
+project:TestConnectorDbt a project:Test ; rdfs:label "dbt extractor fixtures and refusals" ; project:path "connectors/dbt/tests" .
+project:TestConnectorDlt a project:Test ; rdfs:label "dlt extractor fixtures and refusals" ; project:path "connectors/dlt/tests" .
+project:TestGenerator a project:Test ; rdfs:label "Generator determinism and cases" ; project:path "demo/generator/tests/test_generate.py" .
+project:TestIngestUnit a project:Test ; rdfs:label "Ingestion unit tests" ; project:path "demo/ingestion/tests/test_ingest.py" .
+project:TestIngestE2E a project:Test ; rdfs:label "Bronze end to end: incremental loads and a crash" ; project:path "demo/ingestion/tests/integration.sh" .
+project:TestDbtE2E a project:Test ; rdfs:label "Silver and Gold end to end against independently computed values" ; project:path "demo/dbt/tests/integration.sh" .
+project:TestDagsterE2E a project:Test ; rdfs:label "Dagster assets, run, failure and retry" ; project:path "demo/dagster/tests/integration.sh" .
+project:TestSmoke a project:Test ; rdfs:label "Lakehouse acceptance (smoke test)" ; project:path "deployments/compose/scripts/smoke-test.sh" .
+project:TestOneCommand a project:Test ; rdfs:label "One-command start end to end" ; project:path "deployments/compose/tests/one-command.sh" .
+project:TestControlPlaneE2E a project:Test ; rdfs:label "Control Plane on the stack while the pipeline runs" ; project:path "deployments/compose/tests/control-plane.sh" .
+project:TestBackup a project:Test ; rdfs:label "Backup and restore" ; project:path "deployments/compose/tests/backup-restore.sh" .
 
 # ----------------------------------------------------------- data layers
 
-p:Landing a p:DataLayer ; rdfs:label "Landing files" ; p:state "implemented" ;
-    p:implementedBy "demo/generator/generator.toml" ; p:documentedIn "docs/architecture/lineage.md" .
-p:Bronze a p:DataLayer ; rdfs:label "Bronze (Iceberg namespace bronze)" ; p:state "implemented" ;
-    p:implementedBy "demo/ingestion/bronze.toml" ; p:documentedIn "docs/architecture/lineage.md" ; p:decidedBy p:ADR-0006 , p:ADR-0016 .
-p:Silver a p:DataLayer ; rdfs:label "Silver (Iceberg namespace silver)" ; p:state "implemented" ;
-    p:implementedBy "demo/dbt/models/silver" ; p:documentedIn "docs/architecture/lineage.md" ; p:decidedBy p:ADR-0016 .
-p:Gold a p:DataLayer ; rdfs:label "Gold (Iceberg namespace gold)" ; p:state "implemented" ;
-    p:implementedBy "demo/dbt/models/gold" ; p:documentedIn "docs/architecture/lineage.md" ; p:decidedBy p:ADR-0016 .
+project:Landing a project:DataLayer ; rdfs:label "Landing files" ; project:state "implemented" ;
+    project:implementedBy "demo/generator/generator.toml" ; project:documentedIn "docs/architecture/lineage.md" .
+project:Bronze a project:DataLayer ; rdfs:label "Bronze (Iceberg namespace bronze)" ; project:state "implemented" ;
+    project:implementedBy "demo/ingestion/bronze.toml" ; project:documentedIn "docs/architecture/lineage.md" ; project:decidedBy project:ADR-0006 , project:ADR-0016 .
+project:Silver a project:DataLayer ; rdfs:label "Silver (Iceberg namespace silver)" ; project:state "implemented" ;
+    project:implementedBy "demo/dbt/models/silver" ; project:documentedIn "docs/architecture/lineage.md" ; project:decidedBy project:ADR-0016 .
+project:Gold a project:DataLayer ; rdfs:label "Gold (Iceberg namespace gold)" ; project:state "implemented" ;
+    project:implementedBy "demo/dbt/models/gold" ; project:documentedIn "docs/architecture/lineage.md" ; project:decidedBy project:ADR-0016 .
 
 # ------------------------------------------------------- pipeline stages
 
-p:Generator a p:PipelineStage ; rdfs:label "Synthetic data generator" ; p:state "implemented" ;
-    p:implementedBy "demo/generator/generate.py" ; p:documentedIn "demo/generator/README.md" ;
-    p:writes p:Landing ; p:testedBy p:TestGenerator .
-p:Ingestion a p:PipelineStage ; rdfs:label "dlt ingestion into Bronze" ; p:state "implemented" ;
-    p:implementedBy "demo/ingestion/ingest.py" ; p:documentedIn "demo/ingestion/README.md" ;
-    p:reads p:Landing ; p:writes p:Bronze ; p:dependsOn p:Polaris , p:RustFS ;
-    p:testedBy p:TestIngestUnit , p:TestIngestE2E ; p:decidedBy p:ADR-0006 , p:ADR-0015 , p:ADR-0016 .
-p:DbtProject a p:PipelineStage ; rdfs:label "dbt project (Silver and Gold)" ; p:state "implemented" ;
-    p:implementedBy "demo/dbt/dbt_project.yml" , "demo/dbt/macros" ; p:documentedIn "demo/dbt/README.md" ;
-    p:reads p:Bronze ; p:writes p:Silver , p:Gold ; p:dependsOn p:Polaris , p:RustFS ;
-    p:testedBy p:TestDbtE2E ; p:decidedBy p:ADR-0013 , p:ADR-0016 .
-p:DagsterDefinitions a p:PipelineStage ; rdfs:label "Dagster definitions (pipeline retail_daily)" ; p:state "implemented" ;
-    p:implementedBy "demo/dagster/src/mg_dagster/definitions.py" ; p:documentedIn "demo/dagster/README.md" ;
-    p:dependsOn p:Ingestion , p:DbtProject ; p:testedBy p:TestDagsterE2E ; p:decidedBy p:ADR-0015 .
-p:RetailOntology a p:PipelineStage ; rdfs:label "Retail ontology and its shapes" ; p:state "partial" ;
-    p:implementedBy "demo/ontology/retail.ttl" , "demo/ontology/shapes.ttl" ; p:documentedIn "docs/architecture/lineage.md" ;
-    p:reads p:Gold ; p:decidedBy p:ADR-0003 .
+project:Generator a project:PipelineStage ; rdfs:label "Synthetic data generator" ; project:state "implemented" ;
+    project:implementedBy "demo/generator/generate.py" ; project:documentedIn "demo/generator/README.md" ;
+    project:writes project:Landing ; project:testedBy project:TestGenerator .
+project:Ingestion a project:PipelineStage ; rdfs:label "dlt ingestion into Bronze" ; project:state "implemented" ;
+    project:implementedBy "demo/ingestion/ingest.py" ; project:documentedIn "demo/ingestion/README.md" ;
+    project:reads project:Landing ; project:writes project:Bronze ; project:dependsOn project:Polaris , project:RustFS ;
+    project:testedBy project:TestIngestUnit , project:TestIngestE2E ; project:decidedBy project:ADR-0006 , project:ADR-0015 , project:ADR-0016 .
+project:DbtProject a project:PipelineStage ; rdfs:label "dbt project (Silver and Gold)" ; project:state "implemented" ;
+    project:implementedBy "demo/dbt/dbt_project.yml" , "demo/dbt/macros" ; project:documentedIn "demo/dbt/README.md" ;
+    project:reads project:Bronze ; project:writes project:Silver , project:Gold ; project:dependsOn project:Polaris , project:RustFS ;
+    project:testedBy project:TestDbtE2E ; project:decidedBy project:ADR-0013 , project:ADR-0016 .
+project:DagsterDefinitions a project:PipelineStage ; rdfs:label "Dagster definitions (pipeline retail_daily)" ; project:state "implemented" ;
+    project:implementedBy "demo/dagster/src/mg_dagster/definitions.py" ; project:documentedIn "demo/dagster/README.md" ;
+    project:dependsOn project:Ingestion , project:DbtProject ; project:testedBy project:TestDagsterE2E ; project:decidedBy project:ADR-0015 .
+project:RetailOntology a project:PipelineStage ; rdfs:label "Retail ontology and its shapes" ; project:state "partial" ;
+    project:implementedBy "demo/ontology/retail.ttl" , "demo/ontology/shapes.ttl" ; project:documentedIn "docs/architecture/lineage.md" ;
+    project:reads project:Gold ; project:decidedBy project:ADR-0003 .
 
 # ---------------------------------------------------------------- services
 
-p:Web a p:Service ; rdfs:label "Web UI (service web)" ; p:state "implemented" ;
-    p:implementedBy "apps/web/src" , "apps/web/resources/js/pages" ; p:documentedIn "docs/architecture/components.md" ;
-    p:dependsOn p:ControlPlane ; p:testedBy p:TestWeb , p:TestOneCommand ; p:decidedBy p:ADR-0017 , p:ADR-0011 .
-p:ControlPlane a p:Service ; rdfs:label "Control Plane API v1 (service control-plane)" ; p:state "implemented" ;
-    p:implementedBy "crates/control-plane/src" , "crates/control-plane/src/openapi.json" ; p:documentedIn "docs/architecture/components.md" ;
-    p:dependsOn p:DagsterWebserverOps , p:OpenOntologies ; p:testedBy p:TestControlPlane , p:TestControlPlaneE2E , p:TestObjectsLive ;
-    p:decidedBy p:ADR-0001 , p:ADR-0018 , p:ADR-0021 .
-p:OpenOntologies a p:Service ; rdfs:label "Open Ontologies (child process of the Control Plane)" ; p:state "partial" ;
-    p:implementedBy "crates/control-plane/src/ontology.rs" , "tools/frame/open-ontologies.sh" ;
-    p:reads p:Gold ; p:testedBy p:TestControlPlane ; p:decidedBy p:ADR-0003 .
-p:DagsterCode a p:Service ; rdfs:label "Dagster code location (service dagster-code)" ; p:state "implemented" ;
-    p:implementedBy "demo/dagster/compose.dagster.yaml" , "deployments/compose/pipeline/Dockerfile" ;
-    p:dependsOn p:DagsterDefinitions ; p:testedBy p:TestDagsterE2E .
-p:DagsterDaemon a p:Service ; rdfs:label "Dagster daemon (queue, run monitoring, retries)" ; p:state "implemented" ;
-    p:implementedBy "demo/dagster/compose.dagster.yaml" , "demo/dagster/instance" ;
-    p:dependsOn p:DagsterCode ; p:testedBy p:TestDagsterE2E .
-p:DagsterWebserverOps a p:Service ; rdfs:label "Internal Dagster webserver that accepts mutations (service dagster-webserver-ops)" ; p:state "implemented" ;
-    p:implementedBy "demo/dagster/compose.dagster.yaml" ; p:dependsOn p:DagsterCode ;
-    p:testedBy p:TestDagsterE2E , p:TestOneCommand .
-p:Polaris a p:Service ; rdfs:label "Apache Polaris Iceberg REST catalog" ; p:state "implemented" ;
-    p:implementedBy "deployments/compose/compose.yaml" , "deployments/compose/polaris" ;
-    p:dependsOn p:PostgreSQL , p:RustFS ; p:testedBy p:TestSmoke ; p:decidedBy p:ADR-0006 .
-p:RustFS a p:Service ; rdfs:label "RustFS object store (S3 API)" ; p:state "implemented" ;
-    p:implementedBy "deployments/compose/compose.yaml" ; p:testedBy p:TestSmoke ; p:decidedBy p:ADR-0002 .
-p:PostgreSQL a p:Service ; rdfs:label "PostgreSQL (Polaris state)" ; p:state "implemented" ;
-    p:implementedBy "deployments/compose/compose.yaml" ; p:testedBy p:TestSmoke .
+project:Web a project:Service ; rdfs:label "Web UI (service web)" ; project:state "implemented" ;
+    project:implementedBy "apps/web/src" , "apps/web/resources/js/pages" ; project:documentedIn "docs/architecture/components.md" ;
+    project:dependsOn project:ControlPlane ; project:testedBy project:TestWeb , project:TestOneCommand ; project:decidedBy project:ADR-0017 , project:ADR-0011 .
+project:ControlPlane a project:Service ; rdfs:label "Control Plane API v1 (service control-plane)" ; project:state "implemented" ;
+    project:implementedBy "crates/control-plane/src" , "crates/control-plane/src/openapi.json" ; project:documentedIn "docs/architecture/components.md" ;
+    project:dependsOn project:DagsterWebserverOps , project:OpenOntologies ; project:testedBy project:TestControlPlane , project:TestControlPlaneE2E , project:TestObjectsLive ;
+    project:decidedBy project:ADR-0001 , project:ADR-0018 .
+project:OpenOntologies a project:Service ; rdfs:label "Open Ontologies (child process of the Control Plane)" ; project:state "partial" ;
+    project:implementedBy "crates/control-plane/src/ontology.rs" , "tools/frame/open-ontologies.sh" ;
+    project:reads project:Gold ; project:testedBy project:TestControlPlane ; project:decidedBy project:ADR-0003 .
+project:DagsterCode a project:Service ; rdfs:label "Dagster code location (service dagster-code)" ; project:state "implemented" ;
+    project:implementedBy "demo/dagster/compose.dagster.yaml" , "deployments/compose/pipeline/Dockerfile" ;
+    project:dependsOn project:DagsterDefinitions ; project:testedBy project:TestDagsterE2E .
+project:DagsterDaemon a project:Service ; rdfs:label "Dagster daemon (queue, run monitoring, retries)" ; project:state "implemented" ;
+    project:implementedBy "demo/dagster/compose.dagster.yaml" , "demo/dagster/instance" ;
+    project:dependsOn project:DagsterCode ; project:testedBy project:TestDagsterE2E .
+project:DagsterWebserverOps a project:Service ; rdfs:label "Internal Dagster webserver that accepts mutations (service dagster-webserver-ops)" ; project:state "implemented" ;
+    project:implementedBy "demo/dagster/compose.dagster.yaml" ; project:dependsOn project:DagsterCode ;
+    project:testedBy project:TestDagsterE2E , project:TestOneCommand .
+project:Polaris a project:Service ; rdfs:label "Apache Polaris Iceberg REST catalog" ; project:state "implemented" ;
+    project:implementedBy "deployments/compose/compose.yaml" , "deployments/compose/polaris" ;
+    project:dependsOn project:PostgreSQL , project:RustFS ; project:testedBy project:TestSmoke ; project:decidedBy project:ADR-0006 .
+project:RustFS a project:Service ; rdfs:label "RustFS object store (S3 API)" ; project:state "implemented" ;
+    project:implementedBy "deployments/compose/compose.yaml" ; project:testedBy project:TestSmoke ; project:decidedBy project:ADR-0002 .
+project:PostgreSQL a project:Service ; rdfs:label "PostgreSQL (Polaris state)" ; project:state "implemented" ;
+    project:implementedBy "deployments/compose/compose.yaml" ; project:testedBy project:TestSmoke .
 
 # -------------------------------------------------------------------- jobs
 
-p:LakehouseBootstrap a p:Job ; rdfs:label "lakehouse-bootstrap: bucket, catalog, principals, namespaces, tables" ; p:state "implemented" ;
-    p:implementedBy "deployments/compose/lakehouse/bootstrap.sh" ; p:dependsOn p:Polaris , p:RustFS ;
-    p:testedBy p:TestSmoke ; p:decidedBy p:ADR-0006 .
-p:PolarisBootstrap a p:Job ; rdfs:label "polaris-db-setup and polaris-bootstrap" ; p:state "implemented" ;
-    p:implementedBy "deployments/compose/polaris/db-setup.sh" , "deployments/compose/polaris/run.sh" ;
-    p:dependsOn p:PostgreSQL ; p:testedBy p:TestSmoke .
-p:DagsterDbSetup a p:Job ; rdfs:label "dagster-db-setup: Dagster's instance storage in PostgreSQL" ; p:state "implemented" ;
-    p:implementedBy "deployments/compose/dagster/db-setup.sh" , "demo/dagster/scripts/with-db-password.sh" ;
-    p:dependsOn p:PostgreSQL ; p:testedBy p:TestDagsterE2E ; p:decidedBy p:ADR-0021 .
+project:LakehouseBootstrap a project:Job ; rdfs:label "lakehouse-bootstrap: bucket, catalog, principals, namespaces, tables" ; project:state "implemented" ;
+    project:implementedBy "deployments/compose/lakehouse/bootstrap.sh" ; project:dependsOn project:Polaris , project:RustFS ;
+    project:testedBy project:TestSmoke ; project:decidedBy project:ADR-0006 .
+project:PolarisBootstrap a project:Job ; rdfs:label "polaris-db-setup and polaris-bootstrap" ; project:state "implemented" ;
+    project:implementedBy "deployments/compose/polaris/db-setup.sh" , "deployments/compose/polaris/run.sh" ;
+    project:dependsOn project:PostgreSQL ; project:testedBy project:TestSmoke .
+project:DagsterDbSetup a project:Job ; rdfs:label "dagster-db-setup: Dagster's instance storage in PostgreSQL" ; project:state "implemented" ;
+    project:implementedBy "deployments/compose/dagster/db-setup.sh" , "demo/dagster/scripts/with-db-password.sh" ;
+    project:dependsOn project:PostgreSQL ; project:testedBy project:TestDagsterE2E ; project:decidedBy project:ADR-0021 .
 
 # ---------------------------------------------------------------- libraries
 
-p:SharedDefaults a p:Library ; rdfs:label "Shared defaults (config/defaults.env and its generated modules)" ; p:state "partial" ;
-    p:implementedBy "config/defaults.env" , "tools/defaults.py" , "crates/defaults/build.rs" , "apps/web/scripts/defaults.ts" ; p:decidedBy p:ADR-0022 .
-p:ConnectorSdk a p:Library ; rdfs:label "Connector SDK (bounded reading, records)" ; p:state "implemented" ;
-    p:implementedBy "crates/connector-sdk/src" ; p:decidedBy p:ADR-0014 .
-p:DockerGate a p:Service ; rdfs:label "Docker API filter (morrow-glow-docker-gate: rules and proxy)" ; p:state "partial" ;
-    p:implementedBy "crates/docker-gate/src" ; p:documentedIn "docs/architecture/components.md" ;
-    p:testedBy p:TestDockerGate , p:TestDockerGateDocker ; p:decidedBy p:ADR-0021 .
-p:MetadataCore a p:Library ; rdfs:label "Metadata core (canonical keys, IDs)" ; p:state "implemented" ;
-    p:implementedBy "crates/metadata-core/src" ; p:decidedBy p:ADR-0007 .
-p:ConnectorDbt a p:Library ; rdfs:label "dbt metadata extractor" ; p:state "implemented" ;
-    p:implementedBy "connectors/dbt/src" ; p:dependsOn p:ConnectorSdk , p:MetadataCore ;
-    p:testedBy p:TestConnectorDbt ; p:decidedBy p:ADR-0014 .
-p:ConnectorDlt a p:Library ; rdfs:label "dlt metadata extractor" ; p:state "implemented" ;
-    p:implementedBy "connectors/dlt/src" ; p:dependsOn p:ConnectorSdk , p:MetadataCore ;
-    p:testedBy p:TestConnectorDlt ; p:decidedBy p:ADR-0014 .
+project:SharedDefaults a project:Library ; rdfs:label "Shared defaults (config/defaults.env and its generated modules)" ; project:state "partial" ;
+    project:implementedBy "config/defaults.env" , "tools/defaults.py" , "crates/defaults/build.rs" , "apps/web/scripts/defaults.ts" ; project:decidedBy project:ADR-0022 .
+project:ConnectorSdk a project:Library ; rdfs:label "Connector SDK (bounded reading, records)" ; project:state "implemented" ;
+    project:implementedBy "crates/connector-sdk/src" ; project:decidedBy project:ADR-0014 .
+project:DockerGate a project:Service ; rdfs:label "Docker API filter (morrow-glow-docker-gate: rules and proxy)" ; project:state "partial" ;
+    project:implementedBy "crates/docker-gate/src" ; project:documentedIn "docs/architecture/components.md" ;
+    project:testedBy project:TestDockerGate , project:TestDockerGateDocker ; project:decidedBy project:ADR-0021 .
+project:MetadataCore a project:Library ; rdfs:label "Metadata core (canonical keys, IDs)" ; project:state "implemented" ;
+    project:implementedBy "crates/metadata-core/src" ; project:decidedBy project:ADR-0007 .
+project:ConnectorDbt a project:Library ; rdfs:label "dbt metadata extractor" ; project:state "implemented" ;
+    project:implementedBy "connectors/dbt/src" ; project:dependsOn project:ConnectorSdk , project:MetadataCore ;
+    project:testedBy project:TestConnectorDbt ; project:decidedBy project:ADR-0014 .
+project:ConnectorDlt a project:Library ; rdfs:label "dlt metadata extractor" ; project:state "implemented" ;
+    project:implementedBy "connectors/dlt/src" ; project:dependsOn project:ConnectorSdk , project:MetadataCore ;
+    project:testedBy project:TestConnectorDlt ; project:decidedBy project:ADR-0014 .
 
 # ----------------------------------------------------------------- commands
 
-p:Cli a p:Command ; rdfs:label "morrow-glow command (up, status, down, token, doctor, extract)" ; p:state "implemented" ;
-    p:implementedBy "apps/cli/src" ; p:documentedIn "docs/architecture/components.md" ;
-    p:dependsOn p:ConnectorDbt , p:ConnectorDlt ; p:testedBy p:TestCli , p:TestOneCommand ;
-    p:decidedBy p:ADR-0018 , p:ADR-0019 .
-p:Backup a p:Command ; rdfs:label "Backup and restore scripts" ; p:state "implemented" ;
-    p:implementedBy "deployments/compose/scripts/backup.sh" , "deployments/compose/scripts/restore.sh" ;
-    p:testedBy p:TestBackup ; p:decidedBy p:ADR-0010 .
+project:Cli a project:Command ; rdfs:label "morrow-glow command (up, status, down, token, doctor, extract)" ; project:state "implemented" ;
+    project:implementedBy "apps/cli/src" ; project:documentedIn "docs/architecture/components.md" ;
+    project:dependsOn project:ConnectorDbt , project:ConnectorDlt ; project:testedBy project:TestCli , project:TestOneCommand ;
+    project:decidedBy project:ADR-0018 , project:ADR-0019 .
+project:Backup a project:Command ; rdfs:label "Backup and restore scripts" ; project:state "implemented" ;
+    project:implementedBy "deployments/compose/scripts/backup.sh" , "deployments/compose/scripts/restore.sh" ;
+    project:testedBy project:TestBackup ; project:decidedBy project:ADR-0010 .
 
 # ------------------------------------------------------------------ screens
 
-p:ScreenSignIn a p:Screen ; rdfs:label "Sign-in" ; p:state "implemented" ;
-    p:implementedBy "apps/web/src/http/handlers/session.rs" , "apps/web/resources/js/pages/SignIn.tsx" ;
-    p:testedBy p:TestWeb ; p:decidedBy p:ADR-0011 .
-p:ScreenOverview a p:Screen ; rdfs:label "Overview" ; p:state "implemented" ;
-    p:implementedBy "apps/web/src/http/handlers/overview.rs" , "apps/web/resources/js/pages/Overview.tsx" ;
-    p:testedBy p:TestWeb .
-p:ScreenCatalog a p:Screen ; rdfs:label "Catalog and Lineage" ; p:state "implemented" ;
-    p:implementedBy "apps/web/src/http/handlers/catalog.rs" , "apps/web/resources/js/pages/Catalog.tsx" , "apps/web/resources/js/pages/Lineage.tsx" ;
-    p:reads p:Silver , p:Gold ; p:testedBy p:TestWeb .
-p:ScreenMetrics a p:Screen ; rdfs:label "Metrics" ; p:state "partial" ;
-    p:implementedBy "apps/web/src/http/handlers/metrics.rs" , "apps/web/resources/js/pages/Metrics.tsx" ;
-    p:testedBy p:TestWeb .
-p:ScreenOntology a p:Screen ; rdfs:label "Ontology" ; p:state "partial" ;
-    p:implementedBy "apps/web/src/http/handlers/ontology.rs" , "apps/web/resources/js/pages/Ontology.tsx" ;
-    p:dependsOn p:OpenOntologies ; p:testedBy p:TestWeb ; p:decidedBy p:ADR-0003 .
-p:ScreenPipelines a p:Screen ; rdfs:label "Pipelines, runs and run logs" ; p:state "implemented" ;
-    p:implementedBy "apps/web/src/http/handlers/pipelines.rs" , "apps/web/src/http/handlers/run_logs.rs" ,
+project:ScreenSignIn a project:Screen ; rdfs:label "Sign-in" ; project:state "implemented" ;
+    project:implementedBy "apps/web/src/http/handlers/session.rs" , "apps/web/resources/js/pages/SignIn.tsx" ;
+    project:testedBy project:TestWeb ; project:decidedBy project:ADR-0011 .
+project:ScreenOverview a project:Screen ; rdfs:label "Overview" ; project:state "implemented" ;
+    project:implementedBy "apps/web/src/http/handlers/overview.rs" , "apps/web/resources/js/pages/Overview.tsx" ;
+    project:testedBy project:TestWeb .
+project:ScreenCatalog a project:Screen ; rdfs:label "Catalog and Lineage" ; project:state "implemented" ;
+    project:implementedBy "apps/web/src/http/handlers/catalog.rs" , "apps/web/resources/js/pages/Catalog.tsx" , "apps/web/resources/js/pages/Lineage.tsx" ;
+    project:reads project:Silver , project:Gold ; project:testedBy project:TestWeb .
+project:ScreenMetrics a project:Screen ; rdfs:label "Metrics" ; project:state "partial" ;
+    project:implementedBy "apps/web/src/http/handlers/metrics.rs" , "apps/web/resources/js/pages/Metrics.tsx" ;
+    project:testedBy project:TestWeb .
+project:ScreenOntology a project:Screen ; rdfs:label "Ontology" ; project:state "partial" ;
+    project:implementedBy "apps/web/src/http/handlers/ontology.rs" , "apps/web/resources/js/pages/Ontology.tsx" ;
+    project:dependsOn project:OpenOntologies ; project:testedBy project:TestWeb ; project:decidedBy project:ADR-0003 .
+project:ScreenPipelines a project:Screen ; rdfs:label "Pipelines, runs and run logs" ; project:state "implemented" ;
+    project:implementedBy "apps/web/src/http/handlers/pipelines.rs" , "apps/web/src/http/handlers/run_logs.rs" ,
         "apps/web/resources/js/pages/Pipelines.tsx" , "apps/web/resources/js/pages/PipelineRun.tsx" ;
-    p:dependsOn p:ControlPlane ; p:testedBy p:TestWeb ; p:decidedBy p:ADR-0018 .
-p:ScreenAgentAudit a p:Screen ; rdfs:label "Agent audit (sample data)" ; p:state "partial" ;
-    p:implementedBy "apps/web/src/http/handlers/agent_audit.rs" , "apps/web/resources/js/pages/AgentAudit.tsx" ;
-    p:testedBy p:TestWeb .
+    project:dependsOn project:ControlPlane ; project:testedBy project:TestWeb ; project:decidedBy project:ADR-0018 .
+project:ScreenAgentAudit a project:Screen ; rdfs:label "Agent audit (sample data)" ; project:state "partial" ;
+    project:implementedBy "apps/web/src/http/handlers/agent_audit.rs" , "apps/web/resources/js/pages/AgentAudit.tsx" ;
+    project:testedBy project:TestWeb .
 
 # ----------------------------------------------------------------- planned
 
-p:Registry a p:Service ; rdfs:label "Registry (PostgreSQL: IDs, change sets, saved queries, audit)" ; p:state "planned" ;
-    p:documentedIn "docs/architecture/overview.md" ; p:decidedBy p:ADR-0007 , p:ADR-0012 .
-p:PipelineEditing a p:Screen ; rdfs:label "Dataset steps: ingest, model, orchestrate, meaning" ; p:state "planned" ;
-    p:documentedIn "docs/architecture/sequences.md" ; p:dependsOn p:Registry , p:ControlPlane ; p:decidedBy p:ADR-0012 , p:ADR-0021 .
-p:QueryEditor a p:Screen ; rdfs:label "DuckDB query editor and saved queries" ; p:state "planned" ;
-    p:documentedIn "docs/architecture/sequences.md" ; p:dependsOn p:Registry ; p:reads p:Bronze , p:Silver , p:Gold .
-p:Environments a p:Part ; rdfs:label "Environments dev, staging and prod" ; p:state "planned" ;
-    p:documentedIn "docs/adr/0021-environments-dev-staging-prod.md" ; p:decidedBy p:ADR-0021 .
-p:McpGateway a p:Service ; rdfs:label "Read-only MCP gateway for agents" ; p:state "planned" ;
-    p:documentedIn "docs/architecture/overview.md" ; p:dependsOn p:ControlPlane .
-p:MetricFlow a p:Service ; rdfs:label "MetricFlow semantic metrics" ; p:state "planned" ;
-    p:documentedIn "docs/architecture/overview.md" ; p:reads p:Gold .
+project:Registry a project:Service ; rdfs:label "Registry (PostgreSQL: IDs, change sets, saved queries, audit)" ; project:state "planned" ;
+    project:documentedIn "docs/architecture/overview.md" ; project:decidedBy project:ADR-0007 , project:ADR-0012 .
+project:PipelineEditing a project:Screen ; rdfs:label "Dataset steps: ingest, model, orchestrate, meaning" ; project:state "planned" ;
+    project:documentedIn "docs/architecture/sequences.md" ; project:dependsOn project:Registry , project:ControlPlane ; project:decidedBy project:ADR-0012 , project:ADR-0021 .
+project:QueryEditor a project:Screen ; rdfs:label "DuckDB query editor and saved queries" ; project:state "planned" ;
+    project:documentedIn "docs/architecture/sequences.md" ; project:dependsOn project:Registry ; project:reads project:Bronze , project:Silver , project:Gold .
+project:Environments a project:Part ; rdfs:label "Environments dev, staging and prod" ; project:state "planned" ;
+    project:documentedIn "docs/adr/0021-environments-dev-staging-prod.md" ; project:decidedBy project:ADR-0021 .
+project:McpGateway a project:Service ; rdfs:label "Read-only MCP gateway for agents" ; project:state "planned" ;
+    project:documentedIn "docs/architecture/overview.md" ; project:dependsOn project:ControlPlane .
+project:MetricFlow a project:Service ; rdfs:label "MetricFlow semantic metrics" ; project:state "planned" ;
+    project:documentedIn "docs/architecture/overview.md" ; project:reads project:Gold .

@@ -65,12 +65,24 @@ repos:
         pass_filenames: false
         always_run: true
 
+      # Whole-repository agreement of the documents (map coverage, links,
+      # interfaces against interfaces.md and openapi.json). Not on commit: it
+      # can ask for edits in other files. Run before a PR and in CI:
+      #   pre-commit run --hook-stage manual project-documents
+      - id: project-documents
+        name: project documents (map, links, interfaces)
+        language: python
+        entry: python tools/knowledge_check.py --repository
+        pass_filenames: false
+        always_run: true
+        stages: [manual]
+
       - id: project-knowledge-tests
         name: project vocabulary, bare-number and defaults tools (unit tests)
         language: python
         entry: python -m unittest discover -s tools/tests
         pass_filenames: false
-        files: ^(tools/knowledge_check\.py|tools/magic_numbers.*|tools/defaults\.py|config/defaults\.env|tools/tests/|docs/knowledge/)
+        files: ^(tools/knowledge_check\.py|tools/magic_numbers.*|tools/defaults\.py|config/defaults\.env|tools/tests/|docs/knowledge/|docs/README\.md|docs/architecture/interfaces\.md)
 
       - id: demo-generator-tests
         name: demo data generator (unit tests)
