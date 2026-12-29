@@ -34,6 +34,7 @@ hmac = "=0.13.0"
 sha2 = "=0.11.3"
 # Docker API filter (crates/docker-gate, ADR-0021 decision 16): hyper's own
 # HTTP/1 client and server over Unix sockets, already in the tree through axum;
+# the Control Plane's calls to the orchestrator use the same client over TCP;
 # the client feature adds want and try-lock (MIT, hyper's author).
 hyper = { version = "=1.13.1", default-features = false, features = ["client", "server", "http1"] }
 hyper-util = { version = "=0.1.22", default-features = false, features = ["tokio"] }
