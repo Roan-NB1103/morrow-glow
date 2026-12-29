@@ -17,6 +17,7 @@ pub mod objects;
 pub mod ontology;
 pub mod overview;
 pub mod runs;
+mod sigv4;
 pub mod store;
 pub mod token;
 

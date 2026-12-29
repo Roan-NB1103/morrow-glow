@@ -3,27 +3,17 @@
 //! (ADR-0021 decision 16, E2b part 2; docs/requirements/environments.md
 //! RUN-06, RUN-07).
 //!
-//! GET only, path-style addressing (`/bucket/key`), signed with AWS
-//! Signature Version 4 in the `Authorization` header (the scheme the AWS
-//! SDKs and RustFS use). The signature is computed here with HMAC-SHA256
-//! (RustCrypto `hmac` and `sha2`) and checked against AWS's own test suite
-//! and botocore's signer in the tests below.
+//! GET with a byte range only, path-style addressing (`/bucket/key`),
+//! signed by `sigv4`.
 
 use crate::http1;
-use hmac::{Hmac, KeyInit, Mac};
+pub use crate::sigv4::Credentials;
+use crate::sigv4::{self, EMPTY_SHA256};
 use morrow_glow_connector_sdk::Timestamp;
-use sha2::{Digest, Sha256};
-use std::fmt;
 use std::time::Duration;
 
-/// The algorithm, the service name and the scope terminator of an S3
-/// request signature (AWS Signature Version 4).
-const ALGORITHM: &str = "AWS4-HMAC-SHA256";
+/// The service name in an S3 request's signature scope.
 const SERVICE: &str = "s3";
-const TERMINATOR: &str = "aws4_request";
-/// SHA-256 of an empty body: a GET sends none, and S3 asks for its hash in
-/// `x-amz-content-sha256`.
-const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 /// How long a read may take, and the room left for the head of an answer
 /// beyond its body.
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -31,37 +21,6 @@ const HEAD_ALLOWANCE: usize = 64 << 10;
 /// The longest object key S3 accepts, in bytes (S3 user guide, "Naming
 /// Amazon S3 objects").
 const MAX_KEY_BYTES: usize = 1024;
-
-/// An access key and its secret. The secret never appears in `Debug`.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Credentials {
-    access_key: String,
-    secret_key: String,
-}
-
-impl Credentials {
-    /// Both values are printable ASCII without spaces, as RustFS writes them.
-    pub fn new(access_key: &str, secret_key: &str) -> Result<Self, String> {
-        let ok = |v: &str| !v.is_empty() && v.bytes().all(|b| b.is_ascii_graphic());
-        if !ok(access_key) || !ok(secret_key) {
-            return Err(
-                "an object store key is empty or has spaces or control characters".to_owned(),
-            );
-        }
-        Ok(Self {
-            access_key: access_key.to_owned(),
-            secret_key: secret_key.to_owned(),
-        })
-    }
-}
-
-impl fmt::Debug for Credentials {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Credentials")
-            .field("access_key", &self.access_key)
-            .finish_non_exhaustive()
-    }
-}
 
 /// What a read found: the bytes, or no object at that key.
 #[derive(Debug, PartialEq, Eq)]
@@ -137,26 +96,28 @@ impl ObjectStore {
             )));
         }
         let host = format!("{}:{}", self.host, self.port);
-        let path = format!("/{bucket}/{}", uri_encode(key, false));
+        let path = format!("/{bucket}/{}", sigv4::uri_encode(key, false));
         let last = offset.saturating_add(u64::try_from(max).unwrap_or(u64::MAX) - 1);
         let range = format!("bytes={offset}-{last}");
-        let amz_date = amz_date(Timestamp::now());
+        let amz_date = sigv4::amz_date(Timestamp::now());
         let headers = [
             ("host", host.as_str()),
             ("range", range.as_str()),
             ("x-amz-content-sha256", EMPTY_SHA256),
             ("x-amz-date", amz_date.as_str()),
         ];
-        let authorization = authorization(
+        let authorization = sigv4::authorization(
             &self.credentials,
             &self.region,
             SERVICE,
-            "GET",
-            &path,
-            "",
-            &headers,
-            EMPTY_SHA256,
-            &amz_date,
+            &sigv4::Request {
+                method: "GET",
+                path: &path,
+                query: "",
+                headers: &headers,
+                payload_sha256: EMPTY_SHA256,
+                amz_date: &amz_date,
+            },
         );
         let request = format!(
             "GET {path} HTTP/1.1\r\nHost: {host}\r\nRange: {range}\r\nx-amz-content-sha256: {EMPTY_SHA256}\r\nx-amz-date: {amz_date}\r\nAuthorization: {authorization}\r\nConnection: close\r\n\r\n"
@@ -225,160 +186,12 @@ fn error_code(body: &[u8]) -> Option<String> {
     Some(text[start..end].to_owned())
 }
 
-/// `YYYYMMDDTHHMMSSZ`, the form of `x-amz-date`.
-fn amz_date(now: Timestamp) -> String {
-    now.to_string().replace(['-', ':'], "")
-}
-
-/// S3's URI encoding: every byte but `A-Z a-z 0-9 - _ . ~` as `%XX`; `/`
-/// kept in a path (`encode_slash` false), encoded in a query value.
-fn uri_encode(text: &str, encode_slash: bool) -> String {
-    let mut out = String::with_capacity(text.len());
-    for b in text.bytes() {
-        let keep = b.is_ascii_alphanumeric()
-            || matches!(b, b'-' | b'_' | b'.' | b'~')
-            || (b == b'/' && !encode_slash);
-        if keep {
-            out.push(char::from(b));
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn hmac(key: &[u8], data: &str) -> Vec<u8> {
-    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC takes a key of any length");
-    mac.update(data.as_bytes());
-    mac.finalize().into_bytes().to_vec()
-}
-
-/// The `Authorization` header of a request (AWS Signature Version 4):
-/// `headers` are every signed header, names in lower case, values trimmed;
-/// `path` is already URI-encoded; `query` is the canonical query string.
-#[allow(clippy::too_many_arguments)] // the inputs of the canonical request
-fn authorization(
-    credentials: &Credentials,
-    region: &str,
-    service: &str,
-    method: &str,
-    path: &str,
-    query: &str,
-    headers: &[(&str, &str)],
-    payload_sha256: &str,
-    amz_date: &str,
-) -> String {
-    let mut sorted = headers.to_vec();
-    sorted.sort_unstable_by_key(|(name, _)| *name);
-    let canonical_headers: String = sorted.iter().map(|(n, v)| format!("{n}:{v}\n")).collect();
-    let signed_headers = sorted.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(";");
-    let canonical = format!(
-        "{method}\n{path}\n{query}\n{canonical_headers}\n{signed_headers}\n{payload_sha256}"
-    );
-    let date = &amz_date[..8]; // YYYYMMDD
-    let scope = format!("{date}/{region}/{service}/{TERMINATOR}");
-    let to_sign = format!(
-        "{ALGORITHM}\n{amz_date}\n{scope}\n{}",
-        hex(&Sha256::digest(canonical.as_bytes()))
-    );
-    let key = [date, region, service, TERMINATOR].iter().fold(
-        format!("AWS4{}", credentials.secret_key).into_bytes(),
-        |key, part| hmac(&key, part),
-    );
-    format!(
-        "{ALGORITHM} Credential={}/{scope}, SignedHeaders={signed_headers}, Signature={}",
-        credentials.access_key,
-        hex(&hmac(&key, &to_sign))
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The example key of AWS's signing documentation and test suite.
-    fn example() -> Credentials {
-        Credentials::new("AKIDEXAMPLE", "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY").unwrap()
-    }
-
-    /// AWS Signature Version 4 test suite, case get-vanilla
-    /// (github.com/awslabs/aws-c-auth, tests/aws-signing-test-suite/v4/
-    /// get-vanilla: context.json and header-signature.txt, read 2026-12-29).
     #[test]
-    fn the_aws_test_suite_signature_matches() {
-        let auth = authorization(
-            &example(),
-            "us-east-1",
-            "service",
-            "GET",
-            "/",
-            "",
-            &[
-                ("host", "example.amazonaws.com"),
-                ("x-amz-date", "20150830T123600Z"),
-            ],
-            EMPTY_SHA256,
-            "20150830T123600Z",
-        );
-        assert!(
-            auth.ends_with(
-                "Signature=5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31"
-            ),
-            "{auth}"
-        );
-        assert!(auth.starts_with("AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/service/aws4_request, SignedHeaders=host;x-amz-date, "));
-    }
-
-    /// The request this module sends, signed by botocore 1.43.127's
-    /// S3SigV4Auth on 2026-12-29 (path-style URL
-    /// http://rustfs:9000/runs-prod/dagster/storage/0b2c-run/compute_logs/a%20b~c.out,
-    /// header Range: bytes=10-265, at 20261229T195849Z).
-    #[test]
-    fn an_s3_read_is_signed_as_botocore_signs_it() {
-        let path = format!(
-            "/runs-prod/{}",
-            uri_encode("dagster/storage/0b2c-run/compute_logs/a b~c.out", false)
-        );
-        assert_eq!(
-            path,
-            "/runs-prod/dagster/storage/0b2c-run/compute_logs/a%20b~c.out"
-        );
-        let auth = authorization(
-            &example(),
-            "us-east-1",
-            SERVICE,
-            "GET",
-            &path,
-            "",
-            &[
-                ("x-amz-date", "20261229T195849Z"),
-                ("host", "rustfs:9000"),
-                ("range", "bytes=10-265"),
-                ("x-amz-content-sha256", EMPTY_SHA256),
-            ],
-            EMPTY_SHA256,
-            "20261229T195849Z",
-        );
-        assert_eq!(
-            auth,
-            "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261229/us-east-1/s3/aws4_request, \
-             SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, \
-             Signature=b49e909af3a9da2a9d5a073234b62eef014b1e00beee7e1a6b6b0cd853d37695"
-        );
-    }
-
-    #[test]
-    fn encoding_dates_names_and_errors() {
-        assert_eq!(uri_encode("a/b c+é", false), "a/b%20c%2B%C3%A9");
-        assert_eq!(uri_encode("a/b", true), "a%2Fb");
-        assert_eq!(
-            amz_date(Timestamp::parse("2026-12-29T19:58:49Z").unwrap()),
-            "20261229T195849Z"
-        );
+    fn names_errors_and_endpoints() {
         assert!(
             valid_bucket("runs-prod")
                 && !valid_bucket("Runs")
@@ -391,10 +204,9 @@ mod tests {
             error_code(b"<Error><Code>NoSuchKey</Code></Error>").as_deref(),
             Some("NoSuchKey")
         );
-        assert!(!format!("{:?}", example()).contains("EXAMPLEKEY"));
-        assert!(Credentials::new("a b", "c").is_err() && Credentials::new("a", "").is_err());
-        assert!(ObjectStore::new("http://rustfs:9000", "us-east-1", example()).is_ok());
-        assert!(ObjectStore::new("https://rustfs:9000", "us-east-1", example()).is_err());
-        assert!(ObjectStore::new("http://rustfs:9000", "US", example()).is_err());
+        let key = || Credentials::new("AKIDEXAMPLE", "secret").unwrap();
+        assert!(ObjectStore::new("http://rustfs:9000", "us-east-1", key()).is_ok());
+        assert!(ObjectStore::new("https://rustfs:9000", "us-east-1", key()).is_err());
+        assert!(ObjectStore::new("http://rustfs:9000", "US", key()).is_err());
     }
 }
