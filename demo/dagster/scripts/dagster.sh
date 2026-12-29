@@ -42,7 +42,7 @@ usage() {
 # launch JOB: submit a run of JOB, tagged as started from the command line; print its ID.
 launch() {
   run_id=$(python3 -I -c 'import uuid; print(uuid.uuid4())')
-  dc exec -T dagster-code python3 -s -m dagster job launch --job "$1" \
+  dc exec -T dagster-code /opt/morrow-glow/dagster/scripts/with-db-password.sh python3 -s -m dagster job launch --job "$1" \
     --workspace /opt/morrow-glow/dagster/workspace.yaml --run-id "$run_id" \
     --tags '{"morrow-glow/trigger": "command_line"}' >&2
   echo "$run_id"

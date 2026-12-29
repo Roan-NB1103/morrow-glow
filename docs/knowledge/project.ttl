@@ -228,6 +228,9 @@ p:LakehouseBootstrap a p:Job ; rdfs:label "lakehouse-bootstrap: bucket, catalog,
 p:PolarisBootstrap a p:Job ; rdfs:label "polaris-db-setup and polaris-bootstrap" ; p:state "implemented" ;
     p:implementedBy "deployments/compose/polaris/db-setup.sh" , "deployments/compose/polaris/run.sh" ;
     p:dependsOn p:PostgreSQL ; p:testedBy p:TestSmoke .
+p:DagsterDbSetup a p:Job ; rdfs:label "dagster-db-setup: Dagster's instance storage in PostgreSQL" ; p:state "implemented" ;
+    p:implementedBy "deployments/compose/dagster/db-setup.sh" , "demo/dagster/scripts/with-db-password.sh" ;
+    p:dependsOn p:PostgreSQL ; p:testedBy p:TestDagsterE2E ; p:decidedBy p:ADR-0021 .
 
 # ---------------------------------------------------------------- libraries
 

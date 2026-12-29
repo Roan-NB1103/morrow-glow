@@ -4,12 +4,20 @@
 # Telemetry off (docs/security/telemetry-inventory.md, Dagster row).
 telemetry:
   enabled: false
-# Runs, events, schedules and their logs in SQLite files on the dagster-data
-# volume. The three containers use the same files; see README.md, "Known
-# limitations", for why this is enough for the loopback demo only.
+# Runs, events and schedules in PostgreSQL (database dagster, role dagster,
+# created by dagster-db-setup): run containers then keep nothing on a writable
+# volume (ADR-0021 decision 16). The password comes from the secret file
+# through scripts/with-db-password.sh, as Dagster reads only variables.
 storage:
-  sqlite:
-    base_dir: /var/lib/dagster/storage
+  postgres:
+    postgres_db:
+      username: dagster
+      password:
+        env: DAGSTER_PG_PASSWORD
+      hostname: postgres
+      db_name: dagster
+      port:
+        env: MG_POSTGRES_CONTAINER_PORT
 local_artifact_storage:
   module: dagster._core.storage.root
   class: LocalArtifactStorage

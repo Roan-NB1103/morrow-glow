@@ -54,8 +54,49 @@ x-environment: &environment
   DAGSTER_HOME: /opt/morrow-glow/dagster/instance
   # The dg CLI otherwise asks PyPI for newer versions of dagster-dg-cli.
   DAGSTER_DG_UPDATE_CHECK_ENABLED: "false"
+  # Instance storage in PostgreSQL (instance/dagster.yaml).
+  MG_POSTGRES_CONTAINER_PORT: ${MG_POSTGRES_CONTAINER_PORT:?}
+
+# The instance storage's password: every Dagster process reads and writes
+# runs and events in PostgreSQL (scripts/with-db-password.sh).
+x-db-secret: &db-secret
+  source: dagster_db_password
+  uid: "${MG_DAGSTER_UID:?}"
+  gid: "${MG_DAGSTER_GID:?}"
+  mode: 0400
 
 services:
+  dagster-db-setup:
+    # One-shot job: the role and database of Dagster's instance storage
+    # (deployments/compose/dagster/db-setup.sh), as polaris-db-setup does for Polaris.
+    image: postgres:18.7-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
+    profiles: [dagster]
+    user: "${MG_POSTGRES_UID:?}:${MG_POSTGRES_GID:?}"
+    entrypoint: ["/bin/sh", "/opt/morrow-glow/db-setup.sh"]
+    labels:
+      morrow-glow.role: job
+    secrets:
+      - source: postgres_password
+        uid: "${MG_POSTGRES_UID:?}"
+        gid: "${MG_POSTGRES_GID:?}"
+        mode: 0400
+      - source: dagster_db_password
+        uid: "${MG_POSTGRES_UID:?}"
+        gid: "${MG_POSTGRES_GID:?}"
+        mode: 0400
+    volumes:
+      # Relative to the project directory, deployments/compose (scripts/compose.sh).
+      - ./dagster/db-setup.sh:/opt/morrow-glow/db-setup.sh:ro
+    # As polaris-db-setup: keeps Docker from creating an anonymous volume.
+    tmpfs: ["/var/lib/postgresql:size=64k"]
+    networks: [internal]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
   dagster-data-init:
     # One-shot job: gives the dagster-data and dbt-runs volumes to the
     # containers' user. dagster-data is the user's alone (0700); dbt-runs is
@@ -90,7 +131,9 @@ services:
 
   dagster-code:
     <<: *dagster
-    entrypoint: ["/opt/morrow-glow/dagster/scripts/entry.sh"]
+    # with-db-password.sh: the instance storage password for every Dagster
+    # process that entry.sh starts (dg, the gRPC server).
+    entrypoint: ["/opt/morrow-glow/dagster/scripts/with-db-password.sh", "/opt/morrow-glow/dagster/scripts/entry.sh"]
     # The dlt-runs volume's group: the Bronze ingestion (src/mg_dagster/bronze.py)
     # writes its run reports there, as demo/ingestion/scripts/ingest.sh does.
     group_add: ["${MG_INGEST_GID:?}"]
@@ -115,6 +158,7 @@ services:
       DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS: "false"
       DO_NOT_TRACK: "1"
     secrets:
+      - *db-secret
       - source: polaris_writer_secret
         uid: "${MG_DAGSTER_UID:?}"
         gid: "${MG_DAGSTER_GID:?}"
@@ -136,6 +180,8 @@ services:
     depends_on:
       dagster-data-init:
         condition: service_completed_successfully
+      dagster-db-setup:
+        condition: service_completed_successfully
       dlt-runs-init:
         condition: service_completed_successfully
       lakehouse-bootstrap:
@@ -153,6 +199,7 @@ services:
     # Dagster only, no user code (pipeline/Dockerfile, target dagster).
     image: morrow-glow-dagster:local
     entrypoint:
+      - /opt/morrow-glow/dagster/scripts/with-db-password.sh
       - python3
       - -s
       - -m
@@ -169,6 +216,7 @@ services:
       - --read-only
     environment:
       <<: *environment
+    secrets: [*db-secret]
     volumes:
       - dagster-data:/var/lib/dagster
     # A developer's tool: users follow runs in the web UI. Not started by
@@ -197,6 +245,7 @@ services:
     # Dagster only, no user code (pipeline/Dockerfile, target dagster).
     image: morrow-glow-dagster:local
     entrypoint:
+      - /opt/morrow-glow/dagster/scripts/with-db-password.sh
       - python3
       - -s
       - -m
@@ -209,6 +258,7 @@ services:
       - /opt/morrow-glow/dagster/workspace.yaml
     environment:
       <<: *environment
+    secrets: [*db-secret]
     volumes:
       - dagster-data:/var/lib/dagster
     networks: [internal, control]
@@ -233,6 +283,7 @@ services:
     # Dagster only, no user code (pipeline/Dockerfile, target dagster).
     image: morrow-glow-dagster:local
     entrypoint:
+      - /opt/morrow-glow/dagster/scripts/with-db-password.sh
       - python3
       - -s
       - -m
@@ -242,6 +293,7 @@ services:
       - /opt/morrow-glow/dagster/workspace.yaml
     environment:
       <<: *environment
+    secrets: [*db-secret]
     volumes:
       - dagster-data:/var/lib/dagster
     networks: [internal]
@@ -249,7 +301,7 @@ services:
       dagster-code:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python3", "-s", "-m", "dagster._daemon", "liveness-check"]
+      test: ["CMD", "/opt/morrow-glow/dagster/scripts/with-db-password.sh", "python3", "-s", "-m", "dagster._daemon", "liveness-check"]
       interval: 10s
       timeout: 10s
       retries: ${MG_HEALTHCHECK_RETRIES_COUNT:?}
@@ -267,3 +319,6 @@ volumes:
   dbt-runs: {}
   # Declared in demo/ingestion/compose.ingest.yaml too: the same volume.
   dlt-runs: {}
+secrets:
+  dagster_db_password:
+    environment: MG_DAGSTER_DB_PASSWORD

@@ -56,6 +56,9 @@ const SECRET_ENV: &[&str] = &[
     "MG_RUSTFS_ACCESS_KEY",
     "MG_RUSTFS_SECRET_KEY",
     "MG_POLARIS_DB_PASSWORD",
+    "MG_DAGSTER_DB_PASSWORD",
+    // Set only inside the Dagster processes (demo/dagster/scripts/with-db-password.sh).
+    "DAGSTER_PG_PASSWORD",
     "MG_POLARIS_ROOT_SECRET",
 ];
 

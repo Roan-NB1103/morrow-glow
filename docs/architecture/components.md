@@ -189,10 +189,11 @@ demo/dagster         the code location mg_dagster
 │   ├── defs/dbt/defs.yaml   DbtProjectComponent: dbt build; every dbt test
 │   │                        becomes an asset check
 │   └── maintenance.py   keep the newest 50 dbt run directories
-├── instance/dagster.yaml    SQLite storage, queued runs (1 at a time),
+├── instance/dagster.yaml    PostgreSQL storage, queued runs (1 at a time),
 │                            retries (2), run monitoring
 ├── workspace.yaml           code location on dagster-code:4000
-└── scripts/         entry.sh (container start), dagster.sh (developer),
+└── scripts/         entry.sh (container start), with-db-password.sh
+                     (storage password from its secret file), dagster.sh (developer),
                      dbt_runs.py, install-packages.sh, lock.sh
 demo/ontology
 ├── retail.ttl       12 classes, 15 properties, mappings to dbt models/columns
@@ -214,6 +215,7 @@ Files: `deployments/compose/compose.yaml` (lakehouse), `demo/ingestion/compose.i
 | `control-plane` | `morrow-glow:local` | long-running | app, control | API on 8090; Open Ontologies as child process |
 | `web` | `morrow-glow:local` | long-running | app, published | web UI; the only published port, `127.0.0.1:8000` |
 | `polaris-db-setup` | `postgres:18.7-alpine` | one-shot | internal | Polaris database and role |
+| `dagster-db-setup` | `postgres:18.7-alpine` | profile `dagster`, one-shot | internal | Dagster's instance storage: database and role `dagster` (ADR-0021 decision 16) |
 | `polaris-bootstrap` | `apache/polaris-admin-tool:1.9.1` | one-shot | internal | Polaris realm `POLARIS` and root principal |
 | `lakehouse-bootstrap` | `rustfs/rustfs:1.0.7` | one-shot | internal | per environment of `MG_ENVIRONMENT_NAMES` (ADR-0021) a bucket `warehouse-<env>`, a catalog `<env>` without credential vending and principals `<env>_writer` and `<env>_reader` granted on it only; until the migration, also bucket `warehouse`, catalog `playground` and `mg_writer`, `mg_reader`; namespaces and tables in each |
 | `dagster-data-init` | `python:3.13-slim` | one-shot | — | ownership of the Dagster and dbt-runs volumes |

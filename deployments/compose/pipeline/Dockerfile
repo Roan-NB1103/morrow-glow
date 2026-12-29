@@ -43,6 +43,7 @@ FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9
 COPY --from=packages /out/site /opt/morrow-glow/site
 COPY demo/dagster/workspace.yaml /opt/morrow-glow/dagster/workspace.yaml
 COPY demo/dagster/instance /opt/morrow-glow/dagster/instance
+COPY demo/dagster/scripts/with-db-password.sh /opt/morrow-glow/dagster/scripts/with-db-password.sh
 ENV PYTHONDONTWRITEBYTECODE=1
 
 # The user-code image: the system image's layers, then the code.

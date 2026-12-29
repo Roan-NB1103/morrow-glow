@@ -185,6 +185,38 @@ redistribution = "not-distributed"
 notes = "Dagster's dbt integration: DbtProjectComponent turns the dbt manifest into assets and asset checks (demo/dagster/src/mg_dagster/defs/dbt/defs.yaml). Treats dbt 2.x as Fusion (dbt_cli_invocation.is_fusion: major version >= 2); works with dbt-oss 2.0.15 in the demo's end-to-end test. Imports orjson (only orjson.loads) and sqlglot; its column-level lineage (include_metadata column_metadata) uses sqlglot and is not enabled (PR #47)."
 
 [[component]]
+name = "dagster-postgres"
+concern = "Orchestrate"
+tier = "Core"
+kind = "python-package"
+status = "pinned"
+version = "0.29.33"
+pin = "dagster-postgres==0.29.33"
+pinned_in = ["demo/dagster/requirements.txt"]
+license = "Apache-2.0"
+license_checked = 2026-12-29
+license_source = "wheel metadata License-Expression (dagster-postgres 0.29.33)"
+watch = { method = "pypi", package = "dagster-postgres" }
+redistribution = "not-distributed"
+notes = "Dagster's instance storage in PostgreSQL (runs, event logs, schedules), so run containers keep nothing on writable volumes (ADR-0021 decision 16, approved 2026-12-29). Requires psycopg2-binary (entry below)."
+
+[[component]]
+name = "psycopg2-binary"
+concern = "Orchestrate"
+tier = "Core"
+kind = "python-package"
+status = "pinned"
+version = "2.9.13"
+pin = "psycopg2-binary==2.9.13"
+pinned_in = ["demo/dagster/requirements.txt"]
+license = "LGPL-3.0-or-later"
+license_checked = 2026-12-29
+license_source = "wheel LICENSE (psycopg2-binary 2.9.13): LGPL-3.0-or-later with an exception permitting linking with OpenSSL; METADATA says 'LGPL with exceptions'"
+watch = { method = "pypi", package = "psycopg2-binary" }
+redistribution = "not-distributed"
+notes = "First LGPL component; accepted by the founder in the agent session on 2026-12-29 for dagster-postgres. LGPL reaches only psycopg2 itself, not the code that imports it. The manylinux wheel bundles shared libraries (psycopg2_binary.libs/): libpq, OpenSSL 3 (libssl, libcrypto), OpenLDAP (libldap, liblber), Cyrus SASL, MIT Kerberos (libkrb5, libgssapi_krb5, libk5crypto, libkrb5support), libcom_err, keyutils, PCRE 8.32 and libselinux; its auditwheel SBOM names the CentOS 7 packages but no licenses. Their licenses are taken from the upstream projects and are not yet checked file by file: required before any image that contains them is published (D011), together with the LGPL duties (license texts in the image, the psycopg2 source of this version offered). The aarch64 wheel's bundle was not inspected."
+
+[[component]]
 name = "dagster-dg-cli"
 concern = "Tooling"
 tier = "Tooling"

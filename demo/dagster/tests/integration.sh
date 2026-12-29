@@ -162,21 +162,21 @@ if [ "$published" = "127.0.0.1:$MG_DAGSTER_PORT " ]; then
 else
   not_ok "the webserver is published on loopback only (published: $published)"
 fi
-if dc exec -T dagster-webserver sh -c '! ls -A /run/secrets 2>/dev/null | grep -q . && [ ! -e /opt/morrow-glow/dbt ] &&
+if dc exec -T dagster-webserver sh -c '[ "$(ls -A /run/secrets)" = dagster_db_password ] && [ ! -e /opt/morrow-glow/dbt ] &&
   [ ! -e /opt/morrow-glow/dagster/src ] && [ ! -e /var/lib/mg-dbt-runs ]' &&
   dc exec -T dagster-code test -r /run/secrets/polaris_writer_secret; then
-  ok "the webserver has no secret, no dbt project, no definitions and no dbt run directories; only the code location has the writer's secret"
+  ok "the webserver has only the instance storage password, no dbt project, no definitions and no dbt run directories; only the code location has the writer's secret"
 else
-  not_ok "the webserver has no secret, no dbt project, no definitions and no dbt run directories"
+  not_ok "the webserver has only the instance storage password, no dbt project, no definitions and no dbt run directories"
 fi
 daemon=$(dc ps -q dagster-daemon)
-if dc exec -T dagster-daemon sh -c '! ls -A /run/secrets 2>/dev/null | grep -q . && [ ! -e /opt/morrow-glow/dbt ] &&
+if dc exec -T dagster-daemon sh -c '[ "$(ls -A /run/secrets)" = dagster_db_password ] && [ ! -e /opt/morrow-glow/dbt ] &&
   [ ! -e /opt/morrow-glow/dagster/src ] && [ ! -e /var/lib/mg-dbt-runs ]' &&
   [ "$(docker inspect -f '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{end}}' "$daemon")" = "${project}_internal " ] &&
   [ -z "$(docker inspect -f '{{range $port, $bindings := .NetworkSettings.Ports}}{{if $bindings}}{{$port}}{{end}}{{end}}' "$daemon")" ]; then
-  ok "the daemon has no secret, no dbt project, no definitions and no dbt run directories, is on the internal network only and publishes no port"
+  ok "the daemon has only the instance storage password, no dbt project, no definitions and no dbt run directories, is on the internal network only and publishes no port"
 else
-  not_ok "the daemon has no secret, no dbt project, no definitions and no dbt run directories, is on the internal network only and publishes no port"
+  not_ok "the daemon has only the instance storage password, no dbt project, no definitions and no dbt run directories, is on the internal network only and publishes no port"
 fi
 mode=$(dc exec -T dagster-code stat -c %u:%g:%a /var/lib/mg-dbt-runs 2>&1)
 if [ "$mode" = "$MG_DAGSTER_UID:$MG_DAGSTER_GID:750" ]; then
@@ -417,7 +417,7 @@ capture dagster-daemon
 #    failed after its maximum runtime, here shortened to 40 s with the tag
 #    dagster/max_runtime. The daemon then retries it like any other failed run.
 killed_run=$(python3 -I -c 'import uuid; print(uuid.uuid4())')
-if dc exec -T dagster-code python3 -s -m dagster job launch --job retail_daily \
+if dc exec -T dagster-code /opt/morrow-glow/dagster/scripts/with-db-password.sh python3 -s -m dagster job launch --job retail_daily \
   --workspace /opt/morrow-glow/dagster/workspace.yaml --run-id "$killed_run" \
   --tags '{"dagster/retry_strategy": "FROM_ASSET_FAILURE", "dagster/max_runtime": "40"}' >"$work/launch-killed.log" 2>&1 &&
   assets progress "$url" "$killed_run" 120 2 | grep -q '"status": "STARTED"' &&
@@ -505,11 +505,11 @@ if [ "$observe" = yes ]; then
         2>/dev/null
     done >"$work/$service.syn"
   done
-  if [ "$(grep -cvxE 'polaris|rustfs|dagster-code' "$work/dagster-code.names")" = 0 ] &&
+  if [ "$(grep -cvxE 'polaris|rustfs|postgres|dagster-code' "$work/dagster-code.names")" = 0 ] &&
     grep -qx polaris "$work/dagster-code.names" &&
-    [ "$(grep -cvxE 'dagster-code' "$work/dagster-webserver.names")" = 0 ] &&
-    [ "$(grep -cvxE 'dagster-code' "$work/dagster-daemon.names")" = 0 ]; then
-    ok "the code location looks up only polaris, rustfs and itself; the webserver and the daemon only the code location"
+    [ "$(grep -cvxE 'dagster-code|postgres' "$work/dagster-webserver.names")" = 0 ] &&
+    [ "$(grep -cvxE 'dagster-code|postgres' "$work/dagster-daemon.names")" = 0 ]; then
+    ok "the code location looks up only polaris, rustfs, postgres and itself; the webserver and the daemon only the code location and postgres"
   else
     not_ok "the containers look up only names within the stack"
   fi
@@ -525,8 +525,8 @@ fi
 
 # 13. No secret value in any output, the logs of every container of the stack
 #     (Dagster's three included), the code location's files (dbt's target/
-#     and logs, dagster-dbt's state), the instance's files (run storage,
-#     event logs, compute logs) or dbt's run directories (the dbt-runs volume:
+#     and logs, dagster-dbt's state), the instance's storage (the dagster
+#     database: runs, event logs), its files (compute logs) or dbt's run directories (the dbt-runs volume:
 #     manifests, run results, dbt's logs, compiled SQL).
 dc --profile dbt --profile ingest --profile dagster --profile dagster-ui logs --no-color >"$work/stack.log" 2>&1
 # The search reads the Dagster containers' logs: proof the log holds them.
@@ -540,6 +540,14 @@ code_files=$(find "$work/code-files/dagster" -type f | wc -l)
 docker run --rm --network none --user "$MG_DAGSTER_UID:$MG_DAGSTER_GID" -v "${project}_dagster-data:/data:ro" --entrypoint tar "$image" \
   -C /data -cf - . 2>/dev/null | (mkdir "$work/instance" && tar -C "$work/instance" -xf -)
 instance_files=$(find "$work/instance" -type f | wc -l)
+# The instance storage, as plain SQL (the Unix socket: peer authentication).
+dc exec -T postgres pg_dump -U postgres --no-owner dagster >"$work/instance-db.sql" 2>"$work/instance-db.err" || true
+if grep -q '^COPY public.event_logs ' "$work/instance-db.sql" && [ "$(grep -c '^COPY public.runs ' "$work/instance-db.sql")" = 1 ]; then
+  ok "the instance storage dump holds Dagster's runs and event logs ($(wc -c <"$work/instance-db.sql") bytes)"
+else
+  not_ok "the instance storage dump holds Dagster's runs and event logs (the leak search cannot be trusted)"
+  show "$work/instance-db.err"
+fi
 docker run --rm --network none --user "$MG_DAGSTER_UID:$MG_DAGSTER_GID" -v "${project}_dbt-runs:/data:ro" --entrypoint tar "$image" \
   -C /data -cf - . 2>/dev/null | (mkdir "$work/dbt-runs" && tar -C "$work/dbt-runs" -xf -)
 dbt_run_files=$(find "$work/dbt-runs" -type f | wc -l)
@@ -551,17 +559,17 @@ else
   not_ok "the code location's profiles.yml holds the writer's secret (the leak search cannot be trusted)"
 fi
 leaks=0
-for name in MG_POSTGRES_PASSWORD MG_RUSTFS_ACCESS_KEY MG_RUSTFS_SECRET_KEY MG_POLARIS_DB_PASSWORD \
+for name in MG_POSTGRES_PASSWORD MG_RUSTFS_ACCESS_KEY MG_RUSTFS_SECRET_KEY MG_POLARIS_DB_PASSWORD MG_DAGSTER_DB_PASSWORD \
   MG_POLARIS_ROOT_SECRET MG_POLARIS_WRITER_SECRET MG_POLARIS_READER_SECRET; do
   value=$(sed -n "s/^$name=//p" "$MG_COMPOSE_SECRETS_DIR/compose.env")
   [ -n "$value" ] || { not_ok "secret $name was generated"; continue; }
-  if grep -raqF "$value" "$work"/*.out "$work"/*.err "$work"/*.json "$work"/*.dump "$work/stack.log" \
+  if grep -raqF "$value" "$work"/*.out "$work"/*.err "$work"/*.json "$work"/*.dump "$work"/*.sql "$work/stack.log" \
     "$work/code-files" "$work/instance" "$work/dbt-runs" 2>/dev/null; then
     leaks=$((leaks + 1))
   fi
 done
 if [ "$leaks" -eq 0 ] && [ "$instance_files" -gt 0 ] && [ "$code_files" -gt 0 ] && [ "$dbt_run_files" -gt 0 ]; then
-  ok "no secret value in any output, log, the code location's $code_files files outside its profile, the instance's $instance_files files or the $dbt_run_files files of dbt's run directories"
+  ok "no secret value in any output, log, the code location's $code_files files outside its profile, the instance's database and its $instance_files files or the $dbt_run_files files of dbt's run directories"
 else
   not_ok "$leaks secret value(s) in output, logs or files (files read: code location $code_files, instance $instance_files, dbt runs $dbt_run_files)"
 fi
