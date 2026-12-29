@@ -23,7 +23,7 @@ morrow-glow is a founder-led, best-effort, fully open-source data platform, curr
 
 ### 3.1 Start of a session or a scheduled run
 
-1. `git fetch origin`; read this file and `docs/status.md` from `origin/main`.
+1. `git fetch origin`; read this file, the map of documents [`docs/README.md`](docs/README.md) and `docs/status.md` from `origin/main`. The map says, per situation, which documents to read.
 2. **Scheduled runs are paused** until the founder resumes them in the agent session. A run that fires anyway does no work and says so in one line. (When resumed: four runs a day, JST 04:57, 10:02, 15:07, 20:12, each just after the plan's 5-hour usage window resets; a run cut off by the limit is continued by the next.)
 3. Recover interrupted work first: uncommitted changes or unpushed branches. Finish, test, push.
 4. Check open agent PRs: the owner's review comments and failing checks.
@@ -40,6 +40,7 @@ morrow-glow is a founder-led, best-effort, fully open-source data platform, curr
 
 - **Before adding an upstream component** (library, image, service): verify its pinned version, current license, API surface, supported engines, images, security notices, telemetry defaults and redistribution rights, and record the evidence in an ADR or the compatibility matrix. A new license needs the founder's approval.
 - Prefer adapters and open standards; no cloud-specific logic in core crates. Keep business ontology, execution lineage and metric definitions apart.
+- **Interfaces spec first:** a change that adds or changes an interface (our API, or a call to or behaviour of an upstream component) first changes [`docs/architecture/interfaces.md`](docs/architecture/interfaces.md), and `openapi.json` for a Control Plane route; the spec passes the design review (3.8) before code follows, and a breaking change stops for the founder (section 4). Upstream behaviour the code relies on is pinned by a test against the real image at its pinned version; a test against a fake pins only our side.
 - Prove production claims with a real end-to-end test or fixture, never mocked success.
 - **Operations surface:** people operate the platform through the web UI (buttons, schedules, events that start named workflows), administrators through the `morrow-glow` CLI, both on the same Control Plane API (ADR-0018). Add no script that users are told to run: add a UI action or a CLI command. Shell scripts are developer tools, listed in READMEs under "For developers". No terminal in the web app; run logs are screens for reading.
 - Follow the technical guardrails (section 5).
@@ -49,7 +50,7 @@ morrow-glow is a founder-led, best-effort, fully open-source data platform, curr
 
 - Agents push only to their assigned working branch and to `claude/*` branches.
 - A human reviews and merges every change.
-- Every commit passes pre-commit (gitleaks, actionlint, zizmor and the project checks) and carries a `Co-Authored-By` trailer. Agent commits under the owner's supervision need no DCO sign-off (`CONTRIBUTING.md`).
+- Every commit passes pre-commit (gitleaks, actionlint, zizmor and the project checks of the commit stage; whole-repository document checks run before a PR, 3.5) and carries a `Co-Authored-By` trailer. Agent commits under the owner's supervision need no DCO sign-off (`CONTRIBUTING.md`).
 - Small commits; document migrations, rollback, known limitations and user-facing changes.
 - Commit and push after every passing step; never hold more than about 30 minutes of unpushed work (the usage limit or a reclaimed container can stop the session at any time).
 - When `main` moves on and a branch conflicts or fails, merge `origin/main` into it, re-run the checks and push.
@@ -64,6 +65,7 @@ morrow-glow is a founder-led, best-effort, fully open-source data platform, curr
   - exactly one **Decision:** line, the one thing the founder decides by reviewing it, with its reason;
   - evidence in two or three lines.
   - No checklist or AI-assistance section, and the agent writes no generated-by footer itself. The footer that the cloud environment appends to every PR body, comment and review stays: it marks agent text posted under the owner's login (TM-A8), and it cannot be turned off from the session. Rewrite the description when the design changes; history goes to the progress file and the commits.
+- **Before opening a PR, and before asking for review,** run `pre-commit run --hook-stage manual project-documents` (CI runs the same) and fix what it reports.
 - **Record:** each PR adds `docs/progress/<YYYY-MM-DD>-<short-slug>.md` (PR link, summary, evidence, what waits on the founder). Feature PRs do not edit `docs/status.md`; it is updated in a small PR at the milestone gate.
 
 ### 3.6 Reporting to the founder and review rounds
@@ -91,7 +93,7 @@ morrow-glow is a founder-led, best-effort, fully open-source data platform, curr
 
 ### 3.7 Answering questions about the project
 
-Read `docs/architecture/` first (`overview.md`: concept, architecture and the state of each part; then `components.md`, `sequences.md`, `lineage.md`, `scripts-and-tests.md`) and `docs/knowledge/project.ttl` (each part's code, tests and decision records). Answer from the code, these files, the ADRs and the component READMEs; say which file a claim comes from, and say when something is planned rather than implemented. A change that adds, moves or removes a part, a test or an ADR updates `project.ttl` and the architecture page in the same PR (`tools/knowledge_check.py` runs on every commit). Open decisions (D001 and the others) are in [`docs/decisions.md`](docs/decisions.md).
+Start from the map [`docs/README.md`](docs/README.md), row "Answering a question about the project": it gives the reading order (architecture pages, then `docs/knowledge/project.ttl`, each part's code, tests, decision records and the interfaces it provides or consumes). Answer from the code, these files, the ADRs and the component READMEs; say which file a claim comes from, and say when something is planned rather than implemented. A change that adds, moves or removes a part, a test, an ADR, an interface or a document updates whichever of `project.ttl`, the architecture page and the map lists it, in the same PR. On every commit `tools/knowledge_check.py` checks the vocabulary; before a PR and in CI, its `--repository` mode checks that the documents agree. Open decisions (D001 and the others) are in [`docs/decisions.md`](docs/decisions.md).
 
 ### 3.8 Design review at every PR and milestone
 

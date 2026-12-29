@@ -2,7 +2,7 @@
 
 Every interface between morrow-glow's parts, and between them and the upstream components they call: what is called, which behaviour of the other side the code relies on, and the test that pins that behaviour. Implemented and planned, in one place.
 
-**Spec first.** A change that adds or changes an interface changes this page (and [`openapi.json`](../../crates/control-plane/src/openapi.json) for the Control Plane API) before the code, and the change is reviewed before it is built. A behaviour the code relies on is pinned by a test against the real upstream image at its pinned version; a test against a fake pins only our side.
+**Spec first:** a change to an interface changes this page first; the rule is `AGENTS.md` 3.3.
 
 Not repeated here: request and response schemas of our API (`openapi.json`), upstream versions and licences ([`inventory.toml`](../dependencies/inventory.toml)), the role of each Compose service ([`components.md`](components.md)), the order of calls in a flow ([`sequences.md`](sequences.md)), acceptance criteria of a milestone (the [requirements ledgers](../requirements/)).
 
