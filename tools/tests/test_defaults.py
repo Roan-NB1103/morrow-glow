@@ -45,6 +45,12 @@ class Parse(unittest.TestCase):
         self.assertTrue(any("whole number" in p for p in problems("# P.\n# Source: x.\nMG_WEB_PORT=70000\n")))
         self.assertTrue(any("whole number" in p for p in problems("# P.\n# Source: x.\nMG_WEB_PORT=80a\n")))
 
+    def test_names_list(self) -> None:
+        self.assertEqual(problems("# E.\n# Source: x.\nMG_ENVIRONMENT_NAMES=dev,staging,prod\n"), [])
+        for bad in ("dev staging", "Dev,prod", "dev,,prod", ""):
+            found = problems(f"# E.\n# Source: x.\nMG_ENVIRONMENT_NAMES={bad}\n")
+            self.assertTrue(any("lowercase names" in p for p in found), bad)
+
     def test_no_secrets_no_duplicates(self) -> None:
         self.assertTrue(any("secret" in p for p in problems("# T.\n# Source: x.\nMG_API_TOKEN_SECONDS=5\n")))
         twice = "# P.\n# Source: x.\nMG_WEB_PORT=1\n\n# P.\n# Source: x.\nMG_WEB_PORT=2\n"

@@ -1,21 +1,26 @@
 #!/bin/sh
 # One-shot job lakehouse-bootstrap of the Playground. On every start-up it
-# creates what is missing of:
-#   1. the RustFS bucket "warehouse";
-#   2. the Polaris catalog "playground" on that bucket, without credential
-#      vending (stsUnavailable);
-#   3. the roles "writer" and "reader" with the privileges listed below, and the
-#      principals mg_writer and mg_reader (client IDs mg_writer and mg_reader,
-#      secrets from the generated secrets file);
+# creates what is missing of, for each environment ENV of MG_ENVIRONMENT_NAMES
+# (dev, staging, prod; ADR-0021) and for the catalog "playground" until the
+# migration to prod is done (ADR-0021, "Migration"):
+#   1. the RustFS bucket warehouse-ENV (playground: "warehouse");
+#   2. the Polaris catalog ENV on that bucket, without credential vending
+#      (stsUnavailable);
+#   3. in that catalog the catalog roles "writer" and "reader" with the
+#      privileges listed below, the principal roles ENV_writer and ENV_reader
+#      that hold them, and the principals ENV_writer and ENV_reader (client IDs
+#      the same, secrets from the generated secrets file); playground keeps its
+#      principal roles "writer" and "reader" and principals mg_writer and
+#      mg_reader;
 #   4. one namespace and table per file tables/<namespace>.<table>.json, an
 #      Iceberg REST CreateTableRequest without "name".
-# It never changes or drops what exists, except that it sets the two
-# principals' credentials to the secret files on every run. It stops with an
-# error when what exists differs from this definition in a way that widens
-# access (drift):
-#   - the catalog has credential vending on, or another base location;
+# It never changes or drops what exists, except that it sets the principals'
+# credentials to the secret files on every run. It stops with an error when
+# what exists differs from this definition in a way that widens access (drift):
+#   - a catalog has credential vending on, or another base location;
 #   - a role holds a grant beyond its list, or a principal or principal role
-#     has a role beyond its own.
+#     has a role beyond its own;
+#   - a principal role holds a catalog role in another environment's catalog.
 # It runs in the RustFS image, which has curl 8 with SigV4 signing (the curl
 # 7.76 of the Polaris image sends no x-amz-content-sha256 header, which RustFS
 # requires), jq and a POSIX shell. Secrets and tokens reach curl only through a
@@ -26,8 +31,7 @@ set -eu
 POLARIS=http://polaris:${MG_POLARIS_CATALOG_CONTAINER_PORT:?}
 S3=http://rustfs:${MG_RUSTFS_S3_CONTAINER_PORT:?}
 REGION=us-east-1
-BUCKET=warehouse
-CATALOG=playground
+ENVIRONMENTS=$(printf '%s' "${MG_ENVIRONMENT_NAMES:?}" | tr , ' ')
 TABLES=/opt/morrow-glow/tables
 WRITER_GRANTS="NAMESPACE_CREATE NAMESPACE_LIST NAMESPACE_READ_PROPERTIES TABLE_CREATE TABLE_LIST TABLE_READ_PROPERTIES TABLE_WRITE_PROPERTIES TABLE_READ_DATA TABLE_WRITE_DATA"
 READER_GRANTS="NAMESPACE_LIST NAMESPACE_READ_PROPERTIES TABLE_LIST TABLE_READ_PROPERTIES TABLE_READ_DATA"
@@ -131,116 +135,168 @@ only() {
 s3_key=$(secret rustfs_access_key)
 s3_secret=$(secret rustfs_secret_key)
 root_secret=$(secret polaris_root_secret)
-writer_secret=$(secret polaris_writer_secret)
-reader_secret=$(secret polaris_reader_secret)
-
-# 1. Bucket. RustFS answers 200 to a PUT of an existing bucket, so list first.
-s3 GET "/$BUCKET?list-type=2&max-keys=1" # one key is enough to see that it exists
-if [ "$code" = "$HTTP_OK" ]; then
-  echo "bucket $BUCKET: exists"
-else
-  s3 PUT "/$BUCKET"
-  expect "create bucket $BUCKET" "$HTTP_OK"
-  echo "bucket $BUCKET: created"
-fi
-
 root=$(token root "$root_secret")
 
-# 2. Catalog, without credential vending: clients use their own storage
-# credentials, and the catalog hands none out (ADR-0002, threat model TM-D7).
-location="s3://$BUCKET/$CATALOG"
-api "$root" POST "$MGMT/catalogs" "{\"catalog\":{\"name\":\"$CATALOG\",\"type\":\"INTERNAL\",\"properties\":{\"default-base-location\":\"$location\"},\"storageConfigInfo\":{\"storageType\":\"S3\",\"allowedLocations\":[\"$location/\"],\"endpoint\":\"$S3\",\"endpointInternal\":\"$S3\",\"pathStyleAccess\":true,\"stsUnavailable\":true,\"region\":\"$REGION\"}}}"
-expect "create catalog $CATALOG" "$HTTP_CREATED" "$HTTP_CONFLICT"
-created "catalog $CATALOG"
-api "$root" GET "$MGMT/catalogs/$CATALOG"
-expect "read catalog $CATALOG" "$HTTP_OK"
-[ "$(printf '%s' "$body" | jq -r '.storageConfigInfo.stsUnavailable')" = true ] ||
-  fail "catalog $CATALOG has credential vending on (stsUnavailable is not true; drift)"
-[ "$(printf '%s' "$body" | jq -r '.properties."default-base-location"')" = "$location" ] ||
-  fail "catalog $CATALOG has another base location than $location (drift)"
+# setup CATALOG BUCKET PRINCIPAL_ROLE_PREFIX PRINCIPAL_PREFIX WRITER_SECRET READER_SECRET:
+# steps 1 to 4 for one catalog; adds its tables to $tables as CATALOG:NS.TABLE.
+setup() {
+  catalog=$1 bucket=$2 role_prefix=$3 principal_prefix=$4
 
-# 3. Roles, grants and principals. A principal role and the catalog role of the
-# same name pair up: writer -> writer, reader -> reader.
-for role in writer reader; do
-  case $role in
-    writer) grants=$WRITER_GRANTS principal_secret=$writer_secret ;;
-    reader) grants=$READER_GRANTS principal_secret=$reader_secret ;;
-  esac
-  principal=mg_$role
+  # 1. Bucket. RustFS answers 200 to a PUT of an existing bucket, so list first.
+  s3 GET "/$bucket?list-type=2&max-keys=1" # one key is enough to see that it exists
+  if [ "$code" = "$HTTP_OK" ]; then
+    echo "bucket $bucket: exists"
+  else
+    s3 PUT "/$bucket"
+    expect "create bucket $bucket" "$HTTP_OK"
+    echo "bucket $bucket: created"
+  fi
 
-  api "$root" POST "$MGMT/principal-roles" "{\"principalRole\":{\"name\":\"$role\"}}"
-  expect "create principal role $role" "$HTTP_CREATED" "$HTTP_CONFLICT"
-  created "principal role $role"
-  api "$root" POST "$MGMT/catalogs/$CATALOG/catalog-roles" "{\"catalogRole\":{\"name\":\"$role\"}}"
-  expect "create catalog role $role" "$HTTP_CREATED" "$HTTP_CONFLICT"
-  created "catalog role $role"
-  for grant in $grants; do
-    api "$root" PUT "$MGMT/catalogs/$CATALOG/catalog-roles/$role/grants" "{\"grant\":{\"type\":\"catalog\",\"privilege\":\"$grant\"}}"
-    expect "grant $grant to catalog role $role" "$HTTP_CREATED"
+  # 2. Catalog, without credential vending: clients use their own storage
+  # credentials, and the catalog hands none out (ADR-0002, threat model TM-D7).
+  location="s3://$bucket/$catalog"
+  api "$root" POST "$MGMT/catalogs" "{\"catalog\":{\"name\":\"$catalog\",\"type\":\"INTERNAL\",\"properties\":{\"default-base-location\":\"$location\"},\"storageConfigInfo\":{\"storageType\":\"S3\",\"allowedLocations\":[\"$location/\"],\"endpoint\":\"$S3\",\"endpointInternal\":\"$S3\",\"pathStyleAccess\":true,\"stsUnavailable\":true,\"region\":\"$REGION\"}}}"
+  expect "create catalog $catalog" "$HTTP_CREATED" "$HTTP_CONFLICT"
+  created "catalog $catalog"
+  api "$root" GET "$MGMT/catalogs/$catalog"
+  expect "read catalog $catalog" "$HTTP_OK"
+  [ "$(printf '%s' "$body" | jq -r '.storageConfigInfo.stsUnavailable')" = true ] ||
+    fail "catalog $catalog has credential vending on (stsUnavailable is not true; drift)"
+  [ "$(printf '%s' "$body" | jq -r '.properties."default-base-location"')" = "$location" ] ||
+    fail "catalog $catalog has another base location than $location (drift)"
+
+  # 3. Roles, grants and principals. Catalog role R of this catalog is held by
+  # principal role PREFIX R only, which principal PRINCIPAL_PREFIX R holds.
+  for role in writer reader; do
+    case $role in
+      writer) grants=$WRITER_GRANTS principal_secret=$5 ;;
+      reader) grants=$READER_GRANTS principal_secret=$6 ;;
+    esac
+    prole=$role_prefix$role
+    principal=$principal_prefix$role
+
+    api "$root" POST "$MGMT/principal-roles" "{\"principalRole\":{\"name\":\"$prole\"}}"
+    expect "create principal role $prole" "$HTTP_CREATED" "$HTTP_CONFLICT"
+    created "principal role $prole"
+    api "$root" POST "$MGMT/catalogs/$catalog/catalog-roles" "{\"catalogRole\":{\"name\":\"$role\"}}"
+    expect "create catalog role $role in $catalog" "$HTTP_CREATED" "$HTTP_CONFLICT"
+    created "catalog role $role in $catalog"
+    for grant in $grants; do
+      api "$root" PUT "$MGMT/catalogs/$catalog/catalog-roles/$role/grants" "{\"grant\":{\"type\":\"catalog\",\"privilege\":\"$grant\"}}"
+      expect "grant $grant to catalog role $role in $catalog" "$HTTP_CREATED"
+    done
+    api "$root" GET "$MGMT/catalogs/$catalog/catalog-roles/$role/grants"
+    expect "list grants of catalog role $role in $catalog" "$HTTP_OK"
+    # shellcheck disable=SC2086 # $grants is a list of words
+    only "catalog role $role in $catalog" "$(printf 'catalog:%s ' $grants)" "$(printf '%s' "$body" | jq -r '.grants[] | "\(.type):\(.privilege)"')"
+    echo "catalog role $role in $catalog: grants $(printf '%s' "$grants" | tr ' ' ',')"
+
+    api "$root" PUT "$MGMT/principal-roles/$prole/catalog-roles/$catalog" "{\"catalogRole\":{\"name\":\"$role\"}}"
+    expect "assign catalog role $role of $catalog to principal role $prole" "$HTTP_CREATED"
+    api "$root" GET "$MGMT/principal-roles/$prole/catalog-roles/$catalog"
+    expect "list catalog roles of principal role $prole in $catalog" "$HTTP_OK"
+    only "principal role $prole in $catalog" "$role" "$(printf '%s' "$body" | jq -r '.roles[].name')"
+
+    # The create response holds generated credentials: drop it unread.
+    api "$root" POST "$MGMT/principals" "{\"principal\":{\"name\":\"$principal\"}}"
+    case $code in 2*) body= ;; esac # any success
+    expect "create principal $principal" "$HTTP_CREATED" "$HTTP_CONFLICT"
+    created "principal $principal"
+    # Polaris 1.9.1 accepts a chosen client ID and secret here. The response
+    # repeats the secret: drop it unread.
+    api "$root" POST "$MGMT/principals/$principal/reset" "{\"clientId\":\"$principal\",\"clientSecret\":\"$principal_secret\"}"
+    case $code in 2*) body= ;; esac # any success
+    expect "set the credentials of principal $principal" "$HTTP_OK"
+    api "$root" PUT "$MGMT/principals/$principal/principal-roles" "{\"principalRole\":{\"name\":\"$prole\"}}"
+    expect "assign principal role $prole to principal $principal" "$HTTP_CREATED"
+    api "$root" GET "$MGMT/principals/$principal/principal-roles"
+    expect "list principal roles of principal $principal" "$HTTP_OK"
+    only "principal $principal" "$prole" "$(printf '%s' "$body" | jq -r '.roles[].name')"
+    echo "principal $principal: client ID $principal, principal role $prole"
+    principal_roles="$principal_roles $catalog:$prole"
   done
-  api "$root" GET "$MGMT/catalogs/$CATALOG/catalog-roles/$role/grants"
-  expect "list grants of catalog role $role" "$HTTP_OK"
-  # shellcheck disable=SC2086 # $grants is a list of words
-  only "catalog role $role" "$(printf 'catalog:%s ' $grants)" "$(printf '%s' "$body" | jq -r '.grants[] | "\(.type):\(.privilege)"')"
-  echo "catalog role $role: grants $(printf '%s' "$grants" | tr ' ' ',')"
+  principal_secret=
 
-  api "$root" PUT "$MGMT/principal-roles/$role/catalog-roles/$CATALOG" "{\"catalogRole\":{\"name\":\"$role\"}}"
-  expect "assign catalog role $role to principal role $role" "$HTTP_CREATED"
-  api "$root" GET "$MGMT/principal-roles/$role/catalog-roles/$CATALOG"
-  expect "list catalog roles of principal role $role" "$HTTP_OK"
-  only "principal role $role" "$role" "$(printf '%s' "$body" | jq -r '.roles[].name')"
+  # 4. Namespaces and tables, created by root; existing tables stay as they are
+  # (no schema migration).
+  for file in "$TABLES"/*.json; do
+    [ -e "$file" ] || continue
+    name=${file##*/}
+    name=${name%.json}
+    namespace=${name%%.*}
+    table=${name#*.}
+    case $namespace.$table in
+      *[!a-z0-9_.]* | .* | *. | *.*.*) fail "table file $file: name must be <namespace>.<table>.json with [a-z0-9_]" ;;
+    esac
+    [ "$namespace" != "$table" ] || fail "table file $file: name must be <namespace>.<table>.json"
+    request=$(jq -ce --arg t "$table" 'if has("name") then error("has a name") else .name = $t end' "$file") ||
+      fail "table file $file: not a CreateTableRequest without \"name\""
+    api "$root" POST "/api/catalog/v1/$catalog/namespaces" "{\"namespace\":[\"$namespace\"]}"
+    expect "create namespace $namespace in $catalog" "$HTTP_OK" "$HTTP_CONFLICT"
+    created "namespace $namespace in $catalog"
+    api "$root" POST "/api/catalog/v1/$catalog/namespaces/$namespace/tables" "$request"
+    expect "create table $namespace.$table in $catalog" "$HTTP_OK" "$HTTP_CONFLICT"
+    created "table $namespace.$table in $catalog"
+    tables="$tables $catalog:$namespace.$table"
+  done
+}
 
-  # The create response holds generated credentials: drop it unread.
-  api "$root" POST "$MGMT/principals" "{\"principal\":{\"name\":\"$principal\"}}"
-  case $code in 2*) body= ;; esac # any success
-  expect "create principal $principal" "$HTTP_CREATED" "$HTTP_CONFLICT"
-  created "principal $principal"
-  # Polaris 1.9.1 accepts a chosen client ID and secret here. The response
-  # repeats the secret: drop it unread.
-  api "$root" POST "$MGMT/principals/$principal/reset" "{\"clientId\":\"$principal\",\"clientSecret\":\"$principal_secret\"}"
-  case $code in 2*) body= ;; esac # any success
-  expect "set the credentials of principal $principal" "$HTTP_OK"
-  api "$root" PUT "$MGMT/principals/$principal/principal-roles" "{\"principalRole\":{\"name\":\"$role\"}}"
-  expect "assign principal role $role to principal $principal" "$HTTP_CREATED"
-  api "$root" GET "$MGMT/principals/$principal/principal-roles"
-  expect "list principal roles of principal $principal" "$HTTP_OK"
-  only "principal $principal" "$role" "$(printf '%s' "$body" | jq -r '.roles[].name')"
-  echo "principal $principal: client ID $principal, principal role $role"
-done
-principal_secret=
+# check CATALOG PRINCIPAL_PREFIX WRITER_SECRET READER_SECRET: both principals
+# get a token, and the reader loads every table of the catalog.
+check() {
+  token "${2}writer" "$3" >/dev/null
+  reader=$(token "${2}reader" "$4")
+  for t in $tables; do
+    [ "${t%%:*}" = "$1" ] || continue
+    t=${t#*:}
+    api "$reader" GET "/api/catalog/v1/$1/namespaces/${t%%.*}/tables/${t#*.}"
+    expect "load table $t of $1 as ${2}reader" "$HTTP_OK"
+  done
+  reader=
+}
 
-# 4. Namespaces and tables, created by root; existing tables stay as they are
-# (no schema migration).
 tables=
-for file in "$TABLES"/*.json; do
-  [ -e "$file" ] || continue
-  name=${file##*/}
-  name=${name%.json}
-  namespace=${name%%.*}
-  table=${name#*.}
-  case $namespace.$table in
-    *[!a-z0-9_.]* | .* | *. | *.*.*) fail "table file $file: name must be <namespace>.<table>.json with [a-z0-9_]" ;;
+principal_roles=
+catalogs=
+for env in $ENVIRONMENTS; do
+  case $env in
+    playground) fail "environment name playground is the catalog being migrated (ADR-0021)" ;;
   esac
-  [ "$namespace" != "$table" ] || fail "table file $file: name must be <namespace>.<table>.json"
-  request=$(jq -ce --arg t "$table" 'if has("name") then error("has a name") else .name = $t end' "$file") ||
-    fail "table file $file: not a CreateTableRequest without \"name\""
-  api "$root" POST "/api/catalog/v1/$CATALOG/namespaces" "{\"namespace\":[\"$namespace\"]}"
-  expect "create namespace $namespace" "$HTTP_OK" "$HTTP_CONFLICT"
-  created "namespace $namespace"
-  api "$root" POST "/api/catalog/v1/$CATALOG/namespaces/$namespace/tables" "$request"
-  expect "create table $namespace.$table" "$HTTP_OK" "$HTTP_CONFLICT"
-  created "table $namespace.$table"
-  tables="$tables $namespace.$table"
+  # Assignments, so that set -e stops on a missing secret (an argument would not).
+  w=$(secret "polaris_${env}_writer_secret")
+  r=$(secret "polaris_${env}_reader_secret")
+  setup "$env" "warehouse-$env" "${env}_" "${env}_" "$w" "$r"
+  catalogs="$catalogs $env"
 done
+# The catalog of the Playground before ADR-0021, kept until prod has its data.
+w=$(secret polaris_writer_secret)
+r=$(secret polaris_reader_secret)
+setup playground warehouse "" mg_ "$w" "$r"
+catalogs="$catalogs playground"
 
-# 5. Self-check: both principals get a token, and the reader loads every table.
-token mg_writer "$writer_secret" >/dev/null
-reader=$(token mg_reader "$reader_secret")
-for t in $tables; do
-  api "$reader" GET "/api/catalog/v1/$CATALOG/namespaces/${t%%.*}/tables/${t#*.}"
-  expect "load table $t as mg_reader" "$HTTP_OK"
+# 5. Isolation: a principal role holds catalog roles in its own catalog only
+# (ADR-0021 decision 2), so no principal can list or read another one.
+for entry in $principal_roles; do
+  own=${entry%%:*} prole=${entry#*:}
+  for catalog in $catalogs; do
+    [ "$catalog" != "$own" ] || continue
+    api "$root" GET "$MGMT/principal-roles/$prole/catalog-roles/$catalog"
+    expect "list catalog roles of principal role $prole in $catalog" "$HTTP_OK"
+    only "principal role $prole in catalog $catalog" "" "$(printf '%s' "$body" | jq -r '.roles[].name')"
+  done
 done
-body=''
-reader=''
+echo "isolation: each principal role holds roles in its own catalog only"
+
+# 6. Self-check: every principal gets a token, and each reader loads every
+# table of its catalog.
+for env in $ENVIRONMENTS; do
+  w=$(secret "polaris_${env}_writer_secret")
+  r=$(secret "polaris_${env}_reader_secret")
+  check "$env" "${env}_" "$w" "$r"
+done
+w=$(secret polaris_writer_secret)
+r=$(secret polaris_reader_secret)
+check playground mg_ "$w" "$r"
+w='' r='' body=''
 root=''
-echo "lakehouse bootstrap complete: catalog $CATALOG, tables:${tables:- none}"
+echo "lakehouse bootstrap complete: catalogs$catalogs, tables:${tables:- none}"

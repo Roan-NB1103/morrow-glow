@@ -108,15 +108,16 @@ printf '#!/bin/sh\nexit 0\n' >"$work/no-random/bin/tr"
 chmod +x "$work/no-random/bin/tr"
 check "init-secrets.sh fails and writes nothing without random values" sh -c "! PATH='$work/no-random/bin':\"\$PATH\" MG_COMPOSE_SECRETS_DIR='$work/no-random/secrets' '$scripts/init-secrets.sh' && [ -z \"\$(ls -A '$work/no-random/secrets' 2>/dev/null)\" ]"
 # An existing file keeps its values and gets only the values it lacks: all
-# nine secrets init-secrets.sh generates (Postgres, Polaris x4, RustFS x2,
-# the Control Plane token and the web app key).
+# fifteen secrets init-secrets.sh generates (Postgres, Polaris x4, RustFS x2,
+# the Control Plane token, the web app key, and a writer and a reader for each
+# of the three environments).
 mkdir -p "$work/upgrade"
 printf 'MG_POSTGRES_PASSWORD=keptkeptkeptkeptkept\nMG_RUSTFS_ACCESS_KEY=keptkeptkept\nMG_RUSTFS_SECRET_KEY=keptkeptkeptkeptkept' >"$work/upgrade/compose.env"
 chmod 600 "$work/upgrade/compose.env"
 MG_COMPOSE_SECRETS_DIR="$work/upgrade" "$scripts/init-secrets.sh" >/dev/null
 expect "init-secrets.sh adds missing values and keeps existing ones" \
   "$(grep -c '^MG_[A-Z_]*=..*$' "$work/upgrade/compose.env"):$(sed -n 's/^MG_RUSTFS_SECRET_KEY=//p' "$work/upgrade/compose.env"):$(grep -c '^MG_POLARIS_ROOT_SECRET=[A-Za-z0-9]\{40\}$' "$work/upgrade/compose.env")" \
-  9:keptkeptkeptkeptkept:1
+  15:keptkeptkeptkeptkept:1
 MG_COMPOSE_SECRETS_DIR="$work/good" "$scripts/init-secrets.sh" >/dev/null
 check "generated secrets file has mode 600" sh -c "[ \"\$(ls -l '$work/good/compose.env' | cut -c1-10)\" = '-rw-------' ]"
 # up --wait does not wait for lakehouse-bootstrap: no service depends on it
@@ -275,14 +276,17 @@ expect "Polaris reaches RustFS on the internal network" "$(docker exec "$pl" cur
 # least-privilege principals, and the demo table with its metadata in RustFS.
 lb_log() { dc "$project" "$work/good" logs --no-log-prefix lakehouse-bootstrap 2>&1; }
 lb=$(dc "$project" "$work/good" ps -aq lakehouse-bootstrap)
-# Bucket, catalog, then per role a principal role, catalog role and principal, then namespace and table.
-expect "lakehouse-bootstrap creates 10 objects on the first start and reports completion" \
-  "$(lb_log | grep -c ': created$'):$(lb_log | grep -c '^lakehouse bootstrap complete: catalog playground, tables: demo.events$')" 10:1
+# Per catalog (dev, staging, prod, playground): bucket, catalog, then per role a
+# principal role, catalog role and principal, then namespace and table: 4 x 10.
+expect "lakehouse-bootstrap creates 40 objects on the first start and reports completion" \
+  "$(lb_log | grep -c ': created$'):$(lb_log | grep -c '^lakehouse bootstrap complete: catalogs dev staging prod playground, tables: dev:demo.events staging:demo.events prod:demo.events playground:demo.events$')" 40:1
 # docker cp also reads an exited container; tar lists mode and owner, never the content.
 expect "lakehouse-bootstrap secret files are 0400 and owned by uid $MG_RUSTFS_UID" \
-  "$(for f in rustfs_access_key rustfs_secret_key polaris_root_secret polaris_writer_secret polaris_reader_secret; do
+  "$(for f in rustfs_access_key rustfs_secret_key polaris_root_secret polaris_writer_secret polaris_reader_secret \
+    polaris_dev_writer_secret polaris_dev_reader_secret polaris_staging_writer_secret polaris_staging_reader_secret \
+    polaris_prod_writer_secret polaris_prod_reader_secret; do
     docker cp "$lb:/run/secrets/$f" - 2>/dev/null | tar -tvf - | awk '{print $1, $2}'
-  done | sort | uniq -c | awk '{print $1, $2, $3}')" "5 -r-------- $MG_RUSTFS_UID/$MG_RUSTFS_GID"
+  done | sort | uniq -c | awk '{print $1, $2, $3}')" "11 -r-------- $MG_RUSTFS_UID/$MG_RUSTFS_GID"
 expect "the bucket warehouse exists" "$(s3 "$real_user" "$real_key" -I http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/warehouse)" 200
 polaris_call "$token" GET /api/management/v1/catalogs/playground
 expect "catalog playground: vending off (stsUnavailable), base location s3://warehouse/playground" \
@@ -337,6 +341,46 @@ case $events_meta:$smoke_meta in
     ok "table metadata is written under s3://warehouse/playground/<namespace>/<table>/metadata/" ;;
   *) not_ok "table metadata is written under s3://warehouse/playground/<namespace>/<table>/metadata/ (got '$events_meta' '$smoke_meta')" ;;
 esac
+# Environments (ADR-0021 decisions 1 and 2): one catalog and bucket each, and
+# each environment's principals reach their own catalog only.
+envs="dev staging prod"
+places=
+for e in $envs; do
+  polaris_call "$token" GET "/api/management/v1/catalogs/$e"
+  places="$places $code:$(json '[.storageConfigInfo.stsUnavailable, .properties."default-base-location"] | join(" ")'):$(s3 "$real_user" "$real_key" -I "http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/warehouse-$e")"
+done
+expect "catalogs dev, staging and prod: vending off, each on its own bucket warehouse-<env>" "$places" \
+  " 200:true s3://warehouse-dev/dev:200 200:true s3://warehouse-staging/staging:200 200:true s3://warehouse-prod/prod:200"
+own='' cross='' cross_n=0
+for e in $envs; do
+  E=$(printf '%s' "$e" | tr '[:lower:]' '[:upper:]')
+  ew=$(access_token "$(principal_token "${e}_writer" "$(sed -n "s/^MG_POLARIS_${E}_WRITER_SECRET=//p" "$work/good/compose.env")")")
+  er=$(access_token "$(principal_token "${e}_reader" "$(sed -n "s/^MG_POLARIS_${E}_READER_SECRET=//p" "$work/good/compose.env")")")
+  polaris_call "$er" GET "/api/catalog/v1/$e/namespaces/demo/tables/events"
+  c1=$code
+  polaris_call "$ew" POST "/api/catalog/v1/$e/namespaces" '{"namespace":["smoke_env"]}'
+  own="$own $e:$c1:$code"
+  for o in dev staging prod playground; do
+    [ "$o" != "$e" ] || continue
+    polaris_call "$er" GET "/api/catalog/v1/$o/namespaces"
+    cross="$cross$code"
+    polaris_call "$er" GET "/api/catalog/v1/$o/namespaces/demo/tables/events"
+    cross="$cross$code"
+    polaris_call "$ew" POST "/api/catalog/v1/$o/namespaces" '{"namespace":["smoke_env"]}'
+    cross="$cross$code"
+    cross_n=$((cross_n + 3)) # list, read and write
+  done
+done
+ew='' er=''
+expect "each environment's reader loads its own table and its writer creates a namespace there" "$own" " dev:200:200 staging:200:200 prod:200:200"
+expect "each environment's principals are refused on the other three catalogs: list, read, write ($cross_n calls)" \
+  "$(printf '%s' "$cross" | sed 's/403//g'):${#cross}" ":$((cross_n * 3))" # three characters per status code
+legacy=
+for o in dev staging prod; do
+  polaris_call "$reader" GET "/api/catalog/v1/$o/namespaces"
+  legacy="$legacy $code"
+done
+expect "mg_reader of the playground catalog is refused on dev, staging and prod" "$legacy" " 403 403 403"
 expect "the metadata files named by Polaris exist in RustFS" \
   "$(s3 "$real_user" "$real_key" -I "http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/${events_meta#s3://}"):$(s3 "$real_user" "$real_key" -I "http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/${smoke_meta#s3://}")" 200:200
 
@@ -354,7 +398,7 @@ if dc "$project" "$work/good" up -d --wait --wait-timeout 180 >"$work/up-restart
     not_ok "the bootstrap job skips the existing realm on restart"
   fi
   expect "lakehouse-bootstrap creates nothing on restart and completes" \
-    "$(lb_log | grep -c ': created$'):$(lb_log | grep -c ': exists$'):$(lb_log | grep -c '^lakehouse bootstrap complete')" 0:10:1
+    "$(lb_log | grep -c ': created$'):$(lb_log | grep -c ': exists$'):$(lb_log | grep -c '^lakehouse bootstrap complete')" 0:40:1
   response=$(polaris_token "$root_secret")
   token=$(access_token "$response")
   response=
@@ -381,13 +425,28 @@ dc "$project" "$work/good" start lakehouse-bootstrap >/dev/null 2>&1
 dc "$project" "$work/good" wait lakehouse-bootstrap >/dev/null 2>&1
 rc=$?
 expect "lakehouse-bootstrap exits 1 and names the extra grant TABLE_DROP (drift)" \
-  "$rc:$(lb_log | grep -c '^error: catalog role writer has more than its definition (drift): catalog:TABLE_DROP;')" 1:1
+  "$rc:$(lb_log | grep -c '^error: catalog role writer in playground has more than its definition (drift): catalog:TABLE_DROP;')" 1:1
 polaris_call "$token" POST "$grants" '{"grant":{"type":"catalog","privilege":"TABLE_DROP"}}'
 c1=$code
 dc "$project" "$work/good" start lakehouse-bootstrap >/dev/null 2>&1
 dc "$project" "$work/good" wait lakehouse-bootstrap >/dev/null 2>&1
 rc=$?
 expect "after the grant is revoked lakehouse-bootstrap completes again" "$c1:$rc" 201:0
+# A principal role that holds a role in another environment's catalog is drift too.
+cross_role=/api/management/v1/principal-roles/dev_reader/catalog-roles/prod
+polaris_call "$token" PUT "$cross_role" '{"catalogRole":{"name":"reader"}}'
+c1=$code
+dc "$project" "$work/good" start lakehouse-bootstrap >/dev/null 2>&1
+dc "$project" "$work/good" wait lakehouse-bootstrap >/dev/null 2>&1
+rc=$?
+expect "lakehouse-bootstrap exits 1 when dev_reader holds a catalog role of prod (drift)" \
+  "$c1:$rc:$(lb_log | grep -c '^error: principal role dev_reader in catalog prod has more than its definition (drift): reader;')" 201:1:1
+polaris_call "$token" DELETE "$cross_role/reader"
+c1=$code
+dc "$project" "$work/good" start lakehouse-bootstrap >/dev/null 2>&1
+dc "$project" "$work/good" wait lakehouse-bootstrap >/dev/null 2>&1
+rc=$?
+expect "after that role is removed lakehouse-bootstrap completes again" "$c1:$rc" 204:0
 
 # 15. Health checks: defined for every service that is not a one-shot job,
 # reported by health.sh, and they detect a hung service. SIGSTOP freezes each
@@ -447,9 +506,9 @@ if dc "$project" "$work/good" up -d --wait --wait-timeout 180 >"$work/up2.log" 2
   token=$(access_token "$response")
   response=
   polaris_call "$token" GET /api/management/v1/catalogs
-  expect "after reset Polaris is bootstrapped again with the kept root secret, with only the catalog playground" \
-    "$code:$(json '[.catalogs[].name] | join(",")')" 200:playground
-  expect "after reset lakehouse-bootstrap creates everything again" "$(lb_log | grep -c ': created$')" 10
+  expect "after reset Polaris is bootstrapped again with the kept root secret, with only the catalogs of the bootstrap" \
+    "$code:$(json '[.catalogs[].name] | sort | join(",")')" 200:dev,playground,prod,staging
+  expect "after reset lakehouse-bootstrap creates everything again" "$(lb_log | grep -c ': created$')" 40
 else
   not_ok "after reset the stack starts again"
   sed 's/^/#   /' "$work/up2.log"

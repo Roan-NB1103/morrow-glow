@@ -113,7 +113,10 @@ bronze_state() {
     "$work/status.json" "${2:-all}" >"$1" 2>/dev/null
 }
 signs_in() {
-  for c in mg_writer:MG_POLARIS_WRITER_SECRET mg_reader:MG_POLARIS_READER_SECRET; do
+  for c in mg_writer:MG_POLARIS_WRITER_SECRET mg_reader:MG_POLARIS_READER_SECRET \
+    dev_writer:MG_POLARIS_DEV_WRITER_SECRET dev_reader:MG_POLARIS_DEV_READER_SECRET \
+    staging_writer:MG_POLARIS_STAGING_WRITER_SECRET staging_reader:MG_POLARIS_STAGING_READER_SECRET \
+    prod_writer:MG_POLARIS_PROD_WRITER_SECRET prod_reader:MG_POLARIS_PROD_READER_SECRET; do
     [ -n "$(token "${c%%:*}" "${c#*:}")" ] && printf '%s ' "${c%%:*}"
   done
 }
@@ -230,7 +233,8 @@ same "restored: the catalog names the metadata files of the catalog dump ($(wc -
 bronze_state "$work/bronze-restored.json"
 same "restored: the ingestion finds the same rows and snapshots as at the catalog dump" \
   "$work/bronze1.json" "$work/bronze-restored.json"
-expect "restored: mg_writer and mg_reader sign in with the restored secrets" "$(signs_in)" "mg_writer mg_reader "
+expect "restored: the principals of every catalog sign in with the restored secrets" "$(signs_in)" \
+  "mg_writer mg_reader dev_writer dev_reader staging_writer staging_reader prod_writer prod_reader "
 ingest sync >"$work/sync-after.log" 2>&1
 expect "restored: a new sync loads the remaining days" "$?" 0
 bronze_state "$work/bronze-after-rows.json" rows

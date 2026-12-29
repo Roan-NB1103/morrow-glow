@@ -13,10 +13,11 @@
 # anything is created: a wrong key or a changed byte stops the restore there.
 # Then: secrets file, PostgreSQL and RustFS, the Polaris database, the catalog
 # (pg_restore), the objects (rclone copy, then rclone check), Polaris. Objects
-# that no table of the restored catalog references (files written after the
+# that no table of the restored catalogs references (files written after the
 # catalog dump) are removed again, so that no writer revives them. Then the
-# rest of the stack. Last, mg_writer and mg_reader must sign in, and every table
-# must load as mg_reader and name a metadata file that was restored.
+# rest of the stack. Last, the writer and reader of every catalog (one per
+# environment, and playground) must sign in, and every table must load as its
+# catalog's reader and name a metadata file that was restored.
 # Needs docker with compose, python3, curl and sha256sum, and free disk for two
 # plaintext copies under TMPDIR. Exit 0 restored and checked, 1 failure,
 # 2 usage error or project not empty (nothing changed).
@@ -113,6 +114,10 @@ mkdir -p "$(dirname -- "$env_file")"
 chmod 700 "$(dirname -- "$env_file")"
 (set -C && cat "$work/stage/compose.env" >"$env_file") || die "cannot write $env_file"
 chmod 600 "$env_file"
+# An archive of an older version lacks the secrets added since (for example the
+# principals of each environment, ADR-0021): add them, keep every restored value.
+MG_COMPOSE_SECRETS_DIR=$(dirname -- "$env_file") sh "$dir/scripts/init-secrets.sh" >"$work/init-secrets.log" 2>&1 ||
+  die "cannot add the secrets this version needs to $env_file"
 note "Restoring project $project: PostgreSQL and RustFS"
 dc up -d --wait --wait-timeout "$DATA_START_TIMEOUT_SECONDS" postgres rustfs >"$work/up.log" 2>&1 || die "PostgreSQL and RustFS did not start: $(tail -n "$LOG_TAIL_LINES" "$work/up.log")"
 if ! { dc up -d polaris-db-setup && dc wait polaris-db-setup; } >>"$work/up.log" 2>&1; then
@@ -146,6 +151,8 @@ if ! dc up -d --wait --wait-timeout "$CATALOG_START_TIMEOUT_SECONDS" polaris >>"
   die "Polaris did not start: $(tail -n "$LOG_TAIL_LINES" "$work/up.log")"
 fi
 catalog_tables "$work/tables.txt" || die "the restored catalog cannot be read"
+# The catalogs the archive holds; the bootstrap adds those of a newer version.
+cut -d ' ' -f 1 "$work/catalogs.txt" >"$work/archived-catalogs.txt"
 mkdir "$work/lists"
 python3 -I "$backup_dir/archive.py" unreferenced "$work/stage/objects" "$work/tables.txt" \
   >"$work/lists/unreferenced.txt" 2>"$work/unreferenced.out" || die "$(cat "$work/unreferenced.out")"
@@ -164,7 +171,7 @@ fi
 check_restored "$work/stage/objects" || die "the restored catalog failed its check"
 tables=$(wc -l <"$work/tables.txt" | tr -d ' ')
 if [ "$verify" -eq 1 ]; then
-  echo "Verified: $archive restores into a new project; tables: $tables, each loads and names a restored metadata file; mg_writer and mg_reader sign in. The throwaway project is removed."
+  echo "Verified: $archive restores into a new project; tables: $tables, each loads, those of the archived catalogs name a restored metadata file; the writer and reader of every catalog sign in. The throwaway project is removed."
 else
-  echo "Restored project $project from $archive: tables: $tables, each loads and names a restored metadata file; mg_writer and mg_reader sign in."
+  echo "Restored project $project from $archive: tables: $tables, each loads, those of the archived catalogs name a restored metadata file; the writer and reader of every catalog sign in."
 fi

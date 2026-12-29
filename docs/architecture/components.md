@@ -200,7 +200,7 @@ Files: `deployments/compose/compose.yaml` (lakehouse), `demo/ingestion/compose.i
 | `web` | `morrow-glow:local` | long-running | app, published | web UI; the only published port, `127.0.0.1:8000` |
 | `polaris-db-setup` | `postgres:18.7-alpine` | one-shot | internal | Polaris database and role |
 | `polaris-bootstrap` | `apache/polaris-admin-tool:1.9.1` | one-shot | internal | Polaris realm `POLARIS` and root principal |
-| `lakehouse-bootstrap` | `rustfs/rustfs:1.0.7` | one-shot | internal | bucket `warehouse`, catalog `playground` without credential vending, principals `mg_writer` and `mg_reader`, namespaces and tables |
+| `lakehouse-bootstrap` | `rustfs/rustfs:1.0.7` | one-shot | internal | per environment of `MG_ENVIRONMENT_NAMES` (ADR-0021) a bucket `warehouse-<env>`, a catalog `<env>` without credential vending and principals `<env>_writer` and `<env>_reader` granted on it only; until the migration, also bucket `warehouse`, catalog `playground` and `mg_writer`, `mg_reader`; namespaces and tables in each |
 | `dagster-data-init` | `python:3.13-slim` | one-shot | — | ownership of the Dagster and dbt-runs volumes |
 | `dlt-runs-init` | `python:3.13-slim` | one-shot | — | ownership of the dlt-runs volume |
 | `control-plane-secrets` | `python:3.13-slim` | one-shot | — | copies the generated token and the web UI's `APP_KEY` (from `secrets/compose.env`) into volumes, owned by the reading service, mode 0400 |
