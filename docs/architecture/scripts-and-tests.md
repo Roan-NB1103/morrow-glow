@@ -26,6 +26,7 @@
 | `scripts/restore.sh [--verify]` | developers | restore into an empty project, or verify an archive | identity, archive | restored project | `tests/backup-restore.sh` |
 | `scripts/smoke-test.sh` | developers, CI | acceptance of PostgreSQL, RustFS, Polaris in a throwaway project | Docker, curl | exit 0 only if every check passes (94 checks) | — (it is the test) |
 | `polaris/db-setup.sh` | container | Polaris role, database, schema; idempotent | secret files | database | `smoke-test.sh` |
+| `dagster/db-setup.sh` | container | Dagster's instance storage: role and database `dagster`; idempotent | secret files | database | `demo/dagster/tests/integration.sh` |
 | `polaris/run.sh server\|bootstrap` | container | start Polaris; bootstrap realm `POLARIS` once | secret files | server, realm | `smoke-test.sh` |
 | `lakehouse/bootstrap.sh` | container | per environment a bucket, a catalog without credential vending and its principals, granted on that catalog only (checked); namespaces, tables; idempotent | secret files, `MG_ENVIRONMENT_NAMES`, `tables/*.json` | catalog state; principals' secrets | `smoke-test.sh` |
 | `backup/lib.sh`, `backup/archive.py` | backup scripts | shared functions; archive format | — | — | `tests/backup-restore.sh` |
@@ -44,6 +45,7 @@
 | `dbt/scripts/docs.sh OUT` | developers | dbt docs site as `mg_reader` | stack | static site | no test |
 | `dbt/scripts/entry.sh`, `install-runtime.sh` | container, image build | profile from secret files; dbt-oss, DuckDB library and extensions with checksums | secret files, `runtime/*.sha256` | runtime dir | image build, `dbt/tests/integration.sh` |
 | `dagster/scripts/entry.sh` | container | code location start: dbt profile, project copy, environment | secret files | gRPC server on 4000 | `dagster/tests/integration.sh` |
+| `dagster/scripts/with-db-password.sh` | container | starts a Dagster process with the instance storage password (Dagster reads only variables) | secret file | the process | `dagster/tests/integration.sh` |
 | `dagster/scripts/dagster.sh up\|launch\|maintain\|stop\|export-runs\|prune-runs` | developers | Dagster on the stack; queue runs from the command line | stack | run ID | `dagster/tests/integration.sh` |
 | `dagster/scripts/dbt_runs.py` | maintenance job | list, export, prune the dbt run directories | dbt-runs volume | kept newest N | `dagster/tests/test_dbt_runs.py` (11) |
 | `dagster/scripts/install-packages.sh`, `lock.sh` | image build, developers | packages with hashes | lockfile | site dir / lockfile | image build |

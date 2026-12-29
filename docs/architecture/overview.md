@@ -153,7 +153,7 @@ flowchart TB
     rustfs[(rustfs)]
     postgres[(postgres)]
   end
-  jobs["one-shot jobs at start<br/>control-plane-secrets<br/>dagster-data-init · dlt-runs-init<br/>polaris-db-setup · polaris-bootstrap<br/>lakehouse-bootstrap"]
+  jobs["one-shot jobs at start<br/>control-plane-secrets<br/>dagster-data-init · dlt-runs-init<br/>polaris-db-setup · dagster-db-setup · polaris-bootstrap<br/>lakehouse-bootstrap"]
   web -->|HTTP, bearer token| cp
   cp -->|GraphQL| ops
   ops -->|gRPC| code

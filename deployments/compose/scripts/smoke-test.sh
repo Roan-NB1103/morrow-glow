@@ -108,7 +108,7 @@ printf '#!/bin/sh\nexit 0\n' >"$work/no-random/bin/tr"
 chmod +x "$work/no-random/bin/tr"
 check "init-secrets.sh fails and writes nothing without random values" sh -c "! PATH='$work/no-random/bin':\"\$PATH\" MG_COMPOSE_SECRETS_DIR='$work/no-random/secrets' '$scripts/init-secrets.sh' && [ -z \"\$(ls -A '$work/no-random/secrets' 2>/dev/null)\" ]"
 # An existing file keeps its values and gets only the values it lacks: all
-# fifteen secrets init-secrets.sh generates (Postgres, Polaris x4, RustFS x2,
+# sixteen secrets init-secrets.sh generates (Postgres, Polaris x4, Dagster, RustFS x2,
 # the Control Plane token, the web app key, and a writer and a reader for each
 # of the three environments).
 mkdir -p "$work/upgrade"
@@ -117,7 +117,7 @@ chmod 600 "$work/upgrade/compose.env"
 MG_COMPOSE_SECRETS_DIR="$work/upgrade" "$scripts/init-secrets.sh" >/dev/null
 expect "init-secrets.sh adds missing values and keeps existing ones" \
   "$(grep -c '^MG_[A-Z_]*=..*$' "$work/upgrade/compose.env"):$(sed -n 's/^MG_RUSTFS_SECRET_KEY=//p' "$work/upgrade/compose.env"):$(grep -c '^MG_POLARIS_ROOT_SECRET=[A-Za-z0-9]\{40\}$' "$work/upgrade/compose.env")" \
-  15:keptkeptkeptkeptkept:1
+  16:keptkeptkeptkeptkept:1
 MG_COMPOSE_SECRETS_DIR="$work/good" "$scripts/init-secrets.sh" >/dev/null
 check "generated secrets file has mode 600" sh -c "[ \"\$(ls -l '$work/good/compose.env' | cut -c1-10)\" = '-rw-------' ]"
 # up --wait does not wait for lakehouse-bootstrap: no service depends on it
