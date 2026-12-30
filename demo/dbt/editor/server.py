@@ -365,11 +365,12 @@ class Handler(BaseHTTPRequestHandler):
             raise Refused(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "payload_too_large", "The body is too large.")
         try:
             body = json.loads(self.rfile.read(int(length)))
+            json.dumps(body, ensure_ascii=False).encode()  # half a character cannot be stored
         except ValueError:
             body = None
         if not isinstance(body, dict) or set(body) != {"sql"} or not isinstance(body["sql"], str):
             raise Refused(HTTPStatus.BAD_REQUEST, "invalid_body", 'The body is {"sql": text}.')
-        return body["sql"]
+        return re.sub("\r\n?", "\n", body["sql"])  # as the files are read back
 
     def handle_request(self) -> dict[str, object]:
         method, path = self.command, self.path

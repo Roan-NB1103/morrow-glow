@@ -33,6 +33,8 @@ SITE = "/opt/morrow-glow/site"
 DBT = [sys.executable, "-s", "-c", 'import sys; sys.argv[0] = "dbt"; from dbt.cli.main import cli; cli()']
 # One dbt call of the editor; measured on the demo on 2026-12-30: 0.6 s.
 DBT_TIMEOUT_SECONDS = 5
+# The same when the pipeline starts: no request waits, and the machine is busy.
+INSTALL_TIMEOUT_SECONDS = 60
 # The calls that model_sql.py writes; nothing else in a dbt model looks like them.
 USES = re.compile(r"\{\{ (ref|source)\((?:'bronze', )?'(\w+)'\) \}\}")
 # No secret and a DuckDB that can reach nothing: a compile that asks the
@@ -99,7 +101,7 @@ def add(custom: Path, name: str) -> None:
         shutil.copy(BUILD / f"{name}.{kind}", custom)
 
 
-def dbt(project: Path, *args: str) -> None:
+def dbt(project: Path, *args: str, seconds: int = DBT_TIMEOUT_SECONDS) -> None:
     env = {
         "PATH": os.environ.get("PATH", ""),
         "HOME": str(project),
@@ -116,11 +118,11 @@ def dbt(project: Path, *args: str) -> None:
             env=env,
             capture_output=True,
             text=True,
-            timeout=DBT_TIMEOUT_SECONDS,
+            timeout=seconds,
             check=False,
         )
     except subprocess.TimeoutExpired:
-        raise DbtTimeout(f"dbt did not finish within {DBT_TIMEOUT_SECONDS} s.") from None
+        raise DbtTimeout(f"dbt did not finish within {seconds} s.") from None
     if done.returncode != 0:
         raise DbtError(dbt_errors(done.stdout + done.stderr))
 
@@ -154,7 +156,7 @@ def in_order(models: list[str], uses: dict[str, list[str]]) -> list[str]:
     return ordered
 
 
-def problems(tables: dict[str, list[str]]) -> dict[str, str]:
+def problems(tables: dict[str, list[str]], seconds: int = DBT_TIMEOUT_SECONDS) -> dict[str, str]:
     """The saved models that the pipeline leaves out, each with the reason."""
     known = {f"{schema}.{name}" for schema in tables for name in tables[schema]}
     uses = {name: depends_on(name, tables) for name in names()}
@@ -176,7 +178,7 @@ def problems(tables: dict[str, list[str]]) -> dict[str, str]:
         project = Path(directory)
         custom = copy_project(project, usable)
         try:
-            dbt(project, "parse")
+            dbt(project, "parse", seconds=seconds)
         except DbtTimeout:
             return found  # says nothing about the models
         except DbtError:
@@ -189,7 +191,7 @@ def problems(tables: dict[str, list[str]]) -> dict[str, str]:
                     continue
                 add(custom, name)
                 try:
-                    dbt(project, "parse")
+                    dbt(project, "parse", seconds=seconds)
                 except DbtError as error:
                     found[name] = str(error)
                     for kind in ("sql", "yml"):
@@ -200,7 +202,7 @@ def problems(tables: dict[str, list[str]]) -> dict[str, str]:
 def install(project: Path) -> None:
     """Replaces PROJECT/models/custom: the new directory is complete before it
     takes the old one's name."""
-    left_out = problems(project_tables())
+    left_out = problems(project_tables(), INSTALL_TIMEOUT_SECONDS)
     for name, why in left_out.items():
         print(f"warning: the saved model {name} is left out: {why}", file=sys.stderr)
     custom, new, old = project / "models/custom", project / ".custom.new", project / ".custom.old"

@@ -147,7 +147,10 @@ def try_model(con, sql: str, limit: int, model: dict) -> dict[str, object]:
     import duckdb
 
     traced = model_sql.trace(con, sql, model["tables"], model["refused"])
-    result = run(con, traced.compiled, limit)
+    try:
+        result = run(con, traced.compiled, limit)
+    except duckdb.CatalogException as error:
+        raise model_sql.Invalid(f"{error}\nThe table of a model exists after the model's first run.") from None
     reserved = {word for (word,) in con.execute(model_sql.RESERVED).fetchall()}
     for column in result["columns"]:
         if column["name"].lower() in reserved:

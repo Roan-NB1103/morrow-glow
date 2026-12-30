@@ -271,7 +271,7 @@ class SavedModels(unittest.TestCase):
         self.unreadable: set[str] = set()
         server.problems.forget()
 
-    def dbt(self, project: Path, *args: str) -> None:
+    def dbt(self, project: Path, *args: str, seconds: int = 0) -> None:
         for path in (project / "models/custom").glob("*.sql"):
             if path.stem in self.unreadable:
                 raise saved_models.DbtError(f"cannot read {path.stem}")
