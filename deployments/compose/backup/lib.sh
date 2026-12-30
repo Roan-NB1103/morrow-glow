@@ -49,7 +49,7 @@ inside_repo() {
 }
 
 sha256() {
-  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi # SHA-256, as sha256sum | cut -d ' ' -f 1
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1 # the hash is the first field; 256 names the algorithm
 }
 pinned() { awk -v f="$1" '$2 == f { print $1 }' "$backup_dir/age.sha256"; }
 
