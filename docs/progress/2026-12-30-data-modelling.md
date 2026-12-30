@@ -1,6 +1,6 @@
 # 2026-12-30: data modelling on the screen
 
-- PR: PR_LINK
+- PR: https://github.com/Roan-NB1103/morrow-glow/pull/188
 - Summary: a person makes their own Silver table from Bronze and their own pipeline in the browser, and runs both ([ADR-0026](../adr/0026-data-modelling-on-the-screen.md)). "New Silver table" writes SQL that keeps the newest version of each row; the save asks for the key, refuses a repeated, empty or computed one, and says how the rows compare with Bronze. A pipeline is a name and the tables to bring up to date; the schedule is greyed out until v1.0.0.
 - Also changed: the backup holds the saved models, their keys and the pipelines; the dbt models are made again from them after a restore.
 - No new dependency.
