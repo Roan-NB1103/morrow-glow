@@ -166,6 +166,8 @@ setup() {
     fail "catalog $catalog has another base location than $location (drift)"
   [ "$(printf '%s' "$body" | jq -r '.storageConfigInfo.region')" = "$REGION" ] ||
     fail "catalog $catalog has another region than $REGION, MG_RUSTFS_REGION (drift)"
+  [ "$(printf '%s' "$body" | jq -r '.storageConfigInfo | "\(.endpoint) \(.endpointInternal)"')" = "$S3 $S3" ] ||
+    fail "catalog $catalog has another S3 endpoint than $S3, MG_RUSTFS_S3_CONTAINER_PORT (drift)"
 
   # 3. Roles, grants and principals. Catalog role R of this catalog is held by
   # principal role PREFIX R only, which principal PRINCIPAL_PREFIX R holds.

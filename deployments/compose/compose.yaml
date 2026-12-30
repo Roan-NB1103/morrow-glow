@@ -21,6 +21,8 @@ services:
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       # Unix socket: peer (OS user must match); TCP: password (SCRAM).
       POSTGRES_INITDB_ARGS: --auth-local=peer --auth-host=scram-sha-256
+      # The port the server listens on, and the one pg_isready and psql use here.
+      PGPORT: "${MG_POSTGRES_CONTAINER_PORT:?}"
     secrets:
       - source: postgres_password
         uid: "${MG_POSTGRES_UID:?}"
@@ -54,6 +56,8 @@ services:
       RUSTFS_CHECK_UPDATE: "false"
       # The region the store reports for its buckets (GetBucketLocation).
       RUSTFS_REGION: ${MG_RUSTFS_REGION:?}
+      # The S3 API's listening address (the image's default is :9000).
+      RUSTFS_ADDRESS: ":${MG_RUSTFS_S3_CONTAINER_PORT:?}"
     secrets:
       - source: rustfs_access_key
         uid: "${MG_RUSTFS_UID:?}"
@@ -88,6 +92,9 @@ services:
     image: postgres:18.7-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
     user: "${MG_POSTGRES_UID:?}:${MG_POSTGRES_GID:?}"
     entrypoint: ["/bin/sh", "/opt/morrow-glow/db-setup.sh"]
+    environment:
+      # psql connects to this port.
+      PGPORT: "${MG_POSTGRES_CONTAINER_PORT:?}"
     labels:
       morrow-glow.role: job
     secrets:
@@ -162,6 +169,9 @@ services:
       # credential chains, which look for a cloud metadata server.
       POLARIS_FEATURES__SUPPORTED_CATALOG_STORAGE_TYPES_: '["S3"]'
       AWS_REGION: ${MG_RUSTFS_REGION:?}
+      # The listening ports: catalog API, and management (health, metrics).
+      QUARKUS_HTTP_PORT: "${MG_POLARIS_CATALOG_CONTAINER_PORT:?}"
+      QUARKUS_MANAGEMENT_PORT: "${MG_POLARIS_MANAGEMENT_CONTAINER_PORT:?}"
       # No lookups of the EC2 instance metadata service for credentials.
       AWS_EC2_METADATA_DISABLED: "true"
       # On by default even with the OpenTelemetry SDK disabled: the GCP resource
@@ -187,7 +197,7 @@ services:
       - ./polaris/run.sh:/opt/morrow-glow/run.sh:ro
     networks: [internal]
     # No published port: only services on the internal network reach the
-    # catalog API (8181) and the management/health port (8182).
+    # catalog API and the management/health port.
     depends_on:
       polaris-bootstrap:
         condition: service_completed_successfully
