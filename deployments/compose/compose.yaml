@@ -52,6 +52,8 @@ services:
       RUSTFS_CONSOLE_ENABLE: "false"
       # On by default: queries version.rustfs.com at start-up (observed 2026-12-10).
       RUSTFS_CHECK_UPDATE: "false"
+      # The region the store reports for its buckets (GetBucketLocation).
+      RUSTFS_REGION: ${MG_RUSTFS_REGION:?}
     secrets:
       - source: rustfs_access_key
         uid: "${MG_RUSTFS_UID:?}"

@@ -59,7 +59,7 @@
 | `cargo-deny.sh` | Rust licenses, bans, sources (offline), advisories | pre-commit / CI |
 | `npm_lockfile.py` | web lockfile: registry, integrity, license allow lists | pre-commit |
 | `web-check.sh` | web formatting, lint, type check | pre-commit; CI (staged workflow) |
-| `defaults.py` | check `config/defaults.env` against its rules: units, sources, ranges, no secrets (ADR-0022) | `tests/test_defaults.py` (7) |
+| `defaults.py` | check `config/defaults.env` against its rules: units, sources, ranges, no secrets (ADR-0022) | `tests/test_defaults.py` (10) |
 | `magic_numbers.py` | report bare numbers in code, and fail pre-commit on one (`check`); exceptions with reasons in `magic_numbers_allow.toml` (ADR-0022) | `tests/test_magic_numbers.py` (29) |
 | `observe-egress.sh`, `observe-egress-test.sh` | observe a container's outbound traffic; self-test | `observe-egress-test.sh` |
 | `frame/start.sh`, `frame/open-ontologies.sh` | developer start from source; build pinned Open Ontologies | by hand |

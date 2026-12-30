@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -53,7 +54,7 @@ class Parse(unittest.TestCase):
 
     def test_region_name(self) -> None:
         self.assertEqual(problems("# R.\n# Source: x.\nMG_RUSTFS_REGION=us-east-1\n"), [])
-        for bad in ("US-EAST-1", "us east", ""):
+        for bad in ("US-EAST-1", "us east", "", "a" * 33):
             found = problems(f"# R.\n# Source: x.\nMG_RUSTFS_REGION={bad}\n")
             self.assertTrue(any("not a region name" in p for p in found), (bad, found))
 
@@ -73,6 +74,17 @@ class CommittedFile(unittest.TestCase):
         build = (defaults.ROOT / "crates" / "defaults" / "build.rs").read_text(encoding="utf-8")
         for unit, (rust_type, _) in defaults.UNITS.items():
             self.assertIn(f'("{unit}", "{rust_type}")', build, unit)
+        rendered = re.findall(r'^    \("([A-Z_]+)", "[^"]+"\),', build, re.MULTILINE)
+        self.assertEqual(rendered, list(defaults.UNITS))
+
+    def test_text_units_match_the_web_renderer(self) -> None:
+        # The web renderer lists only the text units; it reads every other value as a whole number.
+        script = (defaults.ROOT / "apps" / "web" / "scripts" / "defaults.ts").read_text(encoding="utf-8")
+        listed = re.search(r"^const TEXT_UNITS = \[(.*?)\];", script, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(listed)
+        text_units = [f"_{unit}" for unit, (rust_type, _) in defaults.UNITS.items() if rust_type == "&str"]
+        self.assertEqual(re.findall(r"'([^']+)'", listed.group(1)), text_units)
+
 
 if __name__ == "__main__":
     unittest.main()

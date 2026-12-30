@@ -110,7 +110,7 @@ Behaviour of the writer, read in the source at the pinned version (`dagster_aws/
 
 ## IF-S3: RustFS S3
 
-Path-style S3 REST with Signature V4, region `MG_RUSTFS_REGION` in [`config/defaults.env`](../../config/defaults.env) (`us-east-1`; RustFS 1.0.7 accepts a signature for any region, measured 2026-12-30), on the internal network only. Every caller today holds the root key (separate keys per environment are TM-E6, ledger ENV-05).
+Path-style S3 REST with Signature V4, region `MG_RUSTFS_REGION` in [`config/defaults.env`](../../config/defaults.env) (`us-east-1`), which RustFS gets as `RUSTFS_REGION` and reports in GetBucketLocation (empty for `us-east-1`, as in AWS S3); RustFS 1.0.7 accepts a signature for any region (both measured 2026-12-30), on the internal network only. Every caller today holds the root key (separate keys per environment are TM-E6, ledger ENV-05).
 
 | Caller | Calls |
 |---|---|
