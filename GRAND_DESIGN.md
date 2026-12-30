@@ -373,7 +373,12 @@ GET  /api/v1/environments/{env}/catalog
 GET  /api/v1/environments/{env}/metrics
 GET  /api/v1/environments/{env}/ontology
 GET  /api/v1/environments/{env}/pipelines
-GET  /api/v1/environments/{env}/runs            (also POST; /{id}, /events, /output, /cancel)
+GET  /api/v1/environments/{env}/runs
+POST /api/v1/environments/{env}/runs
+GET  /api/v1/environments/{env}/runs/{id}
+GET  /api/v1/environments/{env}/runs/{id}/events
+GET  /api/v1/environments/{env}/runs/{id}/output
+POST /api/v1/environments/{env}/runs/{id}/cancel
 
 # Planned
 GET  /api/v1/environments/{env}/assets/{id}

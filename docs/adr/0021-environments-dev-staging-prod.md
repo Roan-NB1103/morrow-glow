@@ -98,7 +98,7 @@ Approved by the founder in the agent session on 2026-12-29, after the measuremen
 
 ### 2026-12-30: two routes without an environment
 
-Decision 8 puts the environment into every API call. `GET /api/v1/health` (the container's health check) and `GET /api/v1/openapi.json` (the contract) return no environment's data and keep their paths; every other route follows decision 8.
+Proposed by the agent; the founder accepts it by merging the pull request that adds this section. Decision 8 puts the environment into every API call. This changes it for two routes: `GET /api/v1/health` (the container's health check) and `GET /api/v1/openapi.json` (the contract) return no environment's data and keep their paths; every other route follows decision 8.
 
 ## Migration
 
