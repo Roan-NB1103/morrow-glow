@@ -42,16 +42,18 @@ use std::sync::Arc;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Every route; `openapi.json` describes exactly these paths.
-pub const ROUTES: [&str; 16] = [
+pub const ROUTES: [&str; 18] = [
     "/api/v1/catalog",
     "/api/v1/health",
     "/api/v1/metrics",
     "/api/v1/models",
+    "/api/v1/models/draft",
     "/api/v1/models/{schema}/{name}",
     "/api/v1/ontology",
     "/api/v1/openapi.json",
     "/api/v1/overview",
     "/api/v1/pipelines",
+    "/api/v1/pipelines/{name}",
     "/api/v1/query",
     "/api/v1/runs",
     "/api/v1/runs/{id}",
@@ -141,18 +143,20 @@ pub fn router(config: &Config) -> Router {
         .route(ROUTES[1], get(health))
         .route(ROUTES[2], get(metrics))
         .route(ROUTES[3], get(models_list))
-        .route(ROUTES[4], put(models_save).delete(models_delete))
-        .route(ROUTES[5], get(ontology))
-        .route(ROUTES[6], get(openapi))
-        .route(ROUTES[7], get(overview))
-        .route(ROUTES[8], get(pipelines))
-        .route(ROUTES[9], post(query))
-        .route(ROUTES[10], get(runs_list).post(runs_launch))
-        .route(ROUTES[11], get(runs_get))
-        .route(ROUTES[12], post(runs_cancel))
-        .route(ROUTES[13], get(runs_events))
-        .route(ROUTES[14], get(runs_output))
-        .route(ROUTES[15], get(tables))
+        .route(ROUTES[4], post(models_draft))
+        .route(ROUTES[5], put(models_save).delete(models_delete))
+        .route(ROUTES[6], get(ontology))
+        .route(ROUTES[7], get(openapi))
+        .route(ROUTES[8], get(overview))
+        .route(ROUTES[9], get(pipelines))
+        .route(ROUTES[10], put(pipelines_save).delete(pipelines_delete))
+        .route(ROUTES[11], post(query))
+        .route(ROUTES[12], get(runs_list).post(runs_launch))
+        .route(ROUTES[13], get(runs_get))
+        .route(ROUTES[14], post(runs_cancel))
+        .route(ROUTES[15], get(runs_events))
+        .route(ROUTES[16], get(runs_output))
+        .route(ROUTES[17], get(tables))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -403,6 +407,7 @@ async fn runs_list(
         Err(r) => return r,
     };
     let mut limit = runs::DEFAULT_RUNS;
+    let mut pipeline = None;
     for pair in query
         .as_deref()
         .unwrap_or("")
@@ -420,16 +425,28 @@ async fn runs_list(
                     );
                 }
             },
+            Some(("pipeline", name))
+                if editor::valid_name(name) && !runs::is_project_pipeline(name) =>
+            {
+                pipeline = Some(name);
+            }
+            Some(("pipeline", _)) => {
+                return problem(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_parameter",
+                    "pipeline is the name of an own pipeline.",
+                );
+            }
             _ => {
                 return problem(
                     StatusCode::BAD_REQUEST,
                     "invalid_parameter",
-                    "The only parameter is limit.",
+                    "The parameters are limit and pipeline.",
                 );
             }
         }
     }
-    match runs::list(&dagster, limit).await {
+    match runs::list(&dagster, limit, pipeline).await {
         Ok(mut body) => {
             for run in body["runs"].as_array_mut().into_iter().flatten() {
                 let id = run["id"].as_str().unwrap_or_default().to_owned();
@@ -503,7 +520,7 @@ async fn runs_launch(
         Ok(d) => d,
         Err(r) => return r,
     };
-    let (mut key, mut model) = (None, None);
+    let (mut key, mut model, mut pipeline) = (None, None, None);
     if !matches!(&body, Ok(b) if b.is_empty()) {
         let fields = match json_object(&headers, body, MAX_BODY_BYTES) {
             Ok(fields) => fields,
@@ -511,7 +528,7 @@ async fn runs_launch(
         };
         for (name, value) in fields {
             match (name.as_str(), value) {
-                ("idempotency_key" | "model", Value::Null) => {}
+                ("idempotency_key" | "model" | "pipeline", Value::Null) => {}
                 ("idempotency_key", Value::String(k)) if runs::valid_key(&k) => key = Some(k),
                 ("idempotency_key", _) => {
                     return invalid_body(
@@ -524,27 +541,79 @@ async fn runs_launch(
                         return invalid_body(&format!("model is schema.name. {}", model_rule()));
                     }
                 },
+                ("pipeline", Value::String(name)) if editor::valid_name(&name) => {
+                    pipeline = Some(name);
+                }
+                ("pipeline", _) => return invalid_body("pipeline is the name of a pipeline."),
                 _ => return invalid_body(&format!("Unknown field {name:?}.")),
             }
         }
     }
-    detached(launch(state, dagster, key, model)).await
+    let target = match (model, pipeline) {
+        (Some(_), Some(_)) => {
+            return invalid_body("A run is of a model or of a pipeline, not of both.");
+        }
+        (Some(model), None) => runs::Target::Model(model),
+        (None, Some(name)) if name != runs::JOB => match own_target(&state, name).await {
+            Ok(target) => target,
+            Err(r) => return r,
+        },
+        _ => runs::Target::Everything,
+    };
+    detached(launch(state, dagster, key, target)).await
+}
+
+/// The tables that a run of this own pipeline builds now.
+async fn own_target(state: &AppState, name: String) -> Result<runs::Target, Response> {
+    let pipelines = editor(state)?.pipelines().await;
+    let pipelines = pipelines.map_err(|f| editor_answer(Err(f)))?;
+    let Some(pipeline) = pipelines.iter().find(|p| p["name"] == *name) else {
+        return Err(no_pipeline());
+    };
+    if let Some(why) = pipeline["problem"].as_str() {
+        return Err(problem(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "pipeline_problem",
+            why,
+        ));
+    }
+    let tables = pipeline["builds"].as_array().into_iter().flatten();
+    let tables: Vec<String> = tables
+        .filter_map(|t| t.as_str().map(str::to_owned))
+        .collect();
+    if tables.is_empty() {
+        // An empty selection would be a run of everything.
+        return Err(problem(
+            StatusCode::BAD_GATEWAY,
+            "editor_error",
+            "the model editor named no table of this pipeline",
+        ));
+    }
+    Ok(runs::Target::Own { name, tables })
+}
+
+fn no_pipeline() -> Response {
+    problem(
+        StatusCode::NOT_FOUND,
+        "pipeline_not_found",
+        "No pipeline has this name.",
+    )
 }
 
 async fn launch(
     state: AppState,
     dagster: Arc<runs::Dagster>,
     key: Option<String>,
-    model: Option<ModelId>,
+    target: runs::Target,
 ) -> Response {
-    let model_name = model.as_ref().map(ToString::to_string);
+    let (model, pipeline) = target.names();
     let _pipeline = state.pipeline.lock().await;
-    match runs::launch_loaded(&dagster, key.as_deref(), model.as_ref(), LOCAL_PRINCIPAL).await {
+    match runs::launch_loaded(&dagster, key.as_deref(), &target, LOCAL_PRINCIPAL).await {
         Ok((run, started)) => {
             runs::audit(
                 "run.launch",
                 LOCAL_PRINCIPAL,
-                &json!({"run_id": run["id"], "model": model_name}),
+                &json!({"run_id": run["id"], "model": model, "pipeline": pipeline}),
                 if started { "started" } else { "existing" },
             );
             let status = if started {
@@ -560,7 +629,7 @@ async fn launch(
             response
         }
         Err(f) => {
-            let subject = json!({"run_id": null, "model": model_name});
+            let subject = json!({"run_id": null, "model": model, "pipeline": pipeline});
             runs::audit("run.launch", LOCAL_PRINCIPAL, &subject, "failed");
             failure(f)
         }
@@ -601,20 +670,31 @@ fn editor_answer(answer: Result<Bytes, editor::Failure>) -> Response {
     }
 }
 
-/// The SQL of a body `{"sql": text}`.
+/// The body `{"sql": text}`; with `keyed` it may also have `key`, whose value
+/// the model editor checks.
 fn sql(
     headers: &axum::http::HeaderMap,
     body: Result<Bytes, BytesRejection>,
-) -> Result<String, Response> {
-    let mut fields = json_object(headers, body, editor::MAX_BODY_BYTES)?;
-    match (fields.remove("sql"), fields.is_empty()) {
-        (Some(Value::String(sql)), true) if sql.len() <= editor::MAX_SQL_BYTES => Ok(sql),
-        (Some(Value::String(_)), true) => Err(problem(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "invalid_sql",
-            &format!("The SQL has more than {} bytes.", editor::MAX_SQL_BYTES),
-        )),
-        _ => Err(invalid_body("The body is {\"sql\": text}.")),
+    keyed: bool,
+) -> Result<Value, Response> {
+    let fields = json_object(headers, body, editor::MAX_BODY_BYTES)?;
+    let known = |name: &String| name == "sql" || keyed && name == "key";
+    match fields.get("sql") {
+        Some(Value::String(sql)) if fields.keys().all(known) => {
+            if sql.len() <= editor::MAX_SQL_BYTES {
+                return Ok(Value::Object(fields));
+            }
+            Err(problem(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_sql",
+                &format!("The SQL has more than {} bytes.", editor::MAX_SQL_BYTES),
+            ))
+        }
+        _ => Err(invalid_body(if keyed {
+            "The body is {\"sql\": text, \"key\": [names]}; key may be left out."
+        } else {
+            "The body is {\"sql\": text}."
+        })),
     }
 }
 
@@ -627,8 +707,24 @@ async fn query(
         Ok(e) => e,
         Err(r) => return r,
     };
-    match sql(&headers, body) {
-        Ok(sql) => editor_answer(editor.query(&sql).await),
+    match sql(&headers, body, false) {
+        Ok(asked) => editor_answer(editor.query(&asked).await),
+        Err(r) => r,
+    }
+}
+
+async fn models_draft(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let editor = match editor(&state) {
+        Ok(e) => e,
+        Err(r) => return r,
+    };
+    // The model editor checks the fields.
+    match json_object(&headers, body, editor::MAX_BODY_BYTES) {
+        Ok(fields) => editor_answer(editor.draft(&Value::Object(fields)).await),
         Err(r) => r,
     }
 }
@@ -656,8 +752,8 @@ async fn models_save(
     let Some(model) = ModelId::new(&schema, &name) else {
         return bad_parameter(&model_rule());
     };
-    match sql(&headers, body) {
-        Ok(sql) => change_model(state, model, Some(sql)).await,
+    match sql(&headers, body, true) {
+        Ok(asked) => change_model(state, model, Some(asked)).await,
         Err(r) => r,
     }
 }
@@ -676,16 +772,16 @@ async fn models_delete(
     change_model(state, model, None).await
 }
 
-/// Saves `sql` as `model`, or deletes the model without one, and has
+/// Saves the SQL of `asked` as `model`, or deletes the model without one, and has
 /// the orchestrator load the models.
-async fn change_model(state: AppState, model: ModelId, sql: Option<String>) -> Response {
+async fn change_model(state: AppState, model: ModelId, asked: Option<Value>) -> Response {
     let (editor, dagster) = match (editor(&state), dagster(&state)) {
         (Ok(e), Ok(d)) => (e, d),
         (Err(r), _) | (_, Err(r)) => return r,
     };
     detached(async move {
         let _pipeline = state.pipeline.lock().await;
-        let (event, done) = match sql {
+        let (event, done) = match asked {
             Some(_) => ("model.save", "saved"),
             None => ("model.delete", "deleted"),
         };
@@ -712,8 +808,8 @@ async fn change_model(state: AppState, model: ModelId, sql: Option<String>) -> R
                 return failure(f);
             }
         }
-        let answer = match &sql {
-            Some(sql) => editor.save(&model, sql).await,
+        let answer = match &asked {
+            Some(asked) => editor.save(&model, asked).await,
             None => editor.delete(&model).await,
         };
         if let Err(e) = &answer {
@@ -737,7 +833,7 @@ async fn change_model(state: AppState, model: ModelId, sql: Option<String>) -> R
             }
             Err(f) => {
                 audit(&format!("{done}_not_loaded"));
-                failure(not_loaded(f, &model, sql.is_some()))
+                failure(not_loaded(f, &model, asked.is_some()))
             }
         }
     })
@@ -770,10 +866,95 @@ async fn pipelines(State(state): State<AppState>) -> Response {
         Ok(d) => d,
         Err(r) => return r,
     };
-    match runs::pipelines(&dagster).await {
-        Ok(body) => axum::Json(body).into_response(),
-        Err(f) => failure(f),
+    let mut pipelines = match runs::pipelines(&dagster).await {
+        Ok(pipelines) => pipelines,
+        Err(f) => return failure(f),
+    };
+    // The project's pipelines are shown also when the own ones cannot be read.
+    let mut warning = None;
+    if let Some(editor) = &state.editor {
+        match editor.pipelines().await {
+            Ok(own) => pipelines.extend(own.iter().map(runs::own_pipeline)),
+            Err(
+                editor::Failure::Refused { detail: why, .. }
+                | editor::Failure::Unavailable(why)
+                | editor::Failure::Error(why),
+            ) => warning = Some(format!("Your own pipelines could not be read: {why}")),
+        }
     }
+    axum::Json(json!({"pipelines": pipelines, "warning": warning})).into_response()
+}
+
+async fn pipelines_save(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    headers: axum::http::HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    if !editor::valid_name(&name) {
+        return bad_parameter(&format!(
+            "A pipeline's name has 1 to {} characters: a lower-case letter, then a-z 0-9 _.",
+            editor::MAX_NAME_CHARS
+        ));
+    }
+    // The model editor checks the fields.
+    match json_object(&headers, body, editor::MAX_BODY_BYTES) {
+        Ok(fields) => change_pipeline(state, name, Some(Value::Object(fields))).await,
+        Err(r) => r,
+    }
+}
+
+async fn pipelines_delete(State(state): State<AppState>, Path(name): Path<String>) -> Response {
+    if !editor::valid_name(&name) {
+        return no_pipeline();
+    }
+    change_pipeline(state, name, None).await
+}
+
+/// Stores an own pipeline, or deletes it without `asked`. The orchestrator
+/// has nothing to load: a run names its tables.
+async fn change_pipeline(state: AppState, name: String, asked: Option<Value>) -> Response {
+    if runs::is_project_pipeline(&name) {
+        return problem(
+            StatusCode::CONFLICT,
+            "pipeline_name_taken",
+            "The project has a pipeline of this name.",
+        );
+    }
+    let editor = match editor(&state) {
+        Ok(e) => e,
+        Err(r) => return r,
+    };
+    detached(async move {
+        let (event, done, answer) = match &asked {
+            Some(asked) => (
+                "pipeline.save",
+                "saved",
+                editor.save_pipeline(&name, asked).await,
+            ),
+            None => (
+                "pipeline.delete",
+                "deleted",
+                editor.delete_pipeline(&name).await,
+            ),
+        };
+        let outcome = match &answer {
+            Ok(_) => done,
+            Err(editor::Failure::Refused { .. }) => "refused",
+            Err(_) => "unknown",
+        };
+        runs::audit(event, LOCAL_PRINCIPAL, &json!({"pipeline": name}), outcome);
+        match answer {
+            Ok(body) if asked.is_some() => match serde_json::from_slice(&body) {
+                Ok(entry) => axum::Json(runs::own_pipeline(&entry)).into_response(),
+                Err(_) => editor_answer(Err(editor::Failure::Error(
+                    "the model editor sent no pipeline".to_owned(),
+                ))),
+            },
+            answer => editor_answer(answer),
+        }
+    })
+    .await
 }
 
 async fn runs_get(State(state): State<AppState>, Path(id): Path<String>) -> Response {

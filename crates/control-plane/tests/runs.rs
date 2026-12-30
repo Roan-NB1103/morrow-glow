@@ -280,8 +280,15 @@ async fn pipelines_show_their_schedule_and_next_run() {
 
 #[tokio::test]
 async fn runs_are_listed_read_and_canceled() {
-    let (url, _) = fake_dagster(false).await;
+    let (url, seen) = fake_dagster(false).await;
     let config = config(Some(&url));
+    let own = "/api/v1/runs?limit=5&pipeline=mine";
+    let (status, _, _) = call(&config, "GET", own, None).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        seen.lock().unwrap().last().unwrap()["variables"],
+        json!({"limit": 5, "filter": {"tags": [{"key": runs::TAG_PIPELINE, "value": "mine"}]}})
+    );
     let (status, list, _) = call(&config, "GET", "/api/v1/runs?limit=5", None).await;
     assert_eq!(status, 200);
     assert_eq!(list["runs"][0]["id"], RUN_ID);
@@ -322,6 +329,8 @@ async fn bad_requests_are_refused_before_the_orchestrator_is_asked() {
     for (path, code) in [
         ("/api/v1/runs?limit=0", 400),
         ("/api/v1/runs?limit=101", 400),
+        ("/api/v1/runs?pipeline=retail_daily", 400),
+        ("/api/v1/runs?pipeline=A", 400),
         ("/api/v1/runs?status=x", 400),
         ("/api/v1/runs/not-a-run-id", 404),
         ("/api/v1/runs/..%2F..%2Fetc", 404),

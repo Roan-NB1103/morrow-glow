@@ -4,7 +4,7 @@
 mod common;
 
 use common::fake::{self, call, call_at, closed_url, config, start};
-use morrow_glow_control_plane::{OPENAPI, editor};
+use morrow_glow_control_plane::{OPENAPI, editor, runs};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -28,8 +28,8 @@ fn tables() -> Value {
 
 fn models() -> Value {
     json!({"models": [
-        {"schema": "silver", "name": "orders", "custom": false, "sql": "select 1", "depends_on": [], "problem": null},
-        {"schema": "gold", "name": "orders", "custom": true, "sql": "select * from gone", "depends_on": ["gold.gone"], "problem": "gold.gone is not declared."},
+        {"schema": "silver", "name": "orders", "custom": false, "sql": "select 1", "depends_on": [], "problem": null, "key": null, "check": null},
+        {"schema": "gold", "name": "orders", "custom": true, "sql": "select * from gone", "depends_on": ["gold.gone"], "problem": "gold.gone is not declared.", "key": ["a"], "check": null},
     ]})
 }
 
@@ -48,7 +48,7 @@ fn result() -> Value {
 
 fn queried() -> Value {
     let mut queried = result();
-    queried["model"] = json!({"schema": "gold", "depends_on": ["bronze.events", "gold.orders", "silver.calendar"], "problem": "It reads bronze.events."});
+    queried["model"] = json!({"schema": "gold", "depends_on": ["bronze.events", "gold.orders", "silver.calendar"], "problem": "It reads bronze.events.", "key_required": false, "key_columns": []});
     queried
 }
 
@@ -57,7 +57,43 @@ fn saved() -> Value {
     saved["schema"] = json!("gold");
     saved["name"] = json!("orders");
     saved["depends_on"] = json!(["silver.calendar", "silver.orders"]);
+    saved["key"] = json!(["a"]);
+    saved["check"] = json!({
+        "rows": 1, "bronze_rows": 3, "row_column": "a", "row_column_distinct": 1, "not_compared": ["b"],
+        "warnings": (["key_finer", "key_coarser", "not_newest", "deleted_rows", "full_load"]
+            .map(row_warning)
+            .to_vec()),
+    });
     saved
+}
+
+fn row_warning(code: &str) -> Value {
+    json!({"code": code, "message": "Look at it.", "count": 1})
+}
+
+fn draft() -> Value {
+    json!({
+        "name": "my_orders", "project_table": "silver.orders", "key": ["order_id"], "version": "updated_at",
+        "columns": [{"name": "order_id", "type": "varchar", "distinct": 1}], "bronze_rows": 3, "rows": 1,
+        "sql": "create table silver.my_orders as ...", "warnings": [],
+    })
+}
+
+const PIPELINE: &str = "/api/v1/pipelines/mine";
+const TABLES: &str = r#"{"tables":["gold.total"],"include_upstream":true,"load_new_data":true}"#;
+
+fn own_pipelines() -> Value {
+    let own = |name: &str, builds: &[&str], problem: Option<&str>| {
+        json!({
+            "name": name, "tables": ["gold.total"], "include_upstream": true, "load_new_data": true,
+            "builds": builds, "problem": problem,
+        })
+    };
+    json!({"pipelines": [
+        own("mine", &["bronze.raw_orders", "silver.orders", "gold.total"], None),
+        own("broken", &["gold.total"], Some("gold.gone no longer exists.")),
+        own("empty", &[], None),
+    ]})
 }
 
 fn deleted() -> Value {
@@ -108,6 +144,17 @@ async fn services(dagster: Dagster, editor_delay: Duration) -> (String, String, 
                     json!({"refreshComponentState": {"__typename": "RefreshComponentStateSuccess"}})
                 }
             }
+            "Schedules" => json!({"schedulesOrError": {"__typename": "Schedules", "results": []}}),
+            "Launch" if body["variables"]["params"]["selector"].get("assetSelection").is_some() => {
+                let params = &body["variables"]["params"];
+                assert_eq!(
+                    params["selector"]["assetSelection"],
+                    json!([{"path": ["bronze", "raw_orders"]}, {"path": ["silver", "orders"]}, {"path": ["gold", "total"]}])
+                );
+                assert_eq!(params["selector"].get("assetCheckSelection"), None);
+                let tags = &params["executionMetadata"]["tags"];
+                json!({"launchRun": {"__typename": "LaunchRunSuccess", "run": {"runId": "x", "jobName": "retail_daily", "tags": tags}}})
+            }
             "Launch" => json!({"launchRun": {"__typename": "LaunchRunSuccess", "run": {"runId": "x"}}}),
             other => panic!("{other}"),
         };
@@ -132,6 +179,15 @@ async fn services(dagster: Dagster, editor_delay: Duration) -> (String, String, 
                 refused(404, "model_not_found", "No model of yours.")
             }
             ("PUT /models/gold/orders", Some(_)) => (200, saved()),
+            ("POST /models/draft", None) if body["table"] == "bronze.raw_orders" => (200, draft()),
+            ("POST /models/draft", None) => refused(422, "invalid_draft", "Not a table of bronze."),
+            ("GET /pipelines", None) => (200, own_pipelines()),
+            ("PUT /pipelines/mine", None) if body["tables"] == json!(["gold.total"]) => {
+                (200, own_pipelines()["pipelines"][0].clone())
+            }
+            ("PUT /pipelines/mine", None) => refused(422, "invalid_pipeline", "Choose a table."),
+            ("DELETE /pipelines/mine", None) => (200, json!({"name": "mine"})),
+            ("DELETE /pipelines/gone", None) => refused(404, "pipeline_not_found", "Not yours."),
             ("DELETE /models/gold/orders", None) => (200, deleted()),
             _ => panic!("{request} {body}"),
         }
@@ -194,6 +250,20 @@ fn the_answers_have_the_documents_fields() {
     let save = &doc["paths"]["/api/v1/models/{schema}/{name}"]["put"]["responses"]["200"]["content"]
         ["application/json"]["schema"]["allOf"][1]["required"];
     has_fields(&saved(), &[query, save]);
+    has_fields(&saved()["check"], &[&schemas["ModelCheck"]["required"]]);
+    let warning = &schemas["RowWarning"];
+    let warnings = saved()["check"]["warnings"].clone();
+    let codes: Vec<&Value> = warnings
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| &w["code"])
+        .collect();
+    assert_eq!(warning["properties"]["code"]["enum"], json!(codes));
+    has_fields(&warnings[0], &[&warning["required"]]);
+    has_fields(&draft(), &[&schemas["Draft"]["required"]]);
+    let own = runs::own_pipeline(&own_pipelines()["pipelines"][0]);
+    has_fields(&own, &[&schemas["Pipeline"]["required"]]);
 }
 
 #[tokio::test]
@@ -345,6 +415,7 @@ async fn bad_requests_are_refused_before_a_service_is_asked() {
         (JSON, "{}", (400, "invalid_body")),
         (JSON, r#"{"sql":1}"#, (400, "invalid_body")),
         (JSON, r#"{"sql":"x","limit":1}"#, (400, "invalid_body")),
+        (JSON, r#"{"key":["a"]}"#, (400, "invalid_body")),
         (JSON, &long_sql, (422, "invalid_sql")),
         (JSON, &long_body, (413, "payload_too_large")),
         (JSON, &huge_body, (413, "payload_too_large")),
@@ -378,6 +449,139 @@ async fn bad_requests_are_refused_before_a_service_is_asked() {
     let escaped = format!(r#"{{"sql":"{}"}}"#, "\\u000a".repeat(editor::MAX_SQL_BYTES));
     let (status, body, _) = call(&config, "POST", "/api/v1/query", Some((JSON, &escaped))).await;
     assert_eq!(status, 200, "{body}");
+}
+
+#[tokio::test]
+async fn a_key_belongs_to_a_save_only() {
+    let (dagster, editor, _) = services(Dagster::Idle, Duration::ZERO).await;
+    let config = config(Some(&dagster), Some(&editor));
+    let keyed = Some((JSON, r#"{"sql":"select 1 as a","key":["a"]}"#));
+    let (status, body, _) = call(&config, "PUT", MODEL, keyed).await;
+    assert_eq!((status, body), (200, saved()));
+    let (status, body, _) = call(&config, "POST", "/api/v1/query", keyed).await;
+    assert_eq!((status, code(&body)), (400, "invalid_body"));
+}
+
+#[tokio::test]
+async fn a_draft_is_passed_on() {
+    let (_, editor, _) = services(Dagster::Idle, Duration::ZERO).await;
+    let config = config(None, Some(&editor));
+    for (body, expected) in [
+        (r#"{"table":"bronze.raw_orders"}"#, (200, "")),
+        (r#"{"table":"gold.orders"}"#, (422, "invalid_draft")),
+        ("[]", (400, "invalid_body")),
+    ] {
+        let (status, answer, _) =
+            call(&config, "POST", "/api/v1/models/draft", Some((JSON, body))).await;
+        assert_eq!((status, code(&answer)), expected, "{body}");
+        if status == 200 {
+            assert_eq!(answer, draft());
+        }
+    }
+}
+
+#[tokio::test]
+async fn own_pipelines_are_saved_listed_run_and_deleted() {
+    let (dagster, editor, log) = services(Dagster::RunActive, Duration::ZERO).await;
+    let config = config(Some(&dagster), Some(&editor));
+    // Also while a run is active: the orchestrator has nothing to load.
+    let (status, own, _) = call(&config, "PUT", PIPELINE, Some((JSON, TABLES))).await;
+    assert_eq!(status, 200, "{own}");
+    assert_eq!(
+        (&own["title"], &own["custom"], &own["schedule"]),
+        (&json!("mine"), &json!(true), &Value::Null)
+    );
+    let (status, list, _) = call(&config, "GET", "/api/v1/pipelines", None).await;
+    assert_eq!((status, &list["warning"]), (200, &Value::Null));
+    let names: Vec<&str> = list["pipelines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "retail_daily",
+            "run_history_maintenance",
+            "mine",
+            "broken",
+            "empty"
+        ]
+    );
+    assert_eq!(list["pipelines"][2], own);
+    assert_eq!(list["pipelines"][0]["custom"], false);
+
+    let run = |body: &'static str| call(&config, "POST", "/api/v1/runs", Some((JSON, body)));
+    let (status, started, _) = run(r#"{"pipeline":"mine"}"#).await;
+    assert_eq!(status, 201, "{started}");
+    assert_eq!(
+        started["pipeline"],
+        json!({"name": "mine", "title": "mine"})
+    );
+    for (body, expected) in [
+        (r#"{"pipeline":"retail_daily"}"#, (201, "")),
+        (r#"{"pipeline":null}"#, (201, "")),
+        (r#"{"pipeline":"gone"}"#, (404, "pipeline_not_found")),
+        (r#"{"pipeline":"broken"}"#, (422, "pipeline_problem")),
+        (r#"{"pipeline":"empty"}"#, (502, "editor_error")),
+        (r#"{"pipeline":"../x"}"#, (400, "invalid_body")),
+        (
+            r#"{"pipeline":"mine","model":"gold.a"}"#,
+            (400, "invalid_body"),
+        ),
+    ] {
+        let (status, answer, _) = run(body).await;
+        assert_eq!((status, code(&answer)), expected, "{body}");
+    }
+
+    let project = "/api/v1/pipelines/retail_daily";
+    for (method, path, body, expected) in [
+        ("PUT", PIPELINE, Some("{}"), (422, "invalid_pipeline")),
+        ("PUT", PIPELINE, Some("[]"), (400, "invalid_body")),
+        ("PUT", project, Some(TABLES), (409, "pipeline_name_taken")),
+        ("DELETE", project, None, (409, "pipeline_name_taken")),
+        (
+            "PUT",
+            "/api/v1/pipelines/A",
+            Some(TABLES),
+            (400, "invalid_parameter"),
+        ),
+        (
+            "DELETE",
+            "/api/v1/pipelines/A",
+            None,
+            (404, "pipeline_not_found"),
+        ),
+        (
+            "DELETE",
+            "/api/v1/pipelines/gone",
+            None,
+            (404, "pipeline_not_found"),
+        ),
+        ("DELETE", PIPELINE, None, (200, "")),
+    ] {
+        let (status, answer, _) = call(&config, method, path, body.map(|b| (JSON, b))).await;
+        assert_eq!((status, code(&answer)), expected, "{method} {path}");
+    }
+    assert!(!log.lock().unwrap().contains(&"Refresh".to_owned()));
+}
+
+#[tokio::test]
+async fn the_projects_pipelines_are_listed_without_the_editor() {
+    let (dagster, _, _) = services(Dagster::Idle, Duration::ZERO).await;
+    let gone = closed_url();
+    let config = config(Some(&dagster), Some(&gone));
+    let (status, list, _) = call(&config, "GET", "/api/v1/pipelines", None).await;
+    assert_eq!(
+        (status, list["pipelines"].as_array().unwrap().len()),
+        (200, 2)
+    );
+    let warning = list["warning"].as_str().unwrap();
+    assert!(warning.contains("could not be read"), "{warning}");
+    let own = Some((JSON, r#"{"pipeline":"mine"}"#));
+    let (status, body, _) = call(&config, "POST", "/api/v1/runs", own).await;
+    assert_eq!((status, code(&body)), (503, "editor_unavailable"));
 }
 
 #[tokio::test]
