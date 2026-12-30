@@ -257,6 +257,16 @@ models:
       - name: order_updated_at
         data_type: timestamptz
         description: Source time of the order version used (UTC).
+      - name: payment_completed_at
+        data_type: timestamptz
+        description: >-
+          The first moment at which the order's payments, less its refunds,
+          covered its total less what was returned (UTC); empty while it is not
+          paid in full. A later refund does not change it. Revenue counts on
+          this day (ADR-0025, decision 3).
+      - name: payment_completed_date_local
+        data_type: date
+        description: Date of payment_completed_at in the store's time zone; empty while the order is not paid in full.
 
   - name: fct_payments
     description: >-

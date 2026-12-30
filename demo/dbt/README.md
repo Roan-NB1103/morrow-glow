@@ -134,7 +134,7 @@ Six tables in the namespace `gold`, built from Silver. Each table's grain is in 
 | `dim_store` | one row per store | With the IANA time zone in which its local dates are counted |
 | `dim_product` | one row per product | Current attributes (SCD Type 1); the price at order time is on the order lines |
 | `dim_customer_scd2` | one row per customer version | SCD Type 2: valid from `valid_from` (inclusive) to `valid_to` (exclusive, empty for the current version), `is_current`, `version_number`. Segment and city; no names or e-mail addresses. Databricks AUTO CDC, SCD Type 2: versions in Silver's sequence, a late change inserted into the history, a delete closes the window (see "Change events") |
-| `fct_order_items` | one row per order line | The order's latest status; `order_date_local`, the order's date in its store's time zone (key to `dim_date`); `customer_version_id`, the customer version valid when the order was placed (key to `dim_customer_scd2`); price at order time; returned quantity and refund |
+| `fct_order_items` | one row per order line | The order's latest status; `order_date_local`, the order's date in its store's time zone (key to `dim_date`); `customer_version_id`, the customer version valid when the order was placed (key to `dim_customer_scd2`); price at order time; returned quantity and refund; `payment_completed_at` and its date in the store's time zone, `payment_completed_date_local`, when the order was paid in full, empty until then ([ADR-0025](../../docs/adr/0025-metrics.md), decision 3) |
 | `fct_payments` | one row per payment event | Payments at checkout and refunds; `signed_amount` is negative for refunds, so its sum is the net amount received; `paid_date_local` in the order's store time zone |
 
 | Rule | How |
@@ -226,21 +226,21 @@ Not covered yet: the state at a sequence number (ADR-0016, "At a sequence number
 
 ## Metric golden query
 
-`golden/revenue_metrics.sql` computes the revenue metrics from `gold.fct_order_items` with plain SQL, independent of any metric layer. Its result for a fixed configuration of the generator is recorded in `golden/`. The metric definitions in MetricFlow (planned for week 9) and the UI must reproduce it: that is the project's "golden total" (GRAND_DESIGN.md §5, metric acceptance).
+`golden/revenue_metrics.sql` computes the revenue metrics from `gold.fct_order_items` with plain SQL, independent of any metric layer. Its result for a fixed configuration of the generator is recorded in `golden/`. The metric definitions in MetricFlow (planned, ADR-0025) and the UI must reproduce it: that is the project's "golden total" (GRAND_DESIGN.md §5, metric acceptance).
 
-**Proposed definitions** (the founder's decision is pending, see the [progress file](../../docs/progress/2026-12-12-metric-golden-query.md)):
+**Definitions** (founder, 2026-12-30; [ADR-0025](../../docs/adr/0025-metrics.md), decision 3):
 
 | Metric | Definition |
 |---|---|
-| counted orders | orders whose latest status is not `cancelled` (`placed`, `shipped`, `delivered`) |
+| counted orders | orders that are paid in full and whose latest status is not `cancelled` (`placed`, `shipped`, `delivered`) |
 | `gross_revenue` | sum of `line_amount` of the counted orders' lines |
 | `returned_amount` | sum of `refund_amount` of those lines (returns) |
 | `total_revenue` | `gross_revenue - returned_amount` |
 | `order_count` | number of counted orders |
 | `average_order_value` | `total_revenue / order_count`, rounded half up to cents (exact: computed in whole cents, because dividing a decimal in DuckDB gives a double) |
 
-- One row per currency and order date in the store's time zone (`grain` `day`), and one total per currency (`grain` `total`). The demo has one currency (USD).
-- Amounts belong to the order's local date, also when a return or a cancellation arrives later: the figures of recent days change as later batches arrive.
+- One row per currency and day on which the payment was completed, in the store's time zone (`grain` `day`; the column keeps its first name, `order_date_local`, because in all three data sets each order is paid when it is placed), and one total per currency (`grain` `total`). The demo has one currency (USD).
+- Amounts belong to that day, also when a return or a cancellation arrives later: the figures of recent days change as later batches arrive.
 
 **Golden results** (computed by `tests/check_metrics.py` from the landing files, not from the SQL):
 

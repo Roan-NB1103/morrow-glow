@@ -122,6 +122,8 @@ Notation: `cast` = type conversion only; `join` = taken from a joined table; `de
 | `customer_version_id` | `gold.dim_customer_scd2` | `join`: the customer's version valid at `ordered_at` (`valid_from <= ordered_at < valid_to`) |
 | `returned_quantity` | `silver.returns.quantity` ← `raw_returns` | `derived`: sum per `order_item_id`, 0 when none |
 | `refund_amount` | `silver.returns.refund_amount` ← `raw_returns` | `derived`: sum per `order_item_id`, 0 when none, decimal(18,2) |
+| `payment_completed_at` | `silver.payments` (`paid_at`, `amount`, `payment_type`, `currency`), `silver.returns` (`returned_at`, `refund_amount`), `silver.orders.order_total` | `derived`: the first moment at which payments less refunds are above zero and cover the total less what was returned; empty when there is none (ADR-0025) |
+| `payment_completed_date_local` | `payment_completed_at`, `silver.stores.timezone` | `derived`: `local_date()` macro |
 
 ### `gold.fct_payments` — `models/gold/fct_payments.sql`, grain: one payment or refund
 

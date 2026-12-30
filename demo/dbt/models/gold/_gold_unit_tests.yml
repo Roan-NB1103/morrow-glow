@@ -140,7 +140,7 @@ unit_tests:
       - input: ref('orders')
         format: sql
         rows: |
-          select *, ordered_at as updated_at, 'USD' as currency from (values
+          select *, ordered_at as updated_at, 'USD' as currency, 10.00::decimal(18, 2) as order_total from (values
               ('U9000001', 'C900001', 'S01', timestamptz '2026-03-05 08:59:59+00', 'delivered'),
               ('U9000002', 'C900001', 'S01', timestamptz '2026-03-05 09:00:00+00', 'delivered'),
               ('U9000003', 'C900001', 'S01', timestamptz '2026-03-05 17:29:59+00', 'shipped'),
@@ -156,7 +156,14 @@ unit_tests:
       - input: ref('returns')
         format: sql
         rows: |
-          select null::varchar as order_item_id, null::bigint as quantity, null::decimal(18, 2) as refund_amount
+          select null::varchar as order_item_id, null::varchar as order_id, null::bigint as quantity,
+              null::decimal(18, 2) as refund_amount, null::timestamptz as returned_at, false as is_deleted
+          where false
+      - input: ref('payments')
+        format: sql
+        rows: |
+          select null::varchar as order_id, null::varchar as payment_type, null::decimal(18, 2) as amount,
+              null::varchar as currency, null::timestamptz as paid_at, false as is_deleted
           where false
     expect:
       format: sql
@@ -167,7 +174,8 @@ unit_tests:
             cast(ordered_at as date) as order_date_local, order_status,
             1::bigint as quantity, 10.00::decimal(18, 2) as unit_price, 10.00::decimal(18, 2) as line_amount,
             0::bigint as returned_quantity, 0.00::decimal(18, 2) as refund_amount, 'USD' as currency,
-            ordered_at as order_updated_at
+            ordered_at as order_updated_at,
+            null::timestamptz as payment_completed_at, null::date as payment_completed_date_local
         from (values
             ('U9000001', timestamptz '2026-03-05 08:59:59+00', 'delivered', 'C900001@2026-03-01T08:00:00Z'),
             ('U9000002', timestamptz '2026-03-05 09:00:00+00', 'delivered', 'C900001@2026-03-05T09:00:00Z'),
@@ -200,7 +208,9 @@ unit_tests:
       - input: ref('orders')
         format: sql
         rows: |
-          select *, 'C900003' as customer_id, 'delivered' as status, 'USD' as currency, ordered_at as updated_at from (values
+          select *, 'C900003' as customer_id, 'delivered' as status, 'USD' as currency, ordered_at as updated_at,
+              10.00::decimal(18, 2) as order_total
+          from (values
               ('U9000011', 'S02', timestamptz '2026-03-28 14:59:59+00'),
               ('U9000012', 'S02', timestamptz '2026-03-28 15:30:00+00'),
               ('U9000013', 'S03', timestamptz '2026-03-28 23:30:00+00'),
@@ -218,7 +228,14 @@ unit_tests:
       - input: ref('returns')
         format: sql
         rows: |
-          select null::varchar as order_item_id, null::bigint as quantity, null::decimal(18, 2) as refund_amount
+          select null::varchar as order_item_id, null::varchar as order_id, null::bigint as quantity,
+              null::decimal(18, 2) as refund_amount, null::timestamptz as returned_at, false as is_deleted
+          where false
+      - input: ref('payments')
+        format: sql
+        rows: |
+          select null::varchar as order_id, null::varchar as payment_type, null::decimal(18, 2) as amount,
+              null::varchar as currency, null::timestamptz as paid_at, false as is_deleted
           where false
     expect:
       format: sql
@@ -229,7 +246,8 @@ unit_tests:
             order_date_local, 'delivered' as order_status,
             1::bigint as quantity, 10.00::decimal(18, 2) as unit_price, 10.00::decimal(18, 2) as line_amount,
             0::bigint as returned_quantity, 0.00::decimal(18, 2) as refund_amount, 'USD' as currency,
-            ordered_at as order_updated_at
+            ordered_at as order_updated_at,
+            null::timestamptz as payment_completed_at, null::date as payment_completed_date_local
         from (values
             ('U9000011', 'S02', timestamptz '2026-03-28 14:59:59+00', date '2026-03-28'),
             ('U9000012', 'S02', timestamptz '2026-03-28 15:30:00+00', date '2026-03-29'),
@@ -239,3 +257,129 @@ unit_tests:
             ('U9000016', 'S03', timestamptz '2026-10-25 23:30:00+00', date '2026-10-25'),
             ('U9000017', 'S01', timestamptz '2026-03-28 23:59:59+00', date '2026-03-28')
         ) as v(order_id, store_id, ordered_at, order_date_local)
+
+  - name: payment_completed_when_payments_cover_what_is_owed
+    description: >-
+      Orders of 100.00 at a store in New York. An order is paid in full at the
+      first moment at which payments less refunds are above zero and cover its
+      total less what was returned (ADR-0025, decision 3). Deleted rows and
+      money in another currency do not count, and events of one moment are
+      taken together.
+    model: fct_order_items
+    overrides:
+      macros:
+        is_incremental: false
+    given:
+      - input: ref('dim_customer_scd2')
+        format: sql
+        rows: |
+          select 'C900004@2020-01-01T00:00:00Z' as customer_version_id, 'C900004' as customer_id,
+              timestamptz '2020-01-01 00:00:00+00' as valid_from, null::timestamptz as valid_to
+      - input: ref('stores')
+        format: sql
+        rows: select 'S04' as store_id, 'America/New_York' as timezone
+      - input: ref('orders')
+        format: sql
+        rows: |
+          select order_id, 'C900004' as customer_id, 'S04' as store_id, timestamptz '2025-12-31 12:00:00+00' as ordered_at,
+              'delivered' as status, 'USD' as currency, 100.00::decimal(18, 2) as order_total,
+              timestamptz '2025-12-31 12:00:00+00' as updated_at
+          from (values
+              ('U9000100'),
+              ('U9000101'),
+              ('U9000102'),
+              ('U9000103'),
+              ('U9000104'),
+              ('U9000105'),
+              ('U9000106'),
+              ('U9000107'),
+              ('U9000108'),
+              ('U9000109'),
+              ('U9000110'),
+              ('U9000111'),
+              ('U9000112')
+          ) as v(order_id)
+      - input: ref('order_items')
+        format: sql
+        rows: |
+          select order_id || '-1' as order_item_id, order_id, 1::bigint as line_number, 'P0001' as product_id,
+              5::bigint as quantity, 20.00::decimal(18, 2) as unit_price, 100.00::decimal(18, 2) as line_amount
+          from (values
+              ('U9000100'),
+              ('U9000101'),
+              ('U9000102'),
+              ('U9000103'),
+              ('U9000104'),
+              ('U9000105'),
+              ('U9000106'),
+              ('U9000107'),
+              ('U9000108'),
+              ('U9000109'),
+              ('U9000110'),
+              ('U9000111'),
+              ('U9000112')
+          ) as v(order_id)
+      - input: ref('payments')
+        format: sql
+        rows: |
+          select order_id, payment_type, amount::decimal(18, 2) as amount, currency, paid_at, is_deleted from (values
+              ('U9000100', 'payment', 100, 'USD', timestamptz '2026-01-01 12:00:00+00', false),
+              ('U9000101', 'payment', 40, 'USD', timestamptz '2026-01-01 12:00:00+00', false),
+              ('U9000101', 'payment', 60, 'USD', timestamptz '2026-01-05 12:00:00+00', false),
+              ('U9000102', 'payment', 40, 'USD', timestamptz '2026-01-01 12:00:00+00', false),
+              ('U9000104', 'payment', 40, 'USD', timestamptz '2026-01-01 12:00:00+00', false),
+              ('U9000104', 'refund', 40, 'USD', timestamptz '2026-01-02 12:00:00+00', false),
+              ('U9000104', 'payment', 60, 'USD', timestamptz '2026-01-05 12:00:00+00', false),
+              ('U9000105', 'payment', 100, 'USD', timestamptz '2026-01-01 12:00:00+00', false),
+              ('U9000105', 'refund', 100, 'USD', timestamptz '2026-01-09 12:00:00+00', false),
+              ('U9000106', 'payment', 100, 'JPY', timestamptz '2026-01-01 12:00:00+00', false),
+              ('U9000107', 'payment', 100, 'USD', timestamptz '2026-01-01 12:00:00+00', true),
+              ('U9000108', 'payment', 100, 'USD', timestamptz '2026-01-02 02:00:00+00', false),
+              ('U9000109', 'payment', 60, 'USD', timestamptz '2026-01-01 12:00:00+00', false),
+              ('U9000109', 'refund', 40, 'USD', timestamptz '2026-01-03 12:00:00+00', false),
+              ('U9000109', 'payment', 40, 'USD', timestamptz '2026-01-07 12:00:00+00', false),
+              ('U9000110', 'payment', 60, 'USD', timestamptz '2026-01-01 12:00:00+00', false),
+              ('U9000110', 'refund', 60, 'USD', timestamptz '2026-01-03 12:00:00+00', false),
+              ('U9000111', 'payment', 60, 'USD', timestamptz '2026-01-01 12:00:00+00', false),
+              ('U9000112', 'payment', 100, 'USD', timestamptz '2026-01-01 12:00:00+00', false),
+              ('U9000112', 'refund', 40, 'USD', timestamptz '2026-01-08 12:00:00+00', false)
+          ) as v(order_id, payment_type, amount, currency, paid_at, is_deleted)
+      - input: ref('returns')
+        format: sql
+        rows: |
+          select order_id || '-1' as order_item_id, order_id, 1::bigint as quantity,
+              refund_amount::decimal(18, 2) as refund_amount, returned_at, is_deleted
+          from (values
+              ('U9000109', 40, timestamptz '2026-01-03 12:00:00+00', false),
+              ('U9000110', 100, timestamptz '2026-01-03 12:00:00+00', false),
+              ('U9000111', 40, timestamptz '2026-01-03 12:00:00+00', true),
+              ('U9000112', 40, timestamptz '2026-01-08 12:00:00+00', false)
+          ) as v(order_id, refund_amount, returned_at, is_deleted)
+    expect:
+      format: sql
+      rows: |
+        select
+            order_id || '-1' as order_item_id, order_id, 1::bigint as line_number, 'P0001' as product_id,
+            'C900004' as customer_id, 'C900004@2020-01-01T00:00:00Z' as customer_version_id, 'S04' as store_id,
+            timestamptz '2025-12-31 12:00:00+00' as ordered_at, date '2025-12-31' as order_date_local,
+            'delivered' as order_status, 5::bigint as quantity, 20.00::decimal(18, 2) as unit_price,
+            100.00::decimal(18, 2) as line_amount, returned_quantity::bigint as returned_quantity,
+            refund_amount::decimal(18, 2) as refund_amount, 'USD' as currency,
+            timestamptz '2025-12-31 12:00:00+00' as order_updated_at,
+            payment_completed_at::timestamptz as payment_completed_at,
+            payment_completed_date_local::date as payment_completed_date_local
+        from (values
+            ('U9000100', 0, 0, timestamptz '2026-01-01 12:00:00+00', date '2026-01-01'), -- one payment
+            ('U9000101', 0, 0, timestamptz '2026-01-05 12:00:00+00', date '2026-01-05'), -- two payments, the later one counts
+            ('U9000102', 0, 0, null, null), -- paid in part
+            ('U9000103', 0, 0, null, null), -- no payment
+            ('U9000104', 0, 0, null, null), -- a refund before the rest is paid
+            ('U9000105', 0, 0, timestamptz '2026-01-01 12:00:00+00', date '2026-01-01'), -- a full refund later does not undo it
+            ('U9000106', 0, 0, null, null), -- another currency
+            ('U9000107', 0, 0, null, null), -- a deleted payment
+            ('U9000108', 0, 0, timestamptz '2026-01-02 02:00:00+00', date '2026-01-01'), -- the day before in New York
+            ('U9000109', 1, 40, timestamptz '2026-01-07 12:00:00+00', date '2026-01-07'), -- part paid, a line returned and refunded, then the rest
+            ('U9000110', 1, 100, null, null), -- returned in full before it was paid
+            ('U9000111', 0, 0, null, null), -- a deleted return lowers nothing
+            ('U9000112', 1, 40, timestamptz '2026-01-01 12:00:00+00', date '2026-01-01') -- returned after it was paid
+        ) as v(order_id, returned_quantity, refund_amount, payment_completed_at, payment_completed_date_local)
