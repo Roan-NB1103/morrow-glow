@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import ControlPlaneError from '@/components/ControlPlaneError';
 import Drawer from '@/components/Drawer';
+import FirstLoad, { nothingBuilt } from '@/components/FirstLoad';
 import Hints, { type Hint } from '@/components/Hints';
 import Modal from '@/components/Modal';
 import ModelRun, { type StartedRun } from '@/components/ModelRun';
@@ -32,7 +33,7 @@ import {
     type Table,
     type Warning,
 } from '@/lib/editor';
-import { firstRows, fullName, isBronze, namesBronze, starter, writtenTable } from '@/lib/sqlText';
+import { exampleTable, firstRows, fullName, namesBronze, starter, writtenTable } from '@/lib/sqlText';
 import { cn } from '@/lib/utils';
 
 interface Doc {
@@ -58,8 +59,10 @@ const TABS: [Tab, string][] = [
 type List = 'tables' | 'models';
 const LISTS: [List, string][] = [
     ['tables', 'Tables'],
-    ['models', 'Models'],
+    ['models', 'dbt models'],
 ];
+const MODELS_ARE =
+    'The dbt definitions (SQL) that make the silver and gold tables. You can change and delete your own.';
 const APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -207,6 +210,13 @@ export default function EditorPage({
         if (listedTables !== null) setTables(listedTables.tables);
     }, [listedTables]);
     const refresh = () => router.reload({ only: ['models', 'error', 'tables', 'tables_error'] });
+
+    // The browser's Back button shows the lists as they were: after the first
+    // load they would still say that nothing is built.
+    const unbuilt = nothingBuilt(tables);
+    useEffect(() => {
+        if (unbuilt) refresh();
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the page opens
 
     const name = doc.model === null ? null : fullName(doc.model);
     const saved = models.find((m) => fullName(m) === name);
@@ -433,17 +443,17 @@ export default function EditorPage({
     const browser = (
         <TableBrowser tables={tables} error={tables_error} busy={busy !== null} onInsert={insert} onQuery={query} />
     );
-    const readable = tables?.find((t) => !isBronze(t.schema));
+    const readable = exampleTable(tables ?? []);
     const example = readable === undefined ? 'schema.table' : writtenTable(readable);
     const running = busy === 'query' || busy === 'check';
 
     return (
-        <AppLayout title="Editor">
+        <AppLayout title="Model editor">
             {error !== null && <ControlPlaneError error={error} />}
             <div className="grid min-w-0 gap-4 lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[18rem_minmax(0,1fr)] lg:gap-6">
-                <div className="flex items-end gap-2 lg:hidden">
+                <div className="flex flex-wrap items-end gap-2 lg:hidden">
                     <label className="grid min-w-0 flex-1 gap-1 text-xs text-muted-foreground">
-                        Query or model
+                        Query or dbt model
                         <select
                             value={chosen}
                             disabled={busy !== null}
@@ -469,6 +479,7 @@ export default function EditorPage({
                         New
                         <span className="sr-only"> query</span>
                     </Button>
+                    <p className="w-full text-xs text-muted-foreground">dbt models: {MODELS_ARE}</p>
                 </div>
                 <div className="hidden lg:sticky lg:top-6 lg:flex lg:max-h-[calc(100dvh-3rem)] lg:flex-col lg:gap-3 lg:self-start">
                     <Button variant="outline" size="lg" disabled={busy !== null} onClick={openNew}>
@@ -488,6 +499,7 @@ export default function EditorPage({
                                 browser
                             ) : (
                                 <div className="grid min-h-0 grid-cols-1 content-start gap-4 overflow-y-auto py-1">
+                                    <p className="px-2 text-xs text-muted-foreground">{MODELS_ARE}</p>
                                     <ModelGroup
                                         title="Your models"
                                         empty="None yet. Save a query to make one."
@@ -678,9 +690,14 @@ export default function EditorPage({
                     {busy !== null && !naming && !deleting && <Waiting key={busy} reason={busy} />}
 
                     <section ref={results} aria-label="Result" aria-busy={running} className="min-w-0">
-                        {outcome === null && (
-                            <p className="rounded-lg border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">
-                                {running ? 'Running…' : 'Run the query to see its rows here.'}
+                        {(outcome === null || (unbuilt && outcome.kind === 'problem')) && (
+                            <p
+                                className={cn(
+                                    'rounded-lg border border-dashed px-4 text-center text-sm text-muted-foreground',
+                                    outcome === null ? 'py-10' : 'mb-4 py-3',
+                                )}
+                            >
+                                {running ? 'Running…' : unbuilt ? <FirstLoad /> : 'Run the query to see its rows here.'}
                             </p>
                         )}
                         {outcome?.kind === 'problem' && (

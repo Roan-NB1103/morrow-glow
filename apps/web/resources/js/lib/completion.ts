@@ -1,4 +1,4 @@
-// What the SQL editor offers while a name is typed, from the list of declared
+// What the model editor offers while a name is typed, from the list of declared
 // tables. A table is offered with its full name also when only its own name is
 // typed; the same name in several schemas gives one entry for each, in the
 // list's order.

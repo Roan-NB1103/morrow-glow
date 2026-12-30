@@ -51,7 +51,7 @@ apps/web
 │           ├── overview.rs · catalog.rs (catalog + lineage) · metrics.rs
 │           ├── ontology.rs · agent_audit.rs
 │           ├── pipelines.rs         list, Run now, cancel
-│           ├── editor.rs            SQL editor: query, save, delete, run a model
+│           ├── editor.rs            model editor: query, save, delete, run a model
 │           └── run_logs.rs          one run: events, raw output, cancel
 └── resources/js
     ├── pages        SignIn · Overview · Catalog · Lineage · Pipelines ·
@@ -59,9 +59,9 @@ apps/web
     │                Error
     └── components   OntologyGraph (d3-force on SVG) · DbtRunChart ·
                      MetricChart · LogViewer · ControlPlaneError · SqlEditor
-                     (CodeMirror) · TableBrowser · Hints · ResultTable ·
+                     (CodeMirror) · TableBrowser · FirstLoad · Hints · ResultTable ·
                      ResultChart · ModelRun · SaveModel · TableNames · Waiting ·
-                     Tabs · Drawer · Modal · ui/ (shadcn)
+                     Tabs · Drawer · Modal · ScrollEdges · ui/ (shadcn)
 ```
 
 Pages and the Control Plane call behind each: [`interfaces.md`, IF-WEB](interfaces.md#if-web-web-app-pages).

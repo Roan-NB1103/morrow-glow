@@ -76,6 +76,10 @@ const colours = HighlightStyle.define([
     { tag: [tags.typeName, tags.standard(tags.name)], color: 'var(--code-type)' },
 ]);
 
+// Closes the list of completions and drops those still on their way, as any
+// cursor move does, whichever source they come from.
+const closeCompletions = (view: EditorView) => view.dispatch({ selection: view.state.selection });
+
 const markProblem = StateEffect.define<number | null>();
 const problem = StateField.define<DecorationSet>({
     create: () => Decoration.none,
@@ -166,8 +170,7 @@ export default function SqlEditor({
                         {
                             key: 'Mod-Enter',
                             run: (at) => {
-                                // Closes an open list of completions, as any cursor move does.
-                                at.dispatch({ selection: at.state.selection });
+                                closeCompletions(at);
                                 latest.current.onRun();
                                 return true;
                             },
@@ -177,9 +180,13 @@ export default function SqlEditor({
                 basicSetup,
                 sql({ dialect: PostgreSQL }),
                 PostgreSQL.language.data.of({
-                    // The list comes a moment after the typing: not over a dialog opened meanwhile.
-                    autocomplete: (context: Parameters<typeof complete>[0]) =>
-                        view.current?.hasFocus ? complete(context, latest.current.tables) : null,
+                    autocomplete: (context: Parameters<typeof complete>[0]) => complete(context, latest.current.tables),
+                }),
+                // CodeMirror closes only a list that is open when the focus leaves. One that is still
+                // on its way (it comes a moment after the typing) would open over a dialog.
+                EditorView.domEventHandlers({
+                    // Later: the focus can leave while the view is updating, when it takes no change.
+                    blur: (_, at) => void setTimeout(() => closeCompletions(at)),
                 }),
                 syntaxHighlighting(colours),
                 theme,

@@ -168,31 +168,44 @@ export function placeOf(sql: string, warning: Pick<Warning, 'line' | 'column' | 
 export const standsAlone = (before: string, after: string) =>
     !/[\p{L}\p{N}_$."]/u.test(before) && !/^[\p{L}\p{N}_$"]/u.test(after);
 
+/** The schema of the tables made for reports. */
+const GOLD = 'gold';
+const ofType = (table: Table, type: RegExp) => table.columns?.find((c) => type.test(c.type));
+/** The column that places a row on a day: a date before a time. */
+const DATE = /^DATE$/i;
+const dayOf = (table: Table) => ofType(table, DATE) ?? ofType(table, /^TIMESTAMP/i);
+
 /**
- * A new query's text: it runs as it is. With a table that has a date it
- * counts rows per day, so that there is something to chart. It takes the
- * first table that fits, in the list's order, and never a Bronze one: its
- * rows would be counted once for each version.
+ * The table that examples use: a built one, so that the example runs. First
+ * choice is a Gold table with a date and an amount: things that happened, such
+ * as sales, which say more to a newcomer than a list of days or of versions.
+ * Then a Gold table with any day or time, then any table with one, then any.
+ * Never a Bronze one: its rows would be counted once for each version.
  */
-export function starter(all: Table[]): string {
-    const tables = all.filter((t) => !isBronze(t.schema));
-    for (const table of tables) {
-        const dated = table.columns?.find((c) => /^(DATE|TIMESTAMP)/i.test(c.type));
-        if (dated === undefined) continue;
-        const column = written(dated.name);
-        const [day, by] = /^DATE$/i.test(dated.type) ? [column, column] : [`cast(${column} as date) as day`, 'day'];
-        return `-- Rows per day: run it, then open the Chart tab.
+export function exampleTable(tables: Table[]): Table | undefined {
+    const built = tables.filter((t) => t.columns !== null && !isBronze(t.schema));
+    const gold = built.filter((t) => t.schema.toLowerCase() === GOLD && dayOf(t) !== undefined);
+    return gold.find((t) => ofType(t, DATE) && ofType(t, /^DECIMAL/i)) ?? gold[0] ?? built.find(dayOf) ?? built[0];
+}
+
+/** A new query's text: it runs as it is, and counts rows per day where it can, so that there is something to chart. */
+export function starter(tables: Table[]): string {
+    const table = exampleTable(tables);
+    if (table === undefined) {
+        return '-- Write one SELECT. Name each table with its schema: schema.table\nselect 1 as one\n';
+    }
+    const dated = dayOf(table);
+    if (dated === undefined) return firstRows(table);
+    const column = written(dated.name);
+    const [day, by] = DATE.test(dated.type) ? [column, column] : [`cast(${column} as date) as day`, '1'];
+    return `-- Rows per day: run it, then open the Chart tab.
 select
     ${day},
     count(*) as row_count
 from ${writtenTable(table)}
-group by ${by === 'day' ? '1' : by}
-order by ${by === 'day' ? '1' : by}
+group by ${by}
+order by ${by}
 `;
-    }
-    const built = tables.find((t) => t.columns !== null);
-    if (built !== undefined) return firstRows(built);
-    return '-- Write one SELECT. Name each table with its schema: schema.table\nselect 1 as one\n';
 }
 
 /** Rows that show what a table holds; a project choice, far below a preview's limit. */
