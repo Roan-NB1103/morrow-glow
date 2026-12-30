@@ -49,7 +49,7 @@
       "Bash(git config core.hooksPath*)",
       "Bash(pre-commit uninstall*)",
 
-      "Bash(gh api *merge*)",
+      "Bash(gh api *pulls/*/merge*)",
       "Bash(gh api *auto_merge*)",
       "Bash(gh api *ready_for_review*)",
       "Bash(gh api *protection*)",
