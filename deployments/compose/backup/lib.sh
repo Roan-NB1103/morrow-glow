@@ -118,8 +118,8 @@ read_recipient() {
 rclone_conf() {
   (
     umask 077
-    printf '[rustfs]\ntype = s3\nprovider = Other\nendpoint = http://rustfs:%s\nregion = us-east-1\nforce_path_style = true\naccess_key_id = %s\nsecret_access_key = %s\n' \
-      "$MG_RUSTFS_S3_CONTAINER_PORT" "$(secret MG_RUSTFS_ACCESS_KEY)" "$(secret MG_RUSTFS_SECRET_KEY)" >"$1"
+    printf '[rustfs]\ntype = s3\nprovider = Other\nendpoint = http://rustfs:%s\nregion = %s\nforce_path_style = true\naccess_key_id = %s\nsecret_access_key = %s\n' \
+      "$MG_RUSTFS_S3_CONTAINER_PORT" "$MG_RUSTFS_REGION" "$(secret MG_RUSTFS_ACCESS_KEY)" "$(secret MG_RUSTFS_SECRET_KEY)" >"$1"
   )
 }
 # rclone_run CONF DIR ARGS...: rclone on the project's internal network (no

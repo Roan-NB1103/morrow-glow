@@ -53,11 +53,14 @@ UNITS: dict[str, tuple[str, int | None]] = {
     "CHARS": ("usize", U32_MAX),  # usize is at least 32 bits on the targets we build
     "IMAGE": ("&str", None),
     "NAMES": ("&str", None),  # a comma-separated list of names, no spaces (shell sources the file)
+    "REGION": ("&str", None),  # an S3 region name
 }
 SECRET_WORDS = ("PASSWORD", "SECRET", "TOKEN", "CREDENTIAL", "PRIVATE")
 KEY = re.compile(r"^MG_[A-Z0-9_]+$")
 # A NAMES value: lowercase names, comma-separated, no spaces (shell sources the file unquoted).
 NAME_LIST = re.compile(r"[a-z][a-z0-9_]*(,[a-z][a-z0-9_]*)*")
+# A REGION value: what the Control Plane's object store client accepts (lowercase letters, digits, '-').
+REGION_NAME = re.compile(r"[a-z0-9-]+")
 
 
 @dataclass(frozen=True)
@@ -116,6 +119,8 @@ def parse(text: str) -> tuple[list[Value], list[str]]:
                 problems.append(f"{where}: {key}={value} is not a whole number up to {UNITS[unit][1]}")
         elif unit == "NAMES" and not NAME_LIST.fullmatch(value):
             problems.append(f"{where}: {key}={value} is not a comma-separated list of lowercase names")
+        elif unit == "REGION" and not REGION_NAME.fullmatch(value):
+            problems.append(f"{where}: {key}={value} is not a region name (lowercase letters, digits, '-')")
         if not any(c.startswith("Source:") for c in comment):
             problems.append(f"{where}: {key} has no comment line starting 'Source:'")
         if not any(not c.startswith("Source:") for c in comment):

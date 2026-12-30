@@ -9,6 +9,9 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../.." && pwd)
+# The region the reader signs for (ADR-0022).
+# shellcheck source=SCRIPTDIR/../../../../config/defaults.env
+. "$root/config/defaults.env"
 name="mg-objects-test-$$"
 work=$(mktemp -d)
 cleanup() {
@@ -45,8 +48,8 @@ done
 s3() {
   path=$1
   shift
-  code=$(docker exec "$name" sh -c 'curl -s -m 10 -o /dev/null -w "%{http_code}" --aws-sigv4 aws:amz:us-east-1:s3 \
-    --user "$(cat /keys/root-key):$(cat /keys/root-secret)" "$@"' sh "$@" "http://127.0.0.1:9000$path")
+  code=$(docker exec "$name" sh -c 'curl -s -m 10 -o /dev/null -w "%{http_code}" --aws-sigv4 "aws:amz:$0:s3" \
+    --user "$(cat /keys/root-key):$(cat /keys/root-secret)" "$@"' "$MG_RUSTFS_REGION" "$@" "http://127.0.0.1:9000$path")
   [ "$code" = 200 ] || { echo "setup: $path answered $code" >&2; exit 1; }
 }
 for bucket in runs-dev runs-prod; do

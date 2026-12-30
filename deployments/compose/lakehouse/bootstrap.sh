@@ -27,10 +27,10 @@
 # config on stdin, never a command line, the environment, a file or the log.
 set -eu
 
-# Container ports from config/defaults.env, passed in by compose.yaml.
+# Container ports and the region from config/defaults.env, passed in by compose.yaml.
 POLARIS=http://polaris:${MG_POLARIS_CATALOG_CONTAINER_PORT:?}
 S3=http://rustfs:${MG_RUSTFS_S3_CONTAINER_PORT:?}
-REGION=us-east-1
+REGION=${MG_RUSTFS_REGION:?}
 ENVIRONMENTS=$(printf '%s' "${MG_ENVIRONMENT_NAMES:?}" | tr , ' ')
 TABLES=/opt/morrow-glow/tables
 WRITER_GRANTS="NAMESPACE_CREATE NAMESPACE_LIST NAMESPACE_READ_PROPERTIES TABLE_CREATE TABLE_LIST TABLE_READ_PROPERTIES TABLE_WRITE_PROPERTIES TABLE_READ_DATA TABLE_WRITE_DATA"

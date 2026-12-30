@@ -176,7 +176,7 @@ check "RustFS health answers on 127.0.0.1:$port" curl -fsS -m 5 -o /dev/null "ht
 s3() { # s3 USER_EXPR SECRET_EXPR CURL_ARGS...: signed request from inside the container
   u=$1 k=$2
   shift 2
-  docker exec "$fs" sh -c "curl -s -m 10 -o /dev/null -w '%{http_code}' --aws-sigv4 'aws:amz:us-east-1:s3' --user \"$u:$k\" $*"
+  docker exec "$fs" sh -c "curl -s -m 10 -o /dev/null -w '%{http_code}' --aws-sigv4 'aws:amz:$MG_RUSTFS_REGION:s3' --user \"$u:$k\" $*"
 }
 # Expanded inside the container, so the secrets never leave it.
 # shellcheck disable=SC2016
@@ -191,7 +191,7 @@ code=$(s3 "$real_user" "$real_key" -X PUT http://127.0.0.1:$MG_RUSTFS_S3_CONTAIN
 expect "RustFS creates a bucket with the generated credential" "$code" 200
 code=$(s3 "$real_user" "$real_key" -X PUT --data-binary smoke-payload http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/smoke-bucket/hello.txt)
 expect "RustFS stores an object" "$code" 200
-body=$(docker exec "$fs" sh -c "curl -s -m 10 --aws-sigv4 'aws:amz:us-east-1:s3' --user \"$real_user:$real_key\" http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/smoke-bucket/hello.txt")
+body=$(docker exec "$fs" sh -c "curl -s -m 10 --aws-sigv4 'aws:amz:$MG_RUSTFS_REGION:s3' --user \"$real_user:$real_key\" http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/smoke-bucket/hello.txt")
 expect "RustFS returns the stored object" "$body" smoke-payload
 
 # 9. Secret values do not leak into container metadata, logs or the rendered config.
@@ -268,7 +268,7 @@ token=$(access_token "$response")
 response=
 code=$(polaris_api POST /api/management/v1/catalogs '{"catalog":{"name":"gcs_probe","type":"INTERNAL","properties":{"default-base-location":"gs://probe/gcs_probe"},"storageConfigInfo":{"storageType":"GCS","allowedLocations":["gs://probe/"]}}}' | awk '{print $NF}')
 expect "Polaris refuses a catalog on GCS storage (only S3 enabled)" "$code" 400
-code=$(polaris_api POST /api/management/v1/catalogs '{"catalog":{"name":"smoke_catalog","type":"INTERNAL","properties":{"default-base-location":"s3://smoke-bucket/smoke_catalog"},"storageConfigInfo":{"storageType":"S3","allowedLocations":["s3://smoke-bucket/"],"endpoint":"http://rustfs:'"$MG_RUSTFS_S3_CONTAINER_PORT"'","pathStyleAccess":true,"stsUnavailable":true,"region":"us-east-1"}}}' | awk '{print $NF}')
+code=$(polaris_api POST /api/management/v1/catalogs '{"catalog":{"name":"smoke_catalog","type":"INTERNAL","properties":{"default-base-location":"s3://smoke-bucket/smoke_catalog"},"storageConfigInfo":{"storageType":"S3","allowedLocations":["s3://smoke-bucket/"],"endpoint":"http://rustfs:'"$MG_RUSTFS_S3_CONTAINER_PORT"'","pathStyleAccess":true,"stsUnavailable":true,"region":"'"$MG_RUSTFS_REGION"'"}}}' | awk '{print $NF}')
 expect "Polaris creates a catalog on RustFS without credential vending" "$code" 201
 expect "Polaris reaches RustFS on the internal network" "$(docker exec "$pl" curl -s -m 5 -o /dev/null -w '%{http_code}' http://rustfs:$MG_RUSTFS_S3_CONTAINER_PORT/health)" 200
 

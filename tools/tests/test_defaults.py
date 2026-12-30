@@ -51,6 +51,12 @@ class Parse(unittest.TestCase):
             found = problems(f"# E.\n# Source: x.\nMG_ENVIRONMENT_NAMES={bad}\n")
             self.assertTrue(any("lowercase names" in p for p in found), bad)
 
+    def test_region_name(self) -> None:
+        self.assertEqual(problems("# R.\n# Source: x.\nMG_RUSTFS_REGION=us-east-1\n"), [])
+        for bad in ("US-EAST-1", "us east", ""):
+            found = problems(f"# R.\n# Source: x.\nMG_RUSTFS_REGION={bad}\n")
+            self.assertTrue(any("not a region name" in p for p in found), (bad, found))
+
     def test_no_secrets_no_duplicates(self) -> None:
         self.assertTrue(any("secret" in p for p in problems("# T.\n# Source: x.\nMG_API_TOKEN_SECONDS=5\n")))
         twice = "# P.\n# Source: x.\nMG_WEB_PORT=1\n\n# P.\n# Source: x.\nMG_WEB_PORT=2\n"

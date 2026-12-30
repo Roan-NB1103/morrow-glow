@@ -24,7 +24,8 @@ const UNITS: &[(&str, &str)] = &[
     ("PER_MILLE", "u16"),
     ("CHARS", "usize"),
     ("IMAGE", "&str"),
-    ("NAMES", "&str"), // a comma-separated list of names
+    ("NAMES", "&str"),  // a comma-separated list of names
+    ("REGION", "&str"), // an S3 region name
 ];
 
 fn main() {
