@@ -29,7 +29,7 @@ pub const LOCATION: &str = "demo";
 pub const REPOSITORY: &str = "__repository__";
 /// The pipeline the API starts: the dlt ingestion loads the new landing
 /// batches into Bronze, dbt builds Silver and Gold and runs every test
-/// (demo/dagster/src/mg_dagster/definitions.py). Its schedule runs it daily.
+/// (demo/dagster/src/mg_dagster/definitions.py). Its schedule is stopped until v1.0.0.
 pub const JOB: &str = "retail_daily";
 /// The jobs of the code location by name: the name people read, and what
 /// it does.

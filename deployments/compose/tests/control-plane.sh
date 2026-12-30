@@ -7,7 +7,7 @@
 #
 # 1. builds the image; starts the Playground, the Dagster services and the
 #    Control Plane, which finds no run yet;
-# 2. lists the pipelines with their daily schedules; runs the retail daily
+# 2. lists the pipelines with their schedules; runs the retail daily
 #    load (dlt into Bronze, dbt, every test) from the command line;
 # 3. without restarting it, the Control Plane shows that dlt load and that dbt
 #    run (Overview, catalog and lineage, ontology check);
@@ -112,8 +112,8 @@ code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$api/health")
 [ "$runs" = 0 ] && ok "before any run the Overview shows no dbt run" || not_ok "no dbt run before any run (found: $runs)"
 
 schedules=$(json pipelines "[(p['name'], p['schedule']['cron'], p['schedule']['running'], p['schedule']['next_run_at'] is not None) for p in d['pipelines']]" 2>&1)
-[ "$schedules" = "[('retail_daily', '0 6 * * *', True, True), ('run_history_maintenance', '30 5 * * *', True, True)]" ] &&
-  ok "the pipelines API lists both pipelines, each with a running daily schedule and its next run" ||
+[ "$schedules" = "[('retail_daily', '0 6 * * *', False, False), ('run_history_maintenance', '30 5 * * *', True, True)]" ] &&
+  ok "the pipelines API lists both pipelines, the load's schedule stopped and the maintenance's running" ||
   not_ok "the pipelines API lists both schedules (found: $schedules)"
 
 run_status() { # run id → status, from the read-only webserver's GraphQL API

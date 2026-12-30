@@ -120,14 +120,28 @@ export default function PipelinesPage({
                             <CardContent className="grid gap-3 text-sm">
                                 <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1">
                                     <dt className="text-muted-foreground">Schedule</dt>
-                                    <dd>
-                                        {pipeline.schedule === null
-                                            ? 'None'
-                                            : cadence(pipeline.schedule.cron, pipeline.schedule.timezone)}
-                                        {pipeline.schedule !== null && !pipeline.schedule.running && ' (paused)'}
-                                    </dd>
+                                    {pipeline.schedule === null || pipeline.schedule.running ? (
+                                        <dd>
+                                            {pipeline.schedule === null
+                                                ? 'None'
+                                                : cadence(pipeline.schedule.cron, pipeline.schedule.timezone)}
+                                        </dd>
+                                    ) : (
+                                        // Runs are started by hand until v1.0.0 (founder, 2026-12-30).
+                                        <dd className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                            <label className="flex items-center gap-2 text-muted-foreground opacity-60">
+                                                <input type="checkbox" disabled checked={false} readOnly />
+                                                {cadence(pipeline.schedule.cron, pipeline.schedule.timezone)}
+                                            </label>
+                                            <span className="text-xs text-muted-foreground">Planned for v1.0.0</span>
+                                        </dd>
+                                    )}
                                     <dt className="text-muted-foreground">Next run</dt>
-                                    <dd>{time(pipeline.schedule?.next_run_at ?? null)}</dd>
+                                    <dd>
+                                        {pipeline.schedule?.running
+                                            ? time(pipeline.schedule.next_run_at)
+                                            : 'When you start it'}
+                                    </dd>
                                     <dt className="text-muted-foreground">Last run</dt>
                                     <dd className="flex flex-wrap items-center gap-2">
                                         {last === undefined ? (
@@ -154,7 +168,7 @@ export default function PipelinesPage({
                                         <span className="text-xs text-muted-foreground">
                                             {busy
                                                 ? 'A run is in progress; a new one waits in the queue.'
-                                                : 'For a change that should not wait for the schedule. A failed run is retried up to twice from the assets that failed.'}
+                                                : 'A failed run is retried up to twice from the assets that failed.'}
                                         </span>
                                     </div>
                                 )}

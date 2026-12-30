@@ -12,7 +12,7 @@
 #   3. the asset graph that the webserver serves equals what dbt's manifest
 #      declares: assets (the Bronze tables materialized by the ingestion),
 #      dependency edges and one asset check per dbt test; the pipeline and
-#      the maintenance job have running daily schedules;
+#      the maintenance job have their schedules, the pipeline's stopped;
 #   4. a run launched with scripts/dagster.sh loads every batch into Bronze
 #      (its run reports in the dlt-runs volume, shared through its group),
 #      materializes every asset, every check passes, and Silver and Gold
