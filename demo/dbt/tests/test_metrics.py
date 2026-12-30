@@ -14,11 +14,15 @@ import json
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 
 DBT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DBT / "editor"))
+import metric_query  # noqa: E402
 import metrics  # noqa: E402
 import saved_models  # noqa: E402
 
@@ -279,7 +283,7 @@ class Contract(unittest.TestCase):
         found = self.ask(by=STORE, filters=filters)
         shown = self.lake.execute(found["sql"])
         value = [c[0] for c in shown.description].index("total_revenue")
-        self.assertEqual(sorted(str(row[value]) for row in shown.fetchall()), sorted(g["values"][0] for g in found["groups"]))
+        self.assertEqual([str(row[value]) for row in shown.fetchall()], [g["values"][0] for g in found["groups"]])
         self.assertNotIn("$mg_", found["sql"])
 
     def test_every_dimension_of_every_metric_can_be_asked(self) -> None:
@@ -338,6 +342,17 @@ class Contract(unittest.TestCase):
         formula["type_params"]["metrics"][1]["name"] = "stores"
         with self.assertRaises(ValueError):
             metrics.read(manifest)
+
+    def test_a_table_without_a_new_column_stops_only_its_metrics(self) -> None:
+        good = metrics.range_sql(self.engine.metrics["total_revenue"])
+        asked = {"ranges": {"a": good, "b": "SELECT gone FROM gold.dim_store", "c": "SELECT 1 FROM gold.gone"}}
+        with patch.object(metric_query.query, "connect", return_value=self.lake), redirect_stderr(StringIO()) as log:
+            found = metric_query.answer(asked)
+            refused = metric_query.answer({"ranges": {}, "query": {"sql": "SELECT gone FROM gold.dim_store", "values": {}}})
+        self.assertIsNotNone(found["ranges"]["a"])
+        self.assertEqual((found["ranges"]["b"], found["ranges"]["c"], found["behind"]), (None, None, ["b"]))
+        self.assertEqual(refused["code"], "table_behind")
+        self.assertIn("gone", log.getvalue())
 
     def test_amounts_are_exact(self) -> None:
         self.assertEqual(Decimal(self.ask()["total"][0]), sum(Decimal(p["values"][0]) for p in self.ask()["line"]))

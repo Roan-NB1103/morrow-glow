@@ -400,9 +400,12 @@ function Shown({
     const points = useMemo(() => pointsOf(result, grain, grouped), [result, grain, grouped]);
     const drawn = grouped ? series : [{ id: 's0', name: metric.label, color: 1 }];
     const title = `${metric.label} by ${grain}${grouped ? ` and ${dimension.toLowerCase()}` : ''}`;
+    // An order has several products: the groups' numbers add up to more than there are.
+    const inGroups = result.groups.reduce((sum, g) => sum + Number(g.values[0] ?? 0), 0);
+    const overlapping = grouped && unit.kind === 'count' && inGroups > Number(result.total[0]);
     const byTime = chart === 'line' || chart === 'bar';
     const notes = [
-        byTime && incompleteNote(result, grain),
+        byTime && incompleteNote(result, grain, chart),
         byTime &&
             grouped &&
             result.groups_count > series.length &&
@@ -414,7 +417,7 @@ function Shown({
             grouped &&
             result.groups_count > result.groups.length &&
             `The ${result.groups.length} largest of ${result.groups_count} are listed.`,
-        grouped && 'The total is counted on its own: what is in two groups counts in both, but once in the total.',
+        overlapping && 'What is in two groups counts in both, but once in the total.',
     ].filter((note) => typeof note === 'string');
 
     if (result.line.length === 0) {
@@ -522,7 +525,7 @@ export default function MetricExplorePage({
                     {metric.problem}
                 </p>
             )}
-            {metric !== undefined && metric.data === null && (
+            {metric !== undefined && metric.data === null && metric.problem === null && (
                 <p className="text-sm text-muted-foreground">
                     <FirstLoad />
                 </p>

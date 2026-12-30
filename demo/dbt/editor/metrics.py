@@ -195,7 +195,7 @@ def data_range(row: list[str | None] | None) -> dict[str, str | None] | None:
     return {"from": first, "through": last, "complete_from": complete_first, "complete_through": complete_last}
 
 
-def definition(metric: Metric, data: dict | None) -> dict[str, object]:
+def definition(metric: Metric, data: dict | None, problem: str | None = None) -> dict[str, object]:
     return {
         "name": metric.name,
         "label": metric.label,
@@ -208,7 +208,7 @@ def definition(metric: Metric, data: dict | None) -> dict[str, object]:
         "grains": list(GRAINS),
         "dimensions": [{"name": d.name, "label": d.label} for d in metric.dimensions.values()],
         "data": data,
-        "problem": None,
+        "problem": problem,
         "warnings": [],
     }
 
@@ -398,11 +398,11 @@ class Engine:
             "CAST(NULL AS BIGINT) AS place FROM total",
             f"SELECT 'line', CAST({time[0]} AS DATE), NULL, NULL, {currency()}, CAST({value} AS VARCHAR), NULL FROM line",
         ]
-        shown = line
+        shown, order = line, time[0]
         if by:
             # Grouped by currency itself, the column is there already.
             group = list(dict.fromkeys([*group, *money]))
-            shown = self.sql(metric.name, group, where)
+            shown, order = self.sql(metric.name, group, where), f"{value} DESC"
             points = self.sql(metric.name, [*time, *group], where)
             label = f'CAST("{by.label_element or by.element}" AS VARCHAR)'
             key = f'"{by.element}"'
@@ -425,7 +425,7 @@ class Engine:
                 f'SELECT "{link}" FROM {quoted(table)} WHERE "{link}" IS NOT NULL GROUP BY "{link}" HAVING count(*) > 1)'
             )
         statement = "WITH " + ",\n".join(parts) + "\n" + "\nUNION ALL ".join(rows) + "\nORDER BY part, place, period"
-        return {"sql": statement, "values": values, "shown": written_in(shown, values)}
+        return {"sql": statement, "values": values, "shown": f"{written_in(shown, values)}\nORDER BY {order}"}
 
 
 def written_in(sql: str, values: dict[str, str]) -> str:

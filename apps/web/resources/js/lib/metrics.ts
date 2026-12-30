@@ -271,7 +271,7 @@ export function pointsOf(result: Result, grain: Grain, grouped: boolean): Point[
 }
 
 /** Why the first and last points are drawn differently. */
-export function incompleteNote(result: Result, grain: Grain): string | null {
+export function incompleteNote(result: Result, grain: Grain, chart: Chart): string | null {
     const cut = result.line.filter((p) => !p.complete[0]).map((p) => p.start);
     if (cut.length === 0) return null;
     const data = result.metrics[0].data;
@@ -281,5 +281,5 @@ export function incompleteNote(result: Result, grain: Grain): string | null {
             : 'No day is known to have all its data.';
     const names =
         cut.length > 2 ? `${cut.length} ${grain}s` : cut.map((start) => pointName(start, grain)).join(' and '); // two are named
-    return `Not complete, drawn lighter: ${names}. ${known}`;
+    return `Not complete, drawn ${chart === 'line' ? 'as open circles' : 'lighter'}: ${names}. ${known}`;
 }

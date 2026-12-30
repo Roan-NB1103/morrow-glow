@@ -43,6 +43,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import metric_query
 import metrics
 import model_sql
 import pipelines
@@ -600,8 +601,14 @@ def measure(request: dict[str, object]) -> dict[str, object]:
 
 def all_metrics() -> dict[str, object]:
     listed = sorted(metric_engine().metrics.values(), key=lambda m: (m.category, m.label))
-    ranges = measure({"ranges": {m.table: metrics.range_sql(m) for m in listed}})["ranges"]
-    return {"metrics": [metrics.definition(m, metrics.data_range(ranges[m.table])) for m in listed]}
+    found = measure({"ranges": {m.table: metrics.range_sql(m) for m in listed}})
+    ranges, behind = found["ranges"], found["behind"]
+    return {
+        "metrics": [
+            metrics.definition(m, metrics.data_range(ranges[m.table]), metric_query.BEHIND if m.table in behind else None)
+            for m in listed
+        ]
+    }
 
 
 def metric_answer(body: dict[str, object]) -> dict[str, object]:
