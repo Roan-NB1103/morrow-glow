@@ -14,6 +14,7 @@ State: `implemented` (a test holds it on `main`), `partial` (said what is missin
 |---|---|---|---|
 | [API-CP](#api-cp-control-plane-api) | web app, CLI, tests → Control Plane | HTTP/JSON, OpenAPI 3.1, `/api/v1` | implemented |
 | [IF-WEB](#if-web-web-app-pages) | browser → web app | HTTP, server-rendered pages | implemented |
+| [IF-EDITOR](#if-editor-model-editor) | Control Plane → `model-editor` | HTTP/JSON | planned (ADR-0024, in work) |
 | [IF-ARTIFACTS](#if-artifacts-dbt-and-dlt-run-records) | dbt, dlt → Control Plane | files on shared volumes | implemented; moves to S3 (planned, E2b part 2) |
 | [IF-DAGSTER-GQL](#if-dagster-gql-dagster-graphql) | Control Plane → `dagster-webserver-ops` | Dagster GraphQL over HTTP/1.1 | implemented |
 | [IF-DAGSTER-CODE](#if-dagster-code-code-server) | Dagster webservers, daemon → `dagster-code` | Dagster gRPC code server | implemented |
@@ -43,6 +44,16 @@ Contract: `openapi.json`, served at `GET /api/v1/openapi.json`. The router and t
 
 Tests: `crates/control-plane/tests` (fake orchestrator; pins our side), [`control-plane.sh`](../../deployments/compose/tests/control-plane.sh) (real stack: a run started twice with one idempotency key, events, output, cancel).
 
+Planned (ADR-0024, in work), the SQL editor. The Control Plane checks the request, passes it to IF-EDITOR and returns its answer; without `--model-editor-url` it answers `503` `editor_not_configured`, without an answer `503` `editor_unavailable`.
+
+| Route | Request | Answer |
+|---|---|---|
+| `POST /api/v1/query` | `{"sql"}` | `200` a result: `columns` (`name`, `type`), `rows` (arrays; decimals and dates as text), `truncated`, `compiled_sql`, `elapsed_ms`; `422` `invalid_sql` with the reason |
+| `GET /api/v1/models` | — | `200` `{"models": [{"name", "custom", "sql"}]}`: the project's Gold models, then the saved ones (`custom`) |
+| `PUT /api/v1/models/{name}` | `{"sql"}` | `200` a result with `name`: saved, and loaded by the orchestrator; `409` `model_name_taken` (a project model) or `run_active`; `422` `invalid_sql`; `502` or `503` with the reason when it was saved but not loaded (repeat the request) |
+| `DELETE /api/v1/models/{name}` | — | `200` `{"name"}`; `404` `model_not_found`; `409` `run_active`; `422` when another model uses it. The table stays |
+| `POST /api/v1/runs` | adds the optional `model` | a run of that Gold model alone, instead of the whole pipeline |
+
 Planned (ADR-0021 decision 8): the environment becomes part of every path, `/api/v1/environments/{env}/...`, and a request for another environment's data is refused (ledger RUN-07). The names of today's routes stand and planned ones follow them (`GRAND_DESIGN.md` section 6; founder, 2026-12-30: ADR-0021 is right where the two differed). `GET /api/v1/health` and `GET /api/v1/openapi.json` describe the process, not an environment, and keep their paths.
 
 ## IF-WEB: web app pages
@@ -58,9 +69,22 @@ The web app holds no data of its own; each page reads API-CP; the browser talks 
 | `GET /ontology` | `ontology::show` | `GET /api/v1/ontology` |
 | `GET /pipelines` · `POST /runs` · `POST /runs/{run}/cancel` | `pipelines` | `GET /api/v1/pipelines`, `GET /api/v1/runs`, `POST /api/v1/runs`, `POST /api/v1/runs/{id}/cancel` |
 | `GET /pipelines/runs/{run}` (+ `/events`, `/output`, `/cancel`) | `run_logs` | `GET /api/v1/runs/{id}`, `/events`, `/output`, `POST .../cancel` |
+| `GET /editor` (planned, ADR-0024) | `editor::show` | `GET /api/v1/models` |
+| `POST /editor/query` · `PUT`/`DELETE /editor/models/{name}` · `POST /editor/runs` · `GET /editor/runs/{run}` (planned; JSON for the page's own script) | `editor` | `POST /api/v1/query`, `PUT`/`DELETE /api/v1/models/{name}`, `POST /api/v1/runs`, `GET /api/v1/runs/{id}` |
 | `GET /agent-audit` | `agent_audit::show` | — (labelled sample data) |
 
 Tests: `apps/web/tests`.
+
+## IF-EDITOR: model editor
+
+Planned (ADR-0024, in work). `model-editor` (`demo/dbt/editor/server.py`, on the port `MG_MODEL_EDITOR_CONTAINER_PORT`) answers the Control Plane only; it has no authentication, publishes no port and shares a network with the Control Plane, as `dagster-webserver-ops` does.
+
+| Call | Answer |
+|---|---|
+| `GET /health` | `200` |
+| `GET /models`, `POST /query`, `PUT`/`DELETE /models/{name}` | the bodies of the same routes of API-CP; an error is `{"code", "detail"}` with its status |
+
+One request at a time; an answer comes within 15 s (dbt 5 s, query 8 s), except while another request is served.
 
 ## IF-ARTIFACTS: dbt and dlt run records
 
@@ -85,6 +109,9 @@ The Control Plane calls the second, internal webserver `dagster-webserver-ops` (
 | `runsOrError(filter: {tags})` | idempotency: the run of a key | the key is the run tag `morrow-glow/idempotency_key`; a tag filter returns the runs that carry it |
 | `launchRun(executionParams)` | start a run | `LaunchRunSuccess` carries the run id |
 | `terminateRun(runId)` | cancel | — |
+| `launchRun` with `selector.assetSelection` (planned, ADR-0024) | run one saved model | only the assets named are built |
+| `runsOrError(filter: {statuses})` (planned, ADR-0024) | refuse a save while a run is queued or running | — |
+| `refreshComponentState(locationName, defsStateKey)` (planned, ADR-0024) | load saved models | runs `dbt parse` in the code location and reloads it before it answers; about 6 s (measured 2026-12-30). Needs `dagster code-server start` |
 | `logsForRun(runId, afterCursor, limit)` | a page of events | `EventConnection` with a cursor to resume from |
 | `capturedLogs(logKey: [runId, "compute_logs", file], cursor, limit)` | stdout and stderr | the webserver reads its own instance's compute-log manager; for staging and prod replaced by IF-DAGSTER-LOGS |
 

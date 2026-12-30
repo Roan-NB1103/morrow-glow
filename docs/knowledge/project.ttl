@@ -154,6 +154,8 @@ project:IF-ARTIFACTS a project:Interface ; rdfs:label "dbt and dlt run records" 
     project:specifiedIn "docs/architecture/interfaces.md#if-artifacts-dbt-and-dlt-run-records" .
 project:IF-DAGSTER-GQL a project:Interface ; rdfs:label "Dagster GraphQL" ; project:state "implemented" ;
     project:specifiedIn "docs/architecture/interfaces.md#if-dagster-gql-dagster-graphql" .
+project:IF-EDITOR a project:Interface ; rdfs:label "Model editor" ; project:state "planned" ;
+    project:specifiedIn "docs/architecture/interfaces.md#if-editor-model-editor" .
 project:IF-DAGSTER-CODE a project:Interface ; rdfs:label "Dagster code server" ; project:state "implemented" ;
     project:specifiedIn "docs/architecture/interfaces.md#if-dagster-code-code-server" .
 project:IF-DAGSTER-LOGS a project:Interface ; rdfs:label "Dagster compute logs on S3" ; project:state "planned" ;
@@ -239,6 +241,7 @@ project:ADR-0019 a project:Decision ; rdfs:label "ADR-0019 One command, one URL"
 project:ADR-0021 a project:Decision ; rdfs:label "ADR-0021 Environments dev, staging, prod" ; project:path "docs/adr/0021-environments-dev-staging-prod.md" .
 project:ADR-0022 a project:Decision ; rdfs:label "ADR-0022 Named values and shared defaults" ; project:path "docs/adr/0022-named-values-and-shared-defaults.md" .
 project:ADR-0023 a project:Decision ; rdfs:label "ADR-0023 Light and Full profiles; v1.0 is the Light playground" ; project:path "docs/adr/0023-light-and-full-profiles.md" .
+project:ADR-0024 a project:Decision ; rdfs:label "ADR-0024 SQL editor: run any query, save a model" ; project:path "docs/adr/0024-sql-editor.md" .
 
 # ------------------------------------------------------------------ tests
 

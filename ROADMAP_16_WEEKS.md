@@ -14,6 +14,13 @@
 - **M5 (W12–13):** educational reference demo and docs.
 - **M6 (W14–16):** release supply chain, release and portfolio publication.
 
+## Re-plan 2026-12-30: the SQL editor first, a smaller v0.1.0
+
+Founder decisions in the agent session on 2026-12-30:
+
+- **First: from an editor on the screen, write SQL, run it, see it as a table or a chart, save it as part of the pipeline and run the pipeline** ([ADR-0024](docs/adr/0024-sql-editor.md)). People can also write and run SQL by hand without saving it.
+- **Moved from v0.1.0 to v0.2.0:** MetricFlow, the read-only MCP, the release preparation (W14–16) and the separation of environments (the rest of ADR-0021). Where the tables and lists below still place them in v0.1.0, this entry wins.
+
 ## Re-plan 2026-12-27: consolidation, refactor R0, environments, then the dataset steps
 
 Founder decisions in the agent session on 2026-12-26 and 2026-12-27 (JST), following the 2026-12-24 re-plan (PR #113), after the founder ran the product in a Codespace (setup about an hour, first run green in about 4 minutes) and asked to consolidate the roadmap, the state and the documentation:
