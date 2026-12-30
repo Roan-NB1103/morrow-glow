@@ -1,6 +1,6 @@
 # ADR-0024: SQL editor: run any query, save a model
 
-- Status: Proposed (2026-12-30). The order of work is decided: the founder moved MetricFlow, the MCP, the release preparation and the separation of environments to v0.2.0 and put "run the pipeline from an editor on the screen and see the result" first, and asked that people can also write and run SQL by hand (agent session, 2026-12-30). The design below is the agent's proposal.
+- Status: Proposed (2026-12-30). The order of work is decided: the founder moved MetricFlow, the MCP, the release preparation and the separation of environments to v0.2.0 and put "run the pipeline from an editor on the screen and see the result" first, asked that people can also write and run SQL by hand, and that the service traces the tables of an ordinary `CREATE TABLE … AS`, also without schema names (agent session, 2026-12-30). The design below is the agent's proposal.
 - Date: 2026-12-30
 - Deciders: founder
 - Related: ADR-0012 (GUI editing), ADR-0013 (dbt-oss, `mg_writer` without a drop privilege), ADR-0021 (environments), ADR-0023 (Light); roadmap "Re-plan 2026-12-24" A3, A5 and decision 3, "Re-plan 2026-12-30"; threat model TM-C10, TM-D1, TM-E6
@@ -14,11 +14,18 @@ The screens start and watch the pipeline but change nothing in it. ADR-0012 plan
 1. **Two uses, one editor.**
    - *Run*: any single `SELECT`, written by hand, with table names as they are (`gold.fct_order_items`) or with dbt's `ref()`. It only reads. Nothing is stored.
    - *Save as a model*: a query worth keeping becomes a dbt model in Gold, part of the pipeline: built by every `retail_daily` run in dependency order, or alone on request.
-2. **What only a saved model must satisfy.** Its tables are named by `{{ ref('…') }}` or `{{ source('…', '…') }}`, so that the pipeline knows its dependencies; `{{ local_date('…', '…') }}` is the only other template; every column has a name and a type that Iceberg holds. The editor names the replacement for each problem. Because no other Jinja is accepted, the SQL that the pipeline runs is the SQL that was tried out, and a saved text runs no code while dbt compiles it (TM-C10).
+2. **The service turns the SQL into a dbt model; people write ordinary SQL.** A `SELECT`, or `CREATE TABLE name AS SELECT …`, is read with DuckDB's own parser; every table in it is looked up, and dbt gets a generated file in which the tables are `ref()` (Silver, Gold, saved models) or `source()` (Bronze) calls. The person's text is kept as written and shown in the editor. `ref()`, `source()` and `local_date()` written by hand are understood too; no other template is. Only the generated file reaches the writer, and it may hold one `SELECT` over the lakehouse's tables, without functions that read files, settings or secrets or that run text as SQL (TM-C10).
+   **Names without a schema follow PostgreSQL's rules:**
+   - a name defined by `WITH` comes first, then the schemas `gold`, `silver`, `bronze`, in this order (PostgreSQL's `search_path`); the first that has the table wins;
+   - `CREATE TABLE name` without a schema creates it in the first schema of the path, `gold`;
+   - a name found nowhere is an error; the editor never guesses;
+   - the lookup happens when the model is saved, and its result is stored, as PostgreSQL does for a view: a table added later under the same name in an earlier schema does not change what a saved model reads. The answer lists the tables found (`depends_on`), so that the person sees them.
+   Two differences: a saved model may not take the name of any table of the project, because dbt's `ref()` has no schema (so a name is never ambiguous between a saved model and the project); and quoted names ignore case, as DuckDB does.
 3. **Read-only by three independent means.** The statement type (one `SELECT`, run as a subquery); the catalog principal `mg_reader`; a RustFS user that may only read objects of the bucket `warehouse` (roadmap decision 3 of 2026-12-24). The DuckDB session is TM-D1's: external access and local files off, configuration locked, only the image's checked extensions, one process per query with a memory and a time limit.
 4. **A service of its own, `model-editor`,** holds these read credentials, in the pipeline image. It is on the internal networks, publishes no port, and is called by the Control Plane only. It never holds the writer's secret; the code location, which does, reads the saved models from a read-only mount.
-5. **A saved model's table is emptied and filled on every run** (an incremental model with a `delete` before the `insert`), because `mg_writer` may not drop a table. So a saved model can gain columns but not lose or retype them, and deleting a model leaves its table.
-6. **Local mode only, no approval** (ADR-0012, section 5): the token's holder is the only person. Each save and delete is an audit line of the Control Plane.
+5. **Tables are created only through dbt models in v0.1.0** (founder, 2026-12-30). Hand-written DDL comes with the environment dev in v0.2.0, with a separate right to drop and rebuild (ADR-0013, decision 2, option c).
+6. **A saved model's table is emptied and filled in one transaction on every run**, because `mg_writer` may not drop a table. A failing query keeps the old rows. A saved model can gain columns but not lose or retype them, and deleting a model leaves its table.
+7. **Local mode only, no approval** (ADR-0012, section 5): the token's holder is the only person. Each save and delete is an audit line of the Control Plane.
 
 ## Not in this step
 
@@ -28,7 +35,7 @@ Editing the project's own models in place (they open, run, and save under anothe
 
 - One more long-running container (memory: measured before Accepted) and one more volume, `user-models`. Backup does not cover the volume yet: the models must be added to the archive before v0.1.0 (ADR-0010 rule 1).
 - Saving reloads the code location, which would end a run in progress; so a save is refused while a run is queued or running. A run that a schedule starts in the few seconds of a reload can still fail; its retry repeats it.
-- Between the `delete` and the `insert` of a run, a reader can see an empty table. If the insert fails, the table stays empty until the next successful run.
+- Each run of a saved model adds one data file and one delete file that nothing merges yet; table maintenance is a later step.
 
 ## Alternatives
 

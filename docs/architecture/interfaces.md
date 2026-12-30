@@ -49,8 +49,8 @@ Planned (ADR-0024, in work), the SQL editor. The Control Plane checks the reques
 | Route | Request | Answer |
 |---|---|---|
 | `POST /api/v1/query` | `{"sql"}` | `200` a result: `columns` (`name`, `type`), `rows` (arrays; decimals and dates as text), `truncated`, `compiled_sql`, `elapsed_ms`; `422` `invalid_sql` with the reason |
-| `GET /api/v1/models` | — | `200` `{"models": [{"name", "custom", "sql"}]}`: the project's Gold models, then the saved ones (`custom`) |
-| `PUT /api/v1/models/{name}` | `{"sql"}` | `200` a result with `name`: saved, and loaded by the orchestrator; `409` `model_name_taken` (a project model) or `run_active`; `422` `invalid_sql`; `502` or `503` with the reason when it was saved but not loaded (repeat the request) |
+| `GET /api/v1/models` | — | `200` `{"models": [{"name", "custom", "sql", "depends_on", "problem"}]}`: the project's Gold models, then the saved ones (`custom`); `problem` says why the pipeline leaves a saved model out, else null |
+| `PUT /api/v1/models/{name}` | `{"sql"}` | `200` a result with `name` and `depends_on` (the tables found, for example `["gold.fct_order_items"]`): saved, and loaded by the orchestrator; `409` `model_name_taken` (a project model) or `run_active`; `422` `invalid_sql`; `502` or `503` with the reason when it was saved but not loaded (repeat the request) |
 | `DELETE /api/v1/models/{name}` | — | `200` `{"name"}`; `404` `model_not_found`; `409` `run_active`; `422` when another model uses it. The table stays |
 | `POST /api/v1/runs` | adds the optional `model` | a run of that Gold model alone, instead of the whole pipeline |
 
@@ -84,7 +84,7 @@ Planned (ADR-0024, in work). `model-editor` (`demo/dbt/editor/server.py`, on the
 | `GET /health` | `200` |
 | `GET /models`, `POST /query`, `PUT`/`DELETE /models/{name}` | the bodies of the same routes of API-CP; an error is `{"code", "detail"}` with its status |
 
-One request at a time; an answer comes within 15 s (dbt 5 s, query 8 s), except while another request is served.
+One request at a time; a query is answered within 13 s (dbt 5 s, query 8 s) and a save within 18 s, plus the wait for another request; the Control Plane waits 40 s.
 
 ## IF-ARTIFACTS: dbt and dlt run records
 
