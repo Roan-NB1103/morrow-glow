@@ -53,6 +53,8 @@ pub struct Config {
     pub token: Option<Token>,
     /// `--dagster-url`: the orchestrator's webserver that accepts mutations.
     pub dagster: Option<crate::runs::Dagster>,
+    /// `--model-editor-url`: the service behind the SQL editor.
+    pub editor: Option<crate::editor::Editor>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -72,7 +74,7 @@ pub fn help() -> String {
          \x20      [--allowed-host NAME]...\n\
          \x20      [--dbt-runs DIR --dbt-catalogs FILE] [--dlt-runs DIR] [--metrics FILE]\n\
          \x20      [--ontology FILE --open-ontologies BINARY] [--environment NAME]\n\
-         \x20      [--dagster-url http://HOST:PORT]\n\
+         \x20      [--dagster-url http://HOST:PORT] [--model-editor-url http://HOST:PORT]\n\
          \x20      morrow-glow-control-plane health [ADDR] [--path PATH]\n\n\
          Serves the read API on ADDR (default {default_listen}; loopback only).\n\
          --token-file    the access token (one line, 32+ characters of A-Za-z0-9_-,\n\
@@ -91,6 +93,8 @@ pub fn help() -> String {
          --environment   environment name in canonical keys (default playground)\n\
          --dagster-url   the orchestrator's webserver that accepts mutations, on an\n\
          \x20               internal network (runs API: start, list, cancel)\n\
+         --model-editor-url  the service that runs queries and stores models, on an\n\
+         \x20               internal network (query and models API)\n\
          health          exits 0 if the server on ADDR answers its health check\n",
         DEFAULT_HOSTS.join(", ")
     )
@@ -101,6 +105,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
     let mut container = false;
     let mut token_file: Option<PathBuf> = None;
     let mut dagster = None;
+    let mut editor = None;
     let (mut dbt_runs, mut dbt_catalogs) = (None, None);
     let mut sources = Sources {
         dbt: None,
@@ -135,6 +140,10 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
             "--dagster-url" => {
                 let url = args.next().ok_or("--dagster-url needs a URL")?;
                 dagster = Some(crate::runs::Dagster::parse(&url)?);
+            }
+            "--model-editor-url" => {
+                let url = args.next().ok_or("--model-editor-url needs a URL")?;
+                editor = Some(crate::editor::Editor::parse(&url)?);
             }
             "--allowed-host" => {
                 let value = args.next().ok_or("--allowed-host needs a host name")?;
@@ -188,6 +197,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         sources,
         token: Some(token),
         dagster,
+        editor,
     })))
 }
 

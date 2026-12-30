@@ -30,7 +30,8 @@
 #   scripts/control-plane.sh token prints the token for the sign-in.
 # - Starts, lists and stops pipeline runs through dagster-webserver-ops
 #   (demo/dagster/compose.dagster.yaml), the only webserver that accepts
-#   mutations, over `control`, an internal network shared only with it.
+#   mutations, and runs queries and stores models through model-editor
+#   (ADR-0024), over `control`, an internal network shared only with them.
 # - Networks: `app` (the web UI and the Control Plane) and `control` are
 #   internal, with no route outside. The web UI is also on `published`, only
 #   to publish its port: Docker publishes no port from an internal network,
@@ -122,6 +123,8 @@ services:
       - /usr/local/bin/open-ontologies
       - --dagster-url
       - http://dagster-webserver-ops:${MG_DAGSTER_WEBSERVER_CONTAINER_PORT:?}
+      - --model-editor-url
+      - http://model-editor:${MG_MODEL_EDITOR_CONTAINER_PORT:?}
     volumes:
       - dbt-runs:/var/lib/mg-dbt-runs:ro
       - dlt-runs:/var/lib/mg-dlt-runs:ro
@@ -196,7 +199,7 @@ services:
       start_interval: 1s
 
 networks:
-  # Shared with dagster-webserver-ops only (also declared in compose.dagster.yaml).
+  # Shared with dagster-webserver-ops and model-editor only (also declared in compose.dagster.yaml).
   control:
     internal: true
   # The web UI and the Control Plane only; no route outside.

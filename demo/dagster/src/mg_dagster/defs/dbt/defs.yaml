@@ -25,5 +25,10 @@ attributes:
   # (silver or gold, without a rebuild's suffix); a dbt source, which has no
   # configured schema, its schema (bronze), as the Bronze assets'
   # (src/mg_dagster/bronze.py).
+  # The asset key is the table: schema and name. dagster-dbt would take a
+  # model's name in dbt, which for a saved model is not its table's name
+  # (gold__orders with the alias orders; demo/dbt/editor, ADR-0024). For the
+  # project's models and the sources both are the same.
   translation:
+    key: "{{ node.source_name | default(node.config.schema) }}/{{ node.alias | default(node.name) }}"
     group_name: "{{ node.config.schema | default(node.schema) }}"

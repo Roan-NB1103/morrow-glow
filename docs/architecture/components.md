@@ -45,18 +45,25 @@ apps/web
 │       │   │                        session required (ADR-0011 Local mode)
 │       │   └── handle_inertia_requests.rs   shared page props
 │       └── handlers
-│           ├── control_plane.rs     GET/POST to the Control Plane with the bearer
+│           ├── control_plane.rs     requests to the Control Plane with the bearer
 │           │                        token; failures become the page's error state
 │           ├── session.rs           sign-in form, token check, sign-out
 │           ├── overview.rs · catalog.rs (catalog + lineage) · metrics.rs
 │           ├── ontology.rs · agent_audit.rs
 │           ├── pipelines.rs         list, Run now, cancel
-│           └── run_logs.rs          one run: events, raw output, cancel
+│           ├── editor.rs            model editor: query, save, delete, run a model
+│           └── run_logs.rs          one run: events, raw output, cancel; the newest
+│                                    runs for the bar on every page
 └── resources/js
     ├── pages        SignIn · Overview · Catalog · Lineage · Pipelines ·
-    │                PipelineRun · Ontology · Metrics · AgentAudit · Error
+    │                PipelineRun · Editor · Ontology · Metrics · AgentAudit ·
+    │                Error
     └── components   OntologyGraph (d3-force on SVG) · DbtRunChart ·
-                     MetricChart · LogViewer · ControlPlaneError · ui/ (shadcn)
+                     MetricChart · LogViewer · ControlPlaneError · SqlEditor
+                     (CodeMirror) · TableBrowser · FirstLoad · Hints · ResultTable ·
+                     ResultChart · ModelRun · SaveModel · TableNames · Waiting ·
+                     ActivityBar (saves and runs in progress or just ended) ·
+                     Tabs · Drawer · Modal · ScrollEdges · ui/ (shadcn)
 ```
 
 Pages and the Control Plane call behind each: [`interfaces.md`, IF-WEB](interfaces.md#if-web-web-app-pages).
@@ -167,6 +174,9 @@ demo/dbt             dbt-oss 2.0.15 project on DuckDB (ADR-0013)
 ├── models/silver    current state per table, *_versions change history
 ├── models/gold      dim_customer_scd2, dim_date, dim_product, dim_store,
 │                    fct_order_items, fct_payments
+├── editor           the service model-editor (ADR-0024): server.py (HTTP, saves),
+│                    query.py (one process per query), model_sql.py (SQL → dbt
+│                    model), saved_models.py (the saved files, asked by both)
 ├── tests, macros, golden/ (metric golden query and its recorded result)
 └── catalogs.yml     DuckDB attach name lake → Polaris warehouse playground
 demo/dagster         the code location mg_dagster
@@ -199,6 +209,7 @@ Files: `deployments/compose/compose.yaml` (lakehouse), `demo/ingestion/compose.i
 | `rustfs` | `rustfs/rustfs:1.0.7` | long-running | internal | S3 object store, warehouse bucket |
 | `polaris` | `apache/polaris:1.9.1` | long-running | internal | Iceberg REST catalog |
 | `dagster-code` | `morrow-glow-pipeline:local` | long-running | internal | code location gRPC server; runs the run workers (dlt, dbt) |
+| `model-editor` | `morrow-glow-pipeline:local` | long-running | internal, control | runs people's SELECTs as `mg_reader` and stores their dbt models (ADR-0024); reached only by the Control Plane |
 | `dagster-daemon` | `morrow-glow-dagster:local` | long-running | internal | schedules, run queue, retries, run monitoring |
 | `dagster-webserver-ops` | `morrow-glow-dagster:local` | long-running | internal, control | GraphQL that accepts mutations; reached only by the Control Plane |
 | `control-plane` | `morrow-glow:local` | long-running | app, control | API on 8090; Open Ontologies as child process |

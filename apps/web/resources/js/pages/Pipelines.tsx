@@ -82,7 +82,10 @@ export default function PipelinesPage({
             <p className="text-xs text-muted-foreground">Source: {source}</p>
             {error !== null && <ControlPlaneError error={error} />}
             {flash?.kind === 'error' && (
-                <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">
+                <p
+                    role="alert"
+                    className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+                >
                     {flash.message}
                 </p>
             )}
@@ -209,7 +212,10 @@ export default function PipelinesPage({
                                                 href={`/pipelines/runs/${run.id}`}
                                                 className="font-medium underline-offset-2 hover:underline"
                                             >
-                                                {run.pipeline.title ?? run.pipeline.name ?? 'Unknown pipeline'}
+                                                {run.model ??
+                                                    run.pipeline.title ??
+                                                    run.pipeline.name ??
+                                                    'Unknown pipeline'}
                                             </Link>
                                             <div className="text-xs text-muted-foreground">
                                                 Run ID{' '}

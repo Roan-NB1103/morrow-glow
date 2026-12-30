@@ -1,4 +1,5 @@
 use laravel::foundation::ApplicationBuilder;
+use laravel::http::middleware::TrimStrings;
 use laravel::{Application, inertia};
 
 use crate::http::middleware::{HandleInertiaRequests, loopback_hosts_only, served_hosts};
@@ -32,6 +33,8 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_middleware(|middleware, _| {
             middleware.prepend(loopback_hosts_only);
+            // SQL is saved as it was written, and its line numbers must hold.
+            middleware.replace(TrimStrings::except(["sql"]));
             // In the container (not the `local` environment) the framework
             // checks hosts too, by default only APP_URL's: give it the same list.
             middleware.trust_hosts(served_hosts(

@@ -1,7 +1,9 @@
+use laravel::http::middleware::Timeout;
 use laravel::prelude::*;
+use laravel::time::ToSpan;
 
 use crate::http::handlers::{
-    agent_audit, catalog, metrics, ontology, overview, pipelines, run_logs, session,
+    agent_audit, catalog, editor, metrics, ontology, overview, pipelines, run_logs, session,
 };
 use crate::http::middleware::require_sign_in;
 
@@ -23,6 +25,20 @@ pub fn routes(route: &mut Router) {
         route.post("/pipelines/runs/{run}/cancel", run_logs::cancel);
         route.post("/runs", pipelines::start);
         route.post("/runs/{run}/cancel", pipelines::cancel);
+        // The framework stops a handler after 30 s; the editor's calls have
+        // longer limits of their own (editor.rs), all below this one.
+        route
+            .middleware(Timeout::after(2.minutes()))
+            .group(|route| {
+                route.get("/editor", editor::show);
+                route.post("/editor/query", editor::query);
+                route.put("/editor/models/{schema}/{name}", editor::save);
+                route.delete("/editor/models/{schema}/{name}", editor::delete);
+                route.post("/editor/runs", editor::start);
+            });
+        route.get("/editor/runs/{run}", editor::run);
+        route.get("/activity", run_logs::activity);
+        route.post("/activity/runs/{run}/cancel", editor::cancel);
         route.get("/agent-audit", agent_audit::show);
     });
 
