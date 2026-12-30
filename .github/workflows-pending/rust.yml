@@ -70,6 +70,15 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+      # The web UI's server is its own workspace with its own lock file and
+      # deny.toml (ADR-0017, decision 1), so `--workspace` above leaves it out.
+      - name: Web UI server (cargo-deny, format, lint, test)
+        run: |
+          tools/cargo-deny.sh --manifest-path apps/web/Cargo.toml licenses bans sources advisories
+          cargo fmt --manifest-path apps/web/Cargo.toml --all --check
+          cargo clippy --manifest-path apps/web/Cargo.toml --all-targets --locked -- -D warnings
+          cargo test --manifest-path apps/web/Cargo.toml --locked
+
       # End-to-end tests of `doctor`: start the pinned RustFS and PostgreSQL
       # images (pulled by digest) on the runner's Docker daemon.
       - name: Docker end-to-end tests

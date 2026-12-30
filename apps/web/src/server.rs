@@ -72,7 +72,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mg-web-key-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let good = dir.join("good");
-        std::fs::write(&good, "base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n").unwrap();
+        std::fs::write(
+            &good,
+            "base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n",
+        )
+        .unwrap();
         assert_eq!(
             read_key(good.to_str().unwrap()).as_deref(),
             Ok("base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
