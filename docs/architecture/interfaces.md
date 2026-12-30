@@ -43,7 +43,7 @@ Contract: `openapi.json`, served at `GET /api/v1/openapi.json`. The router and t
 
 Tests: `crates/control-plane/tests` (fake orchestrator; pins our side), [`control-plane.sh`](../../deployments/compose/tests/control-plane.sh) (real stack: a run started twice with one idempotency key, events, output, cancel).
 
-Planned (ADR-0021 decision 8): the environment becomes part of every path, `/api/v1/environments/{env}/...`, and a request for another environment's data is refused (ledger RUN-07). The example endpoints in `GRAND_DESIGN.md` section 6 (`/catalogs`, `/system/health`, ...) predate both the implemented names and decision 8; which names stand is open for the founder.
+Planned (ADR-0021 decision 8): the environment becomes part of every path, `/api/v1/environments/{env}/...`, and a request for another environment's data is refused (ledger RUN-07). The names of today's routes stand and planned ones follow them (`GRAND_DESIGN.md` section 6; founder, 2026-12-30: ADR-0021 is right where the two differed). `GET /api/v1/health` and `GET /api/v1/openapi.json` describe the process, not an environment, and keep their paths.
 
 ## IF-WEB: web app pages
 
@@ -175,6 +175,6 @@ Tests: [`health.sh`](../../deployments/compose/scripts/health.sh), `smoke-test.s
 
 | ID | What | Plan |
 |---|---|---|
-| API-CP environments | `/api/v1/environments/{env}/...` for every route | ADR-0021 decision 8 |
+| API-CP environments | `/api/v1/environments/{env}/...` for every route except `health` and `openapi.json` | ADR-0021 decision 8 |
 | API-MCP | read-only MCP for agents: tool allowlist, authorization per call, bounded queries, audit | roadmap M4; `AGENTS.md` 5 |
-| API-CP further endpoints | assets, lineage, ontology changes plan, metrics query, deployment status | `GRAND_DESIGN.md` section 6 (names open, see API-CP) |
+| API-CP further endpoints | assets, lineage, ontology changes plan, metrics query, deployment status | `GRAND_DESIGN.md` section 6 |
