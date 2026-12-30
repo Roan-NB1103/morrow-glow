@@ -160,6 +160,7 @@ async fn an_own_pipeline_has_a_page_with_its_runs(app: Application) {
         .assert_ok()
         .assert_inertia()
         .component("PipelineNew")
+        .equals("taken", json!(["retail_daily", "mine"]))
         .equals("tables", tables);
     http.assert_sent(|r| r.url().ends_with("/api/v1/runs?limit=25&pipeline=mine"));
 }

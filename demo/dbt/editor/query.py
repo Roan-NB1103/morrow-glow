@@ -256,6 +256,12 @@ def try_model(con, request: dict, text: model_sql.Text, tables: model_sql.Tables
             "key shows whether your SQL keeps one of them.",
             "key_required",
         )
+    if traced.bronze and (name := model_sql.made_up(con, traced.compiled, key)):
+        raise model_sql.Invalid(
+            f"The SQL computes the key column {name}, so it cannot show whether a row of {traced.bronze} is there twice. "
+            f"Take {name} as it is in Bronze; a cast is fine.",
+            "invalid_key",
+        )
     if key:
         check = check_rows(con, traced, key, {c["name"]: c["type"] for c in result["columns"]})
         model, compiled = bronze.guard(model, key), bronze.guard(compiled, key)
@@ -302,7 +308,7 @@ def propose(con, request: dict) -> dict[str, object]:
         "bronze_rows": of.rows,
         "rows": rows,
         "sql": sql,
-        "warnings": bronze.full_load_warnings(of),
+        "warnings": [*bronze.no_version_warnings(of, version), *bronze.full_load_warnings(of)],
     }
 
 

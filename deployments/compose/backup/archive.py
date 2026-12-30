@@ -56,6 +56,9 @@ MAX_FILES = 1_000_000
 # those with the writer's credentials, and an archive is not authenticated.
 # The editor makes them again, with all its checks.
 MODEL = re.compile(r"models/((previous/)?(gold|silver)/[a-z][a-z0-9_]*\.(sql|json)|pipelines/[a-z][a-z0-9_]*\.json)")
+# As the editor accepts them (MG_MODEL_NAME_MAX_CHARS and MG_MODEL_SQL_MAX_BYTES in config/defaults.env).
+MODEL_NAME_MAX_CHARS = 63
+MODEL_MAX_BYTES = 65536
 CHUNK = 1 << 20
 # The manifest lists every file with its size and SHA-256; far above any
 # Playground's (estimated: about 200 bytes per file).
@@ -80,7 +83,9 @@ def valid_name(name: str) -> bool:
     parts = PurePosixPath(name).parts
     if not parts or name.startswith("/") or any(p in ("", ".", "..") for p in name.split("/")):
         return False
-    return name in FIXED or bool(OBJECT.fullmatch(name) or MODEL.fullmatch(name))
+    if MODEL.fullmatch(name):
+        return len(PurePosixPath(name).stem) <= MODEL_NAME_MAX_CHARS
+    return name in FIXED or bool(OBJECT.fullmatch(name))
 
 
 def stage_files(stage: Path) -> list[str]:
@@ -180,6 +185,18 @@ def check_secrets_file(data: bytes) -> None:
             raise Invalid(f"compose.env line {number}: only MG_NAME=VALUE lines and comments are allowed")
 
 
+def check_model_file(name: str, path: Path) -> None:
+    """Refuse what the model editor could not have written: it reads these files at every start."""
+    if path.stat().st_size > MODEL_MAX_BYTES:
+        raise Invalid(f"{name}: larger than a saved model can be")
+    try:
+        text = path.read_text(encoding="utf-8")
+        if name.endswith(".json") and not isinstance(json.loads(text), dict):
+            raise ValueError
+    except (ValueError, RecursionError):
+        raise Invalid(f"{name}: not a file of the model editor") from None
+
+
 def make_dirs(dest: Path, directory: Path) -> None:
     """Create the directories between DEST and DIRECTORY, each with mode 0700."""
     path = dest
@@ -233,6 +250,8 @@ def unpack(source: BinaryIO, dest: Path) -> dict[str, Any]:
                 raise Invalid(f"{name}: SHA-256 differs from the manifest")
             if name == "compose.env":
                 check_secrets_file(target.read_bytes())
+            if name.startswith("models/"):
+                check_model_file(name, target)
     if manifest is None:
         raise Invalid("empty archive")
     missing = sorted(set(manifest["files"]) - seen)

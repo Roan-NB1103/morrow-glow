@@ -23,6 +23,7 @@ export default function SaveModel({
     chosenKey,
     saving,
     problem,
+    keyProblem,
     onSave,
     onClose,
 }: {
@@ -36,6 +37,8 @@ export default function SaveModel({
     saving: boolean;
     /** Why the last name was refused. */
     problem: string | null;
+    /** Why the last key was refused. */
+    keyProblem: string | null;
     onSave: (model: ModelId, key: string[] | null) => void;
     onClose: () => void;
 }) {
@@ -142,7 +145,10 @@ export default function SaveModel({
                     )}
                 </div>
                 {plan.key_required && (
-                    <fieldset className="grid grid-cols-1 gap-1.5" aria-describedby="model-key-help">
+                    <fieldset
+                        className="grid grid-cols-1 gap-1.5"
+                        aria-describedby={keyProblem === null ? 'model-key-help' : 'model-key-problem model-key-help'}
+                    >
                         <legend className="mb-1 font-medium">Key: the columns that identify one row</legend>
                         <p id="model-key-help" className="text-xs text-muted-foreground">
                             Bronze holds every version of a row. The save is refused when a key has more than one row,
@@ -167,6 +173,15 @@ export default function SaveModel({
                                 </label>
                             ))}
                         </div>
+                        {keyProblem !== null && (
+                            <p
+                                id="model-key-problem"
+                                role="alert"
+                                className="text-xs break-words whitespace-pre-wrap text-destructive"
+                            >
+                                {keyProblem}
+                            </p>
+                        )}
                         {noKey && (
                             <p role="alert" className="text-xs text-destructive">
                                 Choose at least one column.

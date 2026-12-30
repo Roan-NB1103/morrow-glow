@@ -8,9 +8,12 @@ import type { Table } from '@/lib/editor';
 export default function PipelineNew({
     tables,
     tables_error: error,
+    taken,
 }: {
     tables: { tables: Table[] } | null;
     tables_error: string | null;
+    /** The names of the pipelines that exist. */
+    taken: string[];
 }) {
     return (
         <AppLayout title="New pipeline">
@@ -22,6 +25,7 @@ export default function PipelineNew({
             {tables !== null && (
                 <PipelineForm
                     name={null}
+                    taken={taken}
                     tables={tables.tables}
                     start={{ tables: [], include_upstream: true, load_new_data: false }}
                     onSaved={(name) => router.visit(`/pipelines/${name}`)}

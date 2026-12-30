@@ -383,7 +383,8 @@ project:ScreenOntology a project:Screen ; rdfs:label "Ontology" ; project:state 
     project:dependsOn project:OpenOntologies ; project:testedBy project:TestWeb ; project:decidedBy project:ADR-0003 .
 project:ScreenPipelines a project:Screen ; rdfs:label "Pipelines, runs and run logs" ; project:state "implemented" ;
     project:implementedBy "apps/web/src/http/handlers/pipelines.rs" , "apps/web/src/http/handlers/run_logs.rs" ,
-        "apps/web/resources/js/pages/Pipelines.tsx" , "apps/web/resources/js/pages/PipelineRun.tsx" ;
+        "apps/web/resources/js/pages/Pipelines.tsx" , "apps/web/resources/js/pages/PipelineRun.tsx" ,
+        "apps/web/resources/js/pages/Pipeline.tsx" , "apps/web/resources/js/pages/PipelineNew.tsx" ;
     project:dependsOn project:ControlPlane ; project:testedBy project:TestWeb ; project:decidedBy project:ADR-0018 , project:ADR-0026 .
 project:ScreenEditor a project:Screen ; rdfs:label "Model editor" ; project:state "implemented" ;
     project:implementedBy "apps/web/src/http/handlers/editor.rs" , "apps/web/resources/js/pages/Editor.tsx" ,

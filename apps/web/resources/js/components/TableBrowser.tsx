@@ -103,7 +103,7 @@ function TableRow({
                     )}
                 </span>
             </div>
-            {open && isBronze(table.schema) && table.columns !== null && (
+            {open && isBronze(table.schema) && !table.name.startsWith('mg_') && table.columns !== null && (
                 <Button
                     size="sm"
                     variant="outline"

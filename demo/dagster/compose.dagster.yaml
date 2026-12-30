@@ -250,7 +250,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: ${MG_HEALTHCHECK_RETRIES_COUNT:?}
-      start_period: 20s
+      start_period: 180s # after a restore it first makes every saved model again, a few seconds each
       start_interval: 1s
 
   dagster-webserver:

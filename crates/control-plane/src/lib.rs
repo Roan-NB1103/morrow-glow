@@ -556,7 +556,16 @@ async fn runs_launch(
         (Some(model), None) => runs::Target::Model(model),
         (None, Some(name)) if name != runs::JOB => match own_target(&state, name).await {
             Ok(target) => target,
-            Err(r) => return r,
+            Err(refused) => {
+                // A repeated request gets its run, also when the pipeline has changed since.
+                return match &key {
+                    Some(key) => match runs::started_with(&dagster, key).await {
+                        Ok(Some(run)) => run_answer(StatusCode::OK, run),
+                        _ => refused,
+                    },
+                    None => refused,
+                };
+            }
         },
         _ => runs::Target::Everything,
     };
@@ -621,12 +630,7 @@ async fn launch(
             } else {
                 StatusCode::OK
             };
-            let location = format!("/api/v1/runs/{}", run["id"].as_str().unwrap_or(""));
-            let mut response = (status, axum::Json(run)).into_response();
-            if let Ok(value) = HeaderValue::from_str(&location) {
-                response.headers_mut().insert(header::LOCATION, value);
-            }
-            response
+            run_answer(status, run)
         }
         Err(f) => {
             let subject = json!({"run_id": null, "model": model, "pipeline": pipeline});
@@ -634,6 +638,15 @@ async fn launch(
             failure(f)
         }
     }
+}
+
+fn run_answer(status: StatusCode, run: Value) -> Response {
+    let location = format!("/api/v1/runs/{}", run["id"].as_str().unwrap_or(""));
+    let mut response = (status, axum::Json(run)).into_response();
+    if let Ok(value) = HeaderValue::from_str(&location) {
+        response.headers_mut().insert(header::LOCATION, value);
+    }
+    response
 }
 
 /// The model editor, or the answer that there is none.

@@ -370,7 +370,7 @@ def models() -> dict[str, object]:
         {
             **identity(table),
             "custom": True,
-            "sql": saved_models.text_file(table).read_text(encoding="utf-8"),
+            "sql": saved_models.text_file(table).read_text(encoding="utf-8", errors="replace"),
             "depends_on": saved_models.depends_on(table, project),
             "problem": left_out.get(table),
             **saved_models.details(table),
@@ -449,6 +449,8 @@ def draft(table: str, name: str | None, key: list[str] | None, version: str | No
     layer, _, source = table.partition(".")
     if layer != "bronze" or not known.declared(table):
         raise refused(f"{table} is not a table of bronze.")
+    if source.startswith("mg_"):
+        raise refused(f"{table} is the platform's own record of its loads, not rows of a source.")
     if name is None:
         taken = {*known.project["silver"], *(t.partition(".")[2] for t in known.saved if t.startswith("silver."))}
         base = f"my_{source.removeprefix('raw_')}"[: NAME_MAX_CHARS - NUMBER_MAX_CHARS]

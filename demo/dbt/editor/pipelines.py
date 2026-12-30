@@ -26,7 +26,7 @@ def stored() -> dict[str, dict]:
     for path in sorted((saved_models.MODELS / "pipelines").glob("*.json")):
         try:
             pipeline = json.loads(path.read_text(encoding="utf-8"))
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         match pipeline:
             case {"tables": [str(), *_] as tables, "include_upstream": bool(), "load_new_data": bool()}:

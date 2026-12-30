@@ -277,6 +277,51 @@ for late in 4 5 6; do # seconds after `starting`
     ok "a run canceled $late s into its start stays canceled and writes nothing" ||
     not_ok "a run canceled $late s into its start (launch $code, answer ${answer:-none}, end $end)"
 done
+# An own Silver table from Bronze and an own pipeline (ADR-0026).
+send() { # method, path, file with a JSON body or - for none → status code; the body in $work/post.json
+  if [ "$3" = - ]; then set -- "$1" "$2"; else set -- "$1" "$2" -H 'Content-Type: application/json' --data "@$3"; fi
+  method=$1 path=$2
+  shift 2
+  curl -s -o "$work/post.json" -w '%{http_code}' --max-time 120 -X "$method" -H "@$work/auth" "$@" "$api/$path"
+}
+finished() { # run id → status, materializations
+  i=0
+  while [ "$i" -lt 300 ]; do
+    case $(json "runs/$1" 'd["status"]' 2>/dev/null) in canceled | success | failure) break ;; esac
+    sleep 2; i=$((i + 2))
+  done
+  json "runs/$1" 'd["status"], d["materializations"], d["pipeline"]["name"]' 2>&1
+}
+echo '{"table":"bronze.raw_orders"}' >"$work/draft.json"
+code=$(send POST models/draft "$work/draft.json")
+python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(json.dumps({"sql": d["sql"], "key": d["key"]}))' "$work/post.json" >"$work/model.json" 2>/dev/null
+code="$code $(send PUT models/silver/my_orders "$work/model.json")"
+check=$(field '["check"]["warnings"]' 2>/dev/null)
+[ "$code $check" = "200 200 []" ] && ok "a drafted Silver table is saved with its key, without a warning" ||
+  { not_ok "a drafted Silver table is saved with its key (got $code, warnings ${check:-none})"; show "$work/post.json"; }
+echo '{"sql":"select * from bronze.raw_orders","key":["order_id"]}' >"$work/twice.json"
+code=$(send PUT models/silver/twice "$work/twice.json")
+[ "$code $(field '["code"]' 2>/dev/null)" = "422 key_not_unique" ] && ok "a key with several rows is refused" ||
+  { not_ok "a key with several rows is refused (got $code)"; show "$work/post.json"; }
+bronze=$(json tables 'sum(t["schema"] == "bronze" for t in d["tables"])')
+for load in false true; do
+  echo "{\"tables\":[\"silver.my_orders\"],\"include_upstream\":true,\"load_new_data\":$load}" >"$work/pipeline.json"
+  code=$(send PUT pipelines/mine "$work/pipeline.json")
+  code="$code $(post runs '{"pipeline":"mine"}')"
+  want=1
+  [ "$load" = false ] || want=$((bronze + 1))
+  end=$(finished "$(field '["id"]' 2>/dev/null)")
+  [ "$code: $end" = "200 201: success $want mine" ] && ok "an own pipeline builds its $want tables and no other (new data: $load)" ||
+    not_ok "an own pipeline builds its $want tables (new data: $load; got $code: $end)"
+done
+echo '{"sql":"select order_id, customer_id, status from silver.my_orders except all select order_id, customer_id, status from silver.orders"}' >"$work/compare.json"
+code=$(send POST query "$work/compare.json")
+[ "$code $(field '["rows"]' 2>/dev/null)" = "200 []" ] && ok "the own table has the rows of the project's" ||
+  { not_ok "the own table has the rows of the project's (got $code)"; show "$work/post.json"; }
+listed=$(json 'runs?pipeline=mine' 'len(d["runs"])' 2>&1)
+code="$(send DELETE models/silver/my_orders -) $(send DELETE pipelines/mine -) $(send DELETE models/silver/my_orders -)"
+[ "$listed: $code" = "2: 422 200 200" ] && ok "a table that a pipeline names is deleted only after the pipeline" ||
+  not_ok "a pipeline's runs and the deletion of its table (runs $listed, $code)"
 dc logs control-plane 2>&1 | grep -c '"audit":"run\.' >"$work/audits" || true
 [ "$(cat "$work/audits")" -ge 4 ] && ok "every start and cancel is in the audit log ($(cat "$work/audits") lines)" ||
   not_ok "every start and cancel is in the audit log (found $(cat "$work/audits"))"

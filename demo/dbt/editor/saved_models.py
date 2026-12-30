@@ -133,7 +133,7 @@ def details(table: str) -> dict[str, object]:
     try:
         found = json.loads((MODELS / f"{table.replace('.', '/')}.json").read_text(encoding="utf-8"))
         return {"key": found["key"], "check": found["check"]}
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
         return {"key": None, "check": None}
 
 

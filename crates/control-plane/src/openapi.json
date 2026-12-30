@@ -455,7 +455,7 @@
         "description": "Something about the rows that may not be meant. It never stops a save.",
         "required": ["code", "message", "count"],
         "properties": {
-          "code": {"type": "string", "enum": ["key_finer", "key_coarser", "not_newest", "deleted_rows", "full_load"], "description": "key_finer: one row of the source can have several rows. key_coarser: rows of the source are left out. not_newest: rows have older values than the newest version. deleted_rows: rows are deleted at the source and no column says so. full_load: a row that a newer full load no longer has is kept."},
+          "code": {"type": "string", "enum": ["key_finer", "key_coarser", "not_newest", "deleted_rows", "no_version", "full_load"], "description": "key_finer: one row of the source can have several rows. key_coarser: rows of the source are left out. not_newest: rows have older values than the newest version. deleted_rows: rows are deleted at the source and no column says so. no_version: no column says which version of a row is the newest, so the last loaded one counts. full_load: a row that a newer full load no longer has is kept."},
           "message": {"type": "string"},
           "count": {"type": ["integer", "null"], "description": "How many rows or keys."}
         }

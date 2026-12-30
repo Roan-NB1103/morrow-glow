@@ -31,7 +31,7 @@ except ImportError:
 PROJECT = {
     "gold": ["fct_order_items", "dim_store"],
     "silver": ["orders", "stores", "customers"],
-    "bronze": ["raw_orders", "raw_log"],
+    "bronze": ["raw_orders", "raw_log", "raw_plain"],
 }
 # gold.customers has the name of a project's table in another schema.
 SAVED = ["silver.steps", "gold.mine", "gold.customers"]
@@ -596,7 +596,7 @@ class SavedModels(unittest.TestCase):
                 ),
                 (
                     {**flags, "tables": ["silver.mine"], "load_new_data": True},
-                    ["bronze.raw_orders", "bronze.raw_log", "silver.mine"],
+                    ["bronze.raw_orders", "bronze.raw_log", "bronze.raw_plain", "silver.mine"],
                 ),
             ):
                 with self.subTest(asked=asked):
@@ -810,11 +810,17 @@ class FromBronze(unittest.TestCase):
             (good, None, "key_required", "Name the key"),
             (good, ["customer_id"], "invalid_key", "not a column of the result"),
             (good, ["order_id) or (true"], "invalid_key", "not a column of the result"),
-            ("select row_number() over () as n from raw_orders", ["n"], "invalid_key", "not a column of the source"),
-            ("select row_number() over () as order_id from raw_orders", ["order_id"], "invalid_key", "6 rows have a value"),
+            ("select row_number() over () as n from raw_orders", ["n"], "invalid_key", "computes the key"),
+            ("select row_number() over () as order_id from raw_orders", ["order_id"], "invalid_key", "computes the key"),
+            (
+                "select order_id from raw_orders where false union all select '4' from raw_orders",
+                ["order_id"],
+                "invalid_key",
+                "6 rows have a value",
+            ),
             ("select _dlt_load_id from raw_orders", ["_dlt_load_id"], "invalid_key", "not a column of the source"),
             ("select order_id from raw_orders", ["order_id"], "key_not_unique", "o1 has 3 rows. The result has 6 rows for 3"),
-            ("select nullif(order_id, 'o1') as order_id from raw_orders", ["order_id"], "key_not_unique", "3 of 6 rows"),
+            ("select nullif(order_id, 'o1') as order_id from raw_orders", ["order_id"], "invalid_key", "computes the key"),
             ("from range(2) t(a), range(2) u(b)", ["a"], "key_not_unique", "Keep one row for each"),
         ):
             with self.subTest(sql=sql, key=key):
@@ -849,6 +855,37 @@ class FromBronze(unittest.TestCase):
                 check = saved["check"]
                 self.assertEqual([(w["code"], w["count"]) for w in check["warnings"]], found)
                 self.assertEqual(check["not_compared"], not_compared)
+
+    def test_computed_keys(self) -> None:
+        """Each value below exists in Bronze, so only the SQL shows that the key is not the row's own."""
+        for select, computed in (
+            ("order_id", False),
+            ("o.order_id::varchar(9)", False),
+            ("cast(try_cast(ORDER_ID as varchar) as text) as Order_Id", False),
+            ("* replace (cast(order_id as varchar) as order_id)", False),
+            ("'o' || row_number() over () as order_id", True),
+            ("customer_id as order_id", True),
+            ("* replace ('o1' as order_id)", True),
+            ("* exclude (order_id) rename (customer_id as order_id)", True),
+        ):
+            for sql in (f"select {select} from bronze.raw_orders o", f"with x as (select {select} from bronze.raw_orders o) from x"):
+                with self.subTest(sql=sql):
+                    self.assertEqual(model_sql.made_up(self.con, sql, ["order_id"]), "order_id" if computed else None)
+        for sql in (
+            "with x(order_id) as (select customer_id from bronze.raw_orders) from x",
+            "from (select customer_id from bronze.raw_orders) as x(order_id)",
+        ):
+            with self.subTest(sql=sql):
+                self.assertEqual(model_sql.made_up(self.con, sql, ["order_id"]), "order_id")
+
+    def test_a_table_without_a_version(self) -> None:
+        self.con.execute(
+            "create table lake.bronze.raw_plain as from (values ('1', '1234567890123456.1'), ('2', '0.12345678')) t(id, amount)"
+        )
+        made = self.draft("bronze.raw_plain")
+        self.assertEqual([w["code"] for w in made["warnings"]], ["no_version"])
+        self.assertEqual([c["type"] for c in made["columns"]], ["bigint", "varchar"])  # no decimal(18, n) holds both
+        self.assertEqual([w["code"] for w in self.save(made["sql"], ["id"])["check"]["warnings"]], ["no_version"])
 
     def test_the_model_checks_its_key(self) -> None:
         for sql, error in (

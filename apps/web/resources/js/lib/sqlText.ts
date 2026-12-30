@@ -119,7 +119,7 @@ export function matching(tables: Table[], path: string[], queries: string[] = []
     );
 }
 
-/** The schema of the loaded rows, which keep their history; a model never reads it (ADR-0024). */
+/** The schema of the loaded rows, which keep their history; a model that reads it names its key (ADR-0026). */
 const BRONZE = 'bronze';
 export const isBronze = (schema: string) => schema.toLowerCase() === BRONZE;
 /** Whether a written full name is a Bronze table's. */

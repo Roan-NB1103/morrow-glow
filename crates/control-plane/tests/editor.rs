@@ -60,7 +60,7 @@ fn saved() -> Value {
     saved["key"] = json!(["a"]);
     saved["check"] = json!({
         "rows": 1, "bronze_rows": 3, "row_column": "a", "row_column_distinct": 1, "not_compared": ["b"],
-        "warnings": (["key_finer", "key_coarser", "not_newest", "deleted_rows", "full_load"]
+        "warnings": (["key_finer", "key_coarser", "not_newest", "deleted_rows", "no_version", "full_load"]
             .map(row_warning)
             .to_vec()),
     });
@@ -131,6 +131,11 @@ async fn services(dagster: Dagster, editor_delay: Duration) -> (String, String, 
                 } else {
                     json!([])
                 };
+                json!({"runsOrError": {"__typename": "Runs", "results": runs}})
+            }
+            "Existing" => {
+                let known = body["variables"]["tags"][0]["value"] == "sent-before";
+                let runs = if known { json!([{"runId": "x"}]) } else { json!([]) };
                 json!({"runsOrError": {"__typename": "Runs", "results": runs}})
             }
             "Refresh" => {
@@ -477,6 +482,23 @@ async fn a_draft_is_passed_on() {
         if status == 200 {
             assert_eq!(answer, draft());
         }
+    }
+}
+
+#[tokio::test]
+async fn a_repeated_request_gets_its_run_when_the_pipeline_has_changed() {
+    let (dagster, editor, _) = services(Dagster::Idle, Duration::ZERO).await;
+    let config = config(Some(&dagster), Some(&editor));
+    for (key, pipeline, expected) in [
+        ("sent-before", "gone", 200),
+        ("sent-before", "broken", 200),
+        ("new", "gone", 404),
+        ("new", "broken", 422),
+    ] {
+        let body = json!({"idempotency_key": key, "pipeline": pipeline}).to_string();
+        let (status, run, _) = call(&config, "POST", "/api/v1/runs", Some((JSON, &body))).await;
+        assert_eq!(status, expected, "{body}");
+        assert_eq!(run["id"] == "x", status == 200, "{run}");
     }
 }
 

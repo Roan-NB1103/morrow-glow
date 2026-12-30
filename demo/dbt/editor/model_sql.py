@@ -390,6 +390,37 @@ def read(con, sql: str) -> tuple[list[Name], str | None, str | None]:
     return names, problems[0] if problems else None, grouped[0] if grouped else None
 
 
+def made_up(con, sql: str, key: list[str]) -> str | None:
+    """The first key column that the SQL computes instead of taking it from its
+    table: such a key can be different in every row, or belong to another one,
+    and then no check of its values shows a repeated row. A cast stays."""
+
+    def taken(node: dict, name: str) -> bool:
+        while node.get("class") == "CAST":
+            node = node["child"]
+        return node.get("class") == "COLUMN_REF" and lower(node["column_names"][-1]) == name
+
+    todo = [json.loads(con.execute("SELECT json_serialize_sql(?::varchar)", [sql]).fetchone()[0])["statements"]]
+    while todo:
+        node = todo.pop()
+        if isinstance(node, list):
+            todo += node
+        if not isinstance(node, dict):
+            continue
+        named = [(node["alias"], node)] if "class" in node and node.get("alias") else []
+        named += [(entry["key"], entry["value"]) for entry in node.get("replace_list") or ()]  # * replace (x as a)
+        for name, value in named:
+            if lower(name) in key and not taken(value, lower(name)):
+                return lower(name)
+        # * rename (x as a), and names by their place: t(a, b).
+        given = [entry["value"] for entry in node.get("rename_list") or ()]
+        given += [*(node.get("column_name_alias") or ()), *(node.get("aliases") or ())]
+        if found := [lower(name) for name in given if lower(name) in key]:
+            return found[0]
+        todo += node.values()
+    return None
+
+
 def trace(
     con, sql: str, tables: Tables, schema: str | None = None, own: str | None = None, refused: dict[str, str] | None = None
 ) -> Traced:

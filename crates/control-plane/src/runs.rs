@@ -334,6 +334,18 @@ pub async fn launch_loaded(
     }
 }
 
+/// The run that a request with this idempotency key started.
+pub async fn started_with(dagster: &Dagster, key: &str) -> Result<Option<Value>, Failure> {
+    let query = format!(
+        "query Existing($tags: [ExecutionTag!]) {{ runsOrError(filter: {{tags: $tags}}, limit: 1) {{ __typename \
+         ... on Runs {{ results {{ {RUN_FIELDS} }} }} ... on PythonError {{ message }} }} }}"
+    );
+    let tags = json!([{"key": TAG_IDEMPOTENCY, "value": key}]);
+    let data = dagster.graphql(&query, json!({"tags": tags})).await?;
+    let runs = &result(&data["runsOrError"], "Runs")?["results"];
+    Ok(runs.as_array().and_then(|r| r.first()).map(run))
+}
+
 /// Starts a run of the pipeline (JOB), or of the target's tables alone, or finds the run
 /// an earlier request with the same key started. `Ok((run, true))` when this call started it.
 async fn launch(
@@ -342,19 +354,10 @@ async fn launch(
     target: &Target,
     principal: &str,
 ) -> Result<(Value, bool), Failure> {
-    if let Some(key) = key {
-        let query = format!(
-            "query Existing($tags: [ExecutionTag!]) {{ runsOrError(filter: {{tags: $tags}}, limit: 1) {{ __typename \
-             ... on Runs {{ results {{ {RUN_FIELDS} }} }} ... on PythonError {{ message }} }} }}"
-        );
-        let tags = json!([{"key": TAG_IDEMPOTENCY, "value": key}]);
-        let data = dagster.graphql(&query, json!({"tags": tags})).await?;
-        if let Some(existing) = result(&data["runsOrError"], "Runs")?["results"]
-            .as_array()
-            .and_then(|r| r.first())
-        {
-            return Ok((run(existing), false));
-        }
+    if let Some(key) = key
+        && let Some(existing) = started_with(dagster, key).await?
+    {
+        return Ok((existing, false));
     }
     let mut tags = vec![
         json!({"key": "dagster/retry_strategy", "value": "FROM_ASSET_FAILURE"}),

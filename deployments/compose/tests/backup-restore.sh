@@ -158,6 +158,10 @@ models_state() { (cd "$1/models" && find . -type f -exec sha256sum {} + | sort);
 models_state "$work/saved" >"$work/models1.txt"
 mkdir "$work/saved/models/build"
 echo '{{ run_query("select 1") }}' >"$work/saved/models/build/silver__my_orders.sql"
+docker volume create "${project}_$MODELS_VOLUME" >/dev/null
+mkdir "$work/none" && models_save "$work/none" && [ -z "$(ls "$work/none/models")" ] &&
+  ok "saved models: an empty volume is no error" || not_ok "saved models: an empty volume is no error"
+docker volume rm "${project}_$MODELS_VOLUME" >/dev/null
 models_restore "$work/saved" || not_ok "saved models: put into the volume"
 
 # 2. Keys.

@@ -46,7 +46,8 @@ pub struct Tables {
 const RUNS_SHOWN: u32 = 25;
 
 pub async fn show() -> Page {
-    let (pipelines, pipelines_error, _) = control_plane::get("/api/v1/pipelines").await;
+    let (pipelines, pipelines_error, _) =
+        control_plane::get_within("/api/v1/pipelines", editor::EDITOR_TIMEOUT).await;
     let (runs, runs_error, source) =
         control_plane::get(&format!("/api/v1/runs?limit={RUNS_SHOWN}")).await;
     let next_key = format!("ui-{}", laravel::str::uuid());
@@ -73,10 +74,21 @@ pub fn well_formed_key(key: &str) -> bool {
 
 /// The form for a new pipeline. Its path cannot be a pipeline's: a name has no hyphen.
 pub async fn create() -> Page {
-    let (tables, tables_error, _) = control_plane::get("/api/v1/tables").await;
+    let (tables, tables_error, _) =
+        control_plane::get_within("/api/v1/tables", editor::EDITOR_TIMEOUT).await;
+    let (pipelines, _, _) =
+        control_plane::get_within("/api/v1/pipelines", editor::EDITOR_TIMEOUT).await;
+    // The names that are taken: the form does not replace a pipeline.
+    let taken: Vec<_> = pipelines
+        .as_ref()
+        .and_then(|l| l["pipelines"].as_array())
+        .into_iter()
+        .flatten()
+        .map(|p| p["name"].clone())
+        .collect();
     inertia::render(
         "PipelineNew",
-        props! { tables => tables, tables_error => tables_error },
+        props! { tables => tables, tables_error => tables_error, taken => taken },
     )
 }
 
@@ -85,7 +97,8 @@ pub async fn detail(Params(name): Params<String>) -> laravel::Result<Page> {
     if editor::check_name("pipeline", &name).is_err() {
         laravel::abort!(404);
     }
-    let (list, list_error, source) = control_plane::get("/api/v1/pipelines").await;
+    let (list, list_error, source) =
+        control_plane::get_within("/api/v1/pipelines", editor::EDITOR_TIMEOUT).await;
     let warning = list.as_ref().and_then(|l| l["warning"].as_str());
     let error = list_error.or(warning.map(str::to_owned));
     let own = list
@@ -101,7 +114,8 @@ pub async fn detail(Params(name): Params<String>) -> laravel::Result<Page> {
     }
     let path = format!("/api/v1/runs?limit={RUNS_SHOWN}&pipeline={name}");
     let (runs, runs_error, _) = control_plane::get(&path).await;
-    let (tables, tables_error, _) = control_plane::get("/api/v1/tables").await;
+    let (tables, tables_error, _) =
+        control_plane::get_within("/api/v1/tables", editor::EDITOR_TIMEOUT).await;
     Ok(inertia::render(
         "Pipeline",
         props! {

@@ -46,6 +46,10 @@ import {
 import { forgetSave, reopen, reportNotStarted, save as sendSave, start as startRun, useActivity } from '@/lib/activity';
 import { cn } from '@/lib/utils';
 
+/** Refusals of a save that the dialog shows at its name, and at its key. */
+const NAME_CODES = ['model_name_taken', 'invalid_name', 'invalid_schema'];
+const KEY_CODES = ['invalid_key', 'key_not_unique'];
+
 interface Doc {
     id: number;
     /** new: not saved yet; own: a saved model; project: one that only opens and runs. */
@@ -202,6 +206,7 @@ export default function EditorPage({
     const [checked, setChecked] = useState<{ sql: string; plan: SavePlan } | null>(null);
     const [naming, setNaming] = useState(false);
     const [nameProblem, setNameProblem] = useState<string | null>(null);
+    const [keyProblem, setKeyProblem] = useState<string | null>(null);
     const [deleting, setDeleting] = useState(false);
     const [deleteProblem, setDeleteProblem] = useState<string | null>(null);
     const [leaving, setLeaving] = useState<(() => void) | null>(null);
@@ -274,7 +279,7 @@ export default function EditorPage({
         };
     }, [dirty]);
 
-    const open = (next: Omit<Doc, 'id'>, then?: () => void) => {
+    const open = (next: Omit<Doc, 'id'>, then?: () => void, typed = false) => {
         const show = () => {
             setDoc({ ...next, id: doc.id + 1 });
             setText(next.draft ?? next.base);
@@ -285,7 +290,7 @@ export default function EditorPage({
             then?.();
         };
         if (next.draft === undefined && next.model !== null && fullName(next.model) === name) return then?.();
-        if (dirty) setLeaving(() => show);
+        if (dirty || typed) setLeaving(() => show);
         else show();
     };
     const openNew = () => open({ kind: 'new', model: null, base: starter(tables ?? []) });
@@ -331,15 +336,18 @@ export default function EditorPage({
         setBrowsing(false);
         setBusy('draft');
         const source = fullName(table);
+        const before = text;
         try {
             const made = await draftModel(source);
             const same = made.project_table === null ? '' : ` The project already makes ${made.project_table} from it.`;
             const cautions = made.warnings.map((w) => ` ${w.message}`).join('');
-            open({ kind: 'new', model: null, base: made.sql, key: made.key, suggestion: made.name }, () =>
+            const draft = { kind: 'new' as const, model: null, base: made.sql, key: made.key, suggestion: made.name };
+            const told = () =>
                 setNotice(
                     `A draft of silver.${made.name}: the newest version of each ${made.key.join(', ')}, ${rowsOf(made.rows)} from the ${made.bronze_rows.toLocaleString('en-US')} of ${source}.${same}${cautions} Run it, change what you need, then save it as a model.`,
-                ),
-            );
+                );
+            // What was typed while the draft was made is not replaced without a question.
+            open(draft, told, latest.current !== before);
         } catch (e) {
             showProblem(`No draft from ${source}`, e, '');
         } finally {
@@ -399,6 +407,7 @@ export default function EditorPage({
     };
     const askName = () => {
         setNameProblem(null);
+        setKeyProblem(null);
         setNaming(true);
     };
     // The dialog says what saving this text gives, so the text has to have run.
@@ -414,6 +423,7 @@ export default function EditorPage({
         setBusy('save');
         setNotice(null);
         setNameProblem(null);
+        setKeyProblem(null);
         const sent = sendSave(model, sql, key);
         setDoc((now) => ({ ...now, key })); // the dialog proposes it again
         saving.current = sql;
@@ -440,14 +450,8 @@ export default function EditorPage({
             refresh();
         } catch (e) {
             if (!here.current) return;
-            if (
-                naming &&
-                e instanceof ApiError &&
-                ['model_name_taken', 'invalid_name', 'invalid_schema', 'invalid_key', 'key_not_unique'].includes(
-                    e.code ?? '',
-                )
-            ) {
-                setNameProblem(e.message);
+            if (naming && e instanceof ApiError && [...NAME_CODES, ...KEY_CODES].includes(e.code ?? '')) {
+                (KEY_CODES.includes(e.code ?? '') ? setKeyProblem : setNameProblem)(e.message);
                 setNaming(true); // it may have been closed meanwhile
             } else if (e instanceof ApiError && e.code === 'key_required') {
                 askKey = true; // the saved model read no bronze table before this change
@@ -905,6 +909,7 @@ export default function EditorPage({
                     chosenKey={doc.key ?? null}
                     saving={busy === 'save'}
                     problem={nameProblem}
+                    keyProblem={keyProblem}
                     onSave={(model, key) => void save(model, key)}
                     onClose={() => setNaming(false)}
                 />

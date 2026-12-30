@@ -154,7 +154,9 @@ models_save() {
   models_tool ro 'for d in silver gold previous/silver previous/gold pipelines; do
       for f in "$d"/*.sql "$d"/*.json; do [ -f "$f" ] && printf "%s\n" "$f"; done
     done >/dev/shm/names
-    tar -cf - -T /dev/shm/names' >"$work/models.tar" || return 1
+    [ ! -s /dev/shm/names ] || tar -cf - -T /dev/shm/names' >"$work/models.tar" || return 1
+  # Nothing saved yet: tar makes no empty archive.
+  [ -s "$work/models.tar" ] || { rm -f "$work/models.tar"; return 0; }
   tar -xf "$work/models.tar" -C "$1/models" --no-same-owner || return 1
   rm -f "$work/models.tar"
 }

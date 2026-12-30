@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import Waiting from '@/components/Waiting';
 import AppLayout from '@/layouts/AppLayout';
-import { isActive, start } from '@/lib/activity';
+import { cancelRun, isActive, reportNotStarted, start } from '@/lib/activity';
 import { deletePipeline, type Table } from '@/lib/editor';
 import type { Run } from '@/lib/runs';
 import type { OwnPipeline } from '@/pages/Pipelines';
@@ -52,6 +52,16 @@ export default function PipelinePage({
         return () => window.clearTimeout(timer);
     }, [runs]); // eslint-disable-line react-hooks/exhaustive-deps
 
+    // An answer that comes after the page was left changes nothing on the next one.
+    const here = useRef(true);
+    useEffect(() => {
+        here.current = true;
+        return () => {
+            here.current = false;
+        };
+    }, []);
+    const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
     const run = async () => {
         setBusy('start');
         setProblem(null);
@@ -59,9 +69,10 @@ export default function PipelinePage({
         try {
             await start(key.current, { pipeline: name });
             key.current = null;
-            router.reload(RUNS);
+            if (here.current) router.reload(RUNS);
         } catch (e) {
-            setProblem(`Not started: ${e instanceof Error ? e.message : String(e)}`);
+            if (!here.current) return reportNotStarted(name, messageOf(e));
+            setProblem(`Not started: ${messageOf(e)}`);
         } finally {
             setBusy(null);
         }
@@ -71,16 +82,24 @@ export default function PipelinePage({
         setProblem(null);
         try {
             await deletePipeline(name);
-            router.visit('/pipelines');
+            if (here.current) router.visit('/pipelines');
         } catch (e) {
             setDeleting(false);
-            setProblem(`Not deleted: ${e instanceof Error ? e.message : String(e)}`);
+            setProblem(`Not deleted: ${messageOf(e)}`);
         } finally {
             setBusy(null);
         }
     };
-    const cancel = (id: string) =>
-        router.post(`/runs/${id}/cancel`, {}, { onFinish: () => router.visit(`/pipelines/${name}`) });
+    const cancel = async (id: string) => {
+        setProblem(null);
+        try {
+            const run = await cancelRun(id);
+            if (isActive(run) && run.status !== 'canceling') setProblem('The run goes on. Try again.');
+        } catch (e) {
+            setProblem(`Not canceled: ${messageOf(e)}`);
+        }
+        if (here.current) router.reload(RUNS);
+    };
 
     return (
         <AppLayout
@@ -177,7 +196,7 @@ export default function PipelinePage({
                     {list.length === 0 ? (
                         <p className="text-sm text-muted-foreground">No run yet.</p>
                     ) : (
-                        <RunTable runs={list} onCancel={cancel} />
+                        <RunTable runs={list} onCancel={(id) => void cancel(id)} />
                     )}
                 </CardContent>
             </Card>

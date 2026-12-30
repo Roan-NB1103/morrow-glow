@@ -40,6 +40,7 @@ FITS = (
     ("bigint", "regexp_full_match(COL, '-?(0|[1-9]\\d{0,17})')"),
     ("boolean", "COL IN ('true', 'false')"),
 )
+DECIMAL_DIGITS_COUNT = 18
 WHOLE = {"TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT"}
 VERSIONS = {"timestamptz", "date", "bigint", "TIMESTAMP", "TIMESTAMP WITH TIME ZONE", "DATE", *WHOLE}
 
@@ -85,7 +86,9 @@ def profile(con, table: str) -> Profile:
         ask += [f"count(DISTINCT {quoted(name)})", f"count({quoted(name)})"]
     for name in text:
         column = quoted(name)
-        ask += [f"max(length(split_part({column}, '.', 2)))"]
+        # The digits before and after the point.
+        digits = f"split_part(replace({column}, '-', ''), '.', "
+        ask += [f"max(length({digits}1)))", f"max(length({digits}2)))"]
         ask += [f"count(*) FILTER ({test.replace('COL', column)})" for _, test in FITS]
     values = iter(con.execute(f"SELECT {', '.join(ask)} FROM lake.{table}").fetchone())
     rows, full_loads = next(values), next(values)
@@ -94,10 +97,12 @@ def profile(con, table: str) -> Profile:
         distinct[name], filled[name] = next(values), next(values)
     types: dict[str, str | None] = dict.fromkeys(source)
     for name in text:
-        scale = next(values)
+        whole, scale = next(values), next(values)
         fitting = [kind for (kind, _), count in zip(FITS, [next(values) for _ in FITS], strict=True) if count == filled[name]]
+        if "decimal" in fitting and whole + scale > DECIMAL_DIGITS_COUNT:
+            fitting.remove("decimal")  # one column of that type cannot hold all of them
         if filled[name] and fitting:
-            types[name] = f"decimal(18, {scale})" if fitting[0] == "decimal" else fitting[0]
+            types[name] = f"decimal({DECIMAL_DIGITS_COUNT}, {scale})" if fitting[0] == "decimal" else fitting[0]
     # The key is in every row, also in a delete of a change log, which has nothing else. A value that changes
     # (an e-mail address) can have more versions than there are keys, so a column that is named as one comes first.
     keys = [n for n in source if filled[n] == rows and (stored[n] in WHOLE or n in text and types[n] in (None, "bigint"))]
@@ -189,6 +194,16 @@ def checked_choice(of: Profile, key: list[str] | None, version: str | None) -> t
     if version and (of.types[version] or of.stored[version]) not in VERSIONS:
         raise Invalid(f"{version} is no time and no number, so it does not say which row is the newest.", "invalid_draft")
     return key, version or of.version
+
+
+def no_version_warnings(of: Profile, version: str | None) -> list[dict[str, object]]:
+    if version or "_mg_seq" in of.stored:
+        return []
+    message = (
+        f"No column of {of.table} is a time with its zone, so the row that was loaded last counts as the newest. "
+        "If another column says which row is newer, order by that one."
+    )
+    return [{"code": "no_version", "message": message, "count": None}]
 
 
 def full_load_warnings(of: Profile) -> list[dict[str, object]]:
@@ -338,5 +353,5 @@ def compare(con, key: list[str], types: dict[str, str], of: Profile) -> dict[str
         "row_column": row,
         "row_column_distinct": of.distinct[row] if row else None,
         "not_compared": not_compared,
-        "warnings": [*warnings, *full_load_warnings(of)],
+        "warnings": [*warnings, *no_version_warnings(of, of.version), *full_load_warnings(of)],
     }

@@ -110,10 +110,10 @@ What each state means in detail:
 
 | Part | State | What exists | What is missing |
 |---|---|---|---|
-| Web UI | implemented | 11 screens: Model editor, sign-in, Overview, Catalog, Lineage, Pipelines, run detail, Ontology, Metrics, Agent audit, error | the other editing screens (A3, A5), final visual design |
-| Control Plane | implemented | read API v1 (13 routes, [`openapi.json`](../../crates/control-plane/src/openapi.json)), run launch and cancel, per-install token | persistent registry, write APIs beyond saved models, MCP |
+| Web UI | implemented | 13 screens: Model editor, sign-in, Overview, Catalog, Lineage, Pipelines, an own pipeline and its form, run detail, Ontology, Metrics, Agent audit, error | the other editing screens (A3, A5), final visual design |
+| Control Plane | implemented | read API v1 (18 routes, [`openapi.json`](../../crates/control-plane/src/openapi.json)), run launch and cancel, per-install token | persistent registry, write APIs beyond saved models, MCP |
 | Local sign-in | implemented | per-install token exchanged for a session (ADR-0011, Local mode) | Team mode with OIDC (must of the Full profile, ADR-0023) |
-| Pipelines | implemented | generator → dlt → Bronze → dbt Silver/Gold with ~200 tests as Dagster asset checks; CDC stage 1 | editing from the UI |
+| Pipelines | implemented | generator → dlt → Bronze → dbt Silver/Gold with ~200 tests as Dagster asset checks; CDC stage 1; own pipelines made on the screen (ADR-0026) | schedules (v1.0.0), loading own data (v0.2.0) |
 | Lakehouse | implemented | Polaris on RustFS and PostgreSQL, writer and reader principals, a read-only storage user for queries, no credential vending | storage keys per environment (TM-E6) |
 | Ontology | partial | ontology loaded through Open Ontologies; reasoning (OWL 2 RL), lint, rule pack and SHACL findings; graph view with asserted and inferred edges, inspector, classes; mapping check against the newest dbt run | verifying the findings against the specification, links from each class to catalog and lineage, label layout (B1–B4) |
 | Lineage | partial | table level from the dbt manifest | column level in the product (spike #47 done) |
@@ -121,7 +121,7 @@ What each state means in detail:
 | Agent audit | partial | screen with labelled sample data | MCP gateway and its real audit |
 | Registry (PostgreSQL) | planned | the ID scheme as a library (`crates/metadata-core`, ADR-0007) | the database; needed first by saved queries (A5) |
 | MCP gateway | planned | — | W11 |
-| Model editor | implemented | any SELECT as `mg_reader`, table and chart, save as a dbt model, build it alone or with the pipeline (ADR-0024) | own Silver tables and pipelines (ADR-0026); saved queries (A5); backup of the saved models |
+| Model editor | implemented | any SELECT as `mg_reader`, table and chart, save as a dbt model, build it alone or with the pipeline (ADR-0024); own Silver tables from Bronze with a checked key (ADR-0026) | saved queries (A5); incremental models and history |
 | Kubernetes, cloud | later | design only (`GRAND_DESIGN.md` §3; ADR-0020 on hold) | — |
 
 ## What runs on `morrow-glow up` today

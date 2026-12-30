@@ -104,6 +104,21 @@ class Case(unittest.TestCase):
             self.unpack(data)
 
 
+class ModelFilesTest(Case):
+    def test_refuses_what_the_editor_could_not_have_written(self) -> None:
+        for name, data in (
+            ("silver/a.sql", b"\xff"),
+            ("silver/a.sql", b"-" * (archive.MODEL_MAX_BYTES + 1)),
+            ("silver/a.json", b"[" * archive.MODEL_MAX_BYTES),
+            ("silver/a.json", b"[]"),
+            ("pipelines/a.json", b"{"),
+        ):
+            with self.subTest(name=name, data=data[:9]):
+                for path in sorted(self.dest.rglob("*"), reverse=True):
+                    path.unlink() if path.is_file() else path.rmdir()
+                self.refused(build(valid_members({**FILES, f"models/{name}": data})), f"models/{name}: ")
+
+
 class PackTest(Case):
     def pack(self, stage: Path) -> bytes:
         out = io.BytesIO()
@@ -149,7 +164,7 @@ class PackTest(Case):
             self.pack(stage)
 
     def test_only_what_people_wrote_is_a_model(self) -> None:
-        for name in ("build/silver__a.sql", "bronze/a.sql", "gold/A.sql", "gold/a.yml", "pipelines/a.sql", "gold/../a.sql", "a.sql"):
+        for name in ("build/silver__a.sql", "bronze/a.sql", "gold/A.sql", "gold/a.yml", "pipelines/a.sql", "gold/../a.sql", "a.sql", f"gold/{'a' * 64}.sql"):
             self.assertFalse(archive.valid_name(f"models/{name}"), name)
 
     def test_requires_catalog_and_secrets(self) -> None:

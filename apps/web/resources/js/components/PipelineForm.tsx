@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import Waiting from '@/components/Waiting';
@@ -40,6 +40,7 @@ function Choice({
 // targets only.
 export default function PipelineForm({
     name: fixed,
+    taken = [],
     tables,
     start,
     onSaved,
@@ -47,6 +48,8 @@ export default function PipelineForm({
 }: {
     /** null for a new pipeline: the form asks for the name. */
     name: string | null;
+    /** Names that a new pipeline cannot have. */
+    taken?: string[];
     tables: Table[];
     start: PipelineTables;
     onSaved: (name: string) => void;
@@ -69,9 +72,19 @@ export default function PipelineForm({
     const wrongName =
         name !== '' && !NAME.test(name)
             ? 'Start with a lower-case letter; use only lower-case letters, digits and _.'
-            : null;
+            : taken.includes(name)
+              ? `There is already a pipeline ${name}. Choose another name, or change that one on its page.`
+              : null;
     const ready = name !== '' && wrongName === null && chosen.length > 0 && !saving;
 
+    // An answer that comes after the page was left changes nothing on the next one.
+    const here = useRef(true);
+    useEffect(() => {
+        here.current = true;
+        return () => {
+            here.current = false;
+        };
+    }, []);
     const submit = async (event: FormEvent) => {
         event.preventDefault();
         if (!ready) return;
@@ -79,7 +92,7 @@ export default function PipelineForm({
         setProblem(null);
         try {
             await savePipeline(name, { tables: chosen, include_upstream: upstream, load_new_data: load });
-            onSaved(name);
+            if (here.current) onSaved(name);
         } catch (e) {
             setProblem(e instanceof Error ? e.message : String(e));
             setSaving(false);

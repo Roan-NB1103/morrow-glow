@@ -135,6 +135,13 @@ export async function readRuns(signal: AbortSignal) {
 }
 export const isActive = (run: Run) => run.status === null || ACTIVE.includes(run.status);
 
+/** Asks to stop a run; every page shows its new state. */
+export async function cancelRun(id: string) {
+    const run = await call<Run>('POST', `/activity/runs/${encodeURIComponent(id)}/cancel`, {});
+    change({ runs: state.runs.map((r) => (r.id === id ? run : r)) });
+    return run;
+}
+
 /** The Cancel button of a run: whether it was pressed, and why the run goes on. */
 export function useCancel(id: string, onAnswer?: (run: Run) => void) {
     const [asked, setAsked] = useState(false);
@@ -143,8 +150,7 @@ export function useCancel(id: string, onAnswer?: (run: Run) => void) {
         setAsked(true);
         setProblem(null);
         try {
-            const run = await call<Run>('POST', `/activity/runs/${encodeURIComponent(id)}/cancel`, {});
-            change({ runs: state.runs.map((r) => (r.id === id ? run : r)) });
+            const run = await cancelRun(id);
             onAnswer?.(run);
             if (isActive(run) && run.status !== 'canceling') setProblem('the run goes on. Try again.');
         } catch (e) {
