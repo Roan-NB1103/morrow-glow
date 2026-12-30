@@ -1,0 +1,7 @@
+# 2026-12-30: main builds again (one `http1::TIMEOUT`)
+
+- PR: https://github.com/Roan-NB1103/morrow-glow/pull/157
+- Summary: after #156 and #150 were both merged, `crates/control-plane/src/http1.rs` on `main` defined `TIMEOUT` twice (each branch added the same constant with its comment at a different line, so the merge kept both), and the Control Plane did not compile (`E0428`). This PR removes the second copy; the remaining one is unchanged.
+- Why it reached `main`: both parents of the merge commit of #150 (`13620e3`) define `TIMEOUT` once, and a clean local merge of the same parents (`git merge-tree 879700d 5f792ae`) also gives one; the merge commit on `main` holds both copies, six lines that neither a clean merge nor either parent has. Why the merge on GitHub came out this way is not known from here. The trial merge before review (same order, #149, #156, #150) built and passed, but it tested a local merge, not the commit that landed; `main` itself was not built after the merges. The commit hooks and CI build no Rust, so nothing caught it. From now on `origin/main` is built and tested after every merge, and the report names the commit tested. A Rust build and test step in CI is a workflow change, proposed separately for the founder.
+- Evidence: `cargo test --workspace` (36 suites), `cargo clippy --workspace --all-targets -D warnings` and `cargo fmt --check` pass on this branch; on `main` the build fails with `E0428: the name TIMEOUT is defined multiple times`.
+- Waits on the founder: review.
