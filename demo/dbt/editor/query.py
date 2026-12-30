@@ -5,7 +5,8 @@
 A child process of server.py, so that a query that takes too long or too much
 memory ends with its process. The session is the sandbox of
 spikes/w4-duckdb-sandbox (threat model TM-D1): the catalog principal mg_reader,
-which Polaris lets change nothing; external access and local files off;
+which Polaris lets change nothing, and the storage user that may only read
+the bucket warehouse (TM-E6); external access and local files off;
 extensions only from the image's checked files; configuration locked. The text
 must be exactly one SELECT (DESCRIBE, SUMMARIZE and SHOW count as one), and
 runs as a subquery, so COPY, ATTACH or a second statement cannot reach the
@@ -61,8 +62,8 @@ def connect():
         con.execute(f"LOAD {extension}")
     # secret() accepts only letters and digits, so nothing needs quoting here.
     con.execute(
-        f"CREATE SECRET rustfs (TYPE s3, KEY_ID '{render_config.secret('rustfs_access_key')}', "
-        f"SECRET '{render_config.secret('rustfs_secret_key')}', "
+        f"CREATE SECRET rustfs (TYPE s3, KEY_ID '{render_config.secret('rustfs_reader_access_key')}', "
+        f"SECRET '{render_config.secret('rustfs_reader_secret_key')}', "
         f"ENDPOINT 'rustfs:{shared['MG_RUSTFS_S3_CONTAINER_PORT']}', URL_STYLE 'path', USE_SSL false, "
         f"REGION '{shared['MG_RUSTFS_REGION']}', SCOPE '{PREFIX}')"
     )

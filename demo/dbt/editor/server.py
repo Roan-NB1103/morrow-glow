@@ -113,7 +113,7 @@ class Refused(Exception):
 
 
 def invalid(detail: str) -> Refused:
-    return Refused(HTTPStatus.UNPROCESSABLE_ENTITY, "model_invalid", detail)
+    return Refused(HTTPStatus.UNPROCESSABLE_ENTITY, "invalid_sql", detail)
 
 
 def check_text(sql: str) -> None:

@@ -26,7 +26,7 @@
 #   secret, no dbt project and no published port.
 # - model-editor: checks, previews and saves the models written in the web UI
 #   (demo/dbt/editor, ADR-0024), for the Control Plane only. It reads the
-#   catalog as mg_reader and holds neither the writer's secret nor the instance
+#   catalog as mg_reader and the storage as its read-only user, and holds neither the writer's secret nor the instance
 #   storage's password. No published port and no authentication, as
 #   dagster-webserver-ops.
 # - user-models: the models saved there; dagster-code reads them.
@@ -218,11 +218,11 @@ services:
         uid: "${MG_DAGSTER_UID:?}"
         gid: "${MG_DAGSTER_GID:?}"
         mode: 0400
-      - source: rustfs_access_key
+      - source: rustfs_reader_access_key
         uid: "${MG_DAGSTER_UID:?}"
         gid: "${MG_DAGSTER_GID:?}"
         mode: 0400
-      - source: rustfs_secret_key
+      - source: rustfs_reader_secret_key
         uid: "${MG_DAGSTER_UID:?}"
         gid: "${MG_DAGSTER_GID:?}"
         mode: 0400
