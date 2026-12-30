@@ -21,7 +21,8 @@ Founder decisions in the agent session on 2026-12-30:
 - **First: from an editor on the screen, write SQL, run it, see it as a table or a chart, save it as part of the pipeline and run the pipeline** ([ADR-0024](docs/adr/0024-sql-editor.md)). People can also write and run SQL by hand without saving it.
 - **Silver models are generated, not written:** a form per loaded table makes the Silver model; it comes with adding a dataset from the screens, in v0.2.0. In v0.1.0 the editor saves Gold models (and, when written so, intermediate Silver ones) and refuses to save SQL that reads Bronze.
 - **Tables are created through dbt only in v0.1.0;** hand-written DDL comes in v0.2.0, in the environment dev.
-- **Moved from v0.1.0 to v0.2.0:** MetricFlow, the read-only MCP, the release preparation (W14–16) and the separation of environments (the rest of ADR-0021). Where the tables and lists below still place them in v0.1.0, this entry wins.
+- **Then, still in v0.1.0: a minimal semantic layer and its exploration** (in the manner of the metrics-first tool Steep): metrics defined once, listed in a catalog, and explored on the screen by time grain and dimension as charts, with results equal to the golden query. The engine (MetricFlow, or the fallback of D004) follows from a spike.
+- **Moved from v0.1.0 to v0.2.0:** the ontology beyond the screen that exists, bringing one's own dataset (W13), the read-only MCP, the release preparation (W14–16) and the separation of environments (the rest of ADR-0021). Where the tables and lists below still place them in v0.1.0, this entry wins.
 
 ## Re-plan 2026-12-27: consolidation, refactor R0, environments, then the dataset steps
 
