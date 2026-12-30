@@ -1,7 +1,8 @@
 //! The limits the code enforces are the ones the OpenAPI document publishes
 //! (ADR-0022: one name per value; the document is the API's contract).
 
-use morrow_glow_control_plane::{OPENAPI, editor, runs};
+use morrow_glow_control_plane::editor::{self, ModelId};
+use morrow_glow_control_plane::{OPENAPI, runs};
 use serde_json::Value;
 
 fn parameter<'a>(doc: &'a Value, path: &str, method: &str, name: &str) -> &'a Value {
@@ -45,18 +46,37 @@ fn the_editors_limits_match_the_document() {
         schemas["QueryResult"]["properties"]["rows"]["maxItems"],
         morrow_glow_defaults::MODEL_PREVIEW_MAX_COUNT
     );
-    let name = format!("^[a-z][a-z0-9_]{{0,{}}}$", editor::MAX_NAME_CHARS - 1);
+    let name = format!("[a-z][a-z0-9_]{{0,{}}}$", editor::MAX_NAME_CHARS - 1);
+    assert_eq!(
+        schemas["ModelSchema"]["enum"],
+        serde_json::json!(editor::MODEL_SCHEMAS)
+    );
     for method in ["put", "delete"] {
-        let parameter = parameter(&doc, "/api/v1/models/{name}", method, "name");
-        assert_eq!(parameter["pattern"], name);
+        let parameter = parameter(&doc, "/api/v1/models/{schema}/{name}", method, "name");
+        assert_eq!(parameter["pattern"], format!("^{name}"));
     }
     let run = &doc["paths"]["/api/v1/runs"]["post"]["requestBody"]["content"]["application/json"]["schema"];
-    assert_eq!(run["properties"]["model"]["pattern"], name);
-    assert!(editor::valid_name(&"a".repeat(editor::MAX_NAME_CHARS)));
+    let schemas = editor::MODEL_SCHEMAS.join("|");
+    assert_eq!(
+        run["properties"]["model"]["pattern"],
+        format!("^({schemas})\\.{name}")
+    );
+    let valid = |name: &str| ModelId::new("silver", name).is_some();
+    assert!(valid(&"a".repeat(editor::MAX_NAME_CHARS)));
     for bad in ["", "1a", "_a", "A", "a-b", "a/b", "a.b", "é"] {
-        assert!(!editor::valid_name(bad), "{bad}");
+        assert!(!valid(bad), "{bad}");
     }
-    assert!(!editor::valid_name(&"a".repeat(editor::MAX_NAME_CHARS + 1)));
+    assert!(!valid(&"a".repeat(editor::MAX_NAME_CHARS + 1)));
+    for bad in [
+        "orders",
+        "bronze.orders",
+        "Gold.orders",
+        ".orders",
+        "gold.",
+        "a.gold.orders",
+    ] {
+        assert_eq!(ModelId::parse(bad), None, "{bad}");
+    }
 }
 
 #[test]

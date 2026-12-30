@@ -179,21 +179,39 @@ async fn a_run_is_launched_with_its_tags_and_found_again_by_its_key() {
 async fn a_run_of_one_model_selects_it_alone_and_names_it() {
     let (url, seen) = fake_dagster(false).await;
     let config = config(Some(&url));
-    let body = r#"{"model":"store_sales","idempotency_key":"k1"}"#;
-    let body = Some(("application/json", body));
-    let (status, run, _) = call(&config, "POST", "/api/v1/runs", body).await;
-    assert_eq!(status, 201, "{run}");
-    assert_eq!(run["model"], "store_sales");
-    assert_eq!(run["idempotency_key"], "k1");
-    let selector = seen.lock().unwrap()[1]["variables"]["params"]["selector"].clone();
-    assert_eq!(selector["jobName"], runs::JOB);
-    assert_eq!(
-        selector["assetSelection"],
-        json!([{"path": ["gold", "store_sales"]}])
-    );
-    assert_eq!(selector["assetCheckSelection"], json!([]));
+    // The same name in both schemas: the schema decides which one is built.
+    for schema in ["silver", "gold"] {
+        let model = format!("{schema}.orders");
+        let body = json!({"model": model, "idempotency_key": "k1"}).to_string();
+        let body = Some(("application/json", body.as_str()));
+        let (status, run, _) = call(&config, "POST", "/api/v1/runs", body).await;
+        assert_eq!(status, 201, "{run}");
+        assert_eq!(run["model"], model);
+        assert_eq!(run["idempotency_key"], "k1");
+        let request = seen.lock().unwrap().last().unwrap().clone();
+        let selector = &request["variables"]["params"]["selector"];
+        assert_eq!(selector["jobName"], runs::JOB);
+        assert_eq!(
+            selector["assetSelection"],
+            json!([{"path": [schema, "orders"]}])
+        );
+        assert_eq!(selector["assetCheckSelection"], json!([]));
+    }
 
-    let body = Some(("application/json", r#"{"model":"unknown"}"#));
+    let sent = seen.lock().unwrap().len();
+    for model in ["orders", "bronze.orders", "gold.Orders", ""] {
+        let body = json!({"model": model}).to_string();
+        let body = Some(("application/json", body.as_str()));
+        let (status, problem, _) = call(&config, "POST", "/api/v1/runs", body).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (400, Some("invalid_body")),
+            "{model}"
+        );
+    }
+    assert_eq!(seen.lock().unwrap().len(), sent, "nothing was started");
+
+    let body = Some(("application/json", r#"{"model":"gold.unknown"}"#));
     let (status, problem, _) = call(&config, "POST", "/api/v1/runs", body).await;
     assert_eq!(
         (status, problem["code"].as_str()),

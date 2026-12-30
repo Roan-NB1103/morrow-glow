@@ -34,6 +34,7 @@ use axum::http::{HeaderValue, Request, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
+use editor::ModelId;
 use serde_json::{Value, json};
 use std::future::Future;
 use std::sync::Arc;
@@ -45,7 +46,7 @@ pub const ROUTES: [&str; 16] = [
     "/api/v1/health",
     "/api/v1/metrics",
     "/api/v1/models",
-    "/api/v1/models/{name}",
+    "/api/v1/models/{schema}/{name}",
     "/api/v1/ontology",
     "/api/v1/openapi.json",
     "/api/v1/overview",
@@ -348,7 +349,7 @@ fn failure(failure: runs::Failure) -> Response {
         runs::Failure::UnknownModel => problem(
             StatusCode::NOT_FOUND,
             "model_not_found",
-            "The pipeline has no Gold model of this name. A model must be saved before it can run.",
+            "The pipeline has no model of this schema and name. A model must be saved before it can run.",
         ),
         runs::Failure::Unavailable(detail) => problem(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -447,9 +448,10 @@ fn invalid_body(detail: &str) -> Response {
     problem(StatusCode::BAD_REQUEST, "invalid_body", detail)
 }
 
-fn name_rule() -> String {
+fn model_rule() -> String {
     format!(
-        "A model's name has 1 to {} characters: a lower-case letter, then a-z 0-9 _.",
+        "A model is in the schema {}, and its name has 1 to {} characters: a lower-case letter, then a-z 0-9 _.",
+        editor::MODEL_SCHEMAS.join(" or "),
         editor::MAX_NAME_CHARS
     )
 }
@@ -478,19 +480,24 @@ async fn runs_launch(
                         "idempotency_key has 1 to 64 characters of A-Z a-z 0-9 - _.",
                     );
                 }
-                ("model", Value::String(m)) if editor::valid_name(&m) => model = Some(m),
-                ("model", _) => return invalid_body(&format!("model: {}", name_rule())),
+                ("model", value) => match value.as_str().and_then(ModelId::parse) {
+                    Some(m) => model = Some(m),
+                    None => {
+                        return invalid_body(&format!("model is schema.name. {}", model_rule()));
+                    }
+                },
                 _ => return invalid_body(&format!("Unknown field {name:?}.")),
             }
         }
     }
+    let model_name = model.as_ref().map(ToString::to_string);
     let _pipeline = state.pipeline.lock().await;
-    match runs::launch(&dagster, key.as_deref(), model.as_deref(), LOCAL_PRINCIPAL).await {
+    match runs::launch(&dagster, key.as_deref(), model.as_ref(), LOCAL_PRINCIPAL).await {
         Ok((run, started)) => {
             runs::audit(
                 "run.launch",
                 LOCAL_PRINCIPAL,
-                &json!({"run_id": run["id"], "model": model}),
+                &json!({"run_id": run["id"], "model": model_name}),
                 if started { "started" } else { "existing" },
             );
             let status = if started {
@@ -506,7 +513,7 @@ async fn runs_launch(
             response
         }
         Err(f) => {
-            let subject = json!({"run_id": null, "model": model});
+            let subject = json!({"run_id": null, "model": model_name});
             runs::audit("run.launch", LOCAL_PRINCIPAL, &subject, "failed");
             failure(f)
         }
@@ -595,33 +602,36 @@ async fn models_list(State(state): State<AppState>) -> Response {
 
 async fn models_save(
     State(state): State<AppState>,
-    Path(name): Path<String>,
+    Path((schema, name)): Path<(String, String)>,
     headers: axum::http::HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
-    if !editor::valid_name(&name) {
-        return bad_parameter(&name_rule());
-    }
+    let Some(model) = ModelId::new(&schema, &name) else {
+        return bad_parameter(&model_rule());
+    };
     match sql(&headers, body) {
-        Ok(sql) => change_model(state, name, Some(sql)).await,
+        Ok(sql) => change_model(state, model, Some(sql)).await,
         Err(r) => r,
     }
 }
 
-async fn models_delete(State(state): State<AppState>, Path(name): Path<String>) -> Response {
-    if !editor::valid_name(&name) {
+async fn models_delete(
+    State(state): State<AppState>,
+    Path((schema, name)): Path<(String, String)>,
+) -> Response {
+    let Some(model) = ModelId::new(&schema, &name) else {
         return problem(
             StatusCode::NOT_FOUND,
             "model_not_found",
-            "No saved model has this name.",
+            "No saved model has this schema and name.",
         );
-    }
-    change_model(state, name, None).await
+    };
+    change_model(state, model, None).await
 }
 
-/// Saves `sql` as the model `name`, or deletes the model without one, and has
+/// Saves `sql` as `model`, or deletes the model without one, and has
 /// the orchestrator load the models.
-async fn change_model(state: AppState, name: String, sql: Option<String>) -> Response {
+async fn change_model(state: AppState, model: ModelId, sql: Option<String>) -> Response {
     let (editor, dagster) = match (editor(&state), dagster(&state)) {
         (Ok(e), Ok(d)) => (e, d),
         (Err(r), _) | (_, Err(r)) => return r,
@@ -635,7 +645,12 @@ async fn change_model(state: AppState, name: String, sql: Option<String>) -> Res
             None => ("model.delete", "deleted"),
         };
         let audit = |outcome: &str| {
-            runs::audit(event, LOCAL_PRINCIPAL, &json!({"model": name}), outcome);
+            runs::audit(
+                event,
+                LOCAL_PRINCIPAL,
+                &json!({"model": model.to_string()}),
+                outcome,
+            );
         };
         match runs::any_active(&dagster).await {
             Ok(false) => {}
@@ -653,8 +668,8 @@ async fn change_model(state: AppState, name: String, sql: Option<String>) -> Res
             }
         }
         let answer = match &sql {
-            Some(sql) => editor.save(&name, sql).await,
-            None => editor.delete(&name).await,
+            Some(sql) => editor.save(&model, sql).await,
+            None => editor.delete(&model).await,
         };
         if let Err(e) = &answer {
             audit(match e {
@@ -670,7 +685,7 @@ async fn change_model(state: AppState, name: String, sql: Option<String>) -> Res
             }
             Err(f) => {
                 audit(&format!("{done}_not_loaded"));
-                failure(not_loaded(f, &name, sql.is_some()))
+                failure(not_loaded(f, &model, sql.is_some()))
             }
         }
     });
@@ -684,16 +699,16 @@ async fn change_model(state: AppState, name: String, sql: Option<String>) -> Res
 }
 
 /// `f` with what was done before it.
-fn not_loaded(f: runs::Failure, name: &str, saved: bool) -> runs::Failure {
+fn not_loaded(f: runs::Failure, model: &ModelId, saved: bool) -> runs::Failure {
     let context = |reason: String| {
         let reason = reason.trim_end();
         if saved {
             format!(
-                "{name} was saved, but the pipeline has not loaded it: {reason}. Save it again to load it."
+                "{model} was saved, but the pipeline has not loaded it: {reason}. Save it again to load it."
             )
         } else {
             format!(
-                "{name} was deleted, but the pipeline has not loaded the change: {reason}. The next save or delete loads it."
+                "{model} was deleted, but the pipeline has not loaded the change: {reason}. The next save or delete loads it."
             )
         }
     };

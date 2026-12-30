@@ -11,22 +11,25 @@ use std::time::Duration;
 
 const JSON: &str = "application/json";
 const SQL: &str = r#"{"sql":"select 1 as a"}"#;
-const MODEL: &str = "/api/v1/models/store_sales";
+const MODEL: &str = "/api/v1/models/gold/orders";
+/// Another table with the same name.
+const SAME_NAME: &str = "/api/v1/models/silver/orders";
 
 type Log = Arc<Mutex<Vec<String>>>;
 
 fn tables() -> Value {
     json!({"tables": [
-        {"schema": "gold", "name": "dim_date", "kind": "model", "columns": [{"name": "date_day", "type": "DATE"}]},
-        {"schema": "gold", "name": "store_sales", "kind": "saved", "columns": null},
+        {"schema": "silver", "name": "calendar", "kind": "model", "columns": [{"name": "day", "type": "DATE"}]},
+        {"schema": "silver", "name": "orders", "kind": "model", "columns": []},
+        {"schema": "gold", "name": "orders", "kind": "saved", "columns": null},
         {"schema": "bronze", "name": "orders", "kind": "source", "columns": []},
     ]})
 }
 
 fn models() -> Value {
     json!({"models": [
-        {"name": "dim_date", "custom": false, "sql": "select 1", "depends_on": [], "problem": null},
-        {"name": "store_sales", "custom": true, "sql": "select * from gone", "depends_on": ["gold.gone"], "problem": "gold.gone is not declared."},
+        {"schema": "silver", "name": "orders", "custom": false, "sql": "select 1", "depends_on": [], "problem": null},
+        {"schema": "gold", "name": "orders", "custom": true, "sql": "select * from gone", "depends_on": ["gold.gone"], "problem": "gold.gone is not declared."},
     ]})
 }
 
@@ -34,15 +37,23 @@ fn result() -> Value {
     json!({
         "columns": [{"name": "a", "type": "INTEGER"}], "rows": [[1]], "truncated": false,
         "compiled_sql": "select 1 as a", "elapsed_ms": 3,
-        "warnings": [{"code": "schema_missing", "message": "Write the schema.", "line": 1, "column": 15, "name": "dim_date", "replacement": "gold.dim_date"}],
+        "warnings": [
+            {"code": "schema_missing", "message": "Write the schema.", "line": 1, "column": 15, "name": "calendar", "replacement": "silver.calendar"},
+            {"code": "schema_ambiguous", "message": "gold.orders was read.", "line": 2, "column": 6, "name": "orders", "replacement": "gold.orders"},
+        ],
     })
 }
 
 fn saved() -> Value {
     let mut saved = result();
-    saved["name"] = json!("store_sales");
-    saved["depends_on"] = json!(["gold.dim_date"]);
+    saved["schema"] = json!("gold");
+    saved["name"] = json!("orders");
+    saved["depends_on"] = json!(["silver.calendar", "silver.orders"]);
     saved
+}
+
+fn deleted() -> Value {
+    json!({"schema": "gold", "name": "orders"})
 }
 
 /// What the orchestrator does.
@@ -102,14 +113,14 @@ async fn services(dagster: Dagster, editor_delay: Duration) -> (String, String, 
             (_, Some("crash")) => refused(502, "query_failed", "The query process failed."),
             (_, Some("html")) => (500, json!("not the service's error")),
             ("POST /query", Some(_)) => (200, result()),
-            ("PUT /models/dim_date", _) => {
+            ("PUT /models/silver/orders", _) => {
                 refused(409, "model_name_taken", "A model of the project.")
             }
-            ("DELETE /models/unknown", None) => {
+            ("DELETE /models/silver/orders", None) => {
                 refused(404, "model_not_found", "No model of yours.")
             }
-            ("PUT /models/store_sales", Some(_)) => (200, saved()),
-            ("DELETE /models/store_sales", None) => (200, json!({"name": "store_sales"})),
+            ("PUT /models/gold/orders", Some(_)) => (200, saved()),
+            ("DELETE /models/gold/orders", None) => (200, deleted()),
             _ => panic!("{request} {body}"),
         }
     })
@@ -162,8 +173,8 @@ fn the_answers_have_the_documents_fields() {
         &result()["warnings"][0],
         &[&schemas["SqlWarning"]["required"]],
     );
-    let save = &doc["paths"]["/api/v1/models/{name}"]["put"]["responses"]["200"]["content"]["application/json"]
-        ["schema"]["allOf"][1]["required"];
+    let save = &doc["paths"]["/api/v1/models/{schema}/{name}"]["put"]["responses"]["200"]["content"]
+        ["application/json"]["schema"]["allOf"][1]["required"];
     has_fields(&saved(), &[query, save]);
 }
 
@@ -174,15 +185,15 @@ async fn a_change_is_made_between_the_run_check_and_the_load() {
     let (status, body, _) = call(&config, "PUT", MODEL, Some((JSON, SQL))).await;
     assert_eq!((status, body), (200, saved()));
     let (status, body, _) = call(&config, "DELETE", MODEL, None).await;
-    assert_eq!((status, body), (200, json!({"name": "store_sales"})));
+    assert_eq!((status, body), (200, deleted()));
     assert_eq!(
         *log.lock().unwrap(),
         [
             "Active",
-            "PUT /models/store_sales",
+            "PUT /models/gold/orders",
             "Refresh",
             "Active",
-            "DELETE /models/store_sales",
+            "DELETE /models/gold/orders",
             "Refresh"
         ]
     );
@@ -197,18 +208,8 @@ async fn the_services_errors_pass_through_and_nothing_is_loaded() {
         ("POST", "/api/v1/query", "crash", (502, "query_failed")),
         ("POST", "/api/v1/query", "html", (502, "editor_error")),
         ("PUT", MODEL, "bad", (422, "invalid_sql")),
-        (
-            "PUT",
-            "/api/v1/models/dim_date",
-            "x",
-            (409, "model_name_taken"),
-        ),
-        (
-            "DELETE",
-            "/api/v1/models/unknown",
-            "",
-            (404, "model_not_found"),
-        ),
+        ("PUT", SAME_NAME, "x", (409, "model_name_taken")),
+        ("DELETE", SAME_NAME, "", (404, "model_not_found")),
     ] {
         let request = json!({"sql": sql}).to_string();
         let request = (method != "DELETE").then_some((JSON, request.as_str()));
@@ -241,14 +242,14 @@ async fn a_change_that_is_not_loaded_says_so() {
     assert_eq!((status, code(&body)), (502, "orchestrator_error"));
     let detail = body["detail"].as_str().unwrap();
     assert!(
-        detail.starts_with("store_sales was saved, but") && detail.contains("dbt parse failed"),
+        detail.starts_with("gold.orders was saved, but") && detail.contains("dbt parse failed"),
         "{detail}"
     );
     let (status, body, _) = call(&config, "DELETE", MODEL, None).await;
     assert_eq!((status, code(&body)), (502, "orchestrator_error"));
     let detail = body["detail"].as_str().unwrap();
     assert!(
-        detail.starts_with("store_sales was deleted, but"),
+        detail.starts_with("gold.orders was deleted, but"),
         "{detail}"
     );
 }
@@ -266,7 +267,7 @@ async fn a_run_starts_after_the_change_in_progress() {
     assert_eq!((status, save.await.unwrap().0), (201, 200));
     assert_eq!(
         *log.lock().unwrap(),
-        ["Active", "PUT /models/store_sales", "Refresh", "Launch"]
+        ["Active", "PUT /models/gold/orders", "Refresh", "Launch"]
     );
 }
 
@@ -313,7 +314,17 @@ async fn bad_requests_are_refused_before_a_service_is_asked() {
             assert_eq!((status, code(&answer)), expected, "{method} {shown}");
         }
     }
-    for name in ["Store", "1a", "a-b", "..%2Fhealth", &"a".repeat(64)] {
+    let long_name = format!("gold/{}", "a".repeat(editor::MAX_NAME_CHARS + 1));
+    for name in [
+        "gold/Store",
+        "gold/1a",
+        "silver/a-b",
+        "gold/..%2Fhealth",
+        "bronze/orders",
+        "Gold/orders",
+        "..%2Fgold/orders",
+        &long_name,
+    ] {
         let path = format!("/api/v1/models/{name}");
         let (status, body, _) = call(&config, "PUT", &path, Some((JSON, SQL))).await;
         assert_eq!((status, code(&body)), (400, "invalid_parameter"), "{name}");

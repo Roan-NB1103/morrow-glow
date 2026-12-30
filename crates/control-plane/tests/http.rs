@@ -338,7 +338,9 @@ fn every_route_but_health_needs_the_token() {
             "/api/v1/pipelines" | "/api/v1/models" | "/api/v1/tables" => {
                 assert_eq!(ok.status, 503, "{path}")
             }
-            "/api/v1/query" | "/api/v1/models/{name}" => assert_eq!(ok.status, 405, "{path}"),
+            "/api/v1/query" | "/api/v1/models/{schema}/{name}" => {
+                assert_eq!(ok.status, 405, "{path}")
+            }
             path if path.starts_with("/api/v1/runs") => {}
             path => assert_eq!(ok.status, 200, "{path}"),
         }

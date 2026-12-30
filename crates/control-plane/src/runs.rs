@@ -6,11 +6,11 @@
 //! The API follows the run APIs of managed orchestrators (Databricks Jobs
 //! `run-now` with `idempotency_token`, Dagster+ `launchRun`):
 //! - `GET /api/v1/runs` lists the newest runs;
-//! - `POST /api/v1/runs` starts a run of every asset, or of the one Gold
-//!   model that `model` names; with an
-//!   `idempotency_key`, a repeated request answers the run that the first one
-//!   started instead of starting another (the key is a tag of the run, so it
-//!   holds across restarts of the Control Plane);
+//! - `POST /api/v1/runs` starts a run of every asset, or of the one
+//!   model that `model` names (`gold.orders`); with an `idempotency_key`, a
+//!   repeated request answers the run that the first one started instead of
+//!   starting another (the key is a tag of the run, so it holds across
+//!   restarts of the Control Plane);
 //! - `GET /api/v1/runs/{id}` reads one run; `POST /api/v1/runs/{id}/cancel`
 //!   asks the orchestrator to stop it.
 //!
@@ -20,6 +20,7 @@ use morrow_glow_connector_sdk::Timestamp;
 use morrow_glow_metadata_core::Uuid;
 use serde_json::{Value, json};
 
+use crate::editor::ModelId;
 use crate::http1;
 use std::time::Duration;
 
@@ -47,13 +48,11 @@ pub const PIPELINES: [(&str, &str, &str); 2] = [
 /// Tags of a run: who started it here, the request's idempotency key, and
 /// how it was started (`manual` through this API, `command_line` through
 /// demo/dagster/scripts/dagster.sh, `schedule` by a schedule), and the model
-/// when the run builds one model alone.
+/// (`schema.name`) when the run builds one model alone.
 pub const TAG_LAUNCHED_BY: &str = "morrow-glow/launched_by";
 pub const TAG_IDEMPOTENCY: &str = "morrow-glow/idempotency_key";
 pub const TAG_TRIGGER: &str = "morrow-glow/trigger";
 pub const TAG_MODEL: &str = "morrow-glow/model";
-/// Where the pipeline's assets for dbt's Gold models are (`gold/<model>`).
-const GOLD: &str = "gold";
 /// The state of the code location that holds dbt's models (the component in
 /// demo/dagster/src/mg_dagster/definitions.py, as Dagster names it).
 const DBT_STATE_KEY: &str = "DbtProjectComponent[dbt]";
@@ -263,12 +262,12 @@ pub async fn load_models(dagster: &Dagster) -> Result<(), Failure> {
     .map(|_| ())
 }
 
-/// Starts a run of the pipeline (JOB), or of `model` alone, or finds the run an earlier request
-/// with the same key started. `Ok((run, true))` when this call started it.
+/// Starts a run of the pipeline (JOB), or of `model` alone, or finds the run
+/// an earlier request with the same key started. `Ok((run, true))` when this call started it.
 pub async fn launch(
     dagster: &Dagster,
     key: Option<&str>,
-    model: Option<&str>,
+    model: Option<&ModelId>,
     principal: &str,
 ) -> Result<(Value, bool), Failure> {
     if let Some(key) = key {
@@ -301,8 +300,8 @@ pub async fn launch(
     let mut selector =
         json!({"repositoryLocationName": LOCATION, "repositoryName": REPOSITORY, "jobName": JOB});
     if let Some(model) = model {
-        tags.push(json!({"key": TAG_MODEL, "value": model}));
-        selector["assetSelection"] = json!([{"path": [GOLD, model]}]);
+        tags.push(json!({"key": TAG_MODEL, "value": model.to_string()}));
+        selector["assetSelection"] = json!([{"path": model.asset_path()}]);
         selector["assetCheckSelection"] = json!([]);
     }
     let params = json!({

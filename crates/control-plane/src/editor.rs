@@ -56,16 +56,15 @@ impl Editor {
             .await
     }
 
-    /// Runs the SQL as a query and stores it as the model `name`.
-    pub async fn save(&self, name: &str, sql: &str) -> Result<Bytes, Failure> {
+    /// Runs the SQL as a query and stores it as `model`.
+    pub async fn save(&self, model: &ModelId, sql: &str) -> Result<Bytes, Failure> {
         let body = json!({"sql": sql}).to_string();
-        self.send(Method::PUT, &format!("/models/{name}"), body)
-            .await
+        self.send(Method::PUT, &model.path(), body).await
     }
 
-    pub async fn delete(&self, name: &str) -> Result<Bytes, Failure> {
-        let path = format!("/models/{name}");
-        self.send(Method::DELETE, &path, String::new()).await
+    pub async fn delete(&self, model: &ModelId) -> Result<Bytes, Failure> {
+        self.send(Method::DELETE, &model.path(), String::new())
+            .await
     }
 
     async fn send(&self, method: Method, path: &str, body: String) -> Result<Bytes, Failure> {
@@ -97,9 +96,51 @@ fn refusal(status: u16, body: &[u8]) -> Failure {
     }
 }
 
-/// A model's name, which is also its table's: a lower-case letter, then
-/// lower-case letters, digits and `_`.
-pub fn valid_name(name: &str) -> bool {
+/// The schemas that hold models; `bronze` holds loaded data only (ADR-0024).
+pub const MODEL_SCHEMAS: [&str; 2] = ["silver", "gold"];
+
+/// A model and its table: the schema and the name together, because the same
+/// name may exist in both schemas. Shown as `schema.name`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelId {
+    schema: String,
+    name: String,
+}
+
+impl ModelId {
+    /// `None` unless `schema` is one of `MODEL_SCHEMAS` and `name` is valid.
+    pub fn new(schema: &str, name: &str) -> Option<Self> {
+        (MODEL_SCHEMAS.contains(&schema) && valid_name(name)).then(|| Self {
+            schema: schema.to_owned(),
+            name: name.to_owned(),
+        })
+    }
+
+    /// Reads `schema.name`.
+    pub fn parse(full_name: &str) -> Option<Self> {
+        let (schema, name) = full_name.split_once('.')?;
+        Self::new(schema, name)
+    }
+
+    /// The model's asset in the pipeline: `[schema, name]`.
+    pub fn asset_path(&self) -> (&str, &str) {
+        (&self.schema, &self.name)
+    }
+
+    fn path(&self) -> String {
+        format!("/models/{}/{}", self.schema, self.name)
+    }
+}
+
+impl std::fmt::Display for ModelId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}", self.schema, self.name)
+    }
+}
+
+/// A model's name: a lower-case letter, then lower-case letters, digits and
+/// `_`.
+fn valid_name(name: &str) -> bool {
     name.len() <= MAX_NAME_CHARS
         && name.starts_with(|c: char| c.is_ascii_lowercase())
         && name
