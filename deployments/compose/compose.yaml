@@ -242,6 +242,14 @@ services:
         uid: "${MG_RUSTFS_UID:?}"
         gid: "${MG_RUSTFS_GID:?}"
         mode: 0400
+      - source: rustfs_reader_access_key
+        uid: "${MG_RUSTFS_UID:?}"
+        gid: "${MG_RUSTFS_GID:?}"
+        mode: 0400
+      - source: rustfs_reader_secret_key
+        uid: "${MG_RUSTFS_UID:?}"
+        gid: "${MG_RUSTFS_GID:?}"
+        mode: 0400
       - source: polaris_root_secret
         uid: "${MG_RUSTFS_UID:?}"
         gid: "${MG_RUSTFS_GID:?}"
@@ -302,6 +310,12 @@ secrets:
     environment: MG_RUSTFS_ACCESS_KEY
   rustfs_secret_key:
     environment: MG_RUSTFS_SECRET_KEY
+  # A user of RustFS that may only read the objects of the bucket "warehouse"
+  # (lakehouse/bootstrap.sh creates it), for services that only query (TM-E6).
+  rustfs_reader_access_key:
+    environment: MG_RUSTFS_READER_ACCESS_KEY
+  rustfs_reader_secret_key:
+    environment: MG_RUSTFS_READER_SECRET_KEY
   polaris_db_password:
     environment: MG_POLARIS_DB_PASSWORD
   polaris_root_secret:

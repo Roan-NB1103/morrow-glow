@@ -108,7 +108,7 @@ printf '#!/bin/sh\nexit 0\n' >"$work/no-random/bin/tr"
 chmod +x "$work/no-random/bin/tr"
 check "init-secrets.sh fails and writes nothing without random values" sh -c "! PATH='$work/no-random/bin':\"\$PATH\" MG_COMPOSE_SECRETS_DIR='$work/no-random/secrets' '$scripts/init-secrets.sh' && [ -z \"\$(ls -A '$work/no-random/secrets' 2>/dev/null)\" ]"
 # An existing file keeps its values and gets only the values it lacks: all
-# sixteen secrets init-secrets.sh generates (Postgres, Polaris x4, Dagster, RustFS x2,
+# eighteen secrets init-secrets.sh generates (Postgres, Polaris x4, Dagster, RustFS x4,
 # the Control Plane token, the web app key, and a writer and a reader for each
 # of the three environments).
 mkdir -p "$work/upgrade"
@@ -117,7 +117,7 @@ chmod 600 "$work/upgrade/compose.env"
 MG_COMPOSE_SECRETS_DIR="$work/upgrade" "$scripts/init-secrets.sh" >/dev/null
 expect "init-secrets.sh adds missing values and keeps existing ones" \
   "$(grep -c '^MG_[A-Z_]*=..*$' "$work/upgrade/compose.env"):$(sed -n 's/^MG_RUSTFS_SECRET_KEY=//p' "$work/upgrade/compose.env"):$(grep -c '^MG_POLARIS_ROOT_SECRET=[A-Za-z0-9]\{40\}$' "$work/upgrade/compose.env")" \
-  16:keptkeptkeptkeptkept:1
+  18:keptkeptkeptkeptkept:1
 MG_COMPOSE_SECRETS_DIR="$work/good" "$scripts/init-secrets.sh" >/dev/null
 check "generated secrets file has mode 600" sh -c "[ \"\$(ls -l '$work/good/compose.env' | cut -c1-10)\" = '-rw-------' ]"
 # up --wait does not wait for lakehouse-bootstrap: no service depends on it
@@ -196,7 +196,7 @@ expect "RustFS returns the stored object" "$body" smoke-payload
 
 # 9. Secret values do not leak into container metadata, logs or the rendered config.
 leaks=0
-for k in MG_POSTGRES_PASSWORD MG_RUSTFS_ACCESS_KEY MG_RUSTFS_SECRET_KEY MG_POLARIS_DB_PASSWORD MG_POLARIS_ROOT_SECRET MG_POLARIS_WRITER_SECRET MG_POLARIS_READER_SECRET; do
+for k in MG_POSTGRES_PASSWORD MG_RUSTFS_ACCESS_KEY MG_RUSTFS_SECRET_KEY MG_RUSTFS_READER_ACCESS_KEY MG_RUSTFS_READER_SECRET_KEY MG_POLARIS_DB_PASSWORD MG_POLARIS_ROOT_SECRET MG_POLARIS_WRITER_SECRET MG_POLARIS_READER_SECRET; do
   v=$(sed -n "s/^$k=//p" "$work/good/compose.env")
   # shellcheck disable=SC2086 # $jobs holds container ids
   if [ -z "$v" ] || docker inspect "$pg" "$fs" "$pl" $jobs | grep -qF "$v" ||
@@ -282,12 +282,29 @@ expect "lakehouse-bootstrap creates 40 objects on the first start and reports co
   "$(lb_log | grep -c ': created$'):$(lb_log | grep -c '^lakehouse bootstrap complete: catalogs dev staging prod playground, tables: dev:demo.events staging:demo.events prod:demo.events playground:demo.events$')" 40:1
 # docker cp also reads an exited container; tar lists mode and owner, never the content.
 expect "lakehouse-bootstrap secret files are 0400 and owned by uid $MG_RUSTFS_UID" \
-  "$(for f in rustfs_access_key rustfs_secret_key polaris_root_secret polaris_writer_secret polaris_reader_secret \
+  "$(for f in rustfs_access_key rustfs_secret_key rustfs_reader_access_key rustfs_reader_secret_key polaris_root_secret polaris_writer_secret polaris_reader_secret \
     polaris_dev_writer_secret polaris_dev_reader_secret polaris_staging_writer_secret polaris_staging_reader_secret \
     polaris_prod_writer_secret polaris_prod_reader_secret; do
     docker cp "$lb:/run/secrets/$f" - 2>/dev/null | tar -tvf - | awk '{print $1, $2}'
-  done | sort | uniq -c | awk '{print $1, $2, $3}')" "11 -r-------- $MG_RUSTFS_UID/$MG_RUSTFS_GID"
+  done | sort | uniq -c | awk '{print $1, $2, $3}')" "13 -r-------- $MG_RUSTFS_UID/$MG_RUSTFS_GID"
 expect "the bucket warehouse exists" "$(s3 "$real_user" "$real_key" -I http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/warehouse)" 200
+# The storage reader (TM-E6), with the keys on stdin: reads an object of the
+# bucket "warehouse"; may not write, delete, list, read another bucket or
+# administer users.
+reader_s3() { # reader_s3 PATH CURL_ARGS...: the HTTP status
+  path=$1
+  shift
+  printf 'user = "%s:%s"\n' "$(sed -n 's/^MG_RUSTFS_READER_ACCESS_KEY=//p' "$work/good/compose.env")" \
+    "$(sed -n 's/^MG_RUSTFS_READER_SECRET_KEY=//p' "$work/good/compose.env")" |
+    docker exec -i "$fs" curl -s -m 10 -o /dev/null -w '%{http_code}' -K - --aws-sigv4 "aws:amz:$MG_RUSTFS_REGION:s3" "$@" \
+      "http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT$path"
+}
+code=$(s3 "$real_user" "$real_key" -X PUT --data-binary smoke-payload http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/warehouse/smoke-read.txt)
+expect "the storage reader reads an object of the bucket warehouse" "$code:$(reader_s3 /warehouse/smoke-read.txt)" 200:200
+expect "the storage reader cannot write, delete, list, read another bucket or list users" \
+  "$(reader_s3 /warehouse/smoke-write.txt -X PUT --data-binary x):$(reader_s3 /warehouse/smoke-read.txt -X DELETE):$(reader_s3 '/warehouse?list-type=2'):$(reader_s3 /smoke-bucket/hello.txt):$(reader_s3 /rustfs/admin/v3/list-users)" \
+  403:403:403:403:403
+s3 "$real_user" "$real_key" -X DELETE http://127.0.0.1:$MG_RUSTFS_S3_CONTAINER_PORT/warehouse/smoke-read.txt >/dev/null
 polaris_call "$token" GET /api/management/v1/catalogs/playground
 expect "catalog playground: vending off (stsUnavailable), base location s3://warehouse/playground" \
   "$code:$(json '[.storageConfigInfo.stsUnavailable, .properties."default-base-location"] | join(" ")')" '200:true s3://warehouse/playground'

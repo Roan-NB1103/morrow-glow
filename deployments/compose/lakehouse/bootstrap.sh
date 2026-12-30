@@ -13,7 +13,9 @@
 #      principal roles "writer" and "reader" and principals mg_writer and
 #      mg_reader;
 #   4. one namespace and table per file tables/<namespace>.<table>.json, an
-#      Iceberg REST CreateTableRequest without "name".
+#      Iceberg REST CreateTableRequest without "name";
+# and, for services that only query, a RustFS user that may read the objects of
+# the bucket "warehouse" and do nothing else (threat model TM-E6).
 # It never changes or drops what exists, except that it sets the principals'
 # credentials to the secret files on every run. It stops with an error when
 # what exists differs from this definition in a way that widens access (drift):
@@ -76,10 +78,12 @@ split() {
   body=$(printf '%s\n' "$1" | sed '$d')
 }
 
-# s3 METHOD PATH: signed request to RustFS; sets $code and $body.
+# s3 METHOD PATH [JSON]: signed request to RustFS; sets $code and $body.
 s3() {
-  r=$(printf 'user = "%s:%s"\n' "$s3_key" "$s3_secret" |
-    curl -sS -m "$HTTP_TIMEOUT_SECONDS" -K - --aws-sigv4 "aws:amz:$REGION:s3" -w '\n%{http_code}' -X "$1" "$S3$2") || true
+  r=$({
+    printf 'user = "%s:%s"\n' "$s3_key" "$s3_secret"
+    if [ $# -ge 3 ]; then printf 'data = "%s"\n' "$(quote "$3")"; fi # a JSON body was given
+  } | curl -sS -m "$HTTP_TIMEOUT_SECONDS" -K - --aws-sigv4 "aws:amz:$REGION:s3" -w '\n%{http_code}' -X "$1" "$S3$2") || true
   split "$r"
 }
 
@@ -277,6 +281,22 @@ w=$(secret polaris_writer_secret)
 r=$(secret polaris_reader_secret)
 setup playground warehouse "" mg_ "$w" "$r"
 catalogs="$catalogs playground"
+
+# The storage user for services that only query: s3:GetObject on the bucket
+# "warehouse", nothing else. Its policy, secret and only policy assignment are
+# set on every run, so a wider policy does not survive a start.
+storage_reader=$(secret rustfs_reader_access_key)
+storage_reader_secret=$(secret rustfs_reader_secret_key)
+[ "$storage_reader" != "$s3_key" ] || fail "the storage reader has the root user's access key"
+s3 PUT "/rustfs/admin/v3/add-canned-policy?name=warehouse-read" \
+  '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::warehouse/*"]}]}'
+expect "set the storage policy warehouse-read" "$HTTP_OK"
+s3 PUT "/rustfs/admin/v3/add-user?accessKey=$storage_reader" "{\"secretKey\":\"$storage_reader_secret\",\"status\":\"enabled\"}"
+expect "set the storage reader" "$HTTP_OK"
+storage_reader_secret=
+s3 PUT "/rustfs/admin/v3/set-user-or-group-policy?policyName=warehouse-read&userOrGroup=$storage_reader&isGroup=false"
+expect "assign warehouse-read to the storage reader" "$HTTP_OK"
+echo "storage reader: policy warehouse-read"
 
 # 5. Isolation: a principal role holds catalog roles in its own catalog only
 # (ADR-0021 decision 2), so no principal can list or read another one.
