@@ -821,6 +821,12 @@ class FromBronze(unittest.TestCase):
             ("select _dlt_load_id from raw_orders", ["_dlt_load_id"], "invalid_key", "not a column of the source"),
             ("select order_id from raw_orders", ["order_id"], "key_not_unique", "o1 has 3 rows. The result has 6 rows for 3"),
             ("select nullif(order_id, 'o1') as order_id from raw_orders", ["order_id"], "invalid_key", "computes the key"),
+            (
+                "select order_id, customer_id from raw_orders" + self.NEWEST.format("order_id"),
+                ["customer_id"],
+                "key_not_unique",
+                "Choose order_id as the key",
+            ),
             ("from range(2) t(a), range(2) u(b)", ["a"], "key_not_unique", "Keep one row for each"),
         ):
             with self.subTest(sql=sql, key=key):

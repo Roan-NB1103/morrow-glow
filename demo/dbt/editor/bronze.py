@@ -267,7 +267,9 @@ def check_key(con, key: list[str], types: dict[str, str], of: Profile | None) ->
         f"GROUP BY {named} ORDER BY count(*) DESC, {named} LIMIT 1"
     ).fetchone()
     advice = "Keep one row for each, or name the columns that identify a row."
-    if of:
+    if of and of.row_column in types and of.row_column not in key:
+        advice = f"Choose {of.row_column} as the key if it identifies a row."
+    elif of:
         advice = (
             f"{of.table} keeps every version of a row. Keep the newest one, for example with\n"
             f"qualify row_number() over (\n    {newest_first(of, key, of.version, '    ')}\n) = 1"
