@@ -22,12 +22,6 @@ pub const RANGE_NOT_SATISFIABLE: u16 = 416;
 /// one of them is better shown as "unavailable".
 pub const TIMEOUT: Duration = Duration::from_secs(15);
 
-/// How long one exchange may take, connection included. A project choice:
-/// the services behind this client are on the same host, answer in well
-/// under a second when healthy, and a page that waits longer than this for
-/// one of them is better shown as "unavailable".
-pub const TIMEOUT: Duration = Duration::from_secs(15);
-
 /// Why an exchange failed: no connection (`Unreachable`, with the I/O
 /// error), no whole answer within [`TIMEOUT`], an answer larger than the
 /// caller allows, or one that is not HTTP/1.1 or was cut off (`Broken`,
