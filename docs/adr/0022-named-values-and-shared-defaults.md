@@ -27,7 +27,7 @@ Established practice keeps the description of a setting in one place and derives
 ## Consequences
 
 - Reading code: the name says what and in which unit; hovering says why. No second file is needed for either.
-- Cost: two small renderers (Rust build script, TypeScript plugin) and a rule check; the units list is kept equal in `tools/defaults.py` and `build.rs`, and a unit test compares them. Images that build Rust or the web assets copy `config/defaults.env` into the build.
+- Cost: two small renderers (Rust build script, TypeScript plugin) and a rule check; the units list is kept equal in `tools/defaults.py` and `build.rs`, and the text units also in the web renderer; unit tests compare them. Images that build Rust or the web assets copy `config/defaults.env` into the build.
 - Before the first build or dev-server start, the TypeScript module does not exist yet, so an editor reports it missing until one of them runs.
 - `tools/magic_numbers.py` is a heuristic: it can miss a number and report one that needs no name. The allow list and the review catch the rest; the tool reports, the reviewer decides.
 - Until step (d), the check reports and does not fail.

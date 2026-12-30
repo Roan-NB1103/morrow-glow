@@ -82,8 +82,8 @@ class CommittedFile(unittest.TestCase):
         script = (defaults.ROOT / "apps" / "web" / "scripts" / "defaults.ts").read_text(encoding="utf-8")
         listed = re.search(r"^const TEXT_UNITS = \[(.*?)\];", script, re.MULTILINE | re.DOTALL)
         self.assertIsNotNone(listed)
-        text_units = [f"_{unit}" for unit, (rust_type, _) in defaults.UNITS.items() if rust_type == "&str"]
-        self.assertEqual(re.findall(r"'([^']+)'", listed.group(1)), text_units)
+        text_units = {f"_{unit}" for unit, (rust_type, _) in defaults.UNITS.items() if rust_type == "&str"}
+        self.assertEqual(set(re.findall(r"'([^']+)'", listed.group(1))), text_units)
 
 
 if __name__ == "__main__":

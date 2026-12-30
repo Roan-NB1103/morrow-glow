@@ -164,6 +164,8 @@ setup() {
     fail "catalog $catalog has credential vending on (stsUnavailable is not true; drift)"
   [ "$(printf '%s' "$body" | jq -r '.properties."default-base-location"')" = "$location" ] ||
     fail "catalog $catalog has another base location than $location (drift)"
+  [ "$(printf '%s' "$body" | jq -r '.storageConfigInfo.region')" = "$REGION" ] ||
+    fail "catalog $catalog has another region than $REGION, MG_RUSTFS_REGION (drift)"
 
   # 3. Roles, grants and principals. Catalog role R of this catalog is held by
   # principal role PREFIX R only, which principal PRINCIPAL_PREFIX R holds.

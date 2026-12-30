@@ -40,7 +40,8 @@ PER_MILLE_MAX = 1000
 EXIT_USAGE = 2
 
 # Unit or kind (last word of a key) -> Rust type and the largest value it holds;
-# None means a text value. Kept equal to UNITS in crates/defaults/build.rs.
+# None means a text value. Kept equal to UNITS in crates/defaults/build.rs;
+# the text units also to TEXT_UNITS in apps/web/scripts/defaults.ts (tests/test_defaults.py).
 UNITS: dict[str, tuple[str, int | None]] = {
     "PORT": ("u16", U16_MAX),
     "UID": ("u32", U32_MAX),

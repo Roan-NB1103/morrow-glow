@@ -32,7 +32,7 @@ for f in $keys; do
 done
 docker run -d --name "$name" -p 127.0.0.1::9000 \
   -e RUSTFS_ACCESS_KEY_FILE=/keys/root-key -e RUSTFS_SECRET_KEY_FILE=/keys/root-secret \
-  -e RUSTFS_CONSOLE_ENABLE=false -e RUSTFS_CHECK_UPDATE=false \
+  -e RUSTFS_CONSOLE_ENABLE=false -e RUSTFS_CHECK_UPDATE=false -e RUSTFS_REGION="$MG_RUSTFS_REGION" \
   $(for f in $keys; do printf -- '-v %s/%s:/keys/%s:ro ' "$work" "$f" "$f"; done) \
   --cap-drop ALL --security-opt no-new-privileges:true "$image" >/dev/null
 
