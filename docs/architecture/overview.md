@@ -54,7 +54,7 @@ flowchart TB
     mcp[Read-only<br/>MCP gateway]
     cp["Control Plane<br/>API v1, Rust/Axum"]
     registry[("Registry<br/>PostgreSQL")]
-    query[DuckDB query editor<br/>read-only identity]
+    query[Model editor<br/>read-only identity]
     editor[Pipeline editing<br/>change sets]
   end
 
@@ -99,19 +99,19 @@ flowchart TB
   polaris --> rustfs
   polaris --> pg
 
-  class browser,cli,web,cp,dagster,dlt,dbt,polaris,gen done
+  class browser,cli,web,cp,dagster,dlt,dbt,polaris,gen,query done
   class rustfs,pg store
   class registry storeplanned
   class onto partial
-  class agent,mcp,metricflow,editor,query planned
+  class agent,mcp,metricflow,editor planned
 ```
 
 What each state means in detail:
 
 | Part | State | What exists | What is missing |
 |---|---|---|---|
-| Web UI | implemented | 10 screens: sign-in, Overview, Catalog, Lineage, Pipelines, run detail, Ontology, Metrics, Agent audit, error | editing screens (A3, A5), query editor, final visual design |
-| Control Plane | implemented | read API v1 (13 routes, [`openapi.json`](../../crates/control-plane/src/openapi.json)), run launch and cancel, per-install token | persistent registry, write APIs for editing, MCP |
+| Web UI | implemented | 11 screens: Model editor, sign-in, Overview, Catalog, Lineage, Pipelines, run detail, Ontology, Metrics, Agent audit, error | the other editing screens (A3, A5), final visual design |
+| Control Plane | implemented | read API v1 (13 routes, [`openapi.json`](../../crates/control-plane/src/openapi.json)), run launch and cancel, per-install token | persistent registry, write APIs beyond saved models, MCP |
 | Local sign-in | implemented | per-install token exchanged for a session (ADR-0011, Local mode) | Team mode with OIDC (must of the Full profile, ADR-0023) |
 | Pipelines | implemented | generator → dlt → Bronze → dbt Silver/Gold with ~200 tests as Dagster asset checks; CDC stage 1 | editing from the UI |
 | Lakehouse | implemented | Polaris on RustFS and PostgreSQL, writer and reader principals, a read-only storage user for queries, no credential vending | storage keys per environment (TM-E6) |
@@ -121,12 +121,12 @@ What each state means in detail:
 | Agent audit | partial | screen with labelled sample data | MCP gateway and its real audit |
 | Registry (PostgreSQL) | planned | the ID scheme as a library (`crates/metadata-core`, ADR-0007) | the database; needed first by saved queries (A5) |
 | MCP gateway | planned | — | W11 |
-| DuckDB query editor | planned | sandbox spike (#22) | A5 |
+| Model editor | implemented | any SELECT as `mg_reader`, table and chart, save as a dbt model, build it alone or with the pipeline (ADR-0024) | own Silver tables and pipelines (ADR-0026); saved queries (A5); backup of the saved models |
 | Kubernetes, cloud | later | design only (`GRAND_DESIGN.md` §3; ADR-0020 on hold) | — |
 
 ## What runs on `morrow-glow up` today
 
-Eight long-running containers and six one-shot jobs, on internal networks with no route outside; only `web` publishes a port.
+Nine long-running containers and six one-shot jobs, on internal networks with no route outside; only `web` publishes a port.
 
 ```mermaid
 %%{init: {"theme": "base", "themeVariables": {"primaryColor": "#dbe8f7", "primaryBorderColor": "#2f5f98", "primaryTextColor": "#0f2440", "lineColor": "#4a6a92", "clusterBkg": "#f5f8fc", "clusterBorder": "#b7cbe3", "actorBkg": "#dbe8f7", "actorBorder": "#2f5f98", "actorTextColor": "#0f2440", "actorLineColor": "#9fb9da", "signalColor": "#2f4f78", "signalTextColor": "#0f2440", "noteBkgColor": "#eef4fb", "noteBorderColor": "#9fb9da", "noteTextColor": "#0f2440", "activationBkgColor": "#c4d9f1", "labelBoxBkgColor": "#dbe8f7", "labelBoxBorderColor": "#2f5f98", "loopTextColor": "#0f2440", "edgeLabelBackground": "#ffffff"}, "sequence": {"wrap": true, "width": 120, "actorMargin": 24, "noteMargin": 8}}}%%
@@ -144,6 +144,7 @@ flowchart TB
   end
   subgraph control_net[network control]
     ops[dagster-webserver-ops]
+    medit[model-editor]
   end
   subgraph internal_net[network internal, no outbound]
     direction TB
@@ -156,6 +157,9 @@ flowchart TB
   jobs["one-shot jobs at start<br/>control-plane-secrets<br/>dagster-data-init · dlt-runs-init<br/>polaris-db-setup · dagster-db-setup · polaris-bootstrap<br/>lakehouse-bootstrap"]
   web -->|HTTP, bearer token| cp
   cp -->|GraphQL| ops
+  cp -->|HTTP| medit
+  medit -->|reads| polaris
+  medit -->|reads| rustfs
   ops -->|gRPC| code
   daemon -->|gRPC| code
   code -->|Iceberg REST| polaris
@@ -165,7 +169,7 @@ flowchart TB
   jobs -.->|prepare volumes, catalog| internal_net
 
   class web pub
-  class cp,ops,code,daemon,polaris svc
+  class cp,ops,medit,code,daemon,polaris svc
   class rustfs,postgres store
   class jobs job
 ```

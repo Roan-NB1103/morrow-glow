@@ -1,7 +1,7 @@
 # Data modelling on the screen: decision record and interfaces
 
 - PR: (added after opening)
-- Stacked on the SQL editor's spec (`claude/v01-sql-editor-spec`, ADR-0024).
+- In the same PR as the model editor (ADR-0024), whose rules it changes; its code follows in the next PR.
 - Summary: ADR-0026 (Proposed): people save their own Silver tables from Bronze and their own pipelines in v0.1.0. ADR-0024, the roadmap, `interfaces.md`, the map and `project.ttl` follow. Documents only; `openapi.json` changes with the routes, because a test compares the two.
 - Waits on the founder: the decision in ADR-0026.
 
@@ -17,21 +17,6 @@
 
 Not run: the whole path on a running stack, writing the check's result to Iceberg, the pages, memory.
 
-## Order of the PRs
+## Order of work
 
-Changed lines are estimates, tests and documents included.
-
-| # | PR | Lines | Acceptance test |
-|---|---|---|---|
-| 1 | This spec | 200 | document checks |
-| 2 | Editor service: SQL that reads Bronze (one table, row by row), key, check inside the model | 380 | the wrong models of ADR-0026 decision 3 are refused; the pipeline keeps the old rows when a key repeats |
-| 3 | Editor service: draft, and the comparison at the save | 380 | seven drafts equal the project's Silver; each warning on its wrong model, none on the drafts |
-| 4 | Control Plane: `key`, `check`, the draft route, `openapi.json`, a test on the real stack | 300 | save, build and rebuild an own Silver table |
-| 5 | Page: "New Silver table", key field, messages, "Compare with" | 380 | the path in a browser |
-| 6 | Editor service: pipelines (files, `builds`, `problem`, no deletion of a table in use) | 250 | a missing table gives a `problem`, never fewer tables |
-| 7 | Control Plane: list, save, delete, run and history of pipelines, audit, `openapi.json` | 380 | the tables built equal `builds`, their tests ran, `retail_daily` works beside a broken pipeline |
-| 8 | Page: cards, form, a pipeline with its runs, the schedule greyed out | 380 | the path in a browser |
-
-2 → 3 → 4 → 5 and 6 → 7 → 8 are independent of each other. Until PR 4 the Control Plane sends no key, so nobody can save from Bronze before the comparison exists. If time is short, "Compare with" and a pipeline's own page go first; the key, the check in the model and the comparison stay.
-
-Separate and first, because every run gains: the start of a run (the image's compiled Python files are for 3.12 while it runs 3.13; one process per run instead of two).
+One PR for the whole feature (`AGENTS.md` 3.5, founder 2026-12-30), built in this order: the key and the check in the model; the draft and the comparison at the save; own pipelines (files, routes, runs); the pages. Until the routes send a key, nobody can save from Bronze.
