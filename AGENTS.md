@@ -73,6 +73,8 @@ morrow-glow is a founder-led, best-effort, fully open-source data platform, curr
 - Each report opens with a short roadmap, then hands over **at most about three items** (PR reviews and questions together), in merge order, foundational first. The next round follows when one is merged. While more than about six agent PRs wait, open no new ones.
 - **A decision question** gives what the decision needs: the concept or policy it is weighed against, what exactly changes (measured or estimated, said which), obligations and impact against benefits, the alternatives and their cost, and a recommendation with reasons. One decision per question.
 - **Before asking for reviews, and after every merge,** trial-merge every open agent PR on the latest `main` in the proposed order; fix conflicts (merge `main` or the PR below into the branch, re-run checks, push) before asking.
+- **After every merge, check `main` itself:** a trial merge is not the commit that lands. Build and test the latest `origin/main` in a fresh worktree with an empty build cache (Rust, web check, `project-documents`), and name the commit tested. If it fails, a fix PR comes before any other work.
+- **Say what a pass covers:** a report that checks passed names the branch or commit and the checks that ran, and lists the relevant checks that did not run (for example the web check, the smoke test, a live upstream test) as not run.
 - Check data with SQL run by the project's pinned DuckDB and bring back only the result; committed checks on warehouse data are dbt tests. Wrap repeated commands so the full log goes to a file and one summary line comes back.
 - End each session with this format:
 
