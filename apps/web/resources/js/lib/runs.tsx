@@ -32,16 +32,37 @@ export interface Run {
 export const ACTIVE: Status[] = ['queued', 'not_started', 'starting', 'started', 'canceling'];
 // State colours are the reserved status colours, always with a text label.
 export const STATUS: Record<Status, { label: string; className: string }> = {
-    queued: { label: 'Queued', className: 'border-neutral-300 text-neutral-700' },
-    not_started: { label: 'Not started', className: 'border-neutral-300 text-neutral-700' },
-    managed: { label: 'Managed', className: 'border-neutral-300 text-neutral-700' },
-    starting: { label: 'Starting', className: 'border-sky-300 bg-sky-50 text-sky-800' },
-    started: { label: 'Running', className: 'border-sky-300 bg-sky-50 text-sky-800' },
-    suspended: { label: 'Suspended', className: 'border-amber-300 bg-amber-50 text-amber-900' },
-    success: { label: 'Succeeded', className: 'border-green-300 bg-green-50 text-green-800' },
-    failure: { label: 'Failed', className: 'border-red-300 bg-red-50 text-red-800' },
-    canceling: { label: 'Canceling', className: 'border-amber-300 bg-amber-50 text-amber-900' },
-    canceled: { label: 'Canceled', className: 'border-neutral-300 bg-neutral-100 text-neutral-700' },
+    queued: { label: 'Queued', className: 'border-input text-muted-foreground' },
+    not_started: { label: 'Not started', className: 'border-input text-muted-foreground' },
+    managed: { label: 'Managed', className: 'border-input text-muted-foreground' },
+    starting: {
+        label: 'Starting',
+        className: 'border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200',
+    },
+    started: {
+        label: 'Running',
+        className: 'border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200',
+    },
+    suspended: {
+        label: 'Suspended',
+        className:
+            'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200',
+    },
+    success: {
+        label: 'Succeeded',
+        className:
+            'border-green-300 bg-green-50 text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-200',
+    },
+    failure: {
+        label: 'Failed',
+        className: 'border-red-300 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200',
+    },
+    canceling: {
+        label: 'Canceling',
+        className:
+            'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200',
+    },
+    canceled: { label: 'Canceled', className: 'border-input bg-muted text-muted-foreground' },
 };
 
 export function StatusBadge({ status }: { status: Status | null }) {

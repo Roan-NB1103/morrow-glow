@@ -132,7 +132,7 @@ export default function LogViewer({
                 </Button>
                 <span className="ml-auto text-xs text-muted-foreground" aria-live="polite">
                     {live && (
-                        <span className="mr-2 inline-flex items-center gap-1 text-sky-700">
+                        <span className="mr-2 inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
                             <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-current" />
                             Live
                         </span>
