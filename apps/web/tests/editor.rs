@@ -157,7 +157,8 @@ async fn saving_and_deleting_use_the_models_schema_and_name(app: Application) {
     for schema in ["silver", "gold"] {
         let page = format!("/editor/models/{schema}/orders");
         let path = format!("/api/v1/models/{schema}/orders");
-        let answer = json!({ "schema": schema, "name": "orders", "depends_on": ["silver.payments"] });
+        let answer =
+            json!({ "schema": schema, "name": "orders", "depends_on": ["silver.payments"] });
         let http = client::fake().with(&format!("*{path}"), answer.clone());
         app.put(&page)
             .with_session(signed_in())

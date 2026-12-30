@@ -110,9 +110,9 @@ export default function SaveModel({
                 </div>
                 <div className="grid grid-cols-1 gap-1.5 rounded-md border bg-muted/40 px-3 py-2">
                     <p id="model-name-result" className="break-words">
-                        Saved as{' '}
+                        {name === '' || wrong !== null ? 'Saved in' : 'Saved as'}{' '}
                         <span className="font-mono text-xs">
-                            {schema}.{name === '' || wrong !== null ? '…' : name}
+                            {name === '' || wrong !== null ? schema : `${schema}.${name}`}
                         </span>
                         .{' '}
                         {reads.length === 0 ? (
