@@ -43,21 +43,14 @@ export DBT_PROFILES_DIR=/tmp/profile MG_DBT_PROJECT_DIR=/tmp/dagster/dbt
 export MG_DBT_RUNS_SCRIPT="$dagster_src/scripts/dbt_runs.py"
 export MG_DBT_EXECUTABLE="$dagster_src/scripts/dbt" PYTHONPATH="/tmp/dagster/src:$PYTHONPATH"
 cd /tmp/dagster
-refresh() {
-  python3 -s -c 'import sys; sys.argv[0] = "dg"; from dagster_dg_cli.cli import main; main()' \
-    utils refresh-defs-state >/tmp/refresh-defs-state.log 2>&1 || {
-    cat /tmp/refresh-defs-state.log >&2
-    return 1
-  }
+# The saved models that no longer fit the project are left out one by one
+# (scripts/dbt), so they cannot keep the pipeline down.
+python3 -s -c 'import sys; sys.argv[0] = "dg"; from dagster_dg_cli.cli import main; main()' \
+  utils refresh-defs-state >/tmp/refresh-defs-state.log 2>&1 || {
+  cat /tmp/refresh-defs-state.log >&2
+  exit 1
 }
-refresh || {
-  # A saved model that no longer fits the project (after an upgrade) must not
-  # keep the whole pipeline down: start without the user's models.
-  [ -d /tmp/dagster/dbt/models/custom ] || exit 1
-  echo "warning: starting without the models saved in the web UI (error above)" >&2
-  rm -r /tmp/dagster/dbt/models/custom
-  (unset MG_USER_MODELS_DIR && refresh) || exit 1
-}
+grep -F 'warning: ' /tmp/refresh-defs-state.log >&2 || true
 # From here on, what the code location writes may be read by its group:
 # dbt's run directories in the dbt-runs volume, which the Control Plane reads
 # through that group (deployments/compose/compose.control-plane.yaml). The

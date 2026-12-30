@@ -5,11 +5,13 @@
 #
 # Before each `dbt parse`, with which dagster-dbt refreshes its state, the
 # models that the user saved in the web UI (the model editor's volume, mounted
-# read-only; ADR-0024) are copied into the project as models/custom: dbt does
-# not follow a symbolic link there (checked with dbt-oss 2.0.15).
+# read-only; ADR-0024) become models/custom of the project, without those that
+# no longer fit it (demo/dbt/editor/saved_models.py). dbt does not follow a
+# symbolic link there (checked with dbt-oss 2.0.15).
 if [ "${1:-}" = parse ] && [ -d "${MG_USER_MODELS_DIR:-}" ]; then
-  custom="${MG_DBT_PROJECT_DIR:?}/models/custom"
-  rm -rf "$custom"
-  cp -R "$MG_USER_MODELS_DIR" "$custom"
+  python3 -s /opt/morrow-glow/dbt/editor/saved_models.py install "${MG_DBT_PROJECT_DIR:?}" || {
+    echo "warning: starting without the models saved in the web UI (error above)" >&2
+    rm -rf "$MG_DBT_PROJECT_DIR/models/custom"
+  }
 fi
 exec python3 -s -c 'import sys; sys.argv[0] = "dbt"; from dbt.cli.main import cli; cli()' "$@"
