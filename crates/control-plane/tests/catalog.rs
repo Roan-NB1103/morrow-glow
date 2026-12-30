@@ -101,3 +101,45 @@ fn without_a_dbt_source_the_catalog_is_empty() {
         json!({"run": null, "tables": [], "edges": [], "truncated": false})
     );
 }
+
+/// A model saved in the SQL editor (ADR-0024) has another name in dbt than its
+/// table: `gold__orders` with the alias `orders`, next to the project's
+/// `silver.orders`. The catalog shows both as their tables, with their lineage.
+#[test]
+fn a_saved_model_is_shown_as_its_table() {
+    const SAVED: &str = "model.mg_retail.gold__orders";
+    const ORDERS: &str = "model.mg_retail.orders";
+    let scratch = Scratch::new("catalog-saved");
+    let run = scratch.dbt_run("success", "dbt_build-aaaaaaa-0000001", 60);
+    let path = run.join("manifest.json");
+    let mut manifest: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let mut node = manifest["nodes"][ORDERS].clone();
+    node["unique_id"] = json!(SAVED);
+    node["name"] = json!("gold__orders");
+    node["alias"] = json!("orders");
+    node["schema"] = json!("gold");
+    node["relation_name"] = json!("\"lake\".\"gold\".\"orders\"");
+    node["depends_on"]["nodes"] = json!([ORDERS]);
+    manifest["nodes"][SAVED] = node;
+    std::fs::write(&path, manifest.to_string()).unwrap();
+    let store = Store::new(scratch.sources());
+    let body = catalog(store.sources(), &store.snapshot());
+
+    let tables = body["tables"].as_array().unwrap();
+    assert_eq!(tables.len(), 22); // the demo's 21 and the saved one
+    let mut layers: Vec<&Value> = tables
+        .iter()
+        .filter(|t| t["name"] == "orders")
+        .map(|t| &t["layer"])
+        .collect();
+    layers.sort_by_key(|l| l.as_str());
+    assert_eq!(layers, ["gold", "silver"]);
+    let key = |layer: &str| {
+        &tables
+            .iter()
+            .find(|t| t["name"] == "orders" && t["layer"] == layer)
+            .unwrap()["key"]
+    };
+    let edges = body["edges"].as_array().unwrap();
+    assert!(edges.contains(&json!({"from": key("silver"), "to": key("gold")})));
+}

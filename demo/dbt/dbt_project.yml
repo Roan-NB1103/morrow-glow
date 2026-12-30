@@ -38,6 +38,9 @@ models:
     silver:
       # Iceberg namespace "silver" (README.md, "Silver").
       +schema: silver
+      # A saved model that failed leaves its memory limit (macros/saved_models.sql).
+      +pre-hook: "{{ mg_memory_limit_back() }}"
     gold:
       # Iceberg namespace "gold" (README.md, "Gold").
       +schema: gold
+      +pre-hook: "{{ mg_memory_limit_back() }}"

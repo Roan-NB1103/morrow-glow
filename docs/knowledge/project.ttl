@@ -154,7 +154,7 @@ project:IF-ARTIFACTS a project:Interface ; rdfs:label "dbt and dlt run records" 
     project:specifiedIn "docs/architecture/interfaces.md#if-artifacts-dbt-and-dlt-run-records" .
 project:IF-DAGSTER-GQL a project:Interface ; rdfs:label "Dagster GraphQL" ; project:state "implemented" ;
     project:specifiedIn "docs/architecture/interfaces.md#if-dagster-gql-dagster-graphql" .
-project:IF-EDITOR a project:Interface ; rdfs:label "Model editor" ; project:state "planned" ;
+project:IF-EDITOR a project:Interface ; rdfs:label "Model editor" ; project:state "implemented" ;
     project:specifiedIn "docs/architecture/interfaces.md#if-editor-model-editor" .
 project:IF-DAGSTER-CODE a project:Interface ; rdfs:label "Dagster code server" ; project:state "implemented" ;
     project:specifiedIn "docs/architecture/interfaces.md#if-dagster-code-code-server" .
@@ -243,6 +243,7 @@ project:ADR-0022 a project:Decision ; rdfs:label "ADR-0022 Named values and shar
 project:ADR-0023 a project:Decision ; rdfs:label "ADR-0023 Light and Full profiles; v1.0 is the Light playground" ; project:path "docs/adr/0023-light-and-full-profiles.md" .
 project:ADR-0024 a project:Decision ; rdfs:label "ADR-0024 SQL editor: run any query, save a model" ; project:path "docs/adr/0024-sql-editor.md" .
 project:ADR-0025 a project:Decision ; rdfs:label "ADR-0025 Metrics: defined once, explored and added on the screen" ; project:path "docs/adr/0025-metrics.md" .
+project:ADR-0026 a project:Decision ; rdfs:label "ADR-0026 Data modelling on the screen: own Silver tables and pipelines" ; project:path "docs/adr/0026-data-modelling-on-the-screen.md" .
 
 # ------------------------------------------------------------------ tests
 
@@ -383,8 +384,13 @@ project:ScreenOntology a project:Screen ; rdfs:label "Ontology" ; project:state 
     project:dependsOn project:OpenOntologies ; project:testedBy project:TestWeb ; project:decidedBy project:ADR-0003 .
 project:ScreenPipelines a project:Screen ; rdfs:label "Pipelines, runs and run logs" ; project:state "implemented" ;
     project:implementedBy "apps/web/src/http/handlers/pipelines.rs" , "apps/web/src/http/handlers/run_logs.rs" ,
-        "apps/web/resources/js/pages/Pipelines.tsx" , "apps/web/resources/js/pages/PipelineRun.tsx" ;
-    project:dependsOn project:ControlPlane ; project:testedBy project:TestWeb ; project:decidedBy project:ADR-0018 .
+        "apps/web/resources/js/pages/Pipelines.tsx" , "apps/web/resources/js/pages/PipelineRun.tsx" ,
+        "apps/web/resources/js/pages/Pipeline.tsx" , "apps/web/resources/js/pages/PipelineNew.tsx" ;
+    project:dependsOn project:ControlPlane ; project:testedBy project:TestWeb ; project:decidedBy project:ADR-0018 , project:ADR-0026 .
+project:ScreenEditor a project:Screen ; rdfs:label "Model editor" ; project:state "implemented" ;
+    project:implementedBy "apps/web/src/http/handlers/editor.rs" , "apps/web/resources/js/pages/Editor.tsx" ,
+        "apps/web/resources/js/components/ActivityBar.tsx" , "demo/dbt/editor" ;
+    project:dependsOn project:ControlPlane ; project:testedBy project:TestWeb ; project:decidedBy project:ADR-0024 , project:ADR-0026 .
 project:ScreenAgentAudit a project:Screen ; rdfs:label "Agent audit (sample data)" ; project:state "partial" ;
     project:implementedBy "apps/web/src/http/handlers/agent_audit.rs" , "apps/web/resources/js/pages/AgentAudit.tsx" ;
     project:testedBy project:TestWeb .
@@ -395,7 +401,7 @@ project:Registry a project:Service ; rdfs:label "Registry (PostgreSQL: IDs, chan
     project:documentedIn "docs/architecture/overview.md" ; project:decidedBy project:ADR-0007 , project:ADR-0012 .
 project:PipelineEditing a project:Screen ; rdfs:label "Dataset steps: ingest, model, orchestrate, meaning" ; project:state "planned" ;
     project:documentedIn "docs/architecture/sequences.md" ; project:dependsOn project:Registry , project:ControlPlane ; project:decidedBy project:ADR-0012 , project:ADR-0021 .
-project:QueryEditor a project:Screen ; rdfs:label "DuckDB query editor and saved queries" ; project:state "planned" ;
+project:QueryEditor a project:Screen ; rdfs:label "Saved queries (the rest of the query editor)" ; project:state "planned" ;
     project:documentedIn "docs/architecture/sequences.md" ; project:dependsOn project:Registry ; project:reads project:Bronze , project:Silver , project:Gold .
 project:Environments a project:Part ; rdfs:label "Environments dev, staging and prod" ; project:state "planned" ;
     project:documentedIn "docs/adr/0021-environments-dev-staging-prod.md" ; project:decidedBy project:ADR-0021 .

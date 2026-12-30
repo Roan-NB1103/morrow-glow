@@ -12,7 +12,7 @@ morrow-glow aims to combine open-source data tools into one understandable, self
 
 **From business meaning to data, its quality and its provenance, on one screen.** A business concept in the ontology (for example *Order line*) leads to the tables and columns that hold it, how they are built (lineage down to the landed source file), whether their tests pass, and which run produced them; and back from a table to the concepts it holds. Most platforms keep these in separate tools: a glossary, a catalog, an orchestrator, a test report. morrow-glow keeps business ontology, execution lineage and metric definitions distinct, and links them.
 
-Today the Ontology screen shows the classes and relations, reasoning, lint and SHACL findings, and checks every class-to-table and property-to-column mapping against the newest dbt run. Links from a class to its catalog and lineage pages, and test and run status on the same screen, are planned (see [`docs/architecture/overview.md`](docs/architecture/overview.md)).
+The Ontology screen is not in the menu until v0.2.0; it opens at `/ontology`. It shows the classes and relations, reasoning, lint and SHACL findings, and checks every class-to-table and property-to-column mapping against the newest dbt run. Links from a class to its catalog and lineage pages, and test and run status on the same screen, are planned (see [`docs/architecture/overview.md`](docs/architecture/overview.md)).
 
 ## Current state
 

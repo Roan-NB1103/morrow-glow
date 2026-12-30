@@ -33,7 +33,7 @@ Five rules (approved by the founder on 2026-12-11):
 
 1. **Definitions live as files in git.** Ontology changes, semantic contracts, dbt models and configuration are files in the user's repository. Pushing them to a remote gives a copy off the device, with history. D006 (W8) must keep the ontology exportable to files.
 2. **State has a backup and a restore command.**
-   - `backup` writes PostgreSQL (the Polaris catalog, and the registry from W10) and the RustFS objects to an encrypted archive.
+   - `backup` writes PostgreSQL (the Polaris catalog, and the registry from W10), the RustFS objects and what people saved in the model editor (since 2026-12-30, ADR-0026) to an encrypted archive.
    - `restore` loads such an archive into an empty Playground.
    - The archive also holds the Playground's secrets file. The Polaris root secret is fixed in the catalog at the first start, and the bootstrap job needs it on every start (`deployments/compose/README.md`, "Known limitations"). A restored catalog with a newly generated secrets file would therefore lock the bootstrap job out. The alternative, a restore that issues new credentials, is weighed in validation.
    - Order: catalog first, then objects. Iceberg metadata and data files are written once and never changed, so objects copied after the catalog dump are a superset of what the dump points to. Table maintenance that deletes files (snapshot expiry, compaction) is paused during a backup. The validation plan tests this.

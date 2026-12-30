@@ -12,7 +12,7 @@
 #   3. the asset graph that the webserver serves equals what dbt's manifest
 #      declares: assets (the Bronze tables materialized by the ingestion),
 #      dependency edges and one asset check per dbt test; the pipeline and
-#      the maintenance job have running daily schedules;
+#      the maintenance job have their schedules, the pipeline's stopped;
 #   4. a run launched with scripts/dagster.sh loads every batch into Bronze
 #      (its run reports in the dlt-runs volume, shared through its group),
 #      materializes every asset, every check passes, and Silver and Gold
@@ -40,7 +40,15 @@
 #  12. scripts/dagster.sh export-runs copies only manifest.json and
 #      run_results.json of each run directory; the maintenance job
 #      run_history_maintenance and prune-runs keep the newest 50 run
-#      directories and leave every other entry alone.
+#      directories and leave every other entry alone;
+#  13. the SQL editor (after step 4): its unit tests with DuckDB in the
+#      pipeline image, then a person's whole path and the refusals
+#      (tests/check_editor.py); it holds the read-only keys only, with
+#      which no query can write an object to the bucket.
+#
+# Usage: integration.sh [editor]
+#   editor   only what the SQL editor needs: the image, the stack, the first
+#            run and step 13 (6 minutes instead of 13, measured 2026-12-30)
 #
 # Needs on the host: docker with compose, python3 3.11+, curl,
 # gzip and sha256sum. With root, tcpdump and nsenter it also captures the
@@ -51,6 +59,8 @@
 # Prints TAP-style lines; exits 1 if any check fails. Removes the project, its
 # volumes and all generated files at the end.
 set -u
+only=${1:-}
+case $only in '' | editor) ;; *) echo "usage: $0 [editor]" >&2; exit 2 ;; esac
 dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 repo=$(CDPATH='' cd -- "$dir/../.." && pwd)
 compose_dir=$repo/deployments/compose
@@ -86,6 +96,10 @@ tap() {
   if grep -q -e '^Traceback' -e '^error:' "$1"; then not_ok "$(basename "$1"): the checker stopped with an error"; fi
 }
 assets() { python3 "$dir/tests/check_assets.py" "$@"; }
+
+finish() {
+  if [ "$failures" -eq 0 ]; then echo "# all checks passed"; exit 0; else echo "# $failures check(s) failed"; exit 1; fi
+}
 
 cleanup() {
   for pid in $capture_pids; do kill "$pid" 2>/dev/null; done
@@ -312,6 +326,62 @@ unchanged() {
   dump gold "$work/$1-gold.dump"
   same_rows "$work/silver.dump" "$work/$1-silver.dump" && same_rows "$work/gold.dump" "$work/$1-gold.dump"
 }
+
+# 6b. The SQL editor (ADR-0024). It is started here: it needs the tables of
+#     the first run, and only this step uses it.
+if docker run --rm --network none --tmpfs /tmp -v "$repo/demo/dbt:/w/demo/dbt:ro" -v "$repo/config:/w/config:ro" \
+  -e PYTHONPATH=/opt/morrow-glow/site -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python3 "$image" \
+  -s -m unittest /w/demo/dbt/tests/test_editor.py >"$work/editor-unit.log" 2>&1 && ! grep -q skipped "$work/editor-unit.log"; then
+  ok "the editor's unit tests pass with the image's DuckDB ($(sed -n 's/^Ran \([0-9]* tests\).*/\1/p' "$work/editor-unit.log"))"
+else
+  not_ok "the editor's unit tests pass with the image's DuckDB, none skipped"
+  show "$work/editor-unit.log"
+fi
+dc --profile dagster up -d --wait --wait-timeout 120 model-editor >"$work/editor-up.log" 2>&1 || show "$work/editor-up.log"
+keys=$(dc exec -T model-editor ls -A /run/secrets 2>&1 | sort | tr '\n' ' ')
+if [ "$keys" = "polaris_reader_secret rustfs_reader_access_key rustfs_reader_secret_key " ]; then
+  ok "the editor holds the keys of the catalog's reader and the storage's reader only"
+else
+  not_ok "the editor holds the keys of the catalog's reader and the storage's reader only (found: $keys)"
+fi
+# The bucket's objects, listed with the pipeline's key: the editor's may not list.
+objects() {
+  dc exec -T dagster-code python3 -s - <<'EOF'
+import sys
+
+sys.path.insert(0, "/opt/morrow-glow/dbt/scripts")
+import duckdb
+import render_config
+
+shared, secret = render_config.shared_defaults(), render_config.secret
+con = duckdb.connect(config={"extension_directory": "/opt/morrow-glow/duckdb-extensions"})
+con.execute("LOAD httpfs")
+con.execute(
+    f"CREATE SECRET (TYPE s3, KEY_ID '{secret('rustfs_access_key')}', SECRET '{secret('rustfs_secret_key')}', "
+    f"ENDPOINT 'rustfs:{shared['MG_RUSTFS_S3_CONTAINER_PORT']}', URL_STYLE 'path', USE_SSL false, "
+    f"REGION '{shared['MG_RUSTFS_REGION']}')"
+)
+print(*con.execute("SELECT count(*), md5(string_agg(file, ',' ORDER BY file)) FROM glob('s3://warehouse/**')").fetchone())
+EOF
+}
+before=$(objects 2>"$work/objects.err")
+dc exec -T model-editor python3 -I - writes <"$dir/tests/check_editor.py" >"$work/editor-writes.out" 2>&1
+tap "$work/editor-writes.out"
+after=$(objects 2>>"$work/objects.err")
+if [ "${before%% *}" -gt 0 ] && [ "$before" = "$after" ]; then
+  ok "the queries that try to write leave the bucket's ${before%% *} objects as they were"
+else
+  not_ok "the queries that try to write leave the bucket's objects as they were (before: $before, after: $after)"
+  show "$work/editor-writes.out" "$work/objects.err"
+fi
+dc exec -T model-editor python3 -I - <"$dir/tests/check_editor.py" >"$work/editor.out" 2>&1
+tap "$work/editor.out"
+if unchanged editor; then
+  ok "after the editor's checks every Silver and Gold row of the project is as after the first run"
+else
+  not_ok "after the editor's checks every Silver and Gold row of the project is as after the first run"
+fi
+[ "$only" != editor ] || finish
 
 # 7. Two runs launched at once, with nothing new in Bronze: the queue
 #    (instance/dagster.yaml, max_concurrent_runs 1) runs them one after the
@@ -559,7 +629,7 @@ else
   not_ok "the code location's profiles.yml holds the writer's secret (the leak search cannot be trusted)"
 fi
 leaks=0
-for name in MG_POSTGRES_PASSWORD MG_RUSTFS_ACCESS_KEY MG_RUSTFS_SECRET_KEY MG_POLARIS_DB_PASSWORD MG_DAGSTER_DB_PASSWORD \
+for name in MG_POSTGRES_PASSWORD MG_RUSTFS_ACCESS_KEY MG_RUSTFS_SECRET_KEY MG_RUSTFS_READER_ACCESS_KEY MG_RUSTFS_READER_SECRET_KEY MG_POLARIS_DB_PASSWORD MG_DAGSTER_DB_PASSWORD \
   MG_POLARIS_ROOT_SECRET MG_POLARIS_WRITER_SECRET MG_POLARIS_READER_SECRET; do
   value=$(sed -n "s/^$name=//p" "$MG_COMPOSE_SECRETS_DIR/compose.env")
   [ -n "$value" ] || { not_ok "secret $name was generated"; continue; }
@@ -680,4 +750,4 @@ else
   show "$work/prune-dry.json" "$work/prune.json" "$work/prune-check.err" 2>/dev/null
 fi
 
-if [ "$failures" -eq 0 ]; then echo "# all checks passed"; else echo "# $failures check(s) failed"; exit 1; fi
+finish

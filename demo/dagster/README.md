@@ -2,14 +2,14 @@
 
 The demo's Dagster project (ADR-0012 layout: `demo/dagster/`). It runs the demo's pipeline as Dagster assets: one asset per Bronze table, loaded by the dlt ingestion ([`../ingestion/`](../ingestion/), `src/mg_dagster/bronze.py`), one asset per dbt model ([`../dbt/`](../dbt/)), and one asset check per dbt test (a test of a Bronze table is a check of that Bronze asset, `translation_settings.enable_source_tests_as_checks`; a SQL test that reads several tables names its asset in `meta.dagster.ref`, dagster-dbt's rule). The models, the tests and every dependency come from dbt's manifest through a Component, [`src/mg_dagster/defs/dbt/defs.yaml`](src/mg_dagster/defs/dbt/defs.yaml) (`dagster_dbt.DbtProjectComponent`); the Bronze assets take their table names from the ingestion's `bronze.toml` and their keys from dbt's source names, so the graph joins them without an edge written by hand (ADR-0012). The assets are in one group per layer: `bronze`, `silver` and `gold` (a model's group is its schema, `translation.group_name` in the Component). The webserver shows the asset graph with the runs, materializations and check results that actually happened.
 
-**The pipelines.** Two jobs, each with a daily schedule that is on from the start:
+**The pipelines.** Two jobs. People start the load; its schedule is off until v1.0.0. The maintenance runs daily:
 
 | Job (name for people) | What a run does | Schedule |
 |---|---|---|
-| `retail_daily` (Retail daily load) | Loads the landing batches that are not in Bronze yet with dlt (`ingest.py sync`; a batch already loaded is skipped), builds Silver and Gold with `dbt build`, and runs every dbt test as an asset check. A run with no new batch loads nothing and rebuilds Silver and Gold unchanged. | every day at 06:00 (`MG_PIPELINE_SCHEDULE`) |
+| `retail_daily` (Retail daily load) | Loads the landing batches that are not in Bronze yet with dlt (`ingest.py sync`; a batch already loaded is skipped), builds Silver and Gold with `dbt build`, and runs every dbt test as an asset check. A run with no new batch loads nothing and rebuilds Silver and Gold unchanged. | off until v1.0.0; every day at 06:00 (`MG_PIPELINE_SCHEDULE`) |
 | `run_history_maintenance` (Run history maintenance) | Keeps the newest 50 dbt run directories (`MG_DBT_RUNS_KEEP`) in the `dbt-runs` volume and removes older ones. It reads no table and changes no data. | every day at 05:30 (`MG_MAINTENANCE_SCHEDULE`) |
 
-Both schedules use `MG_SCHEDULE_TIMEZONE` (default `UTC`). The daily load is how new data reaches Silver and Gold without anyone starting it, as a scheduled job does on a cloud data platform; a person starts it at once only when a change should not wait (after changing a model, or once a failure is repaired): from the web UI's Pipelines page, or with `scripts/dagster.sh launch`. Maintenance is a job of its own so that a failure to clean up never fails the load, and the load never waits for it.
+Both schedules use `MG_SCHEDULE_TIMEZONE` (default `UTC`). Until v1.0.0 the platform runs on a person's own computer, so people start the load: from the web UI's Pipelines page, or with `scripts/dagster.sh launch`. Maintenance is a job of its own so that a failure to clean up never fails the load, and the load never waits for it.
 
 - Dagster 1.13.33, dagster-webserver 1.13.33, dagster-dbt 0.29.33 and the dg CLI 1.13.33 (all Apache-2.0, released 2026-12-10), with dbt-oss 2.0.15 as in the dbt project.
 - The webserver is published on `127.0.0.1` only and runs **read-only**: it launches nothing. A second webserver without a published port starts runs for the Control Plane only (see "Security").
@@ -21,9 +21,9 @@ Planned, not built: editing the dlt configuration and the schedules from the web
 
 ## Usage
 
-**Operating the pipeline.** The retail daily load runs on its schedule (every day at 06:00, `MG_PIPELINE_SCHEDULE`, in `MG_SCHEDULE_TIMEZONE`, UTC by default) and the run history maintenance at 05:30. People work with both on the web app's **Pipelines** screen ([apps/web](../../apps/web/README.md)), which reads and starts runs through the Control Plane's runs API:
+**Operating the pipeline.** People start the retail daily load; the run history maintenance runs every day at 05:30 (`MG_SCHEDULE_TIMEZONE`, UTC by default). People work with both on the web app's **Pipelines** screen ([apps/web](../../apps/web/README.md)), which reads and starts runs through the Control Plane's runs API:
 
-- each pipeline with its schedule, next run and last run; **Run now** queues a retail daily load at once (after a model change, or once a failure is repaired); a failed run is retried up to twice from the assets that failed;
+- each pipeline with its schedule, next run and last run; the load's schedule is greyed out ("Planned for v1.0.0"); **Run now** queues a load; a failed run is retried up to twice from the assets that failed;
 - the run history; a run's page shows its **log**: the orchestrator's events (steps, materializations, checks, failures with their cause) and the raw output of its steps (the load summary of `ingest.py`, dbt's own lines), followed live while the run is active and kept for reading, searching and download afterwards; a queued or running run can be canceled there.
 
 The orchestrator runs one run at a time and queues the others. Dagster's own UI is a developer's tool: `scripts/dagster.sh up` starts it, read-only, at <http://127.0.0.1:3000> (`MG_DAGSTER_PORT`; `compose.dagster.dev.yaml` publishes it); `morrow-glow up` does not.
@@ -58,15 +58,16 @@ demo/dagster/scripts/dagster.sh export-runs out/dbt-runs   # copy each kept dbt 
 | `src/mg_dagster/defs/dbt/defs.yaml` | The dbt project as assets (`DbtProjectComponent`): project and profile directories, dbt executable, `cli_args: [build]` |
 | `instance/dagster.yaml` | Instance configuration: telemetry off, storage in PostgreSQL (database `dagster`, created by `dagster-db-setup` with `deployments/compose/dagster/db-setup.sh`), run logs on the `dagster-data` volume, run queue (one run at a time), run retries (up to two), run monitoring (runtime limit) |
 | `workspace.yaml` | The webserver loads the definitions from the code location's gRPC server |
-| `compose.dagster.yaml` | Services `dagster-data-init`, `dagster-code`, `dagster-daemon`, `dagster-webserver` and `dagster-webserver-ops` (profile `dagster`); volumes `dagster-data`, `dbt-runs` and `dlt-runs` |
+| `compose.dagster.yaml` | Services `dagster-data-init`, `dagster-code`, `dagster-daemon`, `dagster-webserver`, `dagster-webserver-ops` and `model-editor` (profile `dagster`); volumes `dagster-data`, `dbt-runs`, `dlt-runs` and `user-models` |
 | `scripts/entry.sh` | Entry point of the code location: profile from the secret files, copies, manifest, gRPC server |
 | `scripts/dagster.sh` | `up`, `launch`, `maintain`, `stop`, `export-runs`, `prune-runs` |
 | `scripts/dbt_runs.py` | Run in the code location by the maintenance job and by `dagster.sh`: keeps the newest dbt run directories in the `dbt-runs` volume, or archives their `manifest.json` and `run_results.json` (standard library only) |
-| `scripts/dbt` | dbt for dagster-dbt (the packages are installed without console scripts) |
+| `scripts/dbt` | dbt for dagster-dbt (the packages are installed without console scripts); before each `dbt parse` it copies the saved models into the project (see "The SQL editor") |
 | `scripts/install-packages.sh`, `scripts/lock.sh` | Install from `requirements.txt` (run by the pipeline image's build) and re-compile it |
 | `requirements.in`, `requirements.txt` | Dagster packages and dbt-oss, pinned with hashes for linux x86_64 and aarch64 |
 | `tests/integration.sh` | End-to-end test (see "Tests") |
 | `tests/check_assets.py` | Compares the webserver's asset graph with dbt's manifest and the ingestion's tables; checks the schedules, runs, the queue, failures, retries and refused mutations |
+| `tests/check_editor.py` | The SQL editor on the running stack: a person's whole path and the refusals (see "The SQL editor") |
 | `tests/ui_hosts.mjs` | Opens the UI in headless Chromium and lists the origins it requests |
 | `tests/test_dbt_runs.py` | Unit tests of `scripts/dbt_runs.py` (also a pre-commit hook) |
 
@@ -90,6 +91,14 @@ host 127.0.0.1:3000 ──> dagster-webserver ──gRPC──> dagster-code ─
 - **`dagster-data`**, the run logs (compute logs) and local artifacts, shared by the three. `dagster-data-init` gives it to uid 10021 before they start.
 - **`dbt-runs`**, dbt's run directories, mounted in the code location only. `dagster-data-init` gives it to uid 10021 with mode 0700 too (checked).
 - **Launching runs:** `scripts/dagster.sh launch` runs `dagster job launch` in `dagster-code`, which puts the run in the queue. The daemon starts it through the same gRPC server and run launcher that a webserver with mutations would use; the webserver shows it like any other run.
+
+### The SQL editor
+
+`model-editor` ([ADR-0024](../../docs/adr/0024-sql-editor.md)) runs the SQL that people write in the web UI and saves it as dbt models. Its code is in [`../dbt/editor/`](../dbt/editor/) ([README](../dbt/README.md), "Saved models"). Only the Control Plane calls it: it publishes no port. It runs queries as `mg_reader` with the read-only storage user, and holds no other key (checked). No query can write an object with that key: the test runs the statements and table functions of DuckDB and its Iceberg extension that write files, and the bucket has the same objects before and after.
+
+- **How a saved model reaches Dagster.** The editor writes it to the volume `user-models`, which `dagster-code` mounts read-only. The Control Plane then calls `refreshComponentState` on `dagster-webserver-ops`: dagster-dbt runs `scripts/dbt parse`, which replaces `models/custom` of its dbt project with the saved models, and the code server loads the definitions again in a new process. The model is then an asset with its dependencies, in the group and under the key of its schema: `gold/orders`. Its name in dbt is `gold__orders`, so `defs.yaml` makes every asset key from the schema and the alias; the keys of the project's models and sources are the same as with dagster-dbt's default. The Control Plane's catalog and lineage also show the alias. `retail_daily` builds it with the others, or a run builds it alone.
+- **A saved model that no longer fits the project** (after an upgrade that removed a table it reads, for example) is left out alone, with the saved models that read it. The pipeline starts without it, and `GET /models` gives the reason in `problem`.
+- **A saved model that fails** in a run fails that run, which is retried like any other; the project's models are built all the same, and its table keeps its rows.
 
 ## Runs, failures and retries
 
@@ -123,6 +132,7 @@ Configured in `instance/dagster.yaml`; every statement below is checked by the t
 
 ```sh
 sudo demo/dagster/tests/integration.sh     # root only for the packet capture
+demo/dagster/tests/integration.sh editor   # only the first run and the SQL editor
 ```
 
 `tests/test_dbt_runs.py` runs without Docker (`python3 -m unittest discover -s demo/dagster/tests`; also a pre-commit hook): which run directories `scripts/dbt_runs.py` keeps (newest by modification time, by name at the same time), that it leaves every other entry alone, follows no link (neither a linked run directory nor a link inside one it removes), validates `--keep`, refuses a missing directory, a file or a link as the volume, and archives only regular `manifest.json` and `run_results.json` files, skipping links and FIFOs.
@@ -133,9 +143,10 @@ sudo demo/dagster/tests/integration.sh     # root only for the packet capture
 2. starts a throwaway Playground project and `scripts/dagster.sh up`, with the landing files of the small generator configuration with change logs (`small-cdc.toml`) and nothing in Bronze;
 3. checks that the webserver is published on loopback only and holds no secret, dbt project, definitions or dbt run directories, that the daemon holds none of them either, is on the internal network only and publishes no port, and that the code location's `dbt-runs` volume belongs to its user with mode 0700;
 4. compares the asset graph that the webserver serves with what dbt's manifest and the ingestion's `bronze.toml` declare, derived independently by `tests/check_assets.py`: the same 23 assets (15 models, 8 Bronze tables), the same 32 dependency edges, every asset materializable and none external, each asset in the group of its layer, and each of the 201 tests as an asset check on the asset it tests (relationship tests also name the model they refer to; a test of Silver against its Bronze table names the Bronze table and `bronze/mg_load_commits`);
-   and that both schedules exist with their job, cron expression and time zone, and are running;
+   and that both schedules exist with their job, cron expression and time zone, the maintenance's running and the load's stopped;
 5. launches a run of `retail_daily` with `scripts/dagster.sh launch` and checks that it succeeded, that it loaded every batch into Bronze (`ingest.py status`: all 9 batches `loaded`, no unknown file) and wrote its dlt run report to the `dlt-runs` volume (mode 2770, group 10010), that the latest materialization of every asset is from it, and that all 201 checks ran in it and passed; that dbt's directory of the run is in the `dbt-runs` volume with `manifest.json` and `run_results.json`, that nothing of it is in the code location's `/tmp` and `/tmp` grew by less than 1 MB, and that `scripts/dagster.sh prune-runs --dry-run` counts that directory and nothing else;
 6. reads Silver and Gold as `mg_reader` and compares them with the landing files and the generator's ground truth, with the dbt project's own checkers (`../dbt/tests/check_silver.py`, `../dbt/tests/check_gold.py`);
+   Then it starts the SQL editor: the unit tests of `../dbt/tests/test_editor.py` pass with the image's DuckDB, none skipped; the editor holds the two read-only keys and nothing else; the queries that try to write leave the bucket's objects as they were; and `tests/check_editor.py` runs a query as a person writes it, saves it as `create or replace table … as select`, loads it, builds it alone twice (no row twice, and every read during the build sees all rows), adds columns (declared types kept), makes a later build fail (the rows stay), shows that a model cannot read local files in the pipeline nor use more than 1 GB of memory, saves a Silver and a Gold model of the same name (two assets, two tables; the bare name gives a warning when run and an error when saved), saves a second model on top, plants one that no longer fits (only that one is left out), runs the whole pipeline with them, and deletes them. It also sends what must be refused. The project's Silver and Gold rows are as before;
 7. launches two runs at once with nothing new in Bronze: both succeed, the second was submitted before the first ended and started only after it ended, and no Silver or Gold row changed;
 8. injects the fault (see "Runs, failures and retries") with the daemon stopped: a launched run waits in the queue; the daemon is started until the run has started, then stopped; the run fails after the 9 Silver models, with none of the 6 Gold models, and no row changed. After the repair the daemon is started again: it launches one retry, which names the failed run as parent and root, selects and materializes exactly the 6 Gold models, and passes their checks; Gold equals the ground truth;
 9. launches a run with a maximum runtime of 40 s and kills the code location's container once the run has materialized two models: the run still shows `STARTED`; after the container is started again, run monitoring marks the run failed after the limit (its log says so), the daemon retries it once, the retry selects exactly the models that the run did not materialize and the checks that did not run, and succeeds, every check passes, and Silver and Gold equal the landing files and the ground truth;
@@ -147,7 +158,7 @@ sudo demo/dagster/tests/integration.sh     # root only for the packet capture
 15. stops and starts Dagster's containers with `scripts/dagster.sh` and checks that the first, the failed and the last run, the latest materializations and the checks are still shown, and that the first run's dbt directory is still in the volume;
 16. exports dbt's run directories with `scripts/dagster.sh export-runs`: the exported tree holds exactly the volume's `manifest.json` and `run_results.json` files, byte for byte, under the same run directory names, and no other file and no empty directory (a run directory with neither file is not exported; the test names such directories); a second export into the same, no longer empty directory is refused. Then it adds 55 older run directories, a file, another directory and a symbolic link with a run directory's name, and runs `scripts/dagster.sh maintain`: the maintenance run succeeds, and it has removed exactly the oldest run directories over 50, all of them added ones; every real run directory and every other entry (and the link's target) is still there. After one more old directory, `prune-runs --dry-run` reports it and removes nothing; `prune-runs` removes it.
 
-Last run: 2026-12-24, 214 checks, all passed, with the daily load (dlt, dbt, tests), the maintenance job, both schedules and the layer groups. Before: 2026-12-20, 189 checks, all passed, with change data capture's Silver and Gold (23 assets, 200 asset checks) and the two fixes to this test of #72 ([progress file](../../docs/progress/2026-12-20-cdc-silver.md)). Before: 170 checks ([progress file](../../docs/progress/2026-12-13-dbt-runs-volume.md)).
+Last run: 2026-12-30, 265 checks, all passed, with the SQL editor. Before: 2026-12-24, 214 checks, all passed, with the daily load (dlt, dbt, tests), the maintenance job, both schedules and the layer groups. Before: 2026-12-20, 189 checks, all passed, with change data capture's Silver and Gold (23 assets, 200 asset checks) and the two fixes to this test of #72 ([progress file](../../docs/progress/2026-12-20-cdc-silver.md)). Before: 170 checks ([progress file](../../docs/progress/2026-12-13-dbt-runs-volume.md)).
 
 ## Known limitations
 

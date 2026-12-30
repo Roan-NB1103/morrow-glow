@@ -30,8 +30,8 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
-  rust:
-    name: Rust fmt, clippy and tests
+  core:
+    name: Core workspace (fmt, clippy, tests)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -55,12 +55,6 @@ jobs:
           rustc --version
           cargo --version
 
-      # Before any build: a crate outside deny.toml's allowlist, a license
-      # outside its list, an unknown registry or git source, a yanked crate
-      # or an advisory fails here. Installing cargo-deny takes ~3 minutes.
-      - name: Dependencies (cargo-deny)
-        run: tools/cargo-deny.sh licenses bans sources advisories
-
       - name: Format
         run: cargo fmt --all --check
 
@@ -69,15 +63,6 @@ jobs:
 
       - name: Test
         run: cargo test --workspace --locked
-
-      # The web UI's server is its own workspace with its own lock file and
-      # deny.toml (ADR-0017, decision 1), so `--workspace` above leaves it out.
-      - name: Web UI server (cargo-deny, format, lint, test)
-        run: |
-          tools/cargo-deny.sh --manifest-path apps/web/Cargo.toml licenses bans sources advisories
-          cargo fmt --manifest-path apps/web/Cargo.toml --all --check
-          cargo clippy --manifest-path apps/web/Cargo.toml --all-targets --locked -- -D warnings
-          cargo test --manifest-path apps/web/Cargo.toml --locked
 
       # End-to-end tests of `doctor`: start the pinned RustFS and PostgreSQL
       # images (pulled by digest) on the runner's Docker daemon. Named one by
@@ -88,3 +73,90 @@ jobs:
 
       - name: Docker end-to-end tests (Control Plane object store reader)
         run: sh crates/control-plane/tests/objects/run.sh
+
+  web-server:
+    name: Web UI server (fmt, clippy, tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out (plain git, credentials not persisted)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth 1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='Checked out %H'
+
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustc --version
+          cargo --version
+
+      # The web UI's server is its own workspace with its own lock file
+      # (ADR-0017, decision 1), so `--workspace` in the job above leaves it out.
+      - name: Format
+        run: cargo fmt --manifest-path apps/web/Cargo.toml --all --check
+
+      - name: Lint
+        run: cargo clippy --manifest-path apps/web/Cargo.toml --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --manifest-path apps/web/Cargo.toml --locked
+
+  dependencies:
+    name: Rust dependencies (cargo-deny)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out (plain git, credentials not persisted)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth 1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='Checked out %H'
+
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustc --version
+          cargo --version
+
+      # A crate outside deny.toml's allowlist, a license outside its list, an
+      # unknown registry or git source, a yanked crate or an advisory fails
+      # here. Installing cargo-deny takes 1 to 3 minutes, so it has its own job.
+      - name: Dependencies of the core workspace (cargo-deny)
+        run: tools/cargo-deny.sh licenses bans sources advisories
+
+      - name: Dependencies of the web UI's server (cargo-deny)
+        run: tools/cargo-deny.sh --manifest-path apps/web/Cargo.toml licenses bans sources advisories
+
+  # The one check to require on `main`: its name is the one from before the
+  # jobs were split. It runs also when a job failed, as GitHub counts a
+  # skipped required check as passed.
+  rust:
+    name: Rust fmt, clippy and tests
+    needs: [core, web-server, dependencies]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          [ "$RESULTS" = "success success success" ]

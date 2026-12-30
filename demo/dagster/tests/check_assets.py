@@ -19,7 +19,7 @@ Used by tests/integration.sh; standard library only. Prints TAP-style lines
     check_assets.py exhausted URL RUN_ID RETRIES SECONDS QUIET
                                                a run whose fault stays is retried RETRIES times, then no more
     check_assets.py mutations URL              the read-only webserver refuses mutations in each request form
-    check_assets.py schedules URL              the pipeline and the maintenance job have running daily schedules
+    check_assets.py schedules URL              the maintenance job's schedule runs, the pipeline's is stopped
 """
 
 import json
@@ -143,7 +143,7 @@ def expected_from_manifest(manifest):
         keys[unique_id] = key([source["source_name"], source["name"]])
     for unique_id, node in manifest["nodes"].items():
         if node["resource_type"] == "model":
-            keys[unique_id] = key([node["config"].get("schema") or node["schema"], node["name"]])
+            keys[unique_id] = key([node["config"].get("schema") or node["schema"], node["alias"]])
     assets = {}
     for unique_id, asset in keys.items():
         node = manifest["nodes"].get(unique_id)
@@ -249,15 +249,15 @@ SCHEDULES_QUERY = """{ schedulesOrError(repositorySelector: {repositoryLocationN
 
 def schedules(url):
     found = {s["name"]: s for s in post(url, SCHEDULES_QUERY)["schedulesOrError"].get("results", [])}
-    for name, job, cron in (
-        ("retail_daily_schedule", "retail_daily", "0 6 * * *"),
-        ("run_history_maintenance_daily", "run_history_maintenance", "30 5 * * *"),
+    for name, job, cron, status in (
+        ("retail_daily_schedule", "retail_daily", "0 6 * * *", "STOPPED"),
+        ("run_history_maintenance_daily", "run_history_maintenance", "30 5 * * *", "RUNNING"),
     ):
         s = found.get(name) or {}
         report(
             (s.get("pipelineName"), s.get("cronSchedule"), s.get("executionTimezone"), (s.get("scheduleState") or {}).get("status"))
-            == (job, cron, "UTC", "RUNNING"),
-            f"schedule {name} starts {job} at {cron} UTC and is running ({s.get('cronSchedule')}, "
+            == (job, cron, "UTC", status),
+            f"schedule {name} starts {job} at {cron} UTC and is {status} ({s.get('cronSchedule')}, "
             f"{(s.get('scheduleState') or {}).get('status')})",
         )
 

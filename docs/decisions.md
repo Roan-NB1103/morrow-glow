@@ -27,7 +27,7 @@ The record behind `AGENTS.md`: product decisions (D-numbers) and the working agr
 | 2026-12-10 | Owner and owner-supervised agent commits exempt from DCO sign-off (design review B-10) | 3.4 |
 | 2026-12-10 | Four daily scheduled runs about 5 h 5 min apart, aligned to the plan's 5-hour usage window (D013) | 3.1 |
 | 2026-12-16 | Scheduled runs paused at the founder's request; only the founder resumes them, in the agent session | 3.1 |
-| 2026-12-21 | Small PRs (about 100 lines, split above 400) with a short two-section description; no AI-assistance section or footer (Google Engineering Practices, "Small CLs"; SmartBear's code review study) | 3.5 |
+| 2026-12-21 | Small PRs (about 100 lines, split above 400) with a short two-section description; no AI-assistance section or footer (Google Engineering Practices, "Small CLs"; SmartBear's code review study); the size part replaced on 2026-12-30 | 3.5 |
 | 2026-12-21 to 2026-12-23 | Review rounds of at most about three items, opened with a roadmap; decision questions with what the decision needs; trial merges before asking; data checks with the pinned DuckDB | 3.6 |
 | 2026-12-22 | Exactly one **Decision:** line per PR | 3.5 |
 | 2026-12-23 | Disclosure: design and evidence public; unfixed vulnerabilities and deployment facts never in public text | 2 |
@@ -40,3 +40,4 @@ The record behind `AGENTS.md`: product decisions (D-numbers) and the working agr
 | 2026-12-30 | Deny pattern for merging narrowed from `gh api *merge*` to the pull-request merge endpoint, `gh api *pulls/*/merge*` (`.claude/settings.json`, changed by the founder in #159). Reason: matching the word anywhere stopped agents from creating PRs and from writing titles and bodies that only contained it. Merging itself stays forbidden (`AGENTS.md` section 2, the cloud environment's own rules) and `*auto_merge*` stays denied | 2 (unchanged) |
 | 2026-12-29 | Sessions start from the document map `docs/README.md`; whole-repository document checks (map coverage, links, interfaces) run before a PR and in CI, not on commit, so a person's commit is not stopped by another file (founder, agent session; #153) | 3.1, 3.5, 3.7 |
 | 2026-12-30 | After every merge the agent builds and tests `origin/main` itself (fresh worktree, empty build cache) and names the commit tested; a report of passing checks names what was checked and the checks not run. Reason: #150's merge commit on `main` defined `http1::TIMEOUT` twice although the trial merge had passed, and a shared build cache once ran a test binary built from a deleted worktree (fixed in #157) | — |
+| 2026-12-30 | As few PRs as possible, one per feature that can be tried on the screen, without a line limit: waiting for the checks of many small PRs cost more than it gave | 3.5 |

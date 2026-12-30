@@ -110,7 +110,7 @@ sequenceDiagram
   Note over DM: run monitoring fails a run whose worker is gone after at most<br/>30 min (max_runtime_seconds), retries up to 2 from the failed asset
 ```
 
-Cancel: `POST /api/v1/runs/{id}/cancel` → `terminateRun`. The schedule (`retail_daily_schedule`, 06:00 UTC) enters the same queue through the daemon, without the Control Plane.
+Cancel: `POST /api/v1/runs/{id}/cancel` → `terminateRun`. A schedule enters the same queue through the daemon, without the Control Plane; `retail_daily_schedule` is stopped until v1.0.0.
 
 ## 5. Ontology screen (implemented, B1 in progress)
 

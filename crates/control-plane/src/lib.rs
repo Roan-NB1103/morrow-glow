@@ -1,7 +1,7 @@
 //! Control Plane (`GRAND_DESIGN.md`, "Rust Control Plane (Axum)"): the
 //! platform's read API for the UI and agents. This is the frame of the
-//! application (roadmap "Re-plan 2026-12-22"): local demo mode only, read
-//! only, served on loopback. Every route but the health check needs the
+//! application (roadmap "Re-plan 2026-12-22"): local demo mode only, served
+//! on loopback. Every route but the health check needs the
 //! per-install access token (`token`; ADR-0011, Local mode).
 //!
 //! A request whose `Host` header names a host that is not allowed is refused,
@@ -11,6 +11,7 @@
 
 pub mod catalog;
 mod config;
+pub mod editor;
 mod http1;
 pub mod metrics;
 pub mod objects;
@@ -26,36 +27,44 @@ pub use store::{DbtSource, Sources, Store};
 pub use token::Token;
 
 use axum::Router;
-use axum::body::Body;
-use axum::extract::Path;
-use axum::extract::State;
+use axum::body::{Body, Bytes};
+use axum::extract::rejection::BytesRejection;
+use axum::extract::{Path, State};
 use axum::http::{HeaderValue, Request, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
+use editor::ModelId;
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::future::Future;
 use std::sync::Arc;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Every route; `openapi.json` describes exactly these paths.
-pub const ROUTES: [&str; 12] = [
+pub const ROUTES: [&str; 18] = [
     "/api/v1/catalog",
     "/api/v1/health",
     "/api/v1/metrics",
+    "/api/v1/models",
+    "/api/v1/models/draft",
+    "/api/v1/models/{schema}/{name}",
     "/api/v1/ontology",
     "/api/v1/openapi.json",
     "/api/v1/overview",
     "/api/v1/pipelines",
+    "/api/v1/pipelines/{name}",
+    "/api/v1/query",
     "/api/v1/runs",
     "/api/v1/runs/{id}",
     "/api/v1/runs/{id}/cancel",
     "/api/v1/runs/{id}/events",
     "/api/v1/runs/{id}/output",
+    "/api/v1/tables",
 ];
 /// The only principal of the local mode: whoever holds the install's token.
 pub const LOCAL_PRINCIPAL: &str = "local";
-/// The largest JSON body a POST accepts: a run request is a few dozen bytes
+/// The largest JSON body that starts a run: a run request is a few dozen bytes
 /// (project choice; the 413 answer names it).
 pub const MAX_BODY_BYTES: usize = 4096;
 /// `health` gives up after this long; below the 5 s timeout of the Compose
@@ -81,7 +90,42 @@ struct AppState {
     allowed_hosts: Arc<Vec<String>>,
     token: Option<Arc<Token>>,
     dagster: Option<Arc<runs::Dagster>>,
+    editor: Option<Arc<editor::Editor>>,
+    /// Held while models are saved, deleted and loaded, and while a run is
+    /// started: loading them reloads the code location, which would end a run
+    /// that started in between.
+    pipeline: Arc<tokio::sync::Mutex<()>>,
+    /// Runs that were asked to stop and that the orchestrator cannot stop yet.
+    canceling: Arc<std::sync::Mutex<HashSet<String>>>,
     store: Arc<Store>,
+}
+
+impl AppState {
+    fn canceling(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+        self.canceling
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Shows the run `id`, whose `status` is in `answer`, as canceling while
+    /// this process still has to stop it.
+    fn show_canceling(&self, id: &str, answer: &mut Value) {
+        if runs::goes_on(answer["status"].as_str()) && self.canceling().contains(id) {
+            answer["status"] = json!("canceling");
+        }
+    }
+}
+
+/// The answer of `work`, which goes on when the client disconnects: a change
+/// must not stop halfway, without its audit line.
+async fn detached(work: impl Future<Output = Response> + Send + 'static) -> Response {
+    tokio::spawn(work).await.unwrap_or_else(|_| {
+        problem(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "The request failed.",
+        )
+    })
 }
 
 pub fn router(config: &Config) -> Router {
@@ -89,21 +133,30 @@ pub fn router(config: &Config) -> Router {
         allowed_hosts: Arc::new(config.allowed_hosts.clone()),
         token: config.token.clone().map(Arc::new),
         dagster: config.dagster.clone().map(Arc::new),
+        editor: config.editor.clone().map(Arc::new),
+        pipeline: Arc::default(),
+        canceling: Arc::default(),
         store: Arc::new(Store::new(config.sources.clone())),
     };
     Router::new()
         .route(ROUTES[0], get(catalog))
         .route(ROUTES[1], get(health))
         .route(ROUTES[2], get(metrics))
-        .route(ROUTES[3], get(ontology))
-        .route(ROUTES[4], get(openapi))
-        .route(ROUTES[5], get(overview))
-        .route(ROUTES[6], get(pipelines))
-        .route(ROUTES[7], get(runs_list).post(runs_launch))
-        .route(ROUTES[8], get(runs_get))
-        .route(ROUTES[9], post(runs_cancel))
-        .route(ROUTES[10], get(runs_events))
-        .route(ROUTES[11], get(runs_output))
+        .route(ROUTES[3], get(models_list))
+        .route(ROUTES[4], post(models_draft))
+        .route(ROUTES[5], put(models_save).delete(models_delete))
+        .route(ROUTES[6], get(ontology))
+        .route(ROUTES[7], get(openapi))
+        .route(ROUTES[8], get(overview))
+        .route(ROUTES[9], get(pipelines))
+        .route(ROUTES[10], put(pipelines_save).delete(pipelines_delete))
+        .route(ROUTES[11], post(query))
+        .route(ROUTES[12], get(runs_list).post(runs_launch))
+        .route(ROUTES[13], get(runs_get))
+        .route(ROUTES[14], post(runs_cancel))
+        .route(ROUTES[15], get(runs_events))
+        .route(ROUTES[16], get(runs_output))
+        .route(ROUTES[17], get(tables))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -329,6 +382,11 @@ fn failure(failure: runs::Failure) -> Response {
             "run_not_found",
             "No run has this id.",
         ),
+        runs::Failure::UnknownModel => problem(
+            StatusCode::NOT_FOUND,
+            "model_not_found",
+            "The pipeline has no model of this schema and name. A model must be saved before it can run.",
+        ),
         runs::Failure::Unavailable(detail) => problem(
             StatusCode::SERVICE_UNAVAILABLE,
             "orchestrator_unavailable",
@@ -349,6 +407,7 @@ async fn runs_list(
         Err(r) => return r,
     };
     let mut limit = runs::DEFAULT_RUNS;
+    let mut pipeline = None;
     for pair in query
         .as_deref()
         .unwrap_or("")
@@ -366,87 +425,204 @@ async fn runs_list(
                     );
                 }
             },
+            Some(("pipeline", name))
+                if editor::valid_name(name) && !runs::is_project_pipeline(name) =>
+            {
+                pipeline = Some(name);
+            }
+            Some(("pipeline", _)) => {
+                return problem(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_parameter",
+                    "pipeline is the name of an own pipeline.",
+                );
+            }
             _ => {
                 return problem(
                     StatusCode::BAD_REQUEST,
                     "invalid_parameter",
-                    "The only parameter is limit.",
+                    "The parameters are limit and pipeline.",
                 );
             }
         }
     }
-    match runs::list(&dagster, limit).await {
-        Ok(body) => axum::Json(body).into_response(),
+    match runs::list(&dagster, limit, pipeline).await {
+        Ok(mut body) => {
+            for run in body["runs"].as_array_mut().into_iter().flatten() {
+                let id = run["id"].as_str().unwrap_or_default().to_owned();
+                state.show_canceling(&id, run);
+            }
+            axum::Json(body).into_response()
+        }
         Err(f) => failure(f),
     }
+}
+
+/// The fields of a JSON object of at most `max` bytes.
+fn json_object(
+    headers: &axum::http::HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+    max: usize,
+) -> Result<serde_json::Map<String, Value>, Response> {
+    let json_type = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.split(';')
+                .next()
+                .is_some_and(|t| t.trim().eq_ignore_ascii_case("application/json"))
+        });
+    if !json_type {
+        return Err(problem(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported_media_type",
+            "The body is application/json.",
+        ));
+    }
+    let too_large = || {
+        problem(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload_too_large",
+            &format!("The body has at most {max} bytes."),
+        )
+    };
+    let body = match body {
+        Ok(body) if body.len() <= max => body,
+        Ok(_) => return Err(too_large()),
+        // axum stops reading at its own limit of 2 MiB.
+        Err(e) if e.status() == StatusCode::PAYLOAD_TOO_LARGE => return Err(too_large()),
+        Err(_) => return Err(invalid_body("The body could not be read.")),
+    };
+    match serde_json::from_slice(&body) {
+        Ok(Value::Object(fields)) => Ok(fields),
+        _ => Err(invalid_body("The body is a JSON object.")),
+    }
+}
+
+fn invalid_body(detail: &str) -> Response {
+    problem(StatusCode::BAD_REQUEST, "invalid_body", detail)
+}
+
+fn model_rule() -> String {
+    format!(
+        "A model is in the schema {}, and its name has 1 to {} characters: a lower-case letter, then a-z 0-9 _.",
+        editor::MODEL_SCHEMAS.join(" or "),
+        editor::MAX_NAME_CHARS
+    )
 }
 
 async fn runs_launch(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
-    body: axum::body::Bytes,
+    body: Result<Bytes, BytesRejection>,
 ) -> Response {
     let dagster = match dagster(&state) {
         Ok(d) => d,
         Err(r) => return r,
     };
-    let key = if body.is_empty() {
-        None
-    } else {
-        let json_type = headers
-            .get(header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|v| {
-                v.split(';')
-                    .next()
-                    .is_some_and(|t| t.trim().eq_ignore_ascii_case("application/json"))
-            });
-        if !json_type {
-            return problem(
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                "unsupported_media_type",
-                "The body is application/json.",
-            );
-        }
-        if body.len() > MAX_BODY_BYTES {
-            return problem(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "payload_too_large",
-                &format!("The body has at most {MAX_BODY_BYTES} bytes."),
-            );
-        }
-        let Ok(Value::Object(fields)) = serde_json::from_slice::<Value>(&body) else {
-            return problem(
-                StatusCode::BAD_REQUEST,
-                "invalid_body",
-                "The body is a JSON object.",
-            );
+    let (mut key, mut model, mut pipeline) = (None, None, None);
+    if !matches!(&body, Ok(b) if b.is_empty()) {
+        let fields = match json_object(&headers, body, MAX_BODY_BYTES) {
+            Ok(fields) => fields,
+            Err(r) => return r,
         };
-        if let Some(name) = fields.keys().find(|k| k.as_str() != "idempotency_key") {
-            return problem(
-                StatusCode::BAD_REQUEST,
-                "invalid_body",
-                &format!("Unknown field {name:?}."),
-            );
-        }
-        match fields.get("idempotency_key") {
-            None | Some(Value::Null) => None,
-            Some(Value::String(k)) if runs::valid_key(k) => Some(k.clone()),
-            Some(_) => {
-                return problem(
-                    StatusCode::BAD_REQUEST,
-                    "invalid_body",
-                    "idempotency_key has 1 to 64 characters of A-Z a-z 0-9 - _.",
-                );
+        for (name, value) in fields {
+            match (name.as_str(), value) {
+                ("idempotency_key" | "model" | "pipeline", Value::Null) => {}
+                ("idempotency_key", Value::String(k)) if runs::valid_key(&k) => key = Some(k),
+                ("idempotency_key", _) => {
+                    return invalid_body(
+                        "idempotency_key has 1 to 64 characters of A-Z a-z 0-9 - _.",
+                    );
+                }
+                ("model", value) => match value.as_str().and_then(ModelId::parse) {
+                    Some(m) => model = Some(m),
+                    None => {
+                        return invalid_body(&format!("model is schema.name. {}", model_rule()));
+                    }
+                },
+                ("pipeline", Value::String(name)) if editor::valid_name(&name) => {
+                    pipeline = Some(name);
+                }
+                ("pipeline", _) => return invalid_body("pipeline is the name of a pipeline."),
+                _ => return invalid_body(&format!("Unknown field {name:?}.")),
             }
         }
+    }
+    let target = match (model, pipeline) {
+        (Some(_), Some(_)) => {
+            return invalid_body("A run is of a model or of a pipeline, not of both.");
+        }
+        (Some(model), None) => runs::Target::Model(model),
+        (None, Some(name)) if name != runs::JOB => match own_target(&state, name).await {
+            Ok(target) => target,
+            Err(refused) => {
+                // A repeated request gets its run, also when the pipeline has changed since.
+                return match &key {
+                    Some(key) => match runs::started_with(&dagster, key).await {
+                        Ok(Some(run)) => run_answer(StatusCode::OK, run),
+                        _ => refused,
+                    },
+                    None => refused,
+                };
+            }
+        },
+        _ => runs::Target::Everything,
     };
-    match runs::launch(&dagster, key.as_deref(), LOCAL_PRINCIPAL).await {
+    detached(launch(state, dagster, key, target)).await
+}
+
+/// The tables that a run of this own pipeline builds now.
+async fn own_target(state: &AppState, name: String) -> Result<runs::Target, Response> {
+    let pipelines = editor(state)?.pipelines().await;
+    let pipelines = pipelines.map_err(|f| editor_answer(Err(f)))?;
+    let Some(pipeline) = pipelines.iter().find(|p| p["name"] == *name) else {
+        return Err(no_pipeline());
+    };
+    if let Some(why) = pipeline["problem"].as_str() {
+        return Err(problem(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "pipeline_problem",
+            why,
+        ));
+    }
+    let tables = pipeline["builds"].as_array().into_iter().flatten();
+    let tables: Vec<String> = tables
+        .filter_map(|t| t.as_str().map(str::to_owned))
+        .collect();
+    if tables.is_empty() {
+        // An empty selection would be a run of everything.
+        return Err(problem(
+            StatusCode::BAD_GATEWAY,
+            "editor_error",
+            "the model editor named no table of this pipeline",
+        ));
+    }
+    Ok(runs::Target::Own { name, tables })
+}
+
+fn no_pipeline() -> Response {
+    problem(
+        StatusCode::NOT_FOUND,
+        "pipeline_not_found",
+        "No pipeline has this name.",
+    )
+}
+
+async fn launch(
+    state: AppState,
+    dagster: Arc<runs::Dagster>,
+    key: Option<String>,
+    target: runs::Target,
+) -> Response {
+    let (model, pipeline) = target.names();
+    let _pipeline = state.pipeline.lock().await;
+    match runs::launch_loaded(&dagster, key.as_deref(), &target, LOCAL_PRINCIPAL).await {
         Ok((run, started)) => {
             runs::audit(
                 "run.launch",
                 LOCAL_PRINCIPAL,
-                &run["id"],
+                &json!({"run_id": run["id"], "model": model, "pipeline": pipeline}),
                 if started { "started" } else { "existing" },
             );
             let status = if started {
@@ -454,17 +630,247 @@ async fn runs_launch(
             } else {
                 StatusCode::OK
             };
-            let location = format!("/api/v1/runs/{}", run["id"].as_str().unwrap_or(""));
-            let mut response = (status, axum::Json(run)).into_response();
-            if let Ok(value) = HeaderValue::from_str(&location) {
-                response.headers_mut().insert(header::LOCATION, value);
-            }
-            response
+            run_answer(status, run)
         }
         Err(f) => {
-            runs::audit("run.launch", LOCAL_PRINCIPAL, &Value::Null, "failed");
+            let subject = json!({"run_id": null, "model": model, "pipeline": pipeline});
+            runs::audit("run.launch", LOCAL_PRINCIPAL, &subject, "failed");
             failure(f)
         }
+    }
+}
+
+fn run_answer(status: StatusCode, run: Value) -> Response {
+    let location = format!("/api/v1/runs/{}", run["id"].as_str().unwrap_or(""));
+    let mut response = (status, axum::Json(run)).into_response();
+    if let Ok(value) = HeaderValue::from_str(&location) {
+        response.headers_mut().insert(header::LOCATION, value);
+    }
+    response
+}
+
+/// The model editor, or the answer that there is none.
+fn editor(state: &AppState) -> Result<Arc<editor::Editor>, Response> {
+    state.editor.clone().ok_or_else(|| {
+        problem(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "editor_not_configured",
+            "This Control Plane has no model editor (--model-editor-url).",
+        )
+    })
+}
+
+fn editor_answer(answer: Result<Bytes, editor::Failure>) -> Response {
+    match answer {
+        Ok(body) => ([(header::CONTENT_TYPE, "application/json")], body).into_response(),
+        Err(editor::Failure::Refused {
+            status,
+            code,
+            detail,
+        }) => problem(
+            StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY),
+            &code,
+            &detail,
+        ),
+        Err(editor::Failure::Unavailable(detail)) => problem(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "editor_unavailable",
+            &detail,
+        ),
+        Err(editor::Failure::Error(detail)) => {
+            problem(StatusCode::BAD_GATEWAY, "editor_error", &detail)
+        }
+    }
+}
+
+/// The body `{"sql": text}`; with `keyed` it may also have `key`, whose value
+/// the model editor checks.
+fn sql(
+    headers: &axum::http::HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+    keyed: bool,
+) -> Result<Value, Response> {
+    let fields = json_object(headers, body, editor::MAX_BODY_BYTES)?;
+    let known = |name: &String| name == "sql" || keyed && name == "key";
+    match fields.get("sql") {
+        Some(Value::String(sql)) if fields.keys().all(known) => {
+            if sql.len() <= editor::MAX_SQL_BYTES {
+                return Ok(Value::Object(fields));
+            }
+            Err(problem(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_sql",
+                &format!("The SQL has more than {} bytes.", editor::MAX_SQL_BYTES),
+            ))
+        }
+        _ => Err(invalid_body(if keyed {
+            "The body is {\"sql\": text, \"key\": [names]}; key may be left out."
+        } else {
+            "The body is {\"sql\": text}."
+        })),
+    }
+}
+
+async fn query(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let editor = match editor(&state) {
+        Ok(e) => e,
+        Err(r) => return r,
+    };
+    match sql(&headers, body, false) {
+        Ok(asked) => editor_answer(editor.query(&asked).await),
+        Err(r) => r,
+    }
+}
+
+async fn models_draft(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let editor = match editor(&state) {
+        Ok(e) => e,
+        Err(r) => return r,
+    };
+    // The model editor checks the fields.
+    match json_object(&headers, body, editor::MAX_BODY_BYTES) {
+        Ok(fields) => editor_answer(editor.draft(&Value::Object(fields)).await),
+        Err(r) => r,
+    }
+}
+
+async fn tables(State(state): State<AppState>) -> Response {
+    match editor(&state) {
+        Ok(editor) => editor_answer(editor.tables().await),
+        Err(r) => r,
+    }
+}
+
+async fn models_list(State(state): State<AppState>) -> Response {
+    match editor(&state) {
+        Ok(editor) => editor_answer(editor.models().await),
+        Err(r) => r,
+    }
+}
+
+async fn models_save(
+    State(state): State<AppState>,
+    Path((schema, name)): Path<(String, String)>,
+    headers: axum::http::HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let Some(model) = ModelId::new(&schema, &name) else {
+        return bad_parameter(&model_rule());
+    };
+    match sql(&headers, body, true) {
+        Ok(asked) => change_model(state, model, Some(asked)).await,
+        Err(r) => r,
+    }
+}
+
+async fn models_delete(
+    State(state): State<AppState>,
+    Path((schema, name)): Path<(String, String)>,
+) -> Response {
+    let Some(model) = ModelId::new(&schema, &name) else {
+        return problem(
+            StatusCode::NOT_FOUND,
+            "model_not_found",
+            "No saved model has this schema and name.",
+        );
+    };
+    change_model(state, model, None).await
+}
+
+/// Saves the SQL of `asked` as `model`, or deletes the model without one, and has
+/// the orchestrator load the models.
+async fn change_model(state: AppState, model: ModelId, asked: Option<Value>) -> Response {
+    let (editor, dagster) = match (editor(&state), dagster(&state)) {
+        (Ok(e), Ok(d)) => (e, d),
+        (Err(r), _) | (_, Err(r)) => return r,
+    };
+    detached(async move {
+        let _pipeline = state.pipeline.lock().await;
+        let (event, done) = match asked {
+            Some(_) => ("model.save", "saved"),
+            None => ("model.delete", "deleted"),
+        };
+        let audit = |outcome: &str| {
+            runs::audit(
+                event,
+                LOCAL_PRINCIPAL,
+                &json!({"model": model.to_string()}),
+                outcome,
+            );
+        };
+        match runs::any_active(&dagster).await {
+            Ok(false) => {}
+            Ok(true) => {
+                audit("refused");
+                return problem(
+                    StatusCode::CONFLICT,
+                    "run_active",
+                    "A pipeline run is queued or in progress, and changing a model would end it. Try again when it has ended.",
+                );
+            }
+            Err(f) => {
+                audit("refused");
+                return failure(f);
+            }
+        }
+        let answer = match &asked {
+            Some(asked) => editor.save(&model, asked).await,
+            None => editor.delete(&model).await,
+        };
+        if let Err(e) = &answer {
+            audit(match e {
+                editor::Failure::Refused { .. } => "refused",
+                _ => "unknown",
+            });
+            return editor_answer(answer);
+        }
+        // The editor takes seconds: a schedule, a retry or a command may have
+        // started a run meanwhile, which the load would end.
+        let loaded = match runs::any_active(&dagster).await {
+            Ok(false) => runs::load_models(&dagster).await,
+            Ok(true) => Err(runs::Failure::Error("a run started meanwhile".to_owned())),
+            Err(f) => Err(f),
+        };
+        match loaded {
+            Ok(()) => {
+                audit(done);
+                editor_answer(answer)
+            }
+            Err(f) => {
+                audit(&format!("{done}_not_loaded"));
+                failure(not_loaded(f, &model, asked.is_some()))
+            }
+        }
+    })
+    .await
+}
+
+/// `f` with what was done before it.
+fn not_loaded(f: runs::Failure, model: &ModelId, saved: bool) -> runs::Failure {
+    let context = |reason: String| {
+        let reason = reason.trim_end();
+        if saved {
+            format!(
+                "{model} was saved, but the pipeline has not loaded it: {reason}. Run it or save it again to load it."
+            )
+        } else {
+            format!(
+                "{model} was deleted, but the pipeline has not loaded the change: {reason}. The next save or delete loads it."
+            )
+        }
+    };
+    match f {
+        runs::Failure::Unavailable(reason) => runs::Failure::Unavailable(context(reason)),
+        runs::Failure::Error(reason) => runs::Failure::Error(context(reason)),
+        f => f,
     }
 }
 
@@ -473,10 +879,95 @@ async fn pipelines(State(state): State<AppState>) -> Response {
         Ok(d) => d,
         Err(r) => return r,
     };
-    match runs::pipelines(&dagster).await {
-        Ok(body) => axum::Json(body).into_response(),
-        Err(f) => failure(f),
+    let mut pipelines = match runs::pipelines(&dagster).await {
+        Ok(pipelines) => pipelines,
+        Err(f) => return failure(f),
+    };
+    // The project's pipelines are shown also when the own ones cannot be read.
+    let mut warning = None;
+    if let Some(editor) = &state.editor {
+        match editor.pipelines().await {
+            Ok(own) => pipelines.extend(own.iter().map(runs::own_pipeline)),
+            Err(
+                editor::Failure::Refused { detail: why, .. }
+                | editor::Failure::Unavailable(why)
+                | editor::Failure::Error(why),
+            ) => warning = Some(format!("Your own pipelines could not be read: {why}")),
+        }
     }
+    axum::Json(json!({"pipelines": pipelines, "warning": warning})).into_response()
+}
+
+async fn pipelines_save(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    headers: axum::http::HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    if !editor::valid_name(&name) {
+        return bad_parameter(&format!(
+            "A pipeline's name has 1 to {} characters: a lower-case letter, then a-z 0-9 _.",
+            editor::MAX_NAME_CHARS
+        ));
+    }
+    // The model editor checks the fields.
+    match json_object(&headers, body, editor::MAX_BODY_BYTES) {
+        Ok(fields) => change_pipeline(state, name, Some(Value::Object(fields))).await,
+        Err(r) => r,
+    }
+}
+
+async fn pipelines_delete(State(state): State<AppState>, Path(name): Path<String>) -> Response {
+    if !editor::valid_name(&name) {
+        return no_pipeline();
+    }
+    change_pipeline(state, name, None).await
+}
+
+/// Stores an own pipeline, or deletes it without `asked`. The orchestrator
+/// has nothing to load: a run names its tables.
+async fn change_pipeline(state: AppState, name: String, asked: Option<Value>) -> Response {
+    if runs::is_project_pipeline(&name) {
+        return problem(
+            StatusCode::CONFLICT,
+            "pipeline_name_taken",
+            "The project has a pipeline of this name.",
+        );
+    }
+    let editor = match editor(&state) {
+        Ok(e) => e,
+        Err(r) => return r,
+    };
+    detached(async move {
+        let (event, done, answer) = match &asked {
+            Some(asked) => (
+                "pipeline.save",
+                "saved",
+                editor.save_pipeline(&name, asked).await,
+            ),
+            None => (
+                "pipeline.delete",
+                "deleted",
+                editor.delete_pipeline(&name).await,
+            ),
+        };
+        let outcome = match &answer {
+            Ok(_) => done,
+            Err(editor::Failure::Refused { .. }) => "refused",
+            Err(_) => "unknown",
+        };
+        runs::audit(event, LOCAL_PRINCIPAL, &json!({"pipeline": name}), outcome);
+        match answer {
+            Ok(body) if asked.is_some() => match serde_json::from_slice(&body) {
+                Ok(entry) => axum::Json(runs::own_pipeline(&entry)).into_response(),
+                Err(_) => editor_answer(Err(editor::Failure::Error(
+                    "the model editor sent no pipeline".to_owned(),
+                ))),
+            },
+            answer => editor_answer(answer),
+        }
+    })
+    .await
 }
 
 async fn runs_get(State(state): State<AppState>, Path(id): Path<String>) -> Response {
@@ -492,7 +983,10 @@ async fn runs_get(State(state): State<AppState>, Path(id): Path<String>) -> Resp
         );
     }
     match runs::get(&dagster, &id).await {
-        Ok(run) => axum::Json(run).into_response(),
+        Ok(mut run) => {
+            state.show_canceling(&id, &mut run);
+            axum::Json(run).into_response()
+        }
         Err(f) => failure(f),
     }
 }
@@ -570,7 +1064,10 @@ async fn runs_events(
         }
     }
     match runs::events(&dagster, &id, after.as_deref(), limit).await {
-        Ok(events) => axum::Json(events).into_response(),
+        Ok(mut events) => {
+            state.show_canceling(&id, &mut events);
+            axum::Json(events).into_response()
+        }
         Err(f) => failure(f),
     }
 }
@@ -617,6 +1114,23 @@ async fn runs_output(
     }
 }
 
+/// Stops the run as soon as the orchestrator can; the API shows it as
+/// canceling meanwhile.
+fn stop_later(state: &AppState, dagster: Arc<runs::Dagster>, id: &str) {
+    if !state.canceling().insert(id.to_owned()) {
+        return; // asked before
+    }
+    let (state, id) = (state.clone(), id.to_owned());
+    tokio::spawn(async move {
+        let stopped = runs::cancel_when_started(&dagster, &id).await;
+        state.canceling().remove(&id);
+        if !stopped {
+            let subject = json!({"run_id": id});
+            runs::audit("run.cancel", LOCAL_PRINCIPAL, &subject, "failed");
+        }
+    });
+}
+
 async fn runs_cancel(State(state): State<AppState>, Path(id): Path<String>) -> Response {
     let dagster = match dagster(&state) {
         Ok(d) => d,
@@ -635,9 +1149,20 @@ async fn runs_cancel(State(state): State<AppState>, Path(id): Path<String>) -> R
     } else {
         "failed"
     };
-    runs::audit("run.cancel", LOCAL_PRINCIPAL, &json!(id), outcome);
+    runs::audit(
+        "run.cancel",
+        LOCAL_PRINCIPAL,
+        &json!({"run_id": id}),
+        outcome,
+    );
     match result {
-        Ok(run) => (StatusCode::ACCEPTED, axum::Json(run)).into_response(),
+        Ok(mut run) => {
+            if runs::goes_on(run["status"].as_str()) {
+                stop_later(&state, dagster, &id);
+            }
+            state.show_canceling(&id, &mut run);
+            (StatusCode::ACCEPTED, axum::Json(run)).into_response()
+        }
         Err(f) => failure(f),
     }
 }

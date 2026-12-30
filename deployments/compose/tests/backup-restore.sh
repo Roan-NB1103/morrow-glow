@@ -5,6 +5,8 @@
 #   1. A Playground with Bronze loaded through day 5 (dlt ingestion).
 #   2. keygen: the identity is 0600, the recipient holds only a public key,
 #      nothing is overwritten, no identity inside the repository.
+#      Files as the model editor saves them are put into its volume, with a
+#      dbt model that does not belong into a backup.
 #   3. Backup 1: one archive, mode 0600, no plaintext marker (a secret value,
 #      catalog, Iceberg or Parquet strings) in it, no staging file left.
 #   4. Backup 2 while a commit happens: the remaining days are loaded between
@@ -146,6 +148,22 @@ catalog_state "$work/catalog1.txt"
 bronze_state "$work/bronze1.json"
 echo "# original: $(wc -l <"$work/catalog1.txt" | tr -d ' ') tables"
 
+# What people save in the model editor; build/ is made from it.
+mkdir -p "$work/saved/models/silver" "$work/saved/models/previous/gold" "$work/saved/models/pipelines"
+echo 'select 1 as order_id' >"$work/saved/models/silver/my_orders.sql"
+echo '{"key": ["order_id"], "check": null}' >"$work/saved/models/silver/my_orders.json"
+echo 'select 1 as one' >"$work/saved/models/previous/gold/total.sql"
+echo '{"tables": ["silver.my_orders"]}' >"$work/saved/models/pipelines/mine.json"
+models_state() { (cd "$1/models" && find . -type f -exec sha256sum {} + | sort); }
+models_state "$work/saved" >"$work/models1.txt"
+mkdir "$work/saved/models/build"
+echo '{{ run_query("select 1") }}' >"$work/saved/models/build/silver__my_orders.sql"
+docker volume create "${project}_$MODELS_VOLUME" >/dev/null
+mkdir "$work/none" && models_save "$work/none" && [ -z "$(ls "$work/none/models")" ] &&
+  ok "saved models: an empty volume is no error" || not_ok "saved models: an empty volume is no error"
+docker volume rm "${project}_$MODELS_VOLUME" >/dev/null
+models_restore "$work/saved" || not_ok "saved models: put into the volume"
+
 # 2. Keys.
 identity=$work/keys/identity.txt
 recipient=$MG_COMPOSE_SECRETS_DIR/backup-recipient.txt
@@ -170,11 +188,15 @@ expect "backup 1: one archive, mode 0600, nothing else in the output directory" 
   "$(printf '%s\n' "$archive1" | grep -c .):$(stat -c %a "$archive1" 2>/dev/null):$(find "$work/out1" -mindepth 1 | wc -l | tr -d ' ')" 1:600:1
 expect "backup 1: no staging file left under TMPDIR" "$(find "$TMPDIR" -mindepth 1 | wc -l | tr -d ' ')" 0
 # Markers: every secret value, and strings that the catalog dump, Iceberg
-# metadata and Parquet files contain.
+# metadata and Parquet files contain. Long ones only: an encrypted archive is
+# random bytes, so Parquet's own 4-byte mark PAR1 turns up in about one of
+# 7,000 archives of this size (0.6 MB) and failed this test on 2026-12-30.
 sed -n 's/^[A-Z_]*=//p' "$MG_COMPOSE_SECRETS_DIR/compose.env" >"$work/markers"
-printf '%s\n' polaris_schema format-version PAR1 bronze >>"$work/markers"
+printf '%s\n' polaris_schema format-version 'parquet-cpp-arrow version' >>"$work/markers"
 age_decrypt "$identity" <"$archive1" >"$work/plain1.tar" 2>/dev/null
-expect "control: the decrypted archive holds the markers" "$(grep -caF -f "$work/markers" "$work/plain1.tar" | sed 's/^[1-9][0-9]*$/some/')" some
+expect "control: the decrypted archive holds every marker" "$(while IFS= read -r marker; do
+  grep -qaF -e "$marker" "$work/plain1.tar" || echo missing
+done <"$work/markers")" ""
 expect "backup 1: no marker in the encrypted archive" "$(grep -caF -f "$work/markers" "$archive1")" 0
 rm -f "$work/plain1.tar"
 
@@ -235,6 +257,12 @@ same "restored: the ingestion finds the same rows and snapshots as at the catalo
   "$work/bronze1.json" "$work/bronze-restored.json"
 expect "restored: the principals of every catalog sign in with the restored secrets" "$(signs_in)" \
   "mg_writer mg_reader dev_writer dev_reader staging_writer staging_reader prod_writer prod_reader "
+mkdir "$work/restored" && models_save "$work/restored"
+models_state "$work/restored" >"$work/models-restored.txt"
+same "restored: the saved models, their keys and the pipelines ($(wc -l <"$work/models1.txt" | tr -d ' ') files)" \
+  "$work/models1.txt" "$work/models-restored.txt"
+expect "restored: no dbt model from the archive, and the containers' user owns the volume" \
+  "$(models_tool ro 'ls build 2>/dev/null; stat -c %u:%g:%a .')" "$MG_DAGSTER_UID:$MG_DAGSTER_GID:700"
 ingest sync >"$work/sync-after.log" 2>&1
 expect "restored: a new sync loads the remaining days" "$?" 0
 bronze_state "$work/bronze-after-rows.json" rows

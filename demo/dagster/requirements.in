@@ -12,6 +12,9 @@ dagster-dg-cli==1.13.33
 # nothing on writable volumes). psycopg2-binary is LGPL with exceptions and
 # bundles libpq and its libraries; accepted by the founder on 2026-12-29.
 dagster-postgres==0.29.33
+# The model editor's queries (demo/dbt/editor/query.py, ADR-0024): the release
+# whose library and extensions demo/dbt/runtime pins.
+duckdb==2.0.1
 psycopg2-binary==2.9.13
 dbt-oss @ https://github.com/dbt-labs/dbt/releases/download/v2.0.15/dbt_oss-2.0.15-cp310-abi3-manylinux_2_28_x86_64.whl ; platform_machine == "x86_64"
 dbt-oss @ https://github.com/dbt-labs/dbt/releases/download/v2.0.15/dbt_oss-2.0.15-cp310-abi3-manylinux_2_28_aarch64.whl ; platform_machine == "aarch64"
