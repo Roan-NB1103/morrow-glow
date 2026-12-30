@@ -33,15 +33,23 @@ fn models() -> Value {
     ]})
 }
 
+/// What a query and a save both answer.
 fn result() -> Value {
     json!({
         "columns": [{"name": "a", "type": "INTEGER"}], "rows": [[1]], "truncated": false,
         "compiled_sql": "select 1 as a", "elapsed_ms": 3,
         "warnings": [
+            {"code": "reads_bronze", "message": "It holds every version of a row.", "line": 1, "column": 15, "name": "bronze.events", "replacement": null},
             {"code": "schema_missing", "message": "Write the schema.", "line": 1, "column": 15, "name": "calendar", "replacement": "silver.calendar"},
             {"code": "schema_ambiguous", "message": "gold.orders was read.", "line": 2, "column": 6, "name": "orders", "replacement": "gold.orders"},
         ],
     })
+}
+
+fn queried() -> Value {
+    let mut queried = result();
+    queried["model"] = json!({"schema": "gold", "depends_on": ["bronze.events", "gold.orders", "silver.calendar"], "problem": "It reads bronze.events."});
+    queried
 }
 
 fn saved() -> Value {
@@ -112,7 +120,7 @@ async fn services(dagster: Dagster, editor_delay: Duration) -> (String, String, 
             (_, Some("bad")) => refused(422, "invalid_sql", "Line 1: \u{1b}[2Jnot a SELECT."),
             (_, Some("crash")) => refused(502, "query_failed", "The query process failed."),
             (_, Some("html")) => (500, json!("not the service's error")),
-            ("POST /query", Some(_)) => (200, result()),
+            ("POST /query", Some(_)) => (200, queried()),
             ("PUT /models/silver/orders", _) => {
                 refused(409, "model_name_taken", "A model of the project.")
             }
@@ -142,7 +150,7 @@ async fn queries_and_the_lists_are_passed_on() {
     let (status, body, _) = call(&config, "GET", "/api/v1/tables", None).await;
     assert_eq!((status, body), (200, tables()));
     let (status, body, _) = call(&config, "POST", "/api/v1/query", Some((JSON, SQL))).await;
-    assert_eq!((status, body), (200, result()));
+    assert_eq!((status, body), (200, queried()));
     assert_eq!(
         *log.lock().unwrap(),
         ["GET /models", "GET /tables", "POST /query"]
@@ -168,11 +176,17 @@ fn the_answers_have_the_documents_fields() {
     let query = &schemas["QueryResult"]["required"];
     has_fields(&tables()["tables"][0], &[&schemas["Table"]["required"]]);
     has_fields(&models()["models"][0], &[&schemas["Model"]["required"]]);
-    has_fields(&result(), &[query]);
-    has_fields(
-        &result()["warnings"][0],
-        &[&schemas["SqlWarning"]["required"]],
-    );
+    let warning = &schemas["SqlWarning"];
+    let mut codes = Vec::new();
+    for given in result()["warnings"].as_array().unwrap() {
+        has_fields(given, &[&warning["required"]]);
+        codes.push(given["code"].clone());
+    }
+    assert_eq!(warning["properties"]["code"]["enum"], json!(codes));
+    has_fields(&queried()["model"], &[&schemas["ModelPreview"]["required"]]);
+    let preview = &doc["paths"]["/api/v1/query"]["post"]["responses"]["200"]["content"]["application/json"]
+        ["schema"]["allOf"][1]["required"];
+    has_fields(&queried(), &[query, preview]);
     let save = &doc["paths"]["/api/v1/models/{schema}/{name}"]["put"]["responses"]["200"]["content"]
         ["application/json"]["schema"]["allOf"][1]["required"];
     has_fields(&saved(), &[query, save]);
