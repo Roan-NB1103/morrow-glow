@@ -499,6 +499,102 @@ redistribution = "bundled"
 notes = "Layout of the ontology graph (roadmap re-plan 2026-12-24, B1); the drawing is the project's own SVG."
 
 [[component]]
+name = "CodeMirror"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "6.0.2"
+pin = "\"codemirror\": \"6.0.2\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-30
+license_source = "npm registry metadata (codemirror 6.0.2, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "codemirror" }
+redistribution = "bundled"
+notes = "The SQL editor's text field (ADR-0024); package codemirror, its basic setup."
+
+[[component]]
+name = "@codemirror/lang-sql"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "6.10.0"
+pin = "\"@codemirror/lang-sql\": \"6.10.0\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-30
+license_source = "npm registry metadata (@codemirror/lang-sql 6.10.0, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "@codemirror/lang-sql" }
+redistribution = "bundled"
+notes = "SQL highlighting and completion of table names in the SQL editor."
+
+[[component]]
+name = "@codemirror/state"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "6.7.6"
+pin = "\"@codemirror/state\": \"6.7.6\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-30
+license_source = "npm registry metadata (@codemirror/state 6.7.6, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "@codemirror/state" }
+redistribution = "bundled"
+notes = "Part of CodeMirror; named because the page imports it."
+
+[[component]]
+name = "@codemirror/view"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "6.44.5"
+pin = "\"@codemirror/view\": \"6.44.5\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-30
+license_source = "npm registry metadata (@codemirror/view 6.44.5, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "@codemirror/view" }
+redistribution = "bundled"
+notes = "Part of CodeMirror; named because the page imports it."
+
+[[component]]
+name = "@codemirror/language"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "6.13.1"
+pin = "\"@codemirror/language\": \"6.13.1\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-30
+license_source = "npm registry metadata (@codemirror/language 6.13.1, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "@codemirror/language" }
+redistribution = "bundled"
+notes = "Part of CodeMirror; named because the page imports it."
+
+[[component]]
+name = "@lezer/highlight"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "1.2.5"
+pin = "\"@lezer/highlight\": \"1.2.5\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2026-12-30
+license_source = "npm registry metadata (@lezer/highlight 1.2.5, in apps/web/package-lock.json)"
+watch = { method = "npm", package = "@lezer/highlight" }
+redistribution = "bundled"
+notes = "Part of CodeMirror (syntax colours); named because the page imports it."
+
+[[component]]
 name = "class-variance-authority"
 concern = "Web UI"
 tier = "Core"
