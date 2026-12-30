@@ -49,13 +49,13 @@ Planned (ADR-0024, in work), the SQL editor. The Control Plane checks the reques
 | Route | Request | Answer |
 |---|---|---|
 | `POST /api/v1/query` | `{"sql"}` | `200` a result: `columns` (`name`, `type`), `rows` (arrays; decimals and dates as text), `truncated`, `compiled_sql`, `elapsed_ms`, `warnings`; `422` `invalid_sql` with the reason |
-| `GET /api/v1/tables` | — | `200` `{"tables": [{"schema", "name", "kind", "columns"}]}`: every table that a saved model may read, ordered `gold`, `silver`, `bronze`, then by name; `kind` is `model`, `source` or `saved`; `columns` (`name`, `type`) is null while the table is not built |
-| `GET /api/v1/models` | — | `200` `{"models": [{"name", "custom", "sql", "depends_on", "problem"}]}`: the project's Gold models, then the saved ones (`custom`); `problem` says why the pipeline leaves a saved model out, else null |
-| `PUT /api/v1/models/{name}` | `{"sql"}` | `200` a result with `name` and `depends_on` (the tables found, for example `["gold.fct_order_items"]`): saved, and loaded by the orchestrator; `409` `model_name_taken` (a project model) or `run_active`; `422` `invalid_sql`; `502` or `503` with the reason when it was saved but not loaded (repeat the request) |
-| `DELETE /api/v1/models/{name}` | — | `200` `{"name"}`; `404` `model_not_found`; `409` `run_active`; `422` when another model uses it. The table stays |
-| `POST /api/v1/runs` | adds the optional `model` | a run of that Gold model alone, instead of the whole pipeline |
+| `GET /api/v1/tables` | — | `200` `{"tables": [{"schema", "name", "kind", "columns"}]}`: every table that a saved model may read, ordered by schema (`silver`, `gold`, `bronze`) and name; `kind` is `model`, `source` or `saved`; `columns` (`name`, `type`) is null while the table is not built |
+| `GET /api/v1/models` | — | `200` `{"models": [{"schema", "name", "custom", "sql", "depends_on", "problem"}]}`: the project's Silver and Gold models, then the saved ones (`custom`); `problem` says why the pipeline leaves a saved model out, else null |
+| `PUT /api/v1/models/{schema}/{name}` | `{"sql"}` | `{schema}` is `silver` or `gold`. `200` a result with `schema`, `name` and `depends_on` (the tables found, for example `["gold.fct_order_items"]`): saved, and loaded by the orchestrator; `409` `model_name_taken` (the project declares that schema and name) or `run_active`; `422` `invalid_sql`; `502` or `503` with the reason when it was saved but not loaded (repeat the request) |
+| `DELETE /api/v1/models/{schema}/{name}` | — | `200` `{"schema", "name"}`; `404` `model_not_found`; `409` `run_active`; `422` when another model uses it. The table stays |
+| `POST /api/v1/runs` | adds the optional `model` | (`"gold.orders"`) a run of that model alone, instead of the whole pipeline |
 
-`warnings` is a list, empty when there is nothing to say, of `{"code", "message", "line", "column", "name", "replacement"}`. The one code is `schema_missing`: a table is named without its schema. `line` and `column` count from 1, in characters of the SQL that was sent; `name` is the text found there and `replacement` the full name, for example `gold.fct_order_items`. A warning never stops a run or a save. A save whose name matches more than one table is an error instead (`422` `invalid_sql`, with the matches).
+`warnings` is a list, empty when there is nothing to say, of `{"code", "message", "line", "column", "name", "replacement"}`. The codes are `schema_missing`, a table is named without its schema, and `schema_ambiguous`, such a name matches more than one table (only when running; the message says which one was read, `replacement` is that one). `line` and `column` count from 1, in characters of the SQL that was sent; `name` is the text found there and `replacement` the full name, for example `gold.fct_order_items`. A warning never stops a run or a save. A save whose name matches more than one table is an error instead (`422` `invalid_sql`, with the matches).
 
 Planned (ADR-0021 decision 8): the environment becomes part of every path, `/api/v1/environments/{env}/...`, and a request for another environment's data is refused (ledger RUN-07). The names of today's routes stand and planned ones follow them (`GRAND_DESIGN.md` section 6; founder, 2026-12-30: ADR-0021 is right where the two differed). `GET /api/v1/health` and `GET /api/v1/openapi.json` describe the process, not an environment, and keep their paths.
 
@@ -73,7 +73,7 @@ The web app holds no data of its own; each page reads API-CP; the browser talks 
 | `GET /pipelines` · `POST /runs` · `POST /runs/{run}/cancel` | `pipelines` | `GET /api/v1/pipelines`, `GET /api/v1/runs`, `POST /api/v1/runs`, `POST /api/v1/runs/{id}/cancel` |
 | `GET /pipelines/runs/{run}` (+ `/events`, `/output`, `/cancel`) | `run_logs` | `GET /api/v1/runs/{id}`, `/events`, `/output`, `POST .../cancel` |
 | `GET /editor` (planned, ADR-0024) | `editor::show` | `GET /api/v1/models`, `GET /api/v1/tables` |
-| `POST /editor/query` · `PUT`/`DELETE /editor/models/{name}` · `POST /editor/runs` · `GET /editor/runs/{run}` (planned; JSON for the page's own script) | `editor` | `POST /api/v1/query`, `PUT`/`DELETE /api/v1/models/{name}`, `POST /api/v1/runs`, `GET /api/v1/runs/{id}` |
+| `POST /editor/query` · `PUT`/`DELETE /editor/models/{schema}/{name}` · `POST /editor/runs` · `GET /editor/runs/{run}` (planned; JSON for the page's own script) | `editor` | `POST /api/v1/query`, `PUT`/`DELETE /api/v1/models/{schema}/{name}`, `POST /api/v1/runs`, `GET /api/v1/runs/{id}` |
 | `GET /agent-audit` | `agent_audit::show` | — (labelled sample data) |
 
 Tests: `apps/web/tests`.
@@ -85,7 +85,7 @@ Planned (ADR-0024, in work). `model-editor` (`demo/dbt/editor/server.py`, on the
 | Call | Answer |
 |---|---|
 | `GET /health` | `200` |
-| `GET /tables`, `GET /models`, `POST /query`, `PUT`/`DELETE /models/{name}` | the bodies of the same routes of API-CP; an error is `{"code", "detail"}` with its status |
+| `GET /tables`, `GET /models`, `POST /query`, `PUT`/`DELETE /models/{schema}/{name}` | the bodies of the same routes of API-CP; an error is `{"code", "detail"}` with its status |
 
 One request at a time; a query is answered within 13 s (dbt 5 s, query 8 s) and a save within 18 s, plus the wait for another request; the Control Plane waits 40 s.
 
