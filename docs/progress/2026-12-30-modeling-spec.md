@@ -1,6 +1,6 @@
 # Data modelling on the screen: decision record and interfaces
 
-- PR: (added after opening)
+- PR: https://github.com/Roan-NB1103/morrow-glow/pull/187
 - In the same PR as the model editor (ADR-0024), whose rules it changes; its code follows in the next PR.
 - Summary: ADR-0026 (Proposed): people save their own Silver tables from Bronze and their own pipelines in v0.1.0. ADR-0024, the roadmap, `interfaces.md`, the map and `project.ttl` follow. Documents only; `openapi.json` changes with the routes, because a test compares the two.
 - Waits on the founder: the decision in ADR-0026.

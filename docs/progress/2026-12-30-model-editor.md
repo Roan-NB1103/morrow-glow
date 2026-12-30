@@ -1,6 +1,6 @@
 # 2026-12-30: the Model editor
 
-- PR: (added after opening)
+- PR: https://github.com/Roan-NB1103/morrow-glow/pull/187
 - Summary: a person writes SQL on the screen, runs it, sees a table or a chart, saves it as a dbt model, and runs that model or the whole pipeline ([ADR-0024](../adr/0024-sql-editor.md)). One PR for the service (`demo/dbt/editor`), the Control Plane's routes, the page and the end-to-end test. It also records the re-plan of 2026-12-30 (`ROADMAP_16_WEEKS.md`) and ADR-0026, whose code is the next PR.
 - Leaving a page stops nothing: a bar on every page shows runs and saves in progress and keeps those that ended until the person closes them. Only *Cancel* stops a run.
 - Also changed: every page follows the system's light or dark setting; the side of the lineage graph with more to see fades out; the Ontology page is not in the menu.
