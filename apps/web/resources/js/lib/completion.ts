@@ -24,7 +24,7 @@ interface Context {
 const PATH = /(?:(?:[\p{L}_][\p{L}\p{N}_$]*|"[^"]*")\s*\.\s*)*(?:[\p{L}_][\p{L}\p{N}_$]*)?$/u;
 const WORD = /^[\p{L}\p{N}_$]*$/u;
 
-const kinds: Record<Table['kind'], string> = { model: 'model', source: 'source', saved: 'your model' };
+const kinds: Record<Table['kind'], string> = { model: 'model', source: 'loaded rows', saved: 'your model' };
 const detailOf = (table: Table) => (table.columns === null ? `${kinds[table.kind]}, not built` : kinds[table.kind]);
 const columnsOf = (table: Table, detail: (type: string) => string): Option[] =>
     (table.columns ?? []).map((c) => ({

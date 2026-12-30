@@ -24,6 +24,8 @@ export interface Column {
     name: string;
     type: string;
 }
+/** The code of the caution that a query reads a Bronze table: its numbers can be too high. */
+export const READS_BRONZE = 'reads_bronze';
 /** A hint about the SQL that was sent; it never stops a run or a save. */
 export interface Warning {
     code: string;
@@ -31,9 +33,18 @@ export interface Warning {
     /** From 1; the column counts characters. */
     line: number;
     column: number;
-    /** The text found there, and the full name to write instead. */
+    /** The text found there. */
     name: string;
-    replacement: string;
+    /** The full name to write instead; for a Bronze table its Silver table, null when it has none. */
+    replacement: string | null;
+}
+/** How a query would be saved as a model: the service works it out, nobody chooses it. */
+export interface SavePlan {
+    schema: string;
+    /** Full names of the tables it reads. */
+    depends_on: string[];
+    /** Why it cannot be saved. */
+    problem: string | null;
 }
 export type Cell = string | number | boolean | null;
 export interface QueryResult {
@@ -43,6 +54,9 @@ export interface QueryResult {
     compiled_sql: string;
     elapsed_ms: number;
     warnings: Warning[];
+}
+export interface QueryAnswer extends QueryResult {
+    model: SavePlan;
 }
 
 /** A refused or failed call; `status` is 0 without an answer from this app. */
@@ -94,7 +108,7 @@ async function call<T>(method: string, path: string, body?: object, signal?: Abo
     return answer as T;
 }
 
-export const runQuery = (sql: string) => call<QueryResult>('POST', '/editor/query', { sql });
+export const runQuery = (sql: string) => call<QueryAnswer>('POST', '/editor/query', { sql });
 const modelPath = ({ schema, name }: ModelId) =>
     `/editor/models/${encodeURIComponent(schema)}/${encodeURIComponent(name)}`;
 export const saveModel = (model: ModelId, sql: string) =>

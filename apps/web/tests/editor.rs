@@ -20,16 +20,20 @@ fn bearer() -> String {
 #[laravel::test]
 async fn the_models_and_tables_are_on_the_page(app: Application) {
     // The same name in two schemas stays two models and two tables.
-    let model = |schema: &str, custom: bool| {
+    let model = |schema: &str, custom: bool, reads: &str| {
         json!({
             "schema": schema, "name": "orders", "custom": custom, "sql": "select 1",
-            "depends_on": ["bronze.orders"], "problem": null
+            "depends_on": [reads], "problem": null
         })
     };
-    let models = json!({ "models": [model("silver", false), model("gold", true)] });
+    let models = json!({ "models": [
+        model("silver", false, "bronze.raw_orders"),
+        model("gold", true, "silver.orders"),
+    ] });
     let tables = json!({ "tables": [
         { "schema": "silver", "name": "orders", "kind": "model", "columns": [{ "name": "id", "type": "BIGINT" }] },
         { "schema": "gold", "name": "orders", "kind": "saved", "columns": null },
+        { "schema": "bronze", "name": "raw_orders", "kind": "source", "columns": null },
     ] });
     let _http = client::fake()
         .with("*/api/v1/models", models.clone())
@@ -92,10 +96,20 @@ async fn a_query_goes_through_as_it_was_written(app: Application) {
         "truncated": false,
         "compiled_sql": SQL,
         "elapsed_ms": 12,
-        "warnings": [{
-            "code": "schema_missing", "message": "Write the schema.", "line": 3, "column": 8,
-            "name": "orders", "replacement": "gold.orders"
-        }]
+        "warnings": [
+            {
+                "code": "schema_missing", "message": "Write the schema.", "line": 3, "column": 8,
+                "name": "raw_returns", "replacement": "bronze.raw_returns"
+            },
+            {
+                "code": "reads_bronze", "message": "Totals are too high.", "line": 3, "column": 8,
+                "name": "raw_returns", "replacement": null
+            }
+        ],
+        "model": {
+            "schema": "gold", "depends_on": ["bronze.raw_returns"],
+            "problem": "SQL that reads bronze.raw_returns cannot be saved."
+        }
     });
     let http = client::fake().with("*/api/v1/query", result.clone());
     app.post("/editor/query")
@@ -143,7 +157,7 @@ async fn saving_and_deleting_use_the_models_schema_and_name(app: Application) {
     for schema in ["silver", "gold"] {
         let page = format!("/editor/models/{schema}/orders");
         let path = format!("/api/v1/models/{schema}/orders");
-        let answer = json!({ "schema": schema, "name": "orders", "depends_on": ["bronze.orders"] });
+        let answer = json!({ "schema": schema, "name": "orders", "depends_on": ["silver.payments"] });
         let http = client::fake().with(&format!("*{path}"), answer.clone());
         app.put(&page)
             .with_session(signed_in())

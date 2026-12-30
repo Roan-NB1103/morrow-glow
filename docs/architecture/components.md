@@ -60,8 +60,8 @@ apps/web
     └── components   OntologyGraph (d3-force on SVG) · DbtRunChart ·
                      MetricChart · LogViewer · ControlPlaneError · SqlEditor
                      (CodeMirror) · TableBrowser · Hints · ResultTable ·
-                     ResultChart · ModelRun · SaveModel · Waiting · Tabs ·
-                     Drawer · Modal · ui/ (shadcn)
+                     ResultChart · ModelRun · SaveModel · TableNames · Waiting ·
+                     Tabs · Drawer · Modal · ui/ (shadcn)
 ```
 
 Pages and the Control Plane call behind each: [`interfaces.md`, IF-WEB](interfaces.md#if-web-web-app-pages).

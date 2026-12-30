@@ -7,6 +7,7 @@ const QUIET_SECONDS = 4;
 /** What the wait is for. The longest times are the Control Plane's limits. */
 const REASONS = {
     query: 'A query can take up to 40 seconds when another request comes first.',
+    check: 'The query runs once before it is saved. It can take up to 40 seconds when another request comes first.',
     save: 'A save checks the query and loads the pipeline again. It can take up to two minutes.',
     delete: 'The pipeline is loaded again. It can take up to two minutes.',
     start: 'The orchestrator has not answered yet.',

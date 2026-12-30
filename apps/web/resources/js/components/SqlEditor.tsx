@@ -1,14 +1,14 @@
 import { PostgreSQL, sql } from '@codemirror/lang-sql';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
-import { EditorState, Prec, StateEffect, StateField } from '@codemirror/state';
+import { EditorState, Prec, type Range, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, keymap, tooltips } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { basicSetup } from 'codemirror';
 import { type Ref, useEffect, useImperativeHandle, useRef } from 'react';
 
 import { complete } from '@/lib/completion';
-import type { Table, Warning } from '@/lib/editor';
-import { placeOf, standsAlone } from '@/lib/sqlText';
+import { READS_BRONZE, type Table, type Warning } from '@/lib/editor';
+import { namesBronze, placeOf, standsAlone } from '@/lib/sqlText';
 
 export interface SqlEditorHandle {
     /** Selects a line and moves the cursor there. */
@@ -21,7 +21,10 @@ export interface SqlEditorHandle {
      * where the text up to it is still the one that was sent.
      */
     mark: (sent: string, warnings: (Warning & { id: number })[]) => number[];
-    /** Writes another text at marked places, as one step to undo. */
+    /**
+     * Writes another text at marked places, as one step to undo. A caution
+     * about a Bronze table stays when only its schema was written before it.
+     */
     replace: (texts: Map<number, string>) => void;
     /** Moves the cursor to a marked place. */
     goToMark: (id: number) => void;
@@ -88,7 +91,11 @@ const problem = StateField.define<DecorationSet>({
     provide: (field) => EditorView.decorations.from(field),
 });
 
+type Marked = Pick<Warning, 'code' | 'name' | 'message'> & { id: number };
+const hintMark = (mark: Marked) =>
+    Decoration.mark({ class: 'cm-hint', attributes: { title: mark.message }, name: mark.name, mark });
 const setHints = StateEffect.define<DecorationSet>();
+const keepHints = StateEffect.define<Range<Decoration>[]>();
 // The marked names. One goes when its text changes or a schema is written before it.
 const hints = StateField.define<DecorationSet>({
     create: () => Decoration.none,
@@ -97,6 +104,8 @@ const hints = StateField.define<DecorationSet>({
         if (!transaction.docChanged || value.size === 0) return value;
         const doc = transaction.newDoc;
         return value.map(transaction.changes).update({
+            add: transaction.effects.flatMap((effect) => (effect.is(keepHints) ? effect.value : [])),
+            sort: true,
             filter: (from, to, { spec }) =>
                 doc.sliceString(from, to) === spec.name &&
                 standsAlone(doc.sliceString(from - 1, from), doc.sliceString(to, to + 1)),
@@ -104,9 +113,16 @@ const hints = StateField.define<DecorationSet>({
     },
     provide: (field) => EditorView.decorations.from(field),
 });
-function hinted(state: EditorState): Map<number, { from: number; to: number }> {
-    const found = new Map<number, { from: number; to: number }>();
-    state.field(hints).between(0, state.doc.length, (from, to, { spec }) => void found.set(spec.id, { from, to }));
+interface Place {
+    from: number;
+    to: number;
+    mark: Marked;
+}
+function hinted(state: EditorState): Map<number, Place> {
+    const found = new Map<number, Place>();
+    state.field(hints).between(0, state.doc.length, (from, to, { spec }) => {
+        found.set(spec.mark.id, { from, to, mark: spec.mark });
+    });
     return found;
 }
 
@@ -161,7 +177,9 @@ export default function SqlEditor({
                 basicSetup,
                 sql({ dialect: PostgreSQL }),
                 PostgreSQL.language.data.of({
-                    autocomplete: (context: Parameters<typeof complete>[0]) => complete(context, latest.current.tables),
+                    // The list comes a moment after the typing: not over a dialog opened meanwhile.
+                    autocomplete: (context: Parameters<typeof complete>[0]) =>
+                        view.current?.hasFocus ? complete(context, latest.current.tables) : null,
                 }),
                 syntaxHighlighting(colours),
                 theme,
@@ -215,12 +233,12 @@ export default function SqlEditor({
             const editor = view.current;
             if (editor === null) return [];
             const text = editor.state.doc.toString();
-            const ranges = warnings.flatMap(({ id, name, message, ...at }) => {
+            const ranges = warnings.flatMap(({ id, code, name, message, ...at }) => {
                 const place = placeOf(sent, { ...at, name });
                 if (place === null || text.slice(0, place.to) !== sent.slice(0, place.to)) return [];
                 const { from, to } = place;
                 if (!standsAlone(text.slice(from - 1, from), text.slice(to, to + 1))) return [];
-                return Decoration.mark({ class: 'cm-hint', attributes: { title: message }, id, name }).range(from, to);
+                return hintMark({ id, code, name, message }).range(from, to);
             });
             editor.dispatch({ effects: setHints.of(Decoration.set(ranges, true)) });
             return [...hinted(editor.state).keys()];
@@ -228,11 +246,20 @@ export default function SqlEditor({
         replace(texts) {
             const editor = view.current;
             if (editor === null) return;
-            const changes = [...hinted(editor.state)].flatMap(([id, place]) => {
+            const marked = [...hinted(editor.state)];
+            const written = marked.flatMap(([id, place]) => {
                 const insert = texts.get(id);
-                return insert === undefined ? [] : { ...place, insert };
+                return insert === undefined ? [] : { from: place.from, to: place.to, insert };
             });
-            editor.dispatch({ changes, userEvent: 'input.complete' });
+            const changes = editor.state.changes(written);
+            const kept = marked.flatMap(([id, { from, mark }]) => {
+                const insert = written.find((w) => w.from === from)?.insert;
+                if (texts.has(id) || mark.code !== READS_BRONZE || insert === undefined || !namesBronze(insert))
+                    return [];
+                const start = changes.mapPos(from, -1); // before the text written there
+                return hintMark({ ...mark, name: insert }).range(start, start + insert.length);
+            });
+            editor.dispatch({ changes, effects: keepHints.of(kept), userEvent: 'input.complete' });
         },
         goToMark(id) {
             const editor = view.current;

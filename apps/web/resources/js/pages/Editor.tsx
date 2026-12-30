@@ -11,6 +11,7 @@ import ResultTable from '@/components/ResultTable';
 import SaveModel from '@/components/SaveModel';
 import SqlEditor, { type SqlEditorHandle } from '@/components/SqlEditor';
 import TableBrowser from '@/components/TableBrowser';
+import TableNames from '@/components/TableNames';
 import Tabs, { panelId, tabId } from '@/components/Tabs';
 import { Button } from '@/components/ui/button';
 import Waiting from '@/components/Waiting';
@@ -23,13 +24,15 @@ import {
     type Model,
     type ModelId,
     type QueryResult,
+    READS_BRONZE,
     runQuery,
+    type SavePlan,
     saveModel,
     startRun,
     type Table,
     type Warning,
 } from '@/lib/editor';
-import { firstRows, fullName, starter, writtenTable } from '@/lib/sqlText';
+import { firstRows, fullName, isBronze, namesBronze, starter, writtenTable } from '@/lib/sqlText';
 import { cn } from '@/lib/utils';
 
 interface Doc {
@@ -40,7 +43,8 @@ interface Doc {
     /** The text as it was opened or last saved. */
     base: string;
 }
-type Busy = 'query' | 'save' | 'delete' | 'start' | null;
+/** check: a run that a save needs first. */
+type Busy = 'query' | 'check' | 'save' | 'delete' | 'start' | null;
 type Outcome =
     | { kind: 'result'; title: string | null; result: QueryResult; number: number }
     | { kind: 'problem'; title: string; text: string; line: number | null };
@@ -175,6 +179,8 @@ export default function EditorPage({
     const [list, setList] = useState<List>('tables');
     const [browsing, setBrowsing] = useState(false);
     const [notice, setNotice] = useState<string | null>(null);
+    /** The last text that ran, and how it would be saved. */
+    const [checked, setChecked] = useState<{ sql: string; plan: SavePlan } | null>(null);
     const [naming, setNaming] = useState(false);
     const [nameProblem, setNameProblem] = useState<string | null>(null);
     const [deleting, setDeleting] = useState(false);
@@ -187,6 +193,8 @@ export default function EditorPage({
     // A start without an answer keeps its key, so that trying again cannot start a second run.
     const pending = useRef<{ target: string; key: string } | null>(null);
     const letGo = useRef(false);
+    const latest = useRef(text);
+    latest.current = text;
     const hintIds = useRef(0);
     const inserted = useRef(false);
 
@@ -235,6 +243,7 @@ export default function EditorPage({
             setOutcome(null);
             setNotice(null);
             setHints([]);
+            setChecked(null);
             then?.();
         };
         if (next.model !== null && fullName(next.model) === name) return;
@@ -274,18 +283,28 @@ export default function EditorPage({
     };
     const toResults = () => results.current?.scrollIntoView({ block: 'nearest' });
 
-    const run = async (sql: string, title: string | null = null) => {
+    /** `title` names a table that the page itself reads; `toSave` opens the save dialog after the run. */
+    const run = async (sql: string, title: string | null = null, toSave = false) => {
         if (busy !== null || sql.trim() === '') return;
-        setBusy('query');
+        setBusy(toSave ? 'check' : 'query');
         setNotice(null);
         try {
             const result = await runQuery(sql);
             showResult(title, result);
             // The table of a model is read by a query of this page, not by the text in the editor.
-            if (title === null) showHints(sql, result.warnings);
+            if (title === null) {
+                showHints(sql, result.warnings);
+                setChecked({ sql, plan: result.model });
+                if (toSave && latest.current === sql) askName();
+                else if (toSave) setNotice('The SQL changed while it was checked. Save it again.');
+            }
         } catch (e) {
             showProblem(
-                title === null ? 'The query did not run' : `${title} could not be read`,
+                title === null
+                    ? toSave
+                        ? 'Not saved: the query did not run'
+                        : 'The query did not run'
+                    : `${title} could not be read`,
                 e,
                 title === null ? sql : '',
             );
@@ -294,6 +313,12 @@ export default function EditorPage({
             requestAnimationFrame(toResults);
         }
     };
+    const askName = () => {
+        setNameProblem(null);
+        setNaming(true);
+    };
+    // The dialog says what saving this text gives, so the text has to have run.
+    const saveAs = () => (checked?.sql === text ? askName() : void run(text, null, true));
     const showTable = (model: string) => {
         const [schema, table] = model.split('.'); // a model's schema and name hold no dot
         setTab('table');
@@ -364,6 +389,7 @@ export default function EditorPage({
             setText(base);
             setOutcome(null);
             setHints([]);
+            setChecked(null);
             setNotice(`The model ${full} is deleted. Its table stays and is no longer refreshed.`);
             refresh();
         } catch (e) {
@@ -407,7 +433,9 @@ export default function EditorPage({
     const browser = (
         <TableBrowser tables={tables} error={tables_error} busy={busy !== null} onInsert={insert} onQuery={query} />
     );
-    const example = tables?.[0] === undefined ? 'schema.table' : writtenTable(tables[0]);
+    const readable = tables?.find((t) => !isBronze(t.schema));
+    const example = readable === undefined ? 'schema.table' : writtenTable(readable);
+    const running = busy === 'query' || busy === 'check';
 
     return (
         <AppLayout title="Editor">
@@ -512,13 +540,16 @@ export default function EditorPage({
                                     disabled={busy !== null || text.trim() === '' || (doc.kind === 'own' && !dirty)}
                                     onClick={() => {
                                         if (doc.kind === 'own' && doc.model !== null) void save(doc.model);
-                                        else {
-                                            setNameProblem(null);
-                                            setNaming(true);
-                                        }
+                                        else saveAs();
                                     }}
                                 >
-                                    {busy === 'save' ? 'Saving…' : doc.kind === 'own' ? 'Save' : 'Save as model'}
+                                    {busy === 'save'
+                                        ? 'Saving…'
+                                        : busy === 'check'
+                                          ? 'Checking…'
+                                          : doc.kind === 'own'
+                                            ? 'Save'
+                                            : 'Save as model'}
                                 </Button>
                                 <Button
                                     size="lg"
@@ -546,15 +577,19 @@ export default function EditorPage({
                         />
                         <p className="border-t px-3 py-2 text-xs text-muted-foreground">
                             {doc.kind === 'project' ? (
-                                'A model of the project: run it, or save a changed copy under another name.'
+                                saved?.depends_on.some(namesBronze) ? (
+                                    'A model of the project: read it or run it. It reads bronze, so a copy of it cannot be saved.'
+                                ) : (
+                                    'A model of the project: run it, or save a changed copy under another name.'
+                                )
                             ) : (
                                 <>
                                     Write tables with their schema, for example{' '}
                                     <code className="inline-block max-w-full font-mono break-words text-foreground">
                                         {example}
                                     </code>
-                                    . Any single SELECT runs, and it only reads. A SELECT or a CREATE TABLE … AS SELECT
-                                    can be saved as a model.
+                                    . Any single SELECT runs, and it only reads. A query on silver or gold can be saved
+                                    as a table that the pipeline builds every day.
                                 </>
                             )}
                         </p>
@@ -581,13 +616,7 @@ export default function EditorPage({
                                 'Reads no other table.'
                             ) : (
                                 <>
-                                    Depends on{' '}
-                                    {saved.depends_on.map((table, i) => (
-                                        <span key={table}>
-                                            {i > 0 && ', '}
-                                            <span className="font-mono text-xs text-foreground">{table}</span>
-                                        </span>
-                                    ))}
+                                    Depends on <TableNames names={saved.depends_on} />
                                 </>
                             )}
                         </p>
@@ -638,6 +667,9 @@ export default function EditorPage({
                             tables={tables ?? []}
                             onWrite={(texts) => {
                                 editor.current?.replace(texts);
+                                if (hints.some((h) => h.code === READS_BRONZE && texts.has(h.id))) {
+                                    setNotice('The Silver table is written in. Run the query again for its numbers.');
+                                }
                                 if (hints.every((h) => texts.has(h.id))) editor.current?.focus();
                             }}
                             onShow={(id) => editor.current?.goToMark(id)}
@@ -645,10 +677,10 @@ export default function EditorPage({
                     )}
                     {busy !== null && !naming && !deleting && <Waiting key={busy} reason={busy} />}
 
-                    <section ref={results} aria-label="Result" aria-busy={busy === 'query'} className="min-w-0">
+                    <section ref={results} aria-label="Result" aria-busy={running} className="min-w-0">
                         {outcome === null && (
                             <p className="rounded-lg border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">
-                                {busy === 'query' ? 'Running…' : 'Run the query to see its rows here.'}
+                                {running ? 'Running…' : 'Run the query to see its rows here.'}
                             </p>
                         )}
                         {outcome?.kind === 'problem' && (
@@ -663,7 +695,7 @@ export default function EditorPage({
                             <div
                                 className={cn(
                                     'grid min-w-0 grid-cols-1 gap-3 rounded-lg border bg-card p-3 transition-opacity md:p-4',
-                                    busy === 'query' && 'opacity-60',
+                                    running && 'opacity-60',
                                 )}
                             >
                                 <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-b">
@@ -711,10 +743,11 @@ export default function EditorPage({
             >
                 {browser}
             </Drawer>
-            {naming && (
+            {naming && checked !== null && (
                 <SaveModel
                     models={models}
-                    sql={text}
+                    sql={checked.sql}
+                    plan={checked.plan}
                     suggestion={doc.kind === 'project' && doc.model !== null ? `${doc.model.name}_copy` : ''}
                     saving={busy === 'save'}
                     problem={nameProblem}

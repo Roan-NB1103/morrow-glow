@@ -119,6 +119,12 @@ export function matching(tables: Table[], path: string[], queries: string[] = []
     );
 }
 
+/** The schema of the loaded rows, which keep their history; a model never reads it (ADR-0024). */
+const BRONZE = 'bronze';
+export const isBronze = (schema: string) => schema.toLowerCase() === BRONZE;
+/** Whether a written full name is a Bronze table's. */
+export const namesBronze = (name: string) => isBronze(name.split('.')[0].replaceAll('"', ''));
+
 // DuckDB's reserved words (duckdb_keywords(), DuckDB 2.0.1): as a name they need quotes.
 const RESERVED = new Set(
     (
@@ -165,9 +171,11 @@ export const standsAlone = (before: string, after: string) =>
 /**
  * A new query's text: it runs as it is. With a table that has a date it
  * counts rows per day, so that there is something to chart. It takes the
- * first table that fits, in the list's order.
+ * first table that fits, in the list's order, and never a Bronze one: its
+ * rows would be counted once for each version.
  */
-export function starter(tables: Table[]): string {
+export function starter(all: Table[]): string {
+    const tables = all.filter((t) => !isBronze(t.schema));
     for (const table of tables) {
         const dated = table.columns?.find((c) => /^(DATE|TIMESTAMP)/i.test(c.type));
         if (dated === undefined) continue;

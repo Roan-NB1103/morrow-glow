@@ -2,7 +2,7 @@ import { type KeyboardEvent, useId, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import type { Table } from '@/lib/editor';
-import { fullName, written, writtenTable } from '@/lib/sqlText';
+import { fullName, isBronze, written, writtenTable } from '@/lib/sqlText';
 import { cn } from '@/lib/utils';
 
 const ROW = 'data-row';
@@ -225,6 +225,12 @@ export default function TableBrowser({
                                     </span>
                                 </button>
                             </h3>
+                            {!shut && isBronze(schema) && (
+                                <p className="px-2 pb-1.5 text-xs text-muted-foreground">
+                                    Loaded rows with their history: one row can be here many times. For totals, read
+                                    silver.
+                                </p>
+                            )}
                             {!shut && (
                                 <ul>
                                     {rows.map(({ table, key, ...row }) => (
