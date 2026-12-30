@@ -90,7 +90,7 @@ impl Project {
             "-p",
             publish,
             "--health-cmd",
-            "curl -fsS -o /dev/null http://127.0.0.1:9000/health",
+            "curl -fsS -o /dev/null http://127.0.0.1:9000/health/ready",
             "--health-interval",
             "2s",
             "--health-start-period",

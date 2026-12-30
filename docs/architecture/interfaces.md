@@ -160,7 +160,7 @@ Tests: [`rules.rs`](../../crates/docker-gate/tests/rules.rs) with requests recor
 | Service | Check |
 |---|---|
 | PostgreSQL | `pg_isready` |
-| RustFS | `GET /health` |
+| RustFS | `GET /health/ready` on the S3 port. `GET /health` answers `200` while S3 still answers `503` at start-up (measured on RustFS 1.0.7, 2026-12-30), so it does not show that clients can start |
 | Polaris | `GET /q/health` on the management port |
 | Dagster webservers | `GET /server_info` |
 | `dagster-code` | `dagster api grpc-health-check` |
