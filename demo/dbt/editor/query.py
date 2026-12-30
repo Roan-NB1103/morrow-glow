@@ -1,6 +1,6 @@
 """Run one SELECT of the model editor in a closed DuckDB session.
 
-    query.py < {"sql": ..., "limit": N, "model": null or {"name", "uses"}}   (JSON on stdin)
+    query.py < {"sql": ..., "limit": N, "model": null or {"name", "tables", "refused"}}   (JSON on stdin)
 
 A child process of server.py, so that a query that takes too long or too much
 memory ends with its process. The session is the sandbox of
@@ -12,11 +12,12 @@ must be exactly one SELECT (DESCRIBE, SUMMARIZE and SHOW count as one), and
 runs as a subquery, so COPY, ATTACH or a second statement cannot reach the
 session. Tables may be named without their namespace or catalog.
 
-With "model", the SQL is about to be saved under that name: a table that is
-not in "uses" (the names its ref() and source() templates give) is an error.
+With "model", the SQL is about to be saved under that name: model_sql.trace()
+decides what it may read, and the SQL that dbt will make of it is what runs.
 
-Prints one JSON object: {"columns": [{"name", "type"}], "rows", "truncated",
-"table": the columns of the stored table or null}, or {"error": text}.
+Prints one JSON object: {"columns": [{"name", "type"}], "rows", "truncated"},
+with "model" also {"compiled_sql", "model", "depends_on", "table": the columns
+of the stored table or null}; or {"error": text}.
 """
 
 from __future__ import annotations
@@ -28,8 +29,13 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import model_sql  # noqa: E402
 import render_config  # noqa: E402
 
+# A statement of the largest size nests at most DuckDB's 1,000 levels deep, each
+# a few calls of model_sql.trace().
+RECURSION_LIMIT = 20_000
 EXTENSIONS = "/opt/morrow-glow/duckdb-extensions"
 CATALOG = "playground"
 PREFIX = f"s3://warehouse/{CATALOG}/"
@@ -56,6 +62,8 @@ def connect():
             "autoload_known_extensions": False,
             "allow_community_extensions": False,
             "allow_persistent_secrets": False,
+            # A name that is no table is an error, not a variable of this program.
+            "python_enable_replacements": False,
         }
     )
     for extension in ("httpfs", "avro", "iceberg"):
@@ -109,54 +117,68 @@ def columns(description) -> list[dict[str, str]]:
     return [{"name": c[0], "type": str(c[1])} for c in description]
 
 
-def direct_table(con, sql: str, uses: list[str]) -> str | None:
-    """What to write instead of a table that the SQL names itself: dbt would
-    not know that the model depends on it, and could build it too late."""
-    for table in sorted(con.get_table_names(sql, qualified=True)):
-        table = table.partition(" AS ")[0]  # DuckDB adds the alias
-        *namespace, name = table.replace('"', "").split(".")
-        if name not in uses:
-            bronze = namespace[-1:] == ["bronze"] or name.startswith("raw_")
-            template = f"source('bronze', '{name}')" if bronze else f"ref('{name}')"
-            return (
-                f"This SQL names the table {table} itself. In a saved model, write {{{{ {template} }}}} instead, "
-                "so that the pipeline knows what the model needs and builds it first."
-            )
-    return None
-
-
-def run(con, sql: str, limit: int, model: dict | None = None) -> dict[str, object]:
+def run(con, sql: str, limit: int) -> dict[str, object]:
+    """The rows of one SELECT."""
     import duckdb
 
+    statements = duckdb.extract_statements(sql)
+    if len(statements) != 1:
+        raise model_sql.Invalid("Write one SELECT statement.")
+    if statements[0].type != duckdb.StatementType.SELECT:
+        raise model_sql.Invalid(
+            "The editor only reads: write one SELECT statement. A table is made by saving a model, and the pipeline "
+            "fills it."
+        )
+    result = con.execute(f"SELECT * FROM (\n{model_sql.strip_end(sql)}\n) LIMIT {limit + 1}")
+    described = columns(result.description)
+    rows: list[list[object]] = []
+    size = 0
+    for row in iter(result.fetchone, None):
+        cells = [cell(v) for v in row]
+        size += len(json.dumps(cells))
+        if len(rows) == limit or size > ROWS_MAX_BYTES:
+            return {"columns": described, "rows": rows, "truncated": True}
+        rows.append(cells)
+    return {"columns": described, "rows": rows, "truncated": False}
+
+
+def try_model(con, sql: str, limit: int, model: dict) -> dict[str, object]:
+    """The rows of a query that is about to be saved, and its dbt model."""
+    import duckdb
+
+    traced = model_sql.trace(con, sql, model["tables"], model["refused"])
+    result = run(con, traced.compiled, limit)
+    reserved = {word for (word,) in con.execute(model_sql.RESERVED).fetchall()}
+    for column in result["columns"]:
+        if column["name"].lower() in reserved:
+            raise model_sql.Invalid(
+                f"{column['name']} is a word of SQL and cannot name a column of a table: rename it."
+            )
     try:
-        statements = duckdb.extract_statements(sql)
-        if len(statements) != 1 or statements[0].type != duckdb.StatementType.SELECT:
-            return {"error": "The SQL is exactly one SELECT statement: this session only reads."}
-        if model and (problem := direct_table(con, sql, model["uses"])):
-            return {"error": problem}
-        result = con.execute(f"SELECT * FROM (\n{statements[0].query.rstrip().rstrip(';')}\n) LIMIT {limit + 1}")
-        described = columns(result.description)
-        rows: list[list[object]] = []
-        size = 0
-        truncated = False
-        for row in iter(result.fetchone, None):
-            cells = [cell(v) for v in row]
-            size += len(json.dumps(cells))
-            if len(rows) == limit or size > ROWS_MAX_BYTES:
-                truncated = True
-                break
-            rows.append(cells)
-    except duckdb.Error as error:
+        table = columns(con.execute(f'SELECT * FROM lake.gold."{model["name"]}" LIMIT 0').description)
+    except duckdb.CatalogException:
+        table = None  # not built yet
+    return {
+        **result,
+        "compiled_sql": traced.compiled,
+        "model": traced.model,
+        "depends_on": traced.depends_on,
+        "table": table,
+    }
+
+
+def answer(request: dict) -> dict[str, object]:
+    import duckdb
+
+    con = connect()
+    try:
+        if request["model"]:
+            return try_model(con, request["sql"], request["limit"], request["model"])
+        return run(con, request["sql"], request["limit"])
+    except (duckdb.Error, model_sql.Invalid) as error:
         return {"error": str(error)}
-    stored = None
-    if model:
-        try:
-            stored = columns(con.execute(f'SELECT * FROM lake.gold."{model['name']}" LIMIT 0').description)
-        except duckdb.CatalogException:
-            pass  # not built yet
-    return {"columns": described, "rows": rows, "truncated": truncated, "table": stored}
 
 
 if __name__ == "__main__":
-    request = json.load(sys.stdin)
-    print(json.dumps(run(connect(), request["sql"], request["limit"], request["model"])))
+    sys.setrecursionlimit(RECURSION_LIMIT)
+    print(json.dumps(answer(json.load(sys.stdin))))
