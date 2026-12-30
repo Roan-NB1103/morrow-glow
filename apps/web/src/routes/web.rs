@@ -25,8 +25,8 @@ pub fn routes(route: &mut Router) {
         route.post("/runs/{run}/cancel", pipelines::cancel);
         route.get("/editor", editor::show);
         route.post("/editor/query", editor::query);
-        route.put("/editor/models/{name}", editor::save);
-        route.delete("/editor/models/{name}", editor::delete);
+        route.put("/editor/models/{schema}/{name}", editor::save);
+        route.delete("/editor/models/{schema}/{name}", editor::delete);
         route.post("/editor/runs", editor::start);
         route.get("/editor/runs/{run}", editor::run);
         route.get("/agent-audit", agent_audit::show);

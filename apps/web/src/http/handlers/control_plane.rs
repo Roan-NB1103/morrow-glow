@@ -63,7 +63,7 @@ impl Problem {
     }
 
     /// The problem as one line that names the Control Plane and its status.
-    fn message(self) -> String {
+    pub fn message(self) -> String {
         match self.status {
             Some(status) => format!("the Control Plane answered {status}: {}", self.detail),
             None => self.detail,
