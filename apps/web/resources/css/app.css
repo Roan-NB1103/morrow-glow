@@ -176,3 +176,22 @@
         padding-block: 0.5rem !important;
     }
 }
+
+/* ScrollEdges.tsx: the side with more to see fades out. */
+.scroll-edges {
+    --before: 0px;
+    --after: 0px;
+    mask-image: linear-gradient(
+        to right,
+        transparent,
+        black var(--before),
+        black calc(100% - var(--after)),
+        transparent
+    );
+}
+.scroll-edges[data-more-before] {
+    --before: 3rem;
+}
+.scroll-edges[data-more-after] {
+    --after: 3rem;
+}
