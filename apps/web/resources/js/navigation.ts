@@ -11,7 +11,7 @@ export const screens: Screen[] = [
     { label: 'Overview', href: '/overview' },
     { label: 'Catalog', href: '/catalog' },
     { label: 'Lineage', href: '/lineage' },
-    { label: 'Editor', href: '/editor' },
+    { label: 'Model editor', href: '/editor' },
     { label: 'Pipelines', href: '/pipelines' },
     { label: 'Metrics', href: '/metrics' },
     { label: 'Agent audit', href: '/agent-audit' },

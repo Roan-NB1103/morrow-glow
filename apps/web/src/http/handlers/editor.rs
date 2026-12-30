@@ -1,4 +1,4 @@
-//! The SQL editor (ADR-0024): the page with the lists of models and tables,
+//! The model editor (ADR-0024): the page with the lists of models and tables,
 //! and the JSON routes that its script calls to run a query, save or delete a
 //! model, and start and watch a run. The Control Plane checks and does the
 //! work; its reason for a refusal goes to the page unchanged.

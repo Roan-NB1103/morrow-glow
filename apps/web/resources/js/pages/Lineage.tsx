@@ -2,6 +2,7 @@ import { router, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import ControlPlaneError from '@/components/ControlPlaneError';
+import ScrollEdges from '@/components/ScrollEdges';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -113,7 +114,7 @@ export default function LineagePage({ catalog, error, source }: CatalogProps) {
                             </CardDescription>
                         </CardHeader>
                         <CardContent>
-                            <div className="overflow-x-auto">
+                            <ScrollEdges>
                                 <div className="relative" style={{ width, height }}>
                                     <svg width={width} height={height} className="absolute inset-0" aria-hidden="true">
                                         {catalog.edges.map((edge) => {
@@ -167,7 +168,7 @@ export default function LineagePage({ catalog, error, source }: CatalogProps) {
                                         </button>
                                     ))}
                                 </div>
-                            </div>
+                            </ScrollEdges>
                         </CardContent>
                     </Card>
                     {chosen && (

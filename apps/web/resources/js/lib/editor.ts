@@ -1,4 +1,4 @@
-// The SQL editor's calls to this app's JSON routes (/editor/...), which pass
+// The model editor's calls to this app's JSON routes (/editor/...), which pass
 // the Control Plane's answers on (docs/architecture/interfaces.md, IF-WEB).
 import type { Run } from '@/lib/runs';
 

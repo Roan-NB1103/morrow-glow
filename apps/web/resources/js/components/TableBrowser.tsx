@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useId, useState } from 'react';
 
+import FirstLoad, { nothingBuilt } from '@/components/FirstLoad';
 import { Button } from '@/components/ui/button';
 import type { Table } from '@/lib/editor';
 import { fullName, isBronze, written, writtenTable } from '@/lib/sqlText';
@@ -173,6 +174,7 @@ export default function TableBrowser({
 
     return (
         <div className="flex min-h-0 flex-1 flex-col gap-2">
+            <p className="px-2 pt-1 text-xs text-muted-foreground">The data you can read, in all schemas.</p>
             {tables === null ? (
                 <div role="alert" className="grid gap-1 rounded-md border border-destructive/40 p-3 text-xs">
                     <p className="font-medium">The list of tables could not be read.</p>
@@ -195,6 +197,11 @@ export default function TableBrowser({
             <p role="status" className={words !== '' && found.length === 0 ? 'px-2 text-xs' : 'sr-only'}>
                 {words !== '' && (found.length === 0 ? 'No table or column has this name.' : `${found.length} tables`)}
             </p>
+            {nothingBuilt(tables) && (
+                <p className="rounded-md border px-2 py-1.5 text-xs text-muted-foreground">
+                    <FirstLoad />
+                </p>
+            )}
             {tables?.length === 0 && <p className="px-2 text-xs text-muted-foreground">The project has no tables.</p>}
             {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the keys move the focus between its buttons */}
             <div

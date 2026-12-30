@@ -514,7 +514,7 @@ license_checked = 2026-12-30
 license_source = "npm registry metadata (codemirror 6.0.2, in apps/web/package-lock.json)"
 watch = { method = "npm", package = "codemirror" }
 redistribution = "bundled"
-notes = "The SQL editor's text field (ADR-0024); package codemirror, its basic setup."
+notes = "The model editor's text field (ADR-0024); package codemirror, its basic setup."
 
 [[component]]
 name = "@codemirror/lang-sql"
@@ -530,7 +530,7 @@ license_checked = 2026-12-30
 license_source = "npm registry metadata (@codemirror/lang-sql 6.10.0, in apps/web/package-lock.json)"
 watch = { method = "npm", package = "@codemirror/lang-sql" }
 redistribution = "bundled"
-notes = "SQL highlighting and completion of table names in the SQL editor."
+notes = "SQL highlighting and completion of table names in the model editor."
 
 [[component]]
 name = "@codemirror/state"

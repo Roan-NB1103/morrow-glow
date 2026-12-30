@@ -92,7 +92,7 @@ SOFTWARE.
 
 ## CodeMirror
 
-The SQL editor bundles CodeMirror (`codemirror` 6.0.2, the `@codemirror/*` and `@lezer/*` packages,
+The model editor bundles CodeMirror (`codemirror` 6.0.2, the `@codemirror/*` and `@lezer/*` packages,
 `@marijn/find-cluster-break`, `crelt`, `style-mod` and `w3c-keyname`; versions in `package-lock.json`),
 distributed under the following license. The copyright years differ between the packages; each package's
 own text is in `/build/licenses.md`.

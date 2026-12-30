@@ -1,4 +1,4 @@
-//! The SQL editor against a faked Control Plane: the lists reach the page,
+//! The model editor against a faked Control Plane: the lists reach the page,
 //! the page's JSON routes pass requests on and answers back, a refusal keeps
 //! its status and reason, and a malformed request goes no further.
 
