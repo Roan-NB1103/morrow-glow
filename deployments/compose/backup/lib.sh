@@ -64,7 +64,8 @@ ensure_age() {
   esac
   want=$(pinned "linux-$arch/age")
   have=$(docker image inspect --format '{{ index .Config.Labels "io.morrow-glow.age.sha256" }}' "$AGE_IMAGE" 2>/dev/null) || have=
-  [ -n "$want" ] && [ "$have" = "$want" ] && return 0
+  # The image must also run as this user: one built before 2026-12-30 runs only as root.
+  [ -n "$want" ] && [ "$have" = "$want" ] && age_docker "$AGE_IMAGE" --version >/dev/null 2>&1 && return 0
 
   tarball=age-v$AGE_VERSION-linux-$arch.tar.gz
   cache=${XDG_CACHE_HOME:-$HOME/.cache}/morrow-glow
@@ -82,6 +83,8 @@ ensure_age() {
     [ "$(sha256 "$work/age-unpack/age/age-keygen")" = "$(pinned "linux-$arch/age-keygen")" ] ||
     die "the age binaries in $tarball differ from backup/age.sha256"
   cp "$work/age-unpack/age/age" "$work/age-unpack/age/age-keygen" "$work/age-build/"
+  # The callers' umask 077 would leave the binaries to root alone; containers run as the invoking user.
+  chmod a+rx "$work/age-build/age" "$work/age-build/age-keygen"
   cp "$backup_dir/Dockerfile.age" "$work/age-build/Dockerfile"
   docker build -q --label "io.morrow-glow.age.sha256=$want" -t "$AGE_IMAGE" "$work/age-build" >/dev/null ||
     die "cannot build $AGE_IMAGE"

@@ -64,7 +64,7 @@ if [ "$command" = keygen ]; then
   [ ! -e "$identity" ] || die "$identity exists; not overwritten"
   [ ! -e "$recipient_file" ] || die "$recipient_file exists; not overwritten (remove it first to switch keys)"
   ensure_age
-  age_keygen >"$work/identity" 2>/dev/null || die "age-keygen failed"
+  age_keygen >"$work/identity" 2>"$work/keygen.log" || die "age-keygen failed: $(cat "$work/keygen.log")"
   age_keygen -y <"$work/identity" >"$work/recipient" || die "age-keygen -y failed"
   read_recipient "$work/recipient" >/dev/null
   mkdir -p "$(dirname -- "$recipient_file")"
