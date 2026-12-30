@@ -1,6 +1,6 @@
 //! The model editor (ADR-0024): the page with the lists of models and tables,
-//! and the JSON routes that its script calls to run a query, save or delete a
-//! model, and start and watch a run. The Control Plane checks and does the
+//! and the JSON routes that its script calls to run a query, draft, save or
+//! delete a model, and start and watch a run. The Control Plane checks and does the
 //! work; its reason for a refusal goes to the page unchanged.
 //!
 //! Requests from other sites cannot use these routes: the framework's
@@ -24,7 +24,7 @@ use std::time::Duration;
 
 /// One exchange with the editor service: at most 40 s, the wait for another
 /// request included. Lists and queries need this one.
-const EDITOR_TIMEOUT: Duration = Duration::from_secs(50);
+pub const EDITOR_TIMEOUT: Duration = Duration::from_secs(50);
 
 /// A save or a delete: the question whether a run is active (15 s), the
 /// editor service (40 s) and the orchestrator loading the models (40 s).
@@ -47,10 +47,24 @@ pub struct Sql {
     pub sql: String,
 }
 
+/// A model to save; `key` names the columns that identify one row (ADR-0026).
+#[laravel::input]
+pub struct Model {
+    pub sql: String,
+    pub key: Option<Vec<String>>,
+}
+
+/// A Silver table to draft from a Bronze table; the rest is proposed.
+#[laravel::input]
+pub struct Draft {
+    pub table: String,
+}
+
 #[laravel::input]
 pub struct Run {
     pub idempotency_key: String,
     pub model: Option<String>,
+    pub pipeline: Option<String>,
 }
 
 /// The page. A list that cannot be read is null and has its reason beside it:
@@ -75,7 +89,7 @@ pub async fn show() -> Page {
     )
 }
 
-fn answer(result: Result<Value, Problem>) -> Response {
+pub fn answer(result: Result<Value, Problem>) -> Response {
     match result {
         Ok(value) => Json(value).into_response(),
         Err(problem) => (
@@ -86,7 +100,7 @@ fn answer(result: Result<Value, Problem>) -> Response {
     }
 }
 
-fn refuse(code: &str, detail: String) -> Response {
+pub fn refuse(code: &str, detail: String) -> Response {
     answer(Err(Problem {
         status: Some(StatusCode::UNPROCESSABLE_ENTITY),
         code: Some(code.to_owned()),
@@ -116,6 +130,11 @@ fn check_model(schema: &str, name: &str) -> Result<(), Response> {
             "A model is saved in silver or gold.".to_owned(),
         ));
     }
+    check_name("model", name)
+}
+
+/// The name of a model or a pipeline (`what`).
+pub fn check_name(what: &str, name: &str) -> Result<(), Response> {
     let well_formed = name.len() <= MODEL_NAME_MAX_CHARS
         && name.starts_with(|c: char| c.is_ascii_lowercase())
         && name
@@ -127,7 +146,7 @@ fn check_model(schema: &str, name: &str) -> Result<(), Response> {
     Err(refuse(
         "invalid_name",
         format!(
-            "A model's name starts with a lower-case letter, has only lower-case letters, digits \
+            "A {what}'s name starts with a lower-case letter, has only lower-case letters, digits \
              and _, and at most {MODEL_NAME_MAX_CHARS} characters."
         ),
     ))
@@ -146,14 +165,24 @@ pub async fn query(Json(input): Json<Sql>) -> Response {
     )
 }
 
+pub async fn draft(Json(input): Json<Draft>) -> Response {
+    let body = json!({ "table": input.table });
+    answer(
+        control_plane::send("/api/v1/models/draft", |url| {
+            client::post(url).json(body).timeout(EDITOR_TIMEOUT)
+        })
+        .await,
+    )
+}
+
 pub async fn save(
     Params((schema, name)): Params<(String, String)>,
-    Json(input): Json<Sql>,
+    Json(input): Json<Model>,
 ) -> Response {
     if let Err(refused) = check_model(&schema, &name).and_then(|()| check_sql(&input.sql)) {
         return refused;
     }
-    let body = json!({ "sql": input.sql });
+    let body = json!({ "sql": input.sql, "key": input.key });
     answer(
         control_plane::send(&format!("/api/v1/models/{schema}/{name}"), |url| {
             client::put(url).json(body).timeout(SAVE_TIMEOUT)
@@ -174,7 +203,8 @@ pub async fn delete(Params((schema, name)): Params<(String, String)>) -> Respons
     )
 }
 
-/// Starts a run of one model ("gold.orders"), or of the whole pipeline without `model`.
+/// Starts a run of one model ("gold.orders") or of an own pipeline, or of the
+/// whole project pipeline without either.
 pub async fn start(Json(input): Json<Run>) -> Response {
     if !well_formed_key(&input.idempotency_key) {
         return refuse(
@@ -189,6 +219,12 @@ pub async fn start(Json(input): Json<Run>) -> Response {
             return refused;
         }
         body["model"] = json!(model);
+    }
+    if let Some(pipeline) = input.pipeline {
+        if let Err(refused) = check_name("pipeline", &pipeline) {
+            return refused;
+        }
+        body["pipeline"] = json!(pipeline);
     }
     answer(
         control_plane::send("/api/v1/runs", |url| {

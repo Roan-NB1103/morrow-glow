@@ -14,6 +14,36 @@ export interface Model extends ModelId {
     depends_on: string[];
     /** Why the pipeline leaves a saved model out. */
     problem: string | null;
+    /** The columns that identify one row, as they were saved. */
+    key: string[] | null;
+    check: RowCheck | null;
+}
+/** Something about the rows of a Silver table that may not be meant (ADR-0026). */
+export interface RowWarning {
+    code: string;
+    message: string;
+    count: number | null;
+}
+/** The rows of the last save beside those of the Bronze table that it reads. */
+export interface RowCheck {
+    rows: number;
+    bronze_rows: number;
+    /** The column that tells the source's rows apart, and how many values it has. */
+    row_column: string | null;
+    row_column_distinct: number | null;
+    not_compared: string[];
+    warnings: RowWarning[];
+}
+/** SQL that makes a Silver table from a Bronze table, as a start. */
+export interface Draft {
+    name: string;
+    /** The project's Silver table of the same Bronze table. */
+    project_table: string | null;
+    key: string[];
+    bronze_rows: number;
+    rows: number;
+    sql: string;
+    warnings: RowWarning[];
 }
 export interface Table extends ModelId {
     kind: 'model' | 'source' | 'saved';
@@ -45,6 +75,10 @@ export interface SavePlan {
     depends_on: string[];
     /** Why it cannot be saved. */
     problem: string | null;
+    /** It reads a Bronze table: a save names the columns that identify one row. */
+    key_required: boolean;
+    /** The columns to choose from, the proposed one first. */
+    key_columns: string[];
 }
 export type Cell = string | number | boolean | null;
 export interface QueryResult {
@@ -111,13 +145,30 @@ export async function call<T>(method: string, path: string, body?: object, signa
 export const runQuery = (sql: string) => call<QueryAnswer>('POST', '/editor/query', { sql });
 const modelPath = ({ schema, name }: ModelId) =>
     `/editor/models/${encodeURIComponent(schema)}/${encodeURIComponent(name)}`;
-export const saveModel = (model: ModelId, sql: string) =>
-    call<QueryResult & ModelId & { depends_on: string[] }>('PUT', modelPath(model), { sql });
+export const saveModel = (model: ModelId, sql: string, key: string[] | null) =>
+    call<QueryResult & ModelId & Pick<Model, 'depends_on' | 'key' | 'check'>>('PUT', modelPath(model), { sql, key });
+/** `table` is the full name of a Bronze table. */
+export const draftModel = (table: string) => call<Draft>('POST', '/editor/draft', { table });
 export const deleteModel = (model: ModelId) => call<ModelId>('DELETE', modelPath(model));
-/** `model` is a full name, for example gold.orders; null runs the whole pipeline. */
-export const startRun = (idempotency_key: string, model: string | null) =>
-    call<Run>('POST', '/editor/runs', model === null ? { idempotency_key } : { idempotency_key, model });
+/** One model by its full name (gold.orders), an own pipeline, or neither: the whole project pipeline. */
+export interface RunTarget {
+    model?: string;
+    pipeline?: string;
+}
+export const startRun = (idempotency_key: string, target: RunTarget) =>
+    call<Run>('POST', '/editor/runs', { idempotency_key, ...target });
 export const readRun = (id: string, signal: AbortSignal) => call<Run>('GET', `/editor/runs/${id}`, undefined, signal);
+
+/** What an own pipeline builds (ADR-0026); `tables` are full names. */
+export interface PipelineTables {
+    tables: string[];
+    include_upstream: boolean;
+    load_new_data: boolean;
+}
+export const savePipeline = (name: string, tables: PipelineTables) =>
+    call<{ name: string }>('PUT', `/pipelines/${encodeURIComponent(name)}`, tables);
+export const deletePipeline = (name: string) =>
+    call<{ name: string }>('DELETE', `/pipelines/${encodeURIComponent(name)}`);
 
 /**
  * An error's text with the line of the editor it is about.
