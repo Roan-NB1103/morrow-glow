@@ -14,7 +14,7 @@ State: `implemented` (a test holds it on `main`), `partial` (said what is missin
 |---|---|---|---|
 | [API-CP](#api-cp-control-plane-api) | web app, CLI, tests → Control Plane | HTTP/JSON, OpenAPI 3.1, `/api/v1` | implemented |
 | [IF-WEB](#if-web-web-app-pages) | browser → web app | HTTP, server-rendered pages | implemented |
-| [IF-EDITOR](#if-editor-model-editor) | Control Plane → `model-editor` | HTTP/JSON | planned (ADR-0024, in work) |
+| [IF-EDITOR](#if-editor-model-editor) | Control Plane → `model-editor` | HTTP/JSON | planned (ADR-0024, in work; metrics ADR-0025) |
 | [IF-ARTIFACTS](#if-artifacts-dbt-and-dlt-run-records) | dbt, dlt → Control Plane | files on shared volumes | implemented; moves to S3 (planned, E2b part 2) |
 | [IF-DAGSTER-GQL](#if-dagster-gql-dagster-graphql) | Control Plane → `dagster-webserver-ops` | Dagster GraphQL over HTTP/1.1 | implemented |
 | [IF-DAGSTER-CODE](#if-dagster-code-code-server) | Dagster webservers, daemon → `dagster-code` | Dagster gRPC code server | implemented |
@@ -57,6 +57,81 @@ Planned (ADR-0024, in work), the SQL editor. The Control Plane checks the reques
 
 `warnings` is a list, empty when there is nothing to say, of `{"code", "message", "line", "column", "name", "replacement"}`. The codes are `reads_bronze`, a run reads a Bronze table, which holds every version of its rows (`replacement` is the Silver table made from it, or null); `schema_missing`, a table is named without its schema; and `schema_ambiguous`, such a name matches more than one table (only when running; the message says which one was read, `replacement` is that one). `line` and `column` count from 1, in characters of the SQL that was sent; `name` is the text found there and `replacement` the full name, for example `gold.fct_order_items`. A warning never stops a run or a save. A save whose name matches more than one table is an error instead (`422` `invalid_sql`, with the matches).
 
+Planned (ADR-0025), metrics. `GET /api/v1/metrics` changes incompatibly, once: the recorded golden result goes, the definitions come. The Control Plane checks the request and passes it to IF-EDITOR, with the same `503` answers as above. `openapi.json` changes in the PR that adds the routes, because a test compares the two.
+
+| Route | Request | Answer |
+|---|---|---|
+| `GET /api/v1/metrics` | — | `200` `{"metrics": [definition]}`, ordered by category and label |
+| `POST /api/v1/metrics/query` | a query | `200` a metric result |
+| `GET /api/v1/metrics/values` | `?dimension=gold.dim_store.store_id` | `200` `{"values": [{"key", "label"}], "truncated"}`: the values to choose from, ordered by label, at most 1,000; `key` null is "no value" |
+| `GET /api/v1/metrics/sources` | — | `200` `{"tables": [source]}`: the built Gold tables that a metric can be defined on |
+| `PUT /api/v1/metrics/definitions/{name}` | a form | `200` the definition: saved, usable at once, no pipeline run needed. The same request again changes nothing. `409` `metric_name_taken` (a metric of the project); `422` `invalid_definition` with the reason |
+| `DELETE /api/v1/metrics/definitions/{name}` | — | `200` `{"name"}`; `404` `metric_not_found`; `409` `metric_name_taken` for a metric of the project |
+
+Names: a metric's is `[a-z][a-z0-9_]*`, at most 63 characters. A table's is `schema.table`, a dimension's `schema.table.column`; callers take both from the lists and do not build them.
+
+A **definition**:
+
+```json
+{"name": "total_revenue", "label": "Total revenue", "description": "…", "category": "Sales",
+ "custom": false, "unit": {"kind": "currency"}, "table": "gold.fct_order_items",
+ "date_column": "payment_completed_date_local",
+ "calculation": "sum", "column": null,
+ "grains": ["day", "week", "month"],
+ "dimensions": [{"name": "gold.dim_store.store_id", "label": "Store"},
+                {"name": "gold.dim_store.store_type", "label": "Store type"}],
+ "filters": [{"dimension": "gold.fct_order_items.order_status", "operator": "none_of", "values": ["cancelled"]}],
+ "data": {"from": "2025-12-07", "through": "2026-01-05"}, "form": null, "problem": null}
+```
+
+`custom` is true for a person's metric. `unit.kind` is `currency`, `count` or `number`. `column` is null when the calculation is not one plain column; `calculation` is `sum`, `count`, `count_distinct`, `min`, `max` or `formula`. `data` holds the first and last day in the table's date column, null while the table is not built. `form` is the saved form of a person's metric, for editing it, else null. `problem` says why a metric cannot be queried, else null.
+
+A **query**, and its result:
+
+```json
+{"metrics": ["total_revenue"], "dimensions": ["gold.dim_store.store_id"], "grain": "week",
+ "period": {"start": "2025-12-10", "end": "2025-12-20"},
+ "filters": [{"dimension": "gold.dim_store.store_id", "operator": "any_of", "values": ["S03", "S05"]}]}
+```
+
+```json
+{"metrics": [{"name": "total_revenue", "unit": {"kind": "currency", "code": "USD"}}],
+ "period": {"start": "2025-12-10", "end": "2025-12-20"}, "data": {"from": "2025-12-07", "through": "2026-01-05"},
+ "total": ["121813.55"],
+ "line": [{"start": "2025-12-08", "complete": false, "values": ["50440.34"]},
+          {"start": "2025-12-15", "complete": false, "values": ["71373.21"]}],
+ "groups": [{"keys": ["S05"], "labels": ["Ulviwick store"], "values": ["61884.68"]},
+            {"keys": ["S03"], "labels": ["Ulviwick store"], "values": ["59928.87"]}],
+ "points": [{"start": "2025-12-08", "group": 0, "complete": false, "values": ["25559.16"]}],
+ "groups_count": 2, "sql": "…", "elapsed_ms": 560}
+```
+
+(`points` shortened; the amounts were measured on the demo's data on 2026-12-30.)
+
+- **Lists from the start:** `values` and `total` follow the order of `metrics`, `keys` and `labels` that of `dimensions`. v0.1.0 takes exactly one metric and at most one dimension; more is `422` `not_supported`. `dimensions` and `filters` may be left out.
+- **Period and grain** are required. Both days are included, and the period is exact: only days in it count, also at grain week or month. Rows without a date are in no period. A week starts on Monday; `start` of a point is the first day of its week or month, also when that is before the period. At most 400 weeks, months or days, else `422` `invalid_period`.
+- **`complete`** is true when the point's whole day, week or month lies in `period` and in `data`.
+- **Parts:** `line` is the whole by time; `groups` is each value over the period, largest first (equal ones by key), at most 100, `groups_count` says how many there are; `points` are the 6 largest groups by time, `group` is the place in `groups`. A time without rows has no entry. `total` is computed on its own; groups need not add up to it (one order has several categories).
+- **Filters:** at most 10, all must hold; `any_of` or `none_of`, with 1 to 100 `key`s, null for "no value"; `none_of` keeps rows without a value unless null is listed. The definition's own filters always apply too.
+- **Values** are decimal numbers as text, or null for no data; the unit says what they are. More than one currency is `422` `mixed_currencies`, whose `detail` names them.
+- **Unknown fields:** callers ignore those in answers. A request with one is refused (`400` `invalid_body`), so that a misspelt filter never gives a wrong number.
+
+Errors are `{"code", "detail"}`; a code keeps its meaning, callers accept new ones. Besides those named: `unknown_metric`, `unknown_dimension` (the detail lists the possible ones), `invalid_filter`, `table_not_built`, `metric_unavailable` (it has a `problem`), `query_timeout`, all `422`.
+
+A **source** is `{"table", "declared", "date_columns", "date_column", "columns", "dimensions", "links", "filters"}`. `columns` are `{"name", "type", "calculations"}` with the calculations that fit the type. `date_column` is the one to start with, or null. When `declared` is true, `dimensions` are given; else they are the columns that may be ticked. `links` are `{"column", "table", "label"}`, offered and never assumed. `filters` are the ones to start with.
+
+A **form** (body of `PUT`):
+
+```json
+{"label": "Order amount", "description": "…", "category": "Sales", "table": "gold.orders",
+ "calculation": "sum", "column": "amount", "date_column": "day",
+ "unit": {"kind": "currency", "column": "currency"},
+ "dimensions": ["order_status"], "links": [{"column": "store_id", "table": "gold.dim_store"}],
+ "filters": [{"dimension": "gold.orders.order_status", "operator": "none_of", "values": ["cancelled"]}]}
+```
+
+`column` is null for `count`, the number of rows; `unit.column` is there for a currency only. `dimensions` and `links` are refused for a declared table, which has its own.
+
 Planned (ADR-0021 decision 8): the environment becomes part of every path, `/api/v1/environments/{env}/...`, and a request for another environment's data is refused (ledger RUN-07). The names of today's routes stand and planned ones follow them (`GRAND_DESIGN.md` section 6; founder, 2026-12-30: ADR-0021 is right where the two differed). `GET /api/v1/health` and `GET /api/v1/openapi.json` describe the process, not an environment, and keep their paths.
 
 ## IF-WEB: web app pages
@@ -69,6 +144,8 @@ The web app holds no data of its own; each page reads API-CP; the browser talks 
 | `GET /overview` | `overview::show` | `GET /api/v1/overview` |
 | `GET /catalog` · `GET /lineage` | `catalog::show` · `catalog::lineage` | `GET /api/v1/catalog` |
 | `GET /metrics` | `metrics::show` | `GET /api/v1/metrics` |
+| `GET /metrics` (planned change, ADR-0025: the catalog) · `GET /metrics/explore/{name}` · `GET /metrics/define` (planned) | `metrics` | `GET /api/v1/metrics`, `GET /api/v1/metrics/sources` |
+| `POST /metrics/query` · `GET /metrics/values` · `PUT`/`DELETE /metrics/definitions/{name}` (planned; JSON for the page's own script) | `metrics` | the same routes of API-CP |
 | `GET /ontology` | `ontology::show` | `GET /api/v1/ontology` |
 | `GET /pipelines` · `POST /runs` · `POST /runs/{run}/cancel` | `pipelines` | `GET /api/v1/pipelines`, `GET /api/v1/runs`, `POST /api/v1/runs`, `POST /api/v1/runs/{id}/cancel` |
 | `GET /pipelines/runs/{run}` (+ `/events`, `/output`, `/cancel`) | `run_logs` | `GET /api/v1/runs/{id}`, `/events`, `/output`, `POST .../cancel` |
@@ -77,6 +154,14 @@ The web app holds no data of its own; each page reads API-CP; the browser talks 
 | `GET /agent-audit` | `agent_audit::show` | — (labelled sample data) |
 
 Tests: `apps/web/tests`.
+
+Planned (ADR-0025), the metrics pages:
+
+- **Catalog:** metrics by category with label, one line of description and "yours" for a person's own; the last day of data; a metric with a `problem` says why. "Define a metric" opens the form; the SQL editor offers the same for a saved model whose table is built.
+- **Explore:** the label (choosing another metric keeps the rest), the period's total, and the controls period (last 7, 30 or 90 days, a year, all, own dates, one step back or forward), grain, dimension, filters (is any of, is none of, from the list of values) and chart: line, bar, rank, table; rank needs a dimension. All choices are in the URL. It opens on the last 30 days *of the data*, by day, as a line; "last" never counts from today.
+- Points that are not `complete` are drawn differently, with a note ("5 January: the week has 1 day of data"). A time without data is a gap, not a zero. Equal labels show their key ("Ulviwick store (S05)"). A note says when only the 6 largest are drawn; rank and table show up to 100.
+- "Open in SQL editor" passes `sql` on. A person's metric can be edited and deleted here.
+- **Form:** as ADR-0025 decision 4. After saving it opens Explore.
 
 ## IF-EDITOR: model editor
 
@@ -88,6 +173,18 @@ Planned (ADR-0024, in work). `model-editor` (`demo/dbt/editor/server.py`, on the
 | `GET /tables`, `GET /models`, `POST /query`, `PUT`/`DELETE /models/{schema}/{name}` | the bodies of the same routes of API-CP; an error is `{"code", "detail"}` with its status |
 
 One request at a time; a query is answered within 13 s (dbt 5 s, query 8 s) and a save within 18 s, plus the wait for another request; the Control Plane waits 40 s.
+
+Planned (ADR-0025), metrics, in the same service (`demo/dbt/editor/metrics.py`):
+
+| Call | Answer |
+|---|---|
+| `GET /metrics`, `POST /metrics/query`, `GET /metrics/values`, `GET /metrics/sources`, `PUT`/`DELETE /metrics/definitions/{name}` | the bodies of the same routes of API-CP |
+
+- State: `metrics/NAME.json` in the volume `user-models` (the form); the MetricFlow engine in memory, made at start and after each change, replaced only when the new one is complete.
+- A save: the form is checked against the tables and columns; the dbt YAML is merged in a temporary copy of the project; `dbt parse` (its exit status counts, not its file); the engine; compile and `EXPLAIN` with each dimension. The metrics of a saved model that gains columns stay as they are. `DELETE /models/{schema}/{name}` answers `422` while a metric uses the model.
+- A query is one SQL statement with the parts `total`, `line`, `groups` and `points`, run by `query.py` with bound parameters (`$mg_…`). `sql` in the answer has the values written in, for the SQL editor.
+- Relied on in MetricFlow 0.214.0, to be pinned by a contract test in the real image: `MetricFlowEngine.explain` with a client that only renders; parameters in `where_constraints` pass through unchanged; a day filter on `metric_time` is applied before grouping; the current metrics format of dbt-oss 2.0.15 gives `semantic_manifest.json`.
+- Limits (periods, groups, series, filter values, listed values) are named values in `config/defaults.env`.
 
 ## IF-ARTIFACTS: dbt and dlt run records
 
@@ -209,4 +306,4 @@ Tests: [`health.sh`](../../deployments/compose/scripts/health.sh), `smoke-test.s
 |---|---|---|
 | API-CP environments | `/api/v1/environments/{env}/...` for every route except `health` and `openapi.json` | ADR-0021 decision 8 |
 | API-MCP | read-only MCP for agents: tool allowlist, authorization per call, bounded queries, audit | roadmap M4; `AGENTS.md` 5 |
-| API-CP further endpoints | assets, lineage, ontology changes plan, metrics query, deployment status | `GRAND_DESIGN.md` section 6 |
+| API-CP further endpoints | assets, lineage, ontology changes plan, deployment status | `GRAND_DESIGN.md` section 6 |

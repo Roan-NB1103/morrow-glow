@@ -1,6 +1,6 @@
 # ADR-0024: SQL editor: run any query, save a model
 
-- Status: Proposed (2026-12-30). The order of work is decided: the founder moved MetricFlow, the MCP, the release preparation and the separation of environments to v0.2.0 and put "run the pipeline from an editor on the screen and see the result" first, asked that people can also write and run SQL by hand, and that the service traces the tables of an ordinary `CREATE TABLE … AS`, also without schema names (agent session, 2026-12-30). The design below is the agent's proposal.
+- Status: Proposed (2026-12-30). The order of work is decided: the founder moved MetricFlow (back in v0.1.0 since the same day, [ADR-0025](0025-metrics.md)), the MCP, the release preparation and the separation of environments to v0.2.0 and put "run the pipeline from an editor on the screen and see the result" first, asked that people can also write and run SQL by hand, and that the service traces the tables of an ordinary `CREATE TABLE … AS`, also without schema names (agent session, 2026-12-30). The design below is the agent's proposal.
 - Date: 2026-12-30
 - Deciders: founder
 - Related: ADR-0012 (GUI editing), ADR-0013 (dbt-oss, `mg_writer` without a drop privilege), ADR-0021 (environments), ADR-0023 (Light); roadmap "Re-plan 2026-12-24" A3, A5 and decision 3, "Re-plan 2026-12-30"; threat model TM-C10, TM-D1, TM-E6

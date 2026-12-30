@@ -385,6 +385,10 @@ GET  /api/v1/environments/{env}/assets/{id}
 GET  /api/v1/environments/{env}/lineage?asset_id=...
 POST /api/v1/environments/{env}/ontology/changes/plan
 POST /api/v1/environments/{env}/metrics/query
+GET  /api/v1/environments/{env}/metrics/values
+GET  /api/v1/environments/{env}/metrics/sources
+PUT  /api/v1/environments/{env}/metrics/definitions/{name}
+DELETE /api/v1/environments/{env}/metrics/definitions/{name}
 GET  /api/v1/environments/{env}/deployments/status
 ```
 
