@@ -83,9 +83,11 @@ crates/control-plane/src
 │                 layer, columns, tests, table-level depends_on edges
 ├── metrics.rs    GET /metrics: golden revenue result (until MetricFlow)
 ├── http1.rs      HTTP/1.1 client for the internal services on hyper's
-│                 client (the orchestrator; the object store next)
+│                 client (the orchestrator, the object store)
+├── objects.rs    reads from the object store (S3 API, byte ranges): run logs
+│                 and artifacts in runs-<env> (E2b part 2; not yet called by
+│                 an endpoint)
 ├── sigv4.rs      AWS Signature Version 4 for the object store reads
-│                 (E2b part 2; not yet called)
 ├── ontology.rs   GET /ontology: Open Ontologies over stdio (MCP JSON-RPC),
 │                 tool allowlist; classes, properties, inferred edges,
 │                 findings (lint, rule pack, SHACL), mapping check vs dbt run

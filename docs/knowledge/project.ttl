@@ -245,6 +245,7 @@ project:ADR-0023 a project:Decision ; rdfs:label "ADR-0023 Light and Full profil
 project:TestCli a project:Test ; rdfs:label "CLI unit and integration tests" ; project:path "apps/cli/tests" .
 project:TestWeb a project:Test ; rdfs:label "Web UI tests against a faked Control Plane" ; project:path "apps/web/tests" .
 project:TestDockerGateDocker a project:Test ; rdfs:label "Docker API filter on a real Docker daemon" ; project:path "crates/docker-gate/tests/docker/run.sh" .
+project:TestObjectsLive a project:Test ; rdfs:label "Control Plane object store reader on a real RustFS" ; project:path "crates/control-plane/tests/objects/run.sh" .
 project:TestDockerGate a project:Test ; rdfs:label "Docker API filter rules against recorded docker-py requests" ; project:path "crates/docker-gate/tests" .
 project:TestControlPlane a project:Test ; rdfs:label "Control Plane HTTP, catalog, ontology and runs tests" ; project:path "crates/control-plane/tests" .
 project:TestConnectorDbt a project:Test ; rdfs:label "dbt extractor fixtures and refusals" ; project:path "connectors/dbt/tests" .
@@ -297,7 +298,7 @@ project:Web a project:Service ; rdfs:label "Web UI (service web)" ; project:stat
     project:dependsOn project:ControlPlane ; project:testedBy project:TestWeb , project:TestOneCommand ; project:decidedBy project:ADR-0017 , project:ADR-0011 .
 project:ControlPlane a project:Service ; rdfs:label "Control Plane API v1 (service control-plane)" ; project:state "implemented" ;
     project:implementedBy "crates/control-plane/src" , "crates/control-plane/src/openapi.json" ; project:documentedIn "docs/architecture/components.md" ;
-    project:dependsOn project:DagsterWebserverOps , project:OpenOntologies ; project:testedBy project:TestControlPlane , project:TestControlPlaneE2E ;
+    project:dependsOn project:DagsterWebserverOps , project:OpenOntologies ; project:testedBy project:TestControlPlane , project:TestControlPlaneE2E , project:TestObjectsLive ;
     project:decidedBy project:ADR-0001 , project:ADR-0018 .
 project:OpenOntologies a project:Service ; rdfs:label "Open Ontologies (child process of the Control Plane)" ; project:state "partial" ;
     project:implementedBy "crates/control-plane/src/ontology.rs" , "tools/frame/open-ontologies.sh" ;

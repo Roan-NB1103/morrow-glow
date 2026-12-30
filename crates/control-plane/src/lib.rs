@@ -13,10 +13,10 @@ pub mod catalog;
 mod config;
 mod http1;
 pub mod metrics;
+pub mod objects;
 pub mod ontology;
 pub mod overview;
 pub mod runs;
-#[allow(dead_code)] // used by the object store reader of E2b part 2 (next PR)
 mod sigv4;
 pub mod store;
 pub mod token;

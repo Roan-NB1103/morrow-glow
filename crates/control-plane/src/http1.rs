@@ -11,6 +11,16 @@ use std::time::Duration;
 
 /// The HTTP status codes the callers tell apart (RFC 9110 section 15).
 pub const OK: u16 = 200;
+pub const PARTIAL_CONTENT: u16 = 206;
+pub const FORBIDDEN: u16 = 403;
+pub const NOT_FOUND: u16 = 404;
+pub const RANGE_NOT_SATISFIABLE: u16 = 416;
+
+/// How long one exchange may take, connection included. A project choice:
+/// the services behind this client are on the same host, answer in well
+/// under a second when healthy, and a page that waits longer than this for
+/// one of them is better shown as "unavailable".
+pub const TIMEOUT: Duration = Duration::from_secs(15);
 
 /// How long one exchange may take, connection included. A project choice:
 /// the services behind this client are on the same host, answer in well
