@@ -23,6 +23,8 @@ import {
     deleteModel,
     draftModel,
     elapsed,
+    handedSql,
+    handOver,
     locate,
     type Model,
     type ModelId,
@@ -193,7 +195,12 @@ export default function EditorPage({
 }) {
     const [models, setModels] = useState(listed?.models ?? []);
     const [tables, setTables] = useState(listedTables?.tables ?? null);
-    const [doc, setDoc] = useState<Doc>(() => ({ id: 0, kind: 'new', model: null, base: starter(tables ?? []) }));
+    const [doc, setDoc] = useState<Doc>(() => ({
+        id: 0,
+        kind: 'new',
+        model: null,
+        base: handedSql() ?? starter(tables ?? []),
+    }));
     const [text, setText] = useState(doc.base);
     const [busy, setBusy] = useState<Busy>(null);
     const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -227,6 +234,7 @@ export default function EditorPage({
     const here = useRef(true);
     useEffect(() => {
         here.current = true;
+        handOver(null);
         return () => {
             here.current = false;
         };
