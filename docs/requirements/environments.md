@@ -65,7 +65,7 @@ State: `passes` (a test checks it on `main`), `planned` (no test yet), `partial`
 | ID | Requirement | Stop and observe | Test | State |
 |---|---|---|---|---|
 | APP-01 | Sign-in is unchanged; the session never carries the environment (7) | after sign-in, the session cookie's data holds no environment | — | planned (E4) |
-| APP-02 | Every API call names the environment; without one or with an unknown one: `400`, never a default (8; validation 2) | `/api/v1/runs` and `/api/v1/environments/test/runs` | — | planned (E4) |
+| APP-02 | Every API call except `health` and `openapi.json` names the environment; without one or with an unknown one: `400`, never a default (8; validation 2) | `/api/v1/runs` and `/api/v1/environments/test/runs` | — | planned (E4) |
 | APP-03 | Every web URL names the environment; a copied link opens the same environment (8) | open `/env/staging/catalog` in a new browser | — | planned (E5) |
 | APP-04 | Two tabs on dev and prod: each acts only in its own environment (8; validation 3) | end-to-end test with both tabs | — | planned (E5) |
 | APP-05 | After sign-in the user lands on the environment home, never inside `prod` by itself (9) | fresh sign-in; sign-in after visiting prod | — | planned (E5) |

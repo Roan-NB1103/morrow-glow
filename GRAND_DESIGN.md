@@ -360,18 +360,27 @@ health() -> HealthReport
 
 Secrets passed by reference, never embedded in returned resource data. Idempotent sync, backoff, pagination, rate limiting, schema evolution and deletion/tombstone semantics are mandatory. Emit normalized provenance and metrics. Define connector contract tests with fixtures and fake services. Connector endpoints are subject to the SSRF rules in §4.
 
-Example proposed endpoints:
+Endpoints of the Control Plane. Every call names its environment (ADR-0021 decision 8); the names are those the code already uses, and planned ones follow them. Today's routes have no environment segment yet ([`docs/architecture/interfaces.md`](docs/architecture/interfaces.md), API-CP).
 
 ```http
-GET  /api/v1/catalogs
-GET  /api/v1/assets/{id}
-GET  /api/v1/lineage?asset_id=...
-GET  /api/v1/ontology/entities
-POST /api/v1/ontology/changes/plan
-GET  /api/v1/metrics
-POST /api/v1/metrics/query
-GET  /api/v1/deployments/status
-GET  /api/v1/system/health
+# The process itself, no environment's data
+GET  /api/v1/health
+GET  /api/v1/openapi.json
+
+# Implemented, today without /environments/{env}
+GET  /api/v1/environments/{env}/overview
+GET  /api/v1/environments/{env}/catalog
+GET  /api/v1/environments/{env}/metrics
+GET  /api/v1/environments/{env}/ontology
+GET  /api/v1/environments/{env}/pipelines
+GET  /api/v1/environments/{env}/runs            (also POST; /{id}, /events, /output, /cancel)
+
+# Planned
+GET  /api/v1/environments/{env}/assets/{id}
+GET  /api/v1/environments/{env}/lineage?asset_id=...
+POST /api/v1/environments/{env}/ontology/changes/plan
+POST /api/v1/environments/{env}/metrics/query
+GET  /api/v1/environments/{env}/deployments/status
 ```
 
 Mutations require scoped authorization, CSRF protections as applicable, audit, dry-run where feasible and explicit approval for impactful actions. APIs above are product design, **not claimed upstream endpoints**.
