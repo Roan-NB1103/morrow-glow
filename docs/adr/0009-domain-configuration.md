@@ -1,6 +1,6 @@
 # ADR-0009: Domain configuration — one source, generated dependents
 
-- Status: Accepted — by the founder in the agent session on 2026-12-11, on three points: published identifiers have one value for every environment; preview is the third environment; bind addresses stay out of the config. Recorded on `main` by #24.
+- Status: Accepted — by the founder in the agent session on 2026-12-11, on three points: published identifiers have one value for every environment; preview is the third environment; bind addresses stay out of the config. Recorded on `main` by #24. Amended on 2026-12-30: nothing generated is committed (see "Amendments")
 - Date: 2026-12-11
 - Deciders: founder
 - Related: founder request of 2026-12-11; D001 (name, domain / IRI namespace), D011 (repository owner), D007 (loopback demo auth); ADR-0004 (preview environment), ADR-0005 (names and namespaces); `GRAND_DESIGN.md` §3 ("Published identifiers are permanent")
@@ -127,6 +127,17 @@ Limitations:
 - **Only tracked files are scanned.** Files not yet added to git are not checked.
 - **Adding a key takes a one-line change to the tool** (`ID_KEYS` or `ENV_KEYS`) and a review. This is intended: the schema stays explicit.
 - **Nothing stops a published identifier from changing after the first release.** `GRAND_DESIGN.md` forbids it. A follow-up can freeze the identifiers, for example by recording the published value and refusing a change.
+
+## Amendments
+
+### 2026-12-30: nothing generated is committed (ADR-0022 decision 3)
+
+This record had the tool write `config/generated/domains.json` and one `.env` file per environment, and committed them. ADR-0022, accepted later, decides the opposite for shared values: code reads the source file when it is built or run, and nothing generated is committed. The founder decided on 2026-12-30 that ADR-0022 is right where the two differ.
+
+- `config/generated/` is removed. No code read it (checked on `main` at `5296fde`).
+- Code that needs a domain or an identifier reads `config/domains.toml` itself, in the way ADR-0022 decision 3 describes for its language.
+- Everything else stands: `config/domains.toml` as the one source, the rules for its values, the scan for hard-coded copies, and managed blocks. A managed block is a line in a hand-written document, which has no other way to take a value; `check` keeps it equal to the source.
+- Where the sections above name the generated files, this amendment applies.
 
 ## Validation plan
 

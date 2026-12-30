@@ -2,9 +2,9 @@
 # project controls. ADR-0009 describes the design.
 #
 # To change a value: edit it here, run `python3 tools/domains.py write`, commit
-# the result. The tool regenerates every dependent place: the files under
-# config/generated/ (for code and runtime) and the managed blocks in the files
-# listed under [managed]. `python3 tools/domains.py check` runs in pre-commit
+# the result. The tool fills in the managed blocks in the files listed under
+# [managed]; code reads this file itself when it is built or run (ADR-0022
+# decision 3), so nothing generated is committed. `python3 tools/domains.py check` runs in pre-commit
 # and CI and fails if any of them is stale, or if a tracked code or config file
 # hard-codes one of these values instead of reading it from here.
 #
@@ -14,7 +14,7 @@
 # follow the D011 checklist in ADR-0005.
 #
 # Values may contain only the characters A-Z a-z 0-9 . : / _ - (they are
-# written into .env files and docs).
+# written into docs and code).
 
 [meta]
 # "placeholder": the values are not fixed yet (the project name is D001 and the
@@ -24,13 +24,12 @@
 #   or empty value in the identifiers and in every environment except dev.
 status = "placeholder"
 
-# Environments, in the order used by generated files and listings. Each one
-# gets config/generated/domains.<name>.env.
+# Environments, in the order used by listings.
 environments = ["dev", "preview", "prod"]
 
 # Text files with managed blocks that `write` fills in. Listed explicitly so
 # that the set of propagation targets stays visible. Paths are relative to the
-# repository root. config/generated/ is always managed and is not listed.
+# repository root.
 [managed]
 files = ["deployments/compose/README.md"]
 

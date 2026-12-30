@@ -188,7 +188,7 @@ The Control Plane reads the dbt and dlt run records from the `dbt-runs` and `dlt
 | `demo/dagster` | Dagster code location | Python |
 | `demo/ontology` | the project's ontology and SHACL shapes | Turtle |
 | `deployments/compose` | the stack: Compose files, images, developer scripts | YAML, sh |
-| `config/` | domains and generated configuration (ADR-0009) | TOML |
+| `config/` | domains (ADR-0009) and shared values (ADR-0022) | TOML, env |
 | `docs/adr` | decisions | Markdown |
 | `docs/progress` | one record per PR | Markdown |
 | `spikes/` | time-boxed experiments; not product code | mixed |
