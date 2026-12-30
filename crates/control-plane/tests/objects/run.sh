@@ -38,7 +38,7 @@ docker run -d --name "$name" -p 127.0.0.1::9000 \
 
 WAIT_SECONDS=60 # RustFS 1.0.7 answers within a few seconds of start (measured)
 i=0
-until docker exec "$name" curl -fs -m 2 -o /dev/null http://127.0.0.1:9000/health; do
+until docker exec "$name" curl -fs -m 2 -o /dev/null http://127.0.0.1:9000/health/ready; do
   i=$((i + 1))
   [ "$i" -lt "$WAIT_SECONDS" ] || { docker logs "$name" 2>&1 | tail -n 5 >&2; exit 1; }
   sleep 1
