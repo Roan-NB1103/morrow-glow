@@ -6,10 +6,11 @@
 //! The API follows the run APIs of managed orchestrators (Databricks Jobs
 //! `run-now` with `idempotency_token`, Dagster+ `launchRun`):
 //! - `GET /api/v1/runs` lists the newest runs;
-//! - `POST /api/v1/runs` starts a run of every asset; with an
-//!   `idempotency_key`, a repeated request answers the run that the first one
-//!   started instead of starting another (the key is a tag of the run, so it
-//!   holds across restarts of the Control Plane);
+//! - `POST /api/v1/runs` starts a run of every asset, or of the one
+//!   model that `model` names (`gold.orders`); with an `idempotency_key`, a
+//!   repeated request answers the run that the first one started instead of
+//!   starting another (the key is a tag of the run, so it holds across
+//!   restarts of the Control Plane);
 //! - `GET /api/v1/runs/{id}` reads one run; `POST /api/v1/runs/{id}/cancel`
 //!   asks the orchestrator to stop it.
 //!
@@ -19,9 +20,9 @@ use morrow_glow_connector_sdk::Timestamp;
 use morrow_glow_metadata_core::Uuid;
 use serde_json::{Value, json};
 
+use crate::editor::ModelId;
 use crate::http1;
-use bytes::Bytes;
-use http_body_util::Full;
+use std::time::Duration;
 
 /// The code location of the demo (demo/dagster) and its pipeline.
 pub const LOCATION: &str = "demo";
@@ -46,10 +47,17 @@ pub const PIPELINES: [(&str, &str, &str); 2] = [
 ];
 /// Tags of a run: who started it here, the request's idempotency key, and
 /// how it was started (`manual` through this API, `command_line` through
-/// demo/dagster/scripts/dagster.sh, `schedule` by a schedule).
+/// demo/dagster/scripts/dagster.sh, `schedule` by a schedule), and the model
+/// (`schema.name`) when the run builds one model alone.
 pub const TAG_LAUNCHED_BY: &str = "morrow-glow/launched_by";
 pub const TAG_IDEMPOTENCY: &str = "morrow-glow/idempotency_key";
 pub const TAG_TRIGGER: &str = "morrow-glow/trigger";
+pub const TAG_MODEL: &str = "morrow-glow/model";
+/// The state of the code location that holds dbt's models (the component in
+/// demo/dagster/src/mg_dagster/definitions.py, as Dagster names it).
+const DBT_STATE_KEY: &str = "DbtProjectComponent[dbt]";
+/// Statuses of a run that a reload of the code location would end.
+const ACTIVE: [&str; 4] = ["QUEUED", "STARTING", "STARTED", "CANCELING"];
 const MAX_RESPONSE: usize = 4 << 20;
 const MILLIS_PER_SECOND: i64 = 1000;
 
@@ -75,50 +83,38 @@ const RUN_FIELDS: &str = "runId status jobName creationTime startTime endTime pa
      stats { ... on RunStatsSnapshot { stepsSucceeded stepsFailed materializations expectations } }";
 
 /// Why a call to the orchestrator failed: `unavailable` (no connection, a
-/// timeout, an HTTP error) or `error` (its answer was an error).
+/// timeout, an HTTP error), `error` (its answer was an error), or it does not
+/// know the run or the model.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Failure {
     Unavailable(String),
     Error(String),
     NotFound,
+    UnknownModel,
 }
 
 /// The orchestrator's GraphQL endpoint: `http://HOST:PORT`, no path.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Dagster {
-    host: String,
-    port: u16,
-}
+pub struct Dagster(http1::Address);
 
 impl Dagster {
     pub fn parse(url: &str) -> Result<Self, String> {
-        let rest = url
-            .strip_prefix("http://")
-            .ok_or_else(|| format!("{url:?}: the orchestrator URL is http://HOST:PORT"))?;
-        let rest = rest.trim_end_matches('/');
-        let (host, port) = rest
-            .rsplit_once(':')
-            .ok_or_else(|| format!("{url:?}: the orchestrator URL needs a port"))?;
-        let port: u16 = port
-            .parse()
-            .map_err(|_| format!("{url:?}: the port is not a number"))?;
-        let host_ok = !host.is_empty()
-            && host
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
-        if !host_ok || port == 0 {
-            return Err(format!("{url:?}: the orchestrator URL is http://HOST:PORT"));
-        }
-        Ok(Self {
-            host: host.to_owned(),
-            port,
-        })
+        http1::Address::parse(url, "orchestrator").map(Self)
     }
 
     /// POSTs a GraphQL document; the `data` of the answer.
     pub async fn graphql(&self, query: &str, variables: Value) -> Result<Value, Failure> {
+        self.graphql_within(http1::TIMEOUT, query, variables).await
+    }
+
+    async fn graphql_within(
+        &self,
+        limit: Duration,
+        query: &str,
+        variables: Value,
+    ) -> Result<Value, Failure> {
         let body = json!({"query": query, "variables": variables}).to_string();
-        let answer = self.post("/graphql", &body).await?;
+        let answer = self.post("/graphql", body, limit).await?;
         let value: Value = serde_json::from_slice(&answer)
             .map_err(|e| Failure::Error(format!("the orchestrator sent invalid JSON: {e}")))?;
         if let Some(errors) = value
@@ -141,14 +137,10 @@ impl Dagster {
     }
 
     /// The body of a 200 answer to a POST.
-    async fn post(&self, path: &str, body: &str) -> Result<Vec<u8>, Failure> {
-        let request = hyper::Request::post(path)
-            .header("host", format!("{}:{}", self.host, self.port))
-            .header("content-type", "application/json")
-            .header("accept", "application/json")
-            .body(Full::new(Bytes::from(body.to_owned())))
-            .map_err(|e| Failure::Error(format!("not a request to the orchestrator: {e}")))?;
-        let response = http1::exchange(&self.host, self.port, request, MAX_RESPONSE)
+    async fn post(&self, path: &str, body: String, limit: Duration) -> Result<Vec<u8>, Failure> {
+        let response = self
+            .0
+            .send_json(hyper::Method::POST, path, body, MAX_RESPONSE, limit)
             .await
             .map_err(|e| match e {
                 http1::Error::TooLarge => Failure::Error(format!("the orchestrator: {e}")),
@@ -240,11 +232,42 @@ pub async fn get(dagster: &Dagster, id: &str) -> Result<Value, Failure> {
     Ok(run(result(&data["runOrError"], "Run")?))
 }
 
-/// Starts a run of the pipeline (JOB), or finds the run an earlier request
-/// with the same key started. `Ok((run, true))` when this call started it.
+/// Whether a run is queued or in progress.
+pub async fn any_active(dagster: &Dagster) -> Result<bool, Failure> {
+    let query = "query Active($statuses: [RunStatus!]) { \
+         runsOrError(filter: {statuses: $statuses}, limit: 1) { __typename \
+         ... on Runs { results { runId } } ... on PythonError { message } } }";
+    let data = dagster.graphql(query, json!({"statuses": ACTIVE})).await?;
+    let runs = result(&data["runsOrError"], "Runs")?;
+    Ok(runs["results"].as_array().is_some_and(|r| !r.is_empty()))
+}
+
+/// Makes the code location read dbt's models again; it reloads itself before
+/// this answers.
+pub async fn load_models(dagster: &Dagster) -> Result<(), Failure> {
+    let query = "mutation Refresh($location: String!, $key: String!) { \
+         refreshComponentState(locationName: $location, defsStateKey: $key) { __typename \
+         ... on RefreshComponentStateError { message } ... on Error { message } } }";
+    let data = dagster
+        .graphql_within(
+            http1::LONG_TIMEOUT,
+            query,
+            json!({"location": LOCATION, "key": DBT_STATE_KEY}),
+        )
+        .await?;
+    result(
+        &data["refreshComponentState"],
+        "RefreshComponentStateSuccess",
+    )
+    .map(|_| ())
+}
+
+/// Starts a run of the pipeline (JOB), or of `model` alone, or finds the run
+/// an earlier request with the same key started. `Ok((run, true))` when this call started it.
 pub async fn launch(
     dagster: &Dagster,
     key: Option<&str>,
+    model: Option<&ModelId>,
     principal: &str,
 ) -> Result<(Value, bool), Failure> {
     if let Some(key) = key {
@@ -274,11 +297,21 @@ pub async fn launch(
          ... on LaunchRunSuccess {{ run {{ {RUN_FIELDS} }} }} \
          ... on Error {{ message }} }} }}"
     );
+    let mut selector =
+        json!({"repositoryLocationName": LOCATION, "repositoryName": REPOSITORY, "jobName": JOB});
+    if let Some(model) = model {
+        tags.push(json!({"key": TAG_MODEL, "value": model.to_string()}));
+        selector["assetSelection"] = json!([{"path": model.asset_path()}]);
+        selector["assetCheckSelection"] = json!([]);
+    }
     let params = json!({
-        "selector": {"repositoryLocationName": LOCATION, "repositoryName": REPOSITORY, "jobName": JOB},
+        "selector": selector,
         "executionMetadata": {"tags": tags},
     });
     let data = dagster.graphql(&query, json!({"params": params})).await?;
+    if model.is_some() && data["launchRun"]["__typename"] == "InvalidSubsetError" {
+        return Err(Failure::UnknownModel);
+    }
     let started = result(&data["launchRun"], "LaunchRunSuccess")?;
     Ok((run(&started["run"]), true))
 }
@@ -523,6 +556,7 @@ pub fn run(r: &Value) -> Value {
     json!({
         "id": r["runId"],
         "pipeline": {"name": job, "title": title},
+        "model": tag(TAG_MODEL),
         "trigger": trigger,
         "status": r["status"].as_str().map(str::to_ascii_lowercase),
         "created_at": time("creationTime"),
@@ -547,15 +581,18 @@ pub fn rfc3339(seconds: f64) -> String {
     format!("{}.{fraction:03}Z", whole.to_string().trim_end_matches('Z'))
 }
 
-/// One JSON line on standard error for every change the API makes.
-pub fn audit(event: &str, principal: &str, run_id: &Value, outcome: &str) {
+/// One JSON line on standard error for every change the API makes; `subject`
+/// is an object of the ids that were changed.
+pub fn audit(event: &str, principal: &str, subject: &Value, outcome: &str) {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64());
-    eprintln!(
-        "{}",
-        json!({"audit": event, "principal": principal, "run_id": run_id, "outcome": outcome, "time": rfc3339(now)})
-    );
+    let mut line =
+        json!({"audit": event, "principal": principal, "outcome": outcome, "time": rfc3339(now)});
+    for (name, value) in subject.as_object().into_iter().flatten() {
+        line[name] = value.clone();
+    }
+    eprintln!("{line}");
 }
 
 #[cfg(test)]

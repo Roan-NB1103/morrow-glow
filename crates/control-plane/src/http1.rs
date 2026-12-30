@@ -5,7 +5,7 @@
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
-use hyper::{HeaderMap, Request};
+use hyper::{HeaderMap, Method, Request};
 use hyper_util::rt::TokioIo;
 use std::time::Duration;
 
@@ -22,14 +22,24 @@ pub const RANGE_NOT_SATISFIABLE: u16 = 416;
 /// one of them is better shown as "unavailable".
 pub const TIMEOUT: Duration = Duration::from_secs(15);
 
+/// The same for the two exchanges that work before they answer:
+/// - the model editor: a save takes at most 18 s (dbt 5 s, query 8 s, dbt 5 s:
+///   the limits in demo/dbt/editor/server.py), and as it serves one request at
+///   a time, a request may first wait for another save;
+/// - the orchestrator loading the models again: 6 s (measured 2026-12-30 on
+///   the demo), longer on a slower host.
+///
+/// Giving up earlier would report a failure for work that still completes.
+pub const LONG_TIMEOUT: Duration = Duration::from_secs(40);
+
 /// Why an exchange failed: no connection (`Unreachable`, with the I/O
-/// error), no whole answer within [`TIMEOUT`], an answer larger than the
+/// error), no whole answer within the limit, an answer larger than the
 /// caller allows, or one that is not HTTP/1.1 or was cut off (`Broken`,
 /// with hyper's error).
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     Unreachable(String),
-    TimedOut,
+    TimedOut(Duration),
     TooLarge,
     Broken(String),
 }
@@ -38,7 +48,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Unreachable(e) => write!(f, "not reachable: {e}"),
-            Error::TimedOut => write!(f, "no answer within {} s", TIMEOUT.as_secs()),
+            Error::TimedOut(limit) => write!(f, "no answer within {} s", limit.as_secs()),
             Error::TooLarge => write!(f, "the answer is larger than allowed"),
             Error::Broken(e) => write!(f, "the answer was broken: {e}"),
         }
@@ -51,6 +61,60 @@ pub struct Response {
     pub status: u16,
     pub headers: HeaderMap,
     pub body: Bytes,
+}
+
+/// A service on an internal network: `http://HOST:PORT`, no path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Address {
+    host: String,
+    port: u16,
+}
+
+impl Address {
+    /// `service` names the service in the error.
+    pub fn parse(url: &str, service: &str) -> Result<Self, String> {
+        let shape = || format!("{url:?}: the {service} URL is http://HOST:PORT");
+        let rest = url.strip_prefix("http://").ok_or_else(shape)?;
+        let (host, port) = rest
+            .trim_end_matches('/')
+            .rsplit_once(':')
+            .ok_or_else(|| format!("{url:?}: the {service} URL needs a port"))?;
+        let port: u16 = port
+            .parse()
+            .map_err(|_| format!("{url:?}: the port is not a number"))?;
+        let host_ok = !host.is_empty()
+            && host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
+        if !host_ok || port == 0 {
+            return Err(shape());
+        }
+        Ok(Self {
+            host: host.to_owned(),
+            port,
+        })
+    }
+
+    /// Sends `body` (JSON) and reads the answer, at most `max` bytes of
+    /// body, within `limit`.
+    pub async fn send_json(
+        &self,
+        method: Method,
+        path: &str,
+        body: String,
+        max: usize,
+        limit: Duration,
+    ) -> Result<Response, Error> {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("host", format!("{}:{}", self.host, self.port))
+            .header("content-type", "application/json")
+            .header("accept", "application/json")
+            .body(Full::new(Bytes::from(body)))
+            .map_err(|e| Error::Broken(e.to_string()))?;
+        within(limit, &self.host, self.port, request, max).await
+    }
 }
 
 /// Sends `request` to `host:port` and reads the answer, at most `max` bytes
@@ -73,7 +137,7 @@ async fn within(
 ) -> Result<Response, Error> {
     tokio::time::timeout(limit, exchange_once(host, port, request, max))
         .await
-        .map_err(|_| Error::TimedOut)?
+        .map_err(|_| Error::TimedOut(limit))?
 }
 
 async fn exchange_once(
@@ -182,6 +246,6 @@ mod tests {
             .unwrap();
         let limit = Duration::from_millis(50); // short, so the test is quick
         let answer = within(limit, "127.0.0.1", port, request, 10).await;
-        assert_eq!(answer, Err(Error::TimedOut));
+        assert_eq!(answer, Err(Error::TimedOut(limit)));
     }
 }

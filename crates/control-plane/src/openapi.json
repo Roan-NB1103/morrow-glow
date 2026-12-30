@@ -3,7 +3,7 @@
   "info": {
     "title": "morrow-glow Control Plane API",
     "version": "0.0.0",
-    "description": "Read API of the platform for the UI and agents, local demo mode: loopback only. It reads the platform's metadata and starts, lists and stops pipeline runs through the orchestrator. Every route but /api/v1/health needs the per-install access token as a bearer token (ADR-0011, Local mode). Every response carries Cache-Control: no-store, Content-Security-Policy: frame-ancestors 'none', X-Content-Type-Options: nosniff and X-Frame-Options: DENY. The name is provisional (D001)."
+    "description": "Read API of the platform for the UI and agents, local demo mode: loopback only. It reads the platform's metadata, starts, lists and stops pipeline runs through the orchestrator, and runs queries and stores models through the model editor (ADR-0024). Every route but /api/v1/health needs the per-install access token as a bearer token (ADR-0011, Local mode). Every response carries Cache-Control: no-store, Content-Security-Policy: frame-ancestors 'none', X-Content-Type-Options: nosniff and X-Frame-Options: DENY. The name is provisional (D001)."
   },
   "servers": [{"url": "http://127.0.0.1:8090"}],
   "security": [{"localToken": []}],
@@ -108,6 +108,74 @@
         }
       }
     },
+    "/api/v1/models": {
+      "get": {
+        "operationId": "listModels",
+        "summary": "The Silver and Gold models and their SQL",
+        "description": "The project's models, then the saved ones (custom). A saved model with a problem is not part of the pipeline.",
+        "responses": {
+          "200": {"description": "The models.", "content": {"application/json": {"schema": {"type": "object", "required": ["models"], "properties": {"models": {"type": "array", "items": {"$ref": "#/components/schemas/Model"}}}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
+    "/api/v1/models/{schema}/{name}": {
+      "put": {
+        "operationId": "saveModel",
+        "summary": "Save a query as a Silver or Gold model of the pipeline",
+        "description": "Runs the SQL as a query, stores it and has the orchestrator load it. The SQL is a SELECT, or CREATE TABLE name AS SELECT. Its schema must be the one that model.schema of POST /api/v1/query answers for this SQL: gold, or silver for CREATE TABLE silver.name AS SELECT. Every table must be one of GET /api/v1/tables; SQL that reads a bronze table cannot be saved, and a silver model reads silver only. A table named without its schema is found when exactly one matches, with a warning; several matches are an error (invalid_sql). 502 or 503 with an orchestrator_ code means that it was saved but not loaded, if the detail says so: repeat the request. May take a minute. Written to the audit log, without the SQL.",
+        "parameters": [
+          {"name": "schema", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ModelSchema"}},
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Sql"}}}
+        },
+        "responses": {
+          "200": {"description": "Saved and loaded; the rows that the SQL gives.", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/QueryResult"}, {"type": "object", "required": ["schema", "name", "depends_on"], "properties": {"schema": {"$ref": "#/components/schemas/ModelSchema"}, "name": {"type": "string"}, "depends_on": {"$ref": "#/components/schemas/DependsOn"}}}]}}}},
+          "409": {"description": "The project declares this schema and name (model_name_taken), or a run is queued or in progress (run_active).", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "422": {"description": "The SQL cannot be saved, or not in this schema (invalid_sql); the detail says what to change.", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      },
+      "delete": {
+        "operationId": "deleteModel",
+        "summary": "Delete a saved model",
+        "description": "Its table stays. Written to the audit log.",
+        "parameters": [
+          {"name": "schema", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ModelSchema"}},
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"}}
+        ],
+        "responses": {
+          "200": {"description": "Deleted, and the orchestrator has loaded the change.", "content": {"application/json": {"schema": {"type": "object", "required": ["schema", "name"], "properties": {"schema": {"$ref": "#/components/schemas/ModelSchema"}, "name": {"type": "string"}}}}}},
+          "404": {"description": "No saved model has this schema and name (model_not_found).", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "409": {"description": "A run is queued or in progress (run_active).", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "422": {"description": "Another model uses it (invalid_sql).", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
+    "/api/v1/query": {
+      "post": {
+        "operationId": "runQuery",
+        "summary": "Run one SELECT and answer its first rows",
+        "description": "Reads only, and stores nothing. Tables are named as they are (gold.orders) or by dbt's ref() and source(). A table named without its schema is looked for in gold, silver and bronze, in this order, and gives a warning, also when more than one matches. Reading a bronze table gives a warning too. The answer also says how this SQL would be saved (model).",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Sql"}}}
+        },
+        "responses": {
+          "200": {"description": "The result, and how this SQL would be saved.", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/QueryResult"}, {"type": "object", "required": ["model"], "properties": {"model": {"$ref": "#/components/schemas/ModelPreview"}}}]}}}},
+          "422": {"description": "The SQL is not one SELECT or fails (invalid_sql); the detail says why.", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
     "/api/v1/runs": {
       "get": {
         "operationId": "listRuns",
@@ -126,11 +194,11 @@
       },
       "post": {
         "operationId": "startRun",
-        "summary": "Start a run of the retail daily load pipeline",
-        "description": "With an idempotency_key, a repeated request answers the run that the first request with this key started (200) instead of starting another; the key is stored as a tag of the run. Written to the audit log.",
+        "summary": "Start a run of the retail daily load pipeline, or of one of its models",
+        "description": "With model, only that model is built, without its tests; 404 model_not_found when the pipeline has no such model. With an idempotency_key, a repeated request answers the run that the first request with this key started (200) instead of starting another; the key is stored as a tag of the run. Written to the audit log.",
         "requestBody": {
           "required": false,
-          "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"idempotency_key": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}}}}}
+          "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"idempotency_key": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "model": {"type": "string", "pattern": "^(silver|gold)\\.[a-z][a-z0-9_]{0,62}$", "description": "The model to build alone, instead of the whole pipeline: its schema and name, e.g. gold.orders."}}}}}
         },
         "responses": {
           "201": {"description": "The run was started (queued).", "headers": {"Location": {"schema": {"type": "string"}}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Run"}}}},
@@ -198,6 +266,18 @@
           "default": {"$ref": "#/components/responses/Problem"}
         }
       }
+    },
+    "/api/v1/tables": {
+      "get": {
+        "operationId": "listTables",
+        "summary": "The declared tables and their columns",
+        "description": "Every table that the dbt project declares, the saved models included, ordered by schema (silver, gold, bronze) and name. The same name may exist in several schemas.",
+        "responses": {
+          "200": {"description": "The tables.", "content": {"application/json": {"schema": {"type": "object", "required": ["tables"], "properties": {"tables": {"type": "array", "items": {"$ref": "#/components/schemas/Table"}}}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
     }
   },
   "components": {
@@ -260,6 +340,7 @@
         "properties": {
           "id": {"type": "string", "format": "uuid", "description": "The orchestrator's run id; people read pipeline and trigger."},
           "pipeline": {"type": "object", "required": ["name", "title"], "properties": {"name": {"type": ["string", "null"], "description": "The orchestrator's job name, e.g. refresh_warehouse."}, "title": {"type": ["string", "null"], "description": "The pipeline's name for people, e.g. Warehouse refresh."}}},
+          "model": {"type": ["string", "null"], "description": "The one model that the run builds, e.g. gold.orders; null for the whole pipeline."},
           "trigger": {"type": "string", "enum": ["manual", "command_line", "schedule", "retry", "other"], "description": "How the run was started: through this API, from the command line, by a schedule, as an automatic retry of a failed run, or otherwise."},
           "status": {"type": "string", "enum": ["queued", "not_started", "managed", "starting", "started", "suspended", "success", "failure", "canceling", "canceled"]},
           "created_at": {"type": ["string", "null"], "format": "date-time"},
@@ -272,6 +353,85 @@
           "steps_succeeded": {"type": ["integer", "null"]},
           "steps_failed": {"type": ["integer", "null"]},
           "materializations": {"type": ["integer", "null"]}
+        }
+      },
+      "Sql": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sql"],
+        "properties": {
+          "sql": {"type": "string", "maxLength": 65536, "description": "One statement, at most 65536 bytes in UTF-8."}
+        }
+      },
+      "QueryResult": {
+        "type": "object",
+        "required": ["columns", "rows", "truncated", "compiled_sql", "elapsed_ms", "warnings"],
+        "properties": {
+          "columns": {"type": "array", "items": {"$ref": "#/components/schemas/Column"}},
+          "rows": {"type": "array", "maxItems": 500, "description": "One array per row, in the order of columns. Decimals, dates and integers above 2^53 - 1 are text.", "items": {"type": "array", "items": {"type": ["string", "number", "boolean", "null"]}}},
+          "truncated": {"type": "boolean", "description": "There are more rows."},
+          "compiled_sql": {"type": "string", "description": "The SQL that ran, with its templates replaced."},
+          "elapsed_ms": {"type": "integer"},
+          "warnings": {"type": "array", "description": "Empty when there is nothing to say. A warning never stops a run or a save.", "items": {"$ref": "#/components/schemas/SqlWarning"}}
+        }
+      },
+      "SqlWarning": {
+        "type": "object",
+        "required": ["code", "message", "line", "column", "name", "replacement"],
+        "properties": {
+          "code": {"type": "string", "enum": ["reads_bronze", "schema_missing", "schema_ambiguous"], "description": "reads_bronze: the query reads a bronze table, which holds every version of its rows (only for a query, a save refuses it). schema_missing: a table is named without its schema. schema_ambiguous: such a name matches more than one table; the message says which one was read (only for a query, a save refuses it)."},
+          "message": {"type": "string"},
+          "line": {"type": "integer", "minimum": 1, "description": "The place in the SQL that was sent, counted from 1."},
+          "column": {"type": "integer", "minimum": 1, "description": "Counted from 1, in characters."},
+          "name": {"type": "string", "description": "The text found there."},
+          "replacement": {"type": ["string", "null"], "description": "The full name to write instead, e.g. gold.orders. For reads_bronze the silver table made from it, or null when there is none."}
+        }
+      },
+      "ModelPreview": {
+        "type": "object",
+        "description": "How the SQL of a query would be saved as a model.",
+        "required": ["schema", "depends_on", "problem"],
+        "properties": {
+          "schema": {"$ref": "#/components/schemas/ModelSchema"},
+          "depends_on": {"$ref": "#/components/schemas/DependsOn"},
+          "problem": {"type": ["string", "null"], "description": "Why it cannot be saved, else null."}
+        }
+      },
+      "Column": {
+        "type": "object",
+        "required": ["name", "type"],
+        "properties": {
+          "name": {"type": "string"},
+          "type": {"type": "string", "description": "DuckDB's name of the type, e.g. BIGINT or DECIMAL(18,2)."}
+        }
+      },
+      "DependsOn": {
+        "type": "array",
+        "description": "The full names of the tables that the SQL reads, e.g. gold.orders.",
+        "items": {"type": "string"}
+      },
+      "Table": {
+        "type": "object",
+        "required": ["schema", "name", "kind", "columns"],
+        "properties": {
+          "schema": {"type": "string", "enum": ["silver", "gold", "bronze"]},
+          "name": {"type": "string"},
+          "kind": {"type": "string", "enum": ["model", "source", "saved"], "description": "A model of the project, a source, or a model saved through this API."},
+          "columns": {"type": ["array", "null"], "description": "Null while the table is not built.", "items": {"$ref": "#/components/schemas/Column"}}
+        }
+      },
+      "ModelSchema": {"type": "string", "enum": ["silver", "gold"], "description": "The schema of a model; bronze holds loaded data and takes no models."},
+      "Model": {
+        "type": "object",
+        "description": "Identified by schema and name: the same name may exist in both schemas.",
+        "required": ["schema", "name", "custom", "sql", "depends_on", "problem"],
+        "properties": {
+          "schema": {"$ref": "#/components/schemas/ModelSchema"},
+          "name": {"type": "string"},
+          "custom": {"type": "boolean", "description": "Saved through this API; false for a model of the project."},
+          "sql": {"type": "string"},
+          "depends_on": {"$ref": "#/components/schemas/DependsOn"},
+          "problem": {"type": ["string", "null"], "description": "Why the pipeline leaves a saved model out, else null."}
         }
       },
       "Ontology": {
@@ -490,7 +650,7 @@
         "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}
       },
       "Problem": {
-        "description": "An error: unknown path or run (404), a method the path does not accept (405), a Host header that is not allowed (403), an invalid parameter or body (400, 413, 415), a failure while reading the metadata (500), an orchestrator error (502), or no orchestrator (503).",
+        "description": "An error: unknown path, run or model (404), a method the path does not accept (405), a Host header that is not allowed (403), an invalid parameter or body (400, 413, 415), a failure while reading the metadata (500), an error of the orchestrator or the model editor (502), or one of them missing (503).",
         "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}
       }
     }

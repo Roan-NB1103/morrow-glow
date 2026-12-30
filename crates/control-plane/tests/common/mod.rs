@@ -3,6 +3,8 @@
 
 #![allow(dead_code)] // each test file uses part of this module
 
+pub mod fake;
+
 use morrow_glow_control_plane::{DbtSource, Sources};
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
