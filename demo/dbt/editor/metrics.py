@@ -36,6 +36,7 @@ WEEK = datetime.timedelta(days=7)
 DAY = datetime.timedelta(days=1)
 MONTHS_PER_YEAR = 12
 PARAMETER = re.compile(r"\$mg_[a-z0-9]+")
+TEMPLATE_MARK = re.compile(r"\{(?=[{%#])")
 
 
 class Refused(Exception):
@@ -174,7 +175,7 @@ def range_sql(metric: Metric) -> str:
 FROM (
     SELECT min({date}) AS first_day, max({date}) AS last_day, min("{metric.moment}") AS began, max("{metric.moment}") AS ended
     FROM {table}
-) CROSS JOIN {quoted(zones)} AS zones"""
+) LEFT JOIN {quoted(zones)} AS zones ON true"""
 
 
 def values_sql(dimension: Dimension) -> str:
@@ -429,8 +430,15 @@ class Engine:
 
 
 def written_in(sql: str, values: dict[str, str]) -> str:
-    """The SQL with its parameters written as quoted texts, for the SQL editor."""
-    return PARAMETER.sub(lambda found: "'" + values[found[0][1:]].replace("'", "''") + "'", sql).strip()
+    """The SQL with its parameters written as quoted texts, for the SQL editor.
+    That refuses a template mark, so a value that has one is put together from two texts."""
+
+    def text(value: str) -> str:
+        quoted_text = "'" + value.replace("'", "''") + "'"
+        parted = TEMPLATE_MARK.sub("{' || '", quoted_text)
+        return quoted_text if parted == quoted_text else f"({parted})"
+
+    return PARAMETER.sub(lambda found: text(values[found[0][1:]]), sql).strip()
 
 
 def answer(asked: Question, rows: list[list], data: dict | None, sql: str) -> dict[str, object]:

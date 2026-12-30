@@ -1,7 +1,7 @@
 -- Golden query of the revenue metrics (demo/dbt/README.md, "Metric golden query").
 --
 -- Plain DuckDB SQL over the Gold fact table, independent of any metric layer:
--- the reference result that the metric definitions (MetricFlow, planned:
+-- the reference result that the metric definitions (MetricFlow:
 -- ADR-0025) and the UI must reproduce. Its result for the demo data and for the
 -- test data is recorded in golden/demo.json and golden/small.json.
 --

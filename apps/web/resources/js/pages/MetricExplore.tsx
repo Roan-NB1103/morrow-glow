@@ -167,6 +167,7 @@ function Explore({ metric, data, listed }: { metric: Metric; data: MetricData; l
     const chosen = useMemo(() => readChosen(url, metric), [url, metric]);
     const question = questionOf(metric, chosen, data);
     const asked = JSON.stringify(question);
+    const lost = chosen.lost.length > 0;
     const [answer, setAnswer] = useState<Answer | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const [waiting, setWaiting] = useState(true);
@@ -184,6 +185,7 @@ function Explore({ metric, data, listed }: { metric: Metric; data: MetricData; l
     const change = (some: Partial<Chosen>) => go({ ...chosen, ...some });
 
     useEffect(() => {
+        if (lost) return;
         const stop = new AbortController();
         const sent = JSON.parse(asked) as Question;
         setWaiting(true);
@@ -213,7 +215,7 @@ function Explore({ metric, data, listed }: { metric: Metric; data: MetricData; l
                 setWaiting(false);
             });
         return () => stop.abort();
-    }, [asked]);
+    }, [asked, lost]);
 
     const need = (dimension: string) => {
         setValuesProblem(null);
@@ -363,16 +365,27 @@ function Explore({ metric, data, listed }: { metric: Metric; data: MetricData; l
                     onApply={(filter) => setFilter(editing, filter)}
                 />
             )}
-            {waiting && <Waiting reason="query" />}
-            {problem !== null && !waiting && (
+            {lost && (
+                <div role="alert" className="grid justify-items-start gap-3 rounded-lg border p-4 text-sm">
+                    <p>
+                        This address has a filter that does not fit {metric.label}: {chosen.lost.join(' ')}. Without it
+                        the numbers count more rows, so none are shown.
+                    </p>
+                    <Button size="sm" variant="outline" onClick={() => change({ lost: [] })}>
+                        Leave the filter out
+                    </Button>
+                </div>
+            )}
+            {waiting && !lost && <Waiting reason="query" />}
+            {problem !== null && !waiting && !lost && (
                 <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm">
                     {problem}
                 </p>
             )}
-            {answer === null && waiting && (
+            {answer === null && waiting && !lost && (
                 <div aria-hidden className="h-96 animate-pulse rounded-xl bg-muted motion-reduce:animate-none" />
             )}
-            {answer !== null && (waiting || problem === null) && (
+            {answer !== null && !lost && (waiting || problem === null) && (
                 <div aria-busy={waiting} className={cn('transition-opacity', waiting && 'opacity-50')}>
                     <Shown metric={metric} answer={answer} chart={chosen.chart} labelOf={labelOf} />
                 </div>
@@ -405,7 +418,7 @@ function Shown({
     const overlapping = grouped && unit.kind === 'count' && inGroups > Number(result.total[0]);
     const byTime = chart === 'line' || chart === 'bar';
     const notes = [
-        byTime && incompleteNote(result, grain, chart),
+        incompleteNote(result, grain, chart),
         byTime &&
             grouped &&
             result.groups_count > series.length &&

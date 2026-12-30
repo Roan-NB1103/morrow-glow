@@ -11,7 +11,8 @@ export interface MetricData {
     complete_through: string | null;
 }
 export interface Unit {
-    kind: 'currency' | 'count' | 'number';
+    /** currency, count or number; one that is not known is shown as a number. */
+    kind: string;
     code?: string | null;
 }
 export interface Metric {
@@ -21,8 +22,8 @@ export interface Metric {
     category: string;
     custom: boolean;
     unit: Unit;
-    table: string;
-    date_column: string;
+    table: string | null;
+    date_column: string | null;
     grains: Grain[];
     dimensions: { name: string; label: string }[];
     data: MetricData | null;
@@ -91,6 +92,10 @@ export const pointName = (start: string, grain: Grain) =>
     grain === 'month' ? longMonth(start) : grain === 'week' ? `Week of ${longDay(start)}` : longDay(start);
 export const pointMark = (start: string, grain: Grain) => (grain === 'month' ? shortMonth : shortDay)(start);
 
+function startOf(day: string, grain: Grain): string {
+    if (grain === 'month') return `${day.slice(0, -2)}01`; // DD, the month's first day
+    return grain === 'week' ? addDays(day, -((new Date(toMs(day)).getUTCDay() + WEEK_DAYS - 1) % WEEK_DAYS)) : day;
+}
 function nextStart(start: string, grain: Grain): string {
     if (grain === 'month') {
         const date = new Date(toMs(start));
@@ -118,8 +123,11 @@ export interface Chosen {
     by: string | null;
     filters: Filter[];
     chart: Chart;
+    /** Filters in the address that do not fit the metric, as they stand there. Without them the
+     * numbers would be bigger and look right, so nothing is asked until the person takes them out. */
+    lost: string[];
 }
-const START: Chosen = { period: { last: 30 }, grain: 'day', by: null, filters: [], chart: 'line' }; // 30 days, ADR-0025
+const START: Chosen = { period: { last: 30 }, grain: 'day', by: null, filters: [], chart: 'line', lost: [] }; // 30 days, ADR-0025
 
 export function periodText(period: Period): string {
     if (period === 'all') return 'all';
@@ -152,16 +160,18 @@ function readFilter(text: string, metric: Metric): Filter[] {
     return [{ dimension: dimension as string, operator, values: values as Key[] }];
 }
 
-/** The choices in an address; what does not fit the metric is left out. */
+/** The choices in an address. */
 export function readChosen(url: string, metric: Metric): Chosen {
     const query = new URLSearchParams(url.split('?')[1] ?? '');
     const by = metric.dimensions.find((d) => d.name === query.get('by'))?.name ?? null;
+    const read = query.getAll('filter').map((text) => ({ text, found: readFilter(text, metric) }));
     const chart = CHARTS.find(([key]) => key === query.get('chart'))?.[0] ?? START.chart;
     return {
         period: readPeriod(query.get('period') ?? ''),
         grain: metric.grains.find((g) => g === query.get('grain')) ?? START.grain,
         by,
-        filters: query.getAll('filter').flatMap((text) => readFilter(text, metric)),
+        filters: read.flatMap(({ found }) => found),
+        lost: read.filter(({ found }) => found.length === 0).map(({ text }) => text),
         chart: chart === 'rank' && by === null ? START.chart : chart,
     };
 }
@@ -170,6 +180,7 @@ export function address(metric: string, chosen: Chosen): string {
     const query = new URLSearchParams({ period: periodText(chosen.period), grain: chosen.grain });
     if (chosen.by !== null) query.set('by', chosen.by);
     for (const f of chosen.filters) query.append('filter', JSON.stringify([f.dimension, f.operator, ...f.values]));
+    for (const text of chosen.lost) query.append('filter', text);
     query.set('chart', chosen.chart);
     return `/metrics/explore/${metric}?${query}`;
 }
@@ -214,7 +225,11 @@ export function formatValue(value: string | null, unit: Unit): string {
         unit.kind === 'currency' && unit.code
             ? { style: 'currency', currency: unit.code }
             : { maximumFractionDigits: 6 }; // more than a person reads
-    return new Intl.NumberFormat('en-US', options).format(value as Intl.StringNumericLiteral);
+    try {
+        return new Intl.NumberFormat('en-US', options).format(value as Intl.StringNumericLiteral);
+    } catch {
+        return `${value} ${unit.code}`; // a code that is not one of ISO 4217
+    }
 }
 
 /** The names of groups or values: equal ones show their key too. */
@@ -240,7 +255,9 @@ export interface Series {
 export interface Point {
     start: string;
     complete: boolean;
-    [series: string]: string | number | boolean | null;
+    /** The values as texts, exact. */
+    texts: Record<string, string>;
+    [series: string]: string | number | boolean | null | Record<string, string>;
 }
 
 /** Colours of the drawn groups: a group keeps its colour while it is drawn, whatever its place. */
@@ -251,26 +268,34 @@ export function colorsOf(keys: Key[], before: ReadonlyMap<Key, number>): Map<Key
     return new Map(keys.map((key) => [key, kept.get(key) ?? (free.shift() as number)]));
 }
 
-/** Every day, week or month from the first to the last with data; one without data is a gap, not a zero. */
+/** Every day, week or month of the period in which the table has data; one without a value is a gap, not a zero. */
 export function pointsOf(result: Result, grain: Grain, grouped: boolean): Point[] {
-    const entries = grouped ? result.points : result.line.map((p) => ({ ...p, group: 0 }));
-    const whole = new Map(result.line.map((p) => [p.start, p.complete[0]]));
-    const series = [...new Set(entries.map((p) => p.group))];
+    const { period, line } = result;
+    const data = result.metrics[0].data;
+    const entries = grouped ? result.points : line.map((p) => ({ ...p, group: 0 }));
+    const empty = Object.fromEntries(entries.map((p) => [`s${p.group}`, null]));
+    const latest = (a: string, b: string | null | undefined) => (b && b > a ? b : a);
+    const earliest = (a: string, b: string | null | undefined) => (b && b < a ? b : a);
+    const end = earliest(period.end, data?.through);
     const points = new Map<string, Point>();
-    const last = result.line.at(-1)?.start;
-    for (let start = result.line[0]?.start; last !== undefined && start <= last; start = nextStart(start, grain)) {
-        // Days on which nothing was sold lie between days with data: they are complete.
-        const empty = Object.fromEntries(series.map((group) => [`s${group}`, null]));
-        points.set(start, { start, complete: whole.get(start) ?? true, ...empty });
+    for (let start = startOf(latest(period.start, data?.from), grain); start <= end; start = nextStart(start, grain)) {
+        const complete =
+            !!data?.complete_from &&
+            !!data.complete_through &&
+            start >= latest(period.start, data.complete_from) &&
+            addDays(nextStart(start, grain), -1) <= earliest(period.end, data.complete_through);
+        points.set(start, { start, complete, texts: {}, ...empty });
     }
     for (const { start, group, values } of entries) {
         const point = points.get(start);
-        if (point !== undefined && values[0] !== null) point[`s${group}`] = Number(values[0]);
+        if (point === undefined || values[0] === null) continue;
+        point[`s${group}`] = Number(values[0]);
+        point.texts[`s${group}`] = values[0];
     }
     return [...points.values()];
 }
 
-/** Why the first and last points are drawn differently. */
+/** Which points are not complete, and why. */
 export function incompleteNote(result: Result, grain: Grain, chart: Chart): string | null {
     const cut = result.line.filter((p) => !p.complete[0]).map((p) => p.start);
     if (cut.length === 0) return null;
@@ -281,5 +306,6 @@ export function incompleteNote(result: Result, grain: Grain, chart: Chart): stri
             : 'No day is known to have all its data.';
     const names =
         cut.length > 2 ? `${cut.length} ${grain}s` : cut.map((start) => pointName(start, grain)).join(' and '); // two are named
-    return `Not complete, drawn ${chart === 'line' ? 'as open circles' : 'lighter'}: ${names}. ${known}`;
+    const drawn = { line: ', drawn as open circles', bar: ', drawn lighter', rank: ' but counted', table: '' }[chart];
+    return `Not complete${drawn}: ${names}. ${known}`;
 }

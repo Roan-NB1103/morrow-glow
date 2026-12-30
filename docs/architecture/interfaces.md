@@ -14,7 +14,7 @@ State: `implemented` (a test holds it on `main`), `partial` (said what is missin
 |---|---|---|---|
 | [API-CP](#api-cp-control-plane-api) | web app, CLI, tests → Control Plane | HTTP/JSON, OpenAPI 3.1, `/api/v1` | implemented |
 | [IF-WEB](#if-web-web-app-pages) | browser → web app | HTTP, server-rendered pages | implemented |
-| [IF-EDITOR](#if-editor-model-editor) | Control Plane → `model-editor` | HTTP/JSON | implemented (ADR-0024, ADR-0026); metrics planned (ADR-0025) |
+| [IF-EDITOR](#if-editor-model-editor) | Control Plane → `model-editor` | HTTP/JSON | implemented (ADR-0024, ADR-0026, ADR-0025); a person's own metrics planned |
 | [IF-ARTIFACTS](#if-artifacts-dbt-and-dlt-run-records) | dbt, dlt → Control Plane | files on shared volumes | implemented; moves to S3 (planned, E2b part 2) |
 | [IF-DAGSTER-GQL](#if-dagster-gql-dagster-graphql) | Control Plane → `dagster-webserver-ops` | Dagster GraphQL over HTTP/1.1 | implemented |
 | [IF-DAGSTER-CODE](#if-dagster-code-code-server) | Dagster webservers, daemon → `dagster-code` | Dagster gRPC code server | implemented |
@@ -96,7 +96,7 @@ A **definition**:
  "problem": null, "warnings": []}
 ```
 
-`custom` is true for a person's metric. `unit.kind` is `currency`, `count` or `number`. `data` holds the first and last day in the table's date column, and the first and last day that is known to be complete (ADR-0025, "Which days are complete"; both null when no day is); `data` is null while the table is not built. `problem` says why a metric cannot be queried, else null. `warnings` is a list of `{"code", "message"}` about numbers that may be old, empty for the project's metrics; planned with people's own: `table_left_out` (the pipeline no longer builds the table, the message has the model's problem) and `table_behind` (the model was saved after the table was last built).
+`custom` is true for a person's metric. `unit.kind` is `currency`, `count` or `number`; more may come (a percentage), and callers show one that they do not know as a number. `table` and `date_column` are null for a metric that is not made from one table (planned: ratios). `data` holds the first and last day in the table's date column, and the first and last day that is known to be complete (ADR-0025, "Which days are complete"; both null when no day is); `data` is null while the table is not built. `problem` says why a metric cannot be queried, else null. `warnings` is a list of `{"code", "message"}` about numbers that may be old, empty for the project's metrics; planned with people's own: `table_left_out` (the pipeline no longer builds the table, the message has the model's problem) and `table_behind` (the model was saved after the table was last built).
 
 A **query**, and its result:
 
@@ -130,9 +130,9 @@ A **query**, and its result:
 - **Values** are decimal numbers as text, or null for no data; the unit says what they are. `unit.code` is null when no row was found. More than one currency is `422` `mixed_currencies`, whose `detail` names them.
 - **Unknown fields:** callers ignore those in answers. A request with one is refused (`400` `invalid_body`), so that a misspelt filter never gives a wrong number.
 
-Errors are `{"code", "detail"}`; a code keeps its meaning, callers accept new ones. Besides those named: `unknown_metric`, `unknown_dimension` (the detail lists the possible ones), `invalid_filter`, `table_not_built`, `table_behind` (the table lacks a column of the metric, because it was built before an update added it; the list gives the same as the `problem` of its metrics), `key_not_unique` (a table that the dimension or a filter is in has a key more than once, so rows would count twice), `query_timeout`, all `422`; and `503` `metrics_unavailable` when the definitions cannot be read.
+Errors are `{"code", "detail"}`; a code keeps its meaning, callers accept new ones. Besides those named: `unknown_metric`, `unknown_dimension` (the detail lists the possible ones), `invalid_filter`, `table_not_built`, `column_missing` (the table lacks a column of the metric, because it was built before an update added it; the list gives the same as the `problem` of its metrics), `key_not_unique` (a table that the dimension or a filter is in has a key more than once, so rows would count twice), `query_timeout`, all `422`; and `503` `metrics_unavailable` when the definitions cannot be read.
 
-Planned (ADR-0025), a person's own metrics; the routes and fields are added, nothing above changes. A definition gains `calculation`, `column`, `filters`, `version`, `form` and, for averages and ratios, `stage: "in_development"`; the shapes below follow the decision record when the routes are built, with a table's meaning and saved charts as routes of their own:
+Planned (ADR-0025), a person's own metrics; the routes and fields are added, nothing above changes. A definition gains `calculation`, `column`, `filters`, `version`, `form` and, for averages and ratios, `stage: "in_development"`; the shapes below are older than ADR-0025 decision 4 (date column, dimensions and links belong to the table, not to each metric) and are rewritten, with the routes for a table's meaning and for saved charts, before the code:
 
 | Route | Request | Answer |
 |---|---|---|

@@ -52,7 +52,7 @@ export default function MetricPlot({
         <ChartTooltipContent
             labelFormatter={label}
             className="max-w-80"
-            formatter={(value, id) => (
+            formatter={(_value, id, item) => (
                 <span className="flex flex-1 items-center gap-2">
                     <span
                         aria-hidden
@@ -61,7 +61,7 @@ export default function MetricPlot({
                     />
                     <span className="flex-1 text-muted-foreground">{names.get(String(id))}</span>
                     <span className="font-medium tabular-nums">
-                        {formatValue(value === undefined ? null : String(value), unit)}
+                        {formatValue((item.payload as Point).texts[String(id)] ?? null, unit)}
                     </span>
                 </span>
             )}

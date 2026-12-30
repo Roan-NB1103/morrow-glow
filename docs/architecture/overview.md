@@ -99,11 +99,11 @@ flowchart TB
   polaris --> rustfs
   polaris --> pg
 
-  class browser,cli,web,cp,dagster,dlt,dbt,polaris,gen,query done
+  class browser,cli,web,cp,dagster,dlt,dbt,polaris,gen,query,metricflow done
   class rustfs,pg store
   class registry storeplanned
   class onto partial
-  class agent,mcp,metricflow,editor planned
+  class agent,mcp,editor planned
 ```
 
 What each state means in detail:

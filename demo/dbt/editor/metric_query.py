@@ -53,7 +53,7 @@ def answer(request: dict) -> dict[str, object]:
         return {"error": "A table of this metric is not built yet: run its pipeline first.", "code": "table_not_built"}
     except duckdb.BinderException as error:
         print(error, file=sys.stderr)
-        return {"error": BEHIND, "code": "table_behind"}
+        return {"error": BEHIND, "code": "column_missing"}
 
 
 if __name__ == "__main__":

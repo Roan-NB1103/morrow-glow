@@ -24,6 +24,7 @@ DBT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DBT / "editor"))
 import metric_query  # noqa: E402
 import metrics  # noqa: E402
+import model_sql  # noqa: E402
 import saved_models  # noqa: E402
 
 try:
@@ -147,6 +148,11 @@ class Periods(unittest.TestCase):
     def test_values_are_written_in_once(self) -> None:
         values = {"mg_0": "it's $mg_1", "mg_1": "x", "mg_10": "y"}
         self.assertEqual(metrics.written_in("a in ($mg_0, $mg_10) or $mg_1", values), "a in ('it''s $mg_1', 'y') or 'x'")
+
+    def test_the_editor_accepts_a_value_with_template_marks(self) -> None:
+        shown = metrics.written_in("select $mg_0 as a", {"mg_0": "{{{% it's {# }}"})
+        self.assertEqual(shown, "select ('{' || '{' || '{' || '% it''s {' || '# }}') as a")
+        self.assertIsNone(model_sql.MARKS.search(shown))
 
 
 # order, store, product, customer version, status, day, amount, refund, currency
@@ -351,7 +357,7 @@ class Contract(unittest.TestCase):
             refused = metric_query.answer({"ranges": {}, "query": {"sql": "SELECT gone FROM gold.dim_store", "values": {}}})
         self.assertIsNotNone(found["ranges"]["a"])
         self.assertEqual((found["ranges"]["b"], found["ranges"]["c"], found["behind"]), (None, None, ["b"]))
-        self.assertEqual(refused["code"], "table_behind")
+        self.assertEqual(refused["code"], "column_missing")
         self.assertIn("gone", log.getvalue())
 
     def test_amounts_are_exact(self) -> None:

@@ -90,7 +90,7 @@
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MetricResult"}}}
           },
           "422": {
-            "description": "unknown_metric, unknown_dimension, invalid_period, invalid_filter, not_supported (more than one metric or dimension), table_not_built, mixed_currencies (filter by one), key_not_unique (rows would count twice) or query_timeout; the detail says what to change.",
+            "description": "unknown_metric, unknown_dimension, invalid_period, invalid_filter, not_supported (more than one metric or dimension), table_not_built, column_missing (the table was built before an update: run its pipeline), mixed_currencies (filter by one), key_not_unique (rows would count twice) or query_timeout; the detail says what to change.",
             "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}
           },
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -117,7 +117,7 @@
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DimensionValues"}}}
           },
           "422": {
-            "description": "unknown_dimension, table_not_built or query_timeout.",
+            "description": "unknown_dimension, table_not_built, column_missing or query_timeout.",
             "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}
           },
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -672,9 +672,9 @@
           "description": {"type": "string"},
           "category": {"type": "string"},
           "custom": {"type": "boolean", "description": "Defined by a person, not by the project."},
-          "unit": {"type": "object", "required": ["kind"], "properties": {"kind": {"enum": ["currency", "count", "number"]}}},
-          "table": {"type": "string", "description": "schema.table"},
-          "date_column": {"type": "string", "description": "The day on which a row counts, in the store's time zone."},
+          "unit": {"type": "object", "required": ["kind"], "properties": {"kind": {"type": "string", "description": "currency, count or number; show a kind that is not known yet as a number."}}},
+          "table": {"type": ["string", "null"], "description": "schema.table; null for a metric that is not made from one table."},
+          "date_column": {"type": ["string", "null"], "description": "The day on which a row counts, in the store's time zone; null when table is."},
           "grains": {"type": "array", "items": {"enum": ["day", "week", "month"], "description": "A week starts on Monday."}},
           "dimensions": {
             "type": "array",
@@ -768,7 +768,7 @@
                   "type": "object",
                   "required": ["kind"],
                   "properties": {
-                    "kind": {"enum": ["currency", "count", "number"]},
+                    "kind": {"type": "string", "description": "As in the definition."},
                     "code": {"type": ["string", "null"], "description": "ISO 4217; only for a currency, null without rows."}
                   }
                 },

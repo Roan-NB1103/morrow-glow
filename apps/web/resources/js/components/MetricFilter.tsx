@@ -43,7 +43,11 @@ export default function MetricFilter({
     const [chosen, setChosen] = useState<Key[]>(start?.values ?? []);
     const [search, setSearch] = useState('');
     const listed = dimension === '' ? undefined : values[dimension];
-    const names = listed === undefined ? [] : namesOf(listed.values);
+    const known = new Set(listed?.values.map(({ key }) => key));
+    // What was chosen before and is not listed stays in sight, to be taken out.
+    const gone = (start?.dimension === dimension ? start.values : []).filter((key) => !known.has(key));
+    const options = [...(listed?.values ?? []), ...gone.map((key) => ({ key, label: `${key} (not in the list)` }))];
+    const names = namesOf(options);
     const wanted = search.trim().toLowerCase();
     const toggle = (key: Key) =>
         setChosen(chosen.includes(key) ? chosen.filter((other) => other !== key) : [...chosen, key]);
@@ -124,7 +128,7 @@ export default function MetricFilter({
                             />
                         )}
                         <ul className="max-h-60 overflow-y-auto rounded-md border p-1">
-                            {listed.values.map(({ key }, i) =>
+                            {options.map(({ key }, i) =>
                                 names[i].toLowerCase().includes(wanted) ? (
                                     <li key={key ?? 'none'}>
                                         <label className="flex min-h-8 items-center gap-2 rounded px-2 hover:bg-accent">

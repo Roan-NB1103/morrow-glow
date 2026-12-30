@@ -106,7 +106,7 @@ The Metrics screen shows a recorded result (`golden/demo.json`). People need met
 ## Security
 
 - People send names, dates and values. Names are looked up in lists, dates are parsed, values are parameters. No text of a person reaches a template, YAML or SQL (TM-C10); the session is TM-D1's.
-- "Open in SQL editor" is the one place where values are written into SQL, as quoted text, for the person to run as their own query under the editor's checks. The quoting is not built yet; it gets the same hostile values as a test.
+- "Open in SQL editor" is the one place where values are written into SQL, as quoted text, for the person to run as their own query under the editor's checks. Values with template marks, which the editor refuses, are written in two parts. Tested with the same hostile values.
 - `dbt parse` runs without a database, without secrets and with the usage statistics off (`DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false`), as the editor already does. MetricFlow's code imports no network library (checked in the installed source).
 - Local mode only, no approval, as ADR-0024. Each save and delete is an audit line.
 
