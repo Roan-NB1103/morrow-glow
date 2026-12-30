@@ -65,7 +65,7 @@ Planned (ADR-0025), metrics. `GET /api/v1/metrics` changes incompatibly, once: t
 | `POST /api/v1/metrics/query` | a query | `200` a metric result |
 | `GET /api/v1/metrics/values` | `?dimension=gold.dim_store.store_id` | `200` `{"values": [{"key", "label"}], "truncated"}`: the values to choose from, ordered by label, at most 1,000; `key` null is "no value" |
 | `GET /api/v1/metrics/sources` | — | `200` `{"tables": [source]}`: the built Gold tables that a metric can be defined on |
-| `PUT /api/v1/metrics/definitions/{name}` | a form | `200` the definition: saved, usable at once, no pipeline run needed. The same request again changes nothing. `409` `metric_name_taken` (a metric of the project); `422` `invalid_definition` with the reason |
+| `PUT /api/v1/metrics/definitions/{name}` | a form | `200` the definition: saved, usable at once, no pipeline run needed. It replaces a definition of the same name; the one before is kept on the volume. The same request again changes nothing. `409` `metric_name_taken` (a metric of the project); `422` `invalid_definition` with the reason, `too_many_metrics` above 200 |
 | `DELETE /api/v1/metrics/definitions/{name}` | — | `200` `{"name"}`; `404` `metric_not_found`; `409` `metric_name_taken` for a metric of the project |
 
 Names: a metric's is `[a-z][a-z0-9_]*`, at most 63 characters. A table's is `schema.table`, a dimension's `schema.table.column`; callers take both from the lists and do not build them.
@@ -81,10 +81,11 @@ A **definition**:
  "dimensions": [{"name": "gold.dim_store.store_id", "label": "Store"},
                 {"name": "gold.dim_store.store_type", "label": "Store type"}],
  "filters": [{"dimension": "gold.fct_order_items.order_status", "operator": "none_of", "values": ["cancelled"]}],
- "data": {"from": "2025-12-07", "through": "2026-01-05"}, "form": null, "problem": null}
+ "data": {"from": "2025-12-07", "through": "2026-01-05", "complete_from": "2025-12-09", "complete_through": "2026-01-03"},
+ "form": null, "problem": null, "warnings": []}
 ```
 
-`custom` is true for a person's metric. `unit.kind` is `currency`, `count` or `number`. `column` is null when the calculation is not one plain column; `calculation` is `sum`, `count`, `count_distinct`, `min`, `max` or `formula`. `data` holds the first and last day in the table's date column, null while the table is not built. `form` is the saved form of a person's metric, for editing it, else null. `problem` says why a metric cannot be queried, else null.
+`custom` is true for a person's metric. `unit.kind` is `currency`, `count` or `number`. `column` is null when the calculation is not one plain column; `calculation` is `sum`, `count`, `count_distinct`, `min`, `max` or `formula`. `data` holds the first and last day in the table's date column, and the first and last day that is known to be complete (ADR-0025, "Which days are complete"; both null when no day is); `data` is null while the table is not built. `form` is the saved form of a person's metric, for editing it, else null. `problem` says why a metric cannot be queried, else null. `warnings` is a list of `{"code", "message"}` about numbers that may be old: `table_left_out` (the pipeline no longer builds the table, the message has the model's problem) and `table_behind` (the model was saved after the table was last built).
 
 A **query**, and its result:
 
@@ -95,30 +96,32 @@ A **query**, and its result:
 ```
 
 ```json
-{"metrics": [{"name": "total_revenue", "unit": {"kind": "currency", "code": "USD"}}],
- "period": {"start": "2025-12-10", "end": "2025-12-20"}, "data": {"from": "2025-12-07", "through": "2026-01-05"},
+{"metrics": [{"name": "total_revenue", "unit": {"kind": "currency", "code": "USD"},
+              "data": {"from": "2025-12-07", "through": "2026-01-05", "complete_from": "2025-12-09", "complete_through": "2026-01-03"},
+              "warnings": []}],
+ "period": {"start": "2025-12-10", "end": "2025-12-20"},
  "total": ["121813.55"],
- "line": [{"start": "2025-12-08", "complete": false, "values": ["50440.34"]},
-          {"start": "2025-12-15", "complete": false, "values": ["71373.21"]}],
+ "line": [{"start": "2025-12-08", "complete": [false], "values": ["50440.34"]},
+          {"start": "2025-12-15", "complete": [false], "values": ["71373.21"]}],
  "groups": [{"keys": ["S05"], "labels": ["Ulviwick store"], "values": ["61884.68"]},
             {"keys": ["S03"], "labels": ["Ulviwick store"], "values": ["59928.87"]}],
- "points": [{"start": "2025-12-08", "group": 0, "complete": false, "values": ["25559.16"]}],
+ "points": [{"start": "2025-12-08", "group": 0, "complete": [false], "values": ["25559.16"]}],
  "groups_count": 2, "sql": "…", "elapsed_ms": 560}
 ```
 
 (`points` shortened; the amounts were measured on the demo's data on 2026-12-30.)
 
-- **Lists from the start:** `values` and `total` follow the order of `metrics`, `keys` and `labels` that of `dimensions`. v0.1.0 takes exactly one metric and at most one dimension; more is `422` `not_supported`. `dimensions` and `filters` may be left out.
+- **Lists from the start:** `values`, `total` and `complete` follow the order of `metrics`, `keys` and `labels` that of `dimensions`. v0.1.0 takes exactly one metric and at most one dimension; more is `422` `not_supported`. `dimensions` and `filters` may be left out.
 - **Period and grain** are required. Both days are included, and the period is exact: only days in it count, also at grain week or month. Rows without a date are in no period. A week starts on Monday; `start` of a point is the first day of its week or month, also when that is before the period. At most 400 weeks, months or days, else `422` `invalid_period`.
-- **`complete`** is true when the point's whole day, week or month lies in `period` and in `data`.
+- **`complete`** is true when the point's whole day, week or month lies in `period` and between the metric's `complete_from` and `complete_through`; false also when that is not known.
 - **Parts:** `line` is the whole by time; `groups` is each value over the period, largest first (equal ones by key), at most 100, `groups_count` says how many there are; `points` are the 6 largest groups by time, `group` is the place in `groups`. A time without rows has no entry. `total` is computed on its own; groups need not add up to it (one order has several categories).
 - **Filters:** at most 10, all must hold; `any_of` or `none_of`, with 1 to 100 `key`s, null for "no value"; `none_of` keeps rows without a value unless null is listed. The definition's own filters always apply too.
-- **Values** are decimal numbers as text, or null for no data; the unit says what they are. More than one currency is `422` `mixed_currencies`, whose `detail` names them.
+- **Values** are decimal numbers as text, or null for no data; the unit says what they are. `unit.code` is null when no row was found. More than one currency is `422` `mixed_currencies`, whose `detail` names them.
 - **Unknown fields:** callers ignore those in answers. A request with one is refused (`400` `invalid_body`), so that a misspelt filter never gives a wrong number.
 
 Errors are `{"code", "detail"}`; a code keeps its meaning, callers accept new ones. Besides those named: `unknown_metric`, `unknown_dimension` (the detail lists the possible ones), `invalid_filter`, `table_not_built`, `metric_unavailable` (it has a `problem`), `query_timeout`, all `422`.
 
-A **source** is `{"table", "declared", "date_columns", "date_column", "columns", "dimensions", "links", "filters"}`. `columns` are `{"name", "type", "calculations"}` with the calculations that fit the type. `date_column` is the one to start with, or null. When `declared` is true, `dimensions` are given; else they are the columns that may be ticked. `links` are `{"column", "table", "label"}`, offered and never assumed. `filters` are the ones to start with.
+A **source** is `{"table", "description", "declared", "date_columns", "date_column", "columns", "dimensions", "links", "filters"}`. `description` is the project's text about the table's grain, or null. `columns` are `{"name", "type", "calculations"}` with the calculations that fit the type. `date_column` is the one to start with, or null. When `declared` is true, `dimensions` are given; else they are the columns that may be ticked. `links` are `{"column", "table", "label"}`, offered and never assumed. `filters` are the ones to start with.
 
 A **form** (body of `PUT`):
 
@@ -157,11 +160,11 @@ Tests: `apps/web/tests`.
 
 Planned (ADR-0025), the metrics pages:
 
-- **Catalog:** metrics by category with label, one line of description and "yours" for a person's own; the last day of data; a metric with a `problem` says why. "Define a metric" opens the form; the SQL editor offers the same for a saved model whose table is built.
-- **Explore:** the label (choosing another metric keeps the rest), the period's total, and the controls period (last 7, 30 or 90 days, a year, all, own dates, one step back or forward), grain, dimension, filters (is any of, is none of, from the list of values) and chart: line, bar, rank, table; rank needs a dimension. All choices are in the URL. It opens on the last 30 days *of the data*, by day, as a line; "last" never counts from today.
-- Points that are not `complete` are drawn differently, with a note ("5 January: the week has 1 day of data"). A time without data is a gap, not a zero. Equal labels show their key ("Ulviwick store (S05)"). A note says when only the 6 largest are drawn; rank and table show up to 100.
+- **Catalog:** metrics by category with label, one line of description and "yours" for a person's own; the last complete day of data; a metric with a `problem` or a warning says why. "Define a metric" opens the form; the SQL editor offers the same for a saved model whose table is built.
+- **Explore:** the label (choosing another metric keeps the rest), the period's total, and the controls period (last 7, 30 or 90 days, a year, all, own dates, one step back or forward), grain, dimension, filters (is any of, is none of, from the list of values) and chart: line, bar, rank, table; rank needs a dimension. All choices are in the URL. It opens on the last 30 days, by day, as a line. "Last" counts back from `complete_through`, never from today or from a day that is cut off.
+- Points that are not `complete` are drawn differently, with a note ("The week of 29 December: the data is complete up to 3 January"). A metric's warnings are shown above the chart. A time without data is a gap, not a zero. Equal labels show their key ("Ulviwick store (S05)"). A note says when only the 6 largest are drawn; rank and table show up to 100.
 - "Open in SQL editor" passes `sql` on. A person's metric can be edited and deleted here.
-- **Form:** as ADR-0025 decision 4. After saving it opens Explore.
+- **Form:** as ADR-0025 decision 4. When the name is one of the person's own metrics it says "You already have this metric. Saving replaces its definition." After saving it opens Explore.
 
 ## IF-EDITOR: model editor
 
@@ -180,11 +183,12 @@ Planned (ADR-0025), metrics, in the same service (`demo/dbt/editor/metrics.py`):
 |---|---|
 | `GET /metrics`, `POST /metrics/query`, `GET /metrics/values`, `GET /metrics/sources`, `PUT`/`DELETE /metrics/definitions/{name}` | the bodies of the same routes of API-CP |
 
-- State: `metrics/NAME.json` in the volume `user-models` (the form); the MetricFlow engine in memory, made at start and after each change, replaced only when the new one is complete.
-- A save: the form is checked against the tables and columns; the dbt YAML is merged in a temporary copy of the project; `dbt parse` (its exit status counts, not its file); the engine; compile and `EXPLAIN` with each dimension. The metrics of a saved model that gains columns stay as they are. `DELETE /models/{schema}/{name}` answers `422` while a metric uses the model.
+- State: `metrics/NAME.json` in the volume `user-models` (the form), `metrics/previous/NAME.json` (the one before), `metrics/left-out.json` (definitions that failed, by content); the MetricFlow engine in memory, made at start and after each change, replaced only when the new one is complete.
+- A save: the form is checked against the tables and columns; the dbt YAML is merged in a temporary copy of the project; `dbt parse` (its exit status counts, not its file); the engine; compile and `EXPLAIN` with each dimension. It is tried with the definitions known to be good only. The search for a bad one (ADR-0025 decision 6) runs beside the requests, one dbt at a time, on a copy of the files, and is repeated when they changed meanwhile. The metrics of a saved model that gains columns stay as they are. `DELETE /models/{schema}/{name}` answers `422` while a metric uses the model.
+- In the YAML a person's metric is `own_NAME`; the answers have NAME. `warnings` come from the reasons for which the pipeline leaves models out (`problems` in `saved_models.py`), and from comparing the time of the model's file, and of the saved models it reads, with the table's newest snapshot.
 - A query is one SQL statement with the parts `total`, `line`, `groups` and `points`, run by `query.py` with bound parameters (`$mg_…`). `sql` in the answer has the values written in, for the SQL editor.
 - Relied on in MetricFlow 0.214.0, to be pinned by a contract test in the real image: `MetricFlowEngine.explain` with a client that only renders; parameters in `where_constraints` pass through unchanged; a day filter on `metric_time` is applied before grouping; the current metrics format of dbt-oss 2.0.15 gives `semantic_manifest.json`.
-- Limits (periods, groups, series, filter values, listed values) are named values in `config/defaults.env`.
+- Limits (periods, groups, series, filter values, listed values, metrics of people) are named values in `config/defaults.env`.
 
 ## IF-ARTIFACTS: dbt and dlt run records
 
