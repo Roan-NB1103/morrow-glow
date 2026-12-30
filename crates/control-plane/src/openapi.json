@@ -224,7 +224,7 @@
       "post": {
         "operationId": "cancelRun",
         "summary": "Ask the orchestrator to stop a run",
-        "description": "A run that has already ended is answered as it is; one that is starting is canceled before its first step. Written to the audit log.",
+        "description": "A run that has already ended is answered as it is. The orchestrator cannot stop one that is starting: it is shown as canceling, and stopped as soon as it has started. Written to the audit log.",
         "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
         "responses": {
           "202": {"description": "Stopping was requested; the run is answered as the orchestrator reports it.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Run"}}}},

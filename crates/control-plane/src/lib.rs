@@ -36,6 +36,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use editor::ModelId;
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -92,7 +93,37 @@ struct AppState {
     /// started: loading them reloads the code location, which would end a run
     /// that started in between.
     pipeline: Arc<tokio::sync::Mutex<()>>,
+    /// Runs that were asked to stop and that the orchestrator cannot stop yet.
+    canceling: Arc<std::sync::Mutex<HashSet<String>>>,
     store: Arc<Store>,
+}
+
+impl AppState {
+    fn canceling(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+        self.canceling
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Shows the run `id`, whose `status` is in `answer`, as canceling while
+    /// this process still has to stop it.
+    fn show_canceling(&self, id: &str, answer: &mut Value) {
+        if runs::goes_on(answer["status"].as_str()) && self.canceling().contains(id) {
+            answer["status"] = json!("canceling");
+        }
+    }
+}
+
+/// The answer of `work`, which goes on when the client disconnects: a change
+/// must not stop halfway, without its audit line.
+async fn detached(work: impl Future<Output = Response> + Send + 'static) -> Response {
+    tokio::spawn(work).await.unwrap_or_else(|_| {
+        problem(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "The request failed.",
+        )
+    })
 }
 
 pub fn router(config: &Config) -> Router {
@@ -102,6 +133,7 @@ pub fn router(config: &Config) -> Router {
         dagster: config.dagster.clone().map(Arc::new),
         editor: config.editor.clone().map(Arc::new),
         pipeline: Arc::default(),
+        canceling: Arc::default(),
         store: Arc::new(Store::new(config.sources.clone())),
     };
     Router::new()
@@ -398,7 +430,13 @@ async fn runs_list(
         }
     }
     match runs::list(&dagster, limit).await {
-        Ok(body) => axum::Json(body).into_response(),
+        Ok(mut body) => {
+            for run in body["runs"].as_array_mut().into_iter().flatten() {
+                let id = run["id"].as_str().unwrap_or_default().to_owned();
+                state.show_canceling(&id, run);
+            }
+            axum::Json(body).into_response()
+        }
         Err(f) => failure(f),
     }
 }
@@ -490,6 +528,15 @@ async fn runs_launch(
             }
         }
     }
+    detached(launch(state, dagster, key, model)).await
+}
+
+async fn launch(
+    state: AppState,
+    dagster: Arc<runs::Dagster>,
+    key: Option<String>,
+    model: Option<ModelId>,
+) -> Response {
     let model_name = model.as_ref().map(ToString::to_string);
     let _pipeline = state.pipeline.lock().await;
     match runs::launch_loaded(&dagster, key.as_deref(), model.as_ref(), LOCAL_PRINCIPAL).await {
@@ -636,9 +683,7 @@ async fn change_model(state: AppState, model: ModelId, sql: Option<String>) -> R
         (Ok(e), Ok(d)) => (e, d),
         (Err(r), _) | (_, Err(r)) => return r,
     };
-    // A task of its own: a client that disconnects must not leave a model
-    // that is saved but neither loaded nor in the audit log.
-    let change = tokio::spawn(async move {
+    detached(async move {
         let _pipeline = state.pipeline.lock().await;
         let (event, done) = match sql {
             Some(_) => ("model.save", "saved"),
@@ -678,7 +723,14 @@ async fn change_model(state: AppState, model: ModelId, sql: Option<String>) -> R
             });
             return editor_answer(answer);
         }
-        match runs::load_models(&dagster).await {
+        // The editor takes seconds: a schedule, a retry or a command may have
+        // started a run meanwhile, which the load would end.
+        let loaded = match runs::any_active(&dagster).await {
+            Ok(false) => runs::load_models(&dagster).await,
+            Ok(true) => Err(runs::Failure::Error("a run started meanwhile".to_owned())),
+            Err(f) => Err(f),
+        };
+        match loaded {
             Ok(()) => {
                 audit(done);
                 editor_answer(answer)
@@ -688,14 +740,8 @@ async fn change_model(state: AppState, model: ModelId, sql: Option<String>) -> R
                 failure(not_loaded(f, &model, sql.is_some()))
             }
         }
-    });
-    change.await.unwrap_or_else(|_| {
-        problem(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "internal",
-            "Changing the model failed.",
-        )
     })
+    .await
 }
 
 /// `f` with what was done before it.
@@ -743,7 +789,10 @@ async fn runs_get(State(state): State<AppState>, Path(id): Path<String>) -> Resp
         );
     }
     match runs::get(&dagster, &id).await {
-        Ok(run) => axum::Json(run).into_response(),
+        Ok(mut run) => {
+            state.show_canceling(&id, &mut run);
+            axum::Json(run).into_response()
+        }
         Err(f) => failure(f),
     }
 }
@@ -821,7 +870,10 @@ async fn runs_events(
         }
     }
     match runs::events(&dagster, &id, after.as_deref(), limit).await {
-        Ok(events) => axum::Json(events).into_response(),
+        Ok(mut events) => {
+            state.show_canceling(&id, &mut events);
+            axum::Json(events).into_response()
+        }
         Err(f) => failure(f),
     }
 }
@@ -868,6 +920,23 @@ async fn runs_output(
     }
 }
 
+/// Stops the run as soon as the orchestrator can; the API shows it as
+/// canceling meanwhile.
+fn stop_later(state: &AppState, dagster: Arc<runs::Dagster>, id: &str) {
+    if !state.canceling().insert(id.to_owned()) {
+        return; // asked before
+    }
+    let (state, id) = (state.clone(), id.to_owned());
+    tokio::spawn(async move {
+        let stopped = runs::cancel_when_started(&dagster, &id).await;
+        state.canceling().remove(&id);
+        if !stopped {
+            let subject = json!({"run_id": id});
+            runs::audit("run.cancel", LOCAL_PRINCIPAL, &subject, "failed");
+        }
+    });
+}
+
 async fn runs_cancel(State(state): State<AppState>, Path(id): Path<String>) -> Response {
     let dagster = match dagster(&state) {
         Ok(d) => d,
@@ -893,7 +962,13 @@ async fn runs_cancel(State(state): State<AppState>, Path(id): Path<String>) -> R
         outcome,
     );
     match result {
-        Ok(run) => (StatusCode::ACCEPTED, axum::Json(run)).into_response(),
+        Ok(mut run) => {
+            if runs::goes_on(run["status"].as_str()) {
+                stop_later(&state, dagster, &id);
+            }
+            state.show_canceling(&id, &mut run);
+            (StatusCode::ACCEPTED, axum::Json(run)).into_response()
+        }
         Err(f) => failure(f),
     }
 }

@@ -15,15 +15,26 @@
 
 ## Found by this walk, and fixed
 
-- *Cancel* did nothing while a run was starting, and the page said that it had been requested: Dagster refuses to interrupt a `STARTING` run.
+- *Cancel* did nothing while a run was starting, and the page said that it had been requested: Dagster refuses to interrupt a `STARTING` run. The first fix (Dagster's mark) was wrong too, see below.
 - A model whose save was not loaded by the orchestrator could not run until it was saved again.
 - The web framework stopped a request after 30 s, a save may take longer.
 - The backup test looked for a mark of four bytes in encrypted data, which can occur by chance (fixed in PR #184).
 
+## Independent review (`AGENTS.md` 3.8), and what changed
+
+Support for the claims as the reviewer rated them, before the fixes: the editor only reads 90%, the model means what the SQL says 90%, a load never breaks a run 65%, nothing is lost by leaving 35%, *Cancel* works 15%.
+
+- *Cancel* late in the start answered "Canceled" while the run went on and wrote its table (7 of 7 tries). Now the Control Plane asks until the run stops: 10 moments between 0 and 7.5 s, all canceled, nothing written; `control-plane.sh` keeps three of them.
+- An SQL whose save failed could be lost in four ways, and opening it during another save could save it under the other model's name. Now it is opened as not saved, kept in the tab across reloads, and opened only when no save is under way. A run that did not start is reported on the next page.
+- A client that disconnected released the lock during a load; a run that started during a save could be ended by the load. Both closed, with tests.
+- A saved model may no longer use macros that hide a query of the session (`pg_sleep`, `get_block_size`, `format_type`); names are compared as DuckDB compares them; a template mark inside a value is an error, no longer removed in silence.
+
+Not reproduced by the review: a way to write, to read a secret or to reach a file or a host from the editor or a saved model.
+
 ## Known limits
 
 - The backup does not hold the saved models yet (`user-models`); needed before v0.1.0.
-- The text of a save that failed is kept in the tab, not after a reload.
+- The text of a save that failed is kept until the tab is closed.
 - A build that is interrupted leaves one to three data files that no table uses; table maintenance is a later step.
 - Phone width is not a goal before v1.0.0. The front end has no component tests (no test runner in `apps/web`).
 

@@ -1,10 +1,21 @@
 import { Link, router } from '@inertiajs/react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { cancelRun, forgetSave, isNews, markSeen, readRuns, reopen, type Save, useActivity } from '@/lib/activity';
+import {
+    forgetNotStarted,
+    forgetSave,
+    isActive,
+    isNews,
+    markSeen,
+    readRuns,
+    reopen,
+    type Save,
+    useActivity,
+    useCancel,
+} from '@/lib/activity';
 import { ApiError } from '@/lib/editor';
-import { ACTIVE, duration, type Run, StatusBadge } from '@/lib/runs';
+import { duration, type Run, StatusBadge } from '@/lib/runs';
 import { fullName } from '@/lib/sqlText';
 
 /** While a run is active, as the run's own page; else a run that a schedule or a command started shows in time. */
@@ -12,7 +23,6 @@ const BUSY_MS = 3000;
 const IDLE_MS = 30_000;
 const SHOWN_MAX_COUNT = 3; // more would push the page down; the run list has them all
 
-const isActive = (run: Run) => run.status === null || ACTIVE.includes(run.status);
 const nameOf = (run: Run) => run.model ?? run.pipeline.title ?? 'Run';
 
 function Row({ children }: { children: ReactNode }) {
@@ -20,19 +30,7 @@ function Row({ children }: { children: ReactNode }) {
 }
 
 function RunRow({ run }: { run: Run }) {
-    const [problem, setProblem] = useState<string | null>(null);
-    const [asked, setAsked] = useState(false);
-    const cancel = async () => {
-        setAsked(true);
-        setProblem(null);
-        try {
-            await cancelRun(run.id);
-        } catch (e) {
-            setProblem((e as Error).message);
-        } finally {
-            setAsked(false);
-        }
-    };
+    const { cancel, asked, problem } = useCancel(run.id);
     return (
         <Row>
             <StatusBadge status={run.status} />
@@ -70,12 +68,19 @@ function RunRow({ run }: { run: Run }) {
     );
 }
 
-const SAVE_WORDS = { saving: 'Saving', saved: 'Saved', failed: 'Not saved:' };
+const SAVE_WORDS = {
+    saving: 'Saving',
+    saved: 'Saved',
+    failed: 'Not saved:',
+    unknown: 'Not known whether it was saved:',
+};
 
 function SaveRow({ save }: { save: Save }) {
     return (
         <Row>
-            <span className={save.status === 'failed' ? 'text-destructive' : undefined}>{SAVE_WORDS[save.status]}</span>
+            <span className={save.status === 'failed' || save.status === 'unknown' ? 'text-destructive' : undefined}>
+                {SAVE_WORDS[save.status]}
+            </span>
             <span className="min-w-0 truncate font-mono text-xs">{fullName(save.model)}</span>
             {save.problem !== null && <span className="w-full break-words whitespace-pre-wrap">{save.problem}</span>}
             {save.status !== 'saving' && (
@@ -108,7 +113,7 @@ function SaveRow({ save }: { save: Save }) {
 // them, on every page. `except` is the run, and `exceptSave` whether the save,
 // that the page itself shows.
 export default function ActivityBar({ except, exceptSave }: { except: string | null; exceptSave: number | null }) {
-    const { saves, runs, seen } = useActivity();
+    const { saves, notStarted, runs, seen } = useActivity();
     useEffect(() => {
         const abort = new AbortController();
         let timer = 0;
@@ -135,13 +140,29 @@ export default function ActivityBar({ except, exceptSave }: { except: string | n
 
     const shownRuns = runs.filter((run) => run.id !== except && (isActive(run) || isNews(run, seen)));
     const shownSaves = saves.filter((save) => save.id !== exceptSave);
-    if (shownRuns.length === 0 && shownSaves.length === 0) return null;
+    if (shownRuns.length + shownSaves.length + notStarted.length === 0) return null;
     const more = shownRuns.length - SHOWN_MAX_COUNT;
     return (
         <section aria-label="Activity" aria-live="polite" className="border-b bg-card text-sm">
             <ul className="divide-y">
                 {shownSaves.map((save) => (
                     <SaveRow key={save.id} save={save} />
+                ))}
+                {notStarted.map((n) => (
+                    <Row key={n.id}>
+                        <span className="text-destructive">The run did not start:</span>
+                        <span className="min-w-0 truncate font-medium">{n.name}</span>
+                        <span className="w-full break-words whitespace-pre-wrap">{n.problem}</span>
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            className="ml-auto"
+                            aria-label={`Close: the run of ${n.name} did not start`}
+                            onClick={() => forgetNotStarted(n.id)}
+                        >
+                            Close
+                        </Button>
+                    </Row>
                 ))}
                 {shownRuns.slice(0, SHOWN_MAX_COUNT).map((run) => (
                     <RunRow key={run.id} run={run} />

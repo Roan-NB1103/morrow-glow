@@ -1,21 +1,29 @@
 // What goes on after a page is left: the saves this tab sent, and the runs,
 // which the Control Plane reports. Leaving a page stops neither.
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 
-import { call, type ModelId, saveModel } from '@/lib/editor';
-import type { Run } from '@/lib/runs';
+import { ApiError, call, type ModelId, saveModel, startRun } from '@/lib/editor';
+import { ACTIVE, type Run } from '@/lib/runs';
 import { fullName } from '@/lib/sqlText';
 
 export interface Save {
     id: number;
     model: ModelId;
     sql: string;
-    status: 'saving' | 'saved' | 'failed';
+    /** unknown: no answer came, for example as the page was loaded again. */
+    status: 'saving' | 'saved' | 'failed' | 'unknown';
     /** Why it failed. */
     problem: string | null;
 }
+/** A run that did not start after its page was left. */
+export interface NotStarted {
+    id: number;
+    name: string;
+    problem: string;
+}
 interface State {
     saves: Save[];
+    notStarted: NotStarted[];
     runs: Run[];
     /** Finished runs that the person closed or looked at. */
     seen: Seen;
@@ -29,6 +37,8 @@ interface Seen {
 }
 
 const KEY = 'morrow-glow.runs-seen';
+/** In the tab's own storage: the SQL of a save outlives a reload, not the tab. */
+const SAVES_KEY = 'morrow-glow.saves';
 /** More than /activity lists (10, run_logs.rs): an older run is never shown again. */
 const SEEN_MAX_COUNT = 50;
 
@@ -44,11 +54,27 @@ function readSeen(): Seen {
     return fresh;
 }
 
-const EMPTY: State = { saves: [], runs: [], seen: { since: '', ids: [] }, reopen: null };
-let state: State = typeof window === 'undefined' ? EMPTY : { ...EMPTY, seen: readSeen() };
+function readSaves(): Save[] {
+    try {
+        const stored = JSON.parse(sessionStorage.getItem(SAVES_KEY) ?? '[]') as Save[];
+        return stored.map((s) => (s.status === 'saving' ? { ...s, status: 'unknown' } : s));
+    } catch {
+        return [];
+    }
+}
+
+const EMPTY: State = { saves: [], notStarted: [], runs: [], seen: { since: '', ids: [] }, reopen: null };
+let state: State = typeof window === 'undefined' ? EMPTY : { ...EMPTY, saves: readSaves(), seen: readSeen() };
 const listeners = new Set<() => void>();
 function change(next: Partial<State>) {
     state = { ...state, ...next };
+    if (next.saves !== undefined) {
+        try {
+            sessionStorage.setItem(SAVES_KEY, JSON.stringify(state.saves));
+        } catch {
+            // Without storage the saves last until the page is loaded again.
+        }
+    }
     for (const listener of listeners) listener();
 }
 function subscribe(listener: () => void) {
@@ -62,36 +88,70 @@ export const useActivity = () =>
         () => EMPTY,
     );
 
-let saveIds = 0;
+let ids = Math.max(0, ...state.saves.map((s) => s.id));
 /** Saves a model. Every page shows the state of the save until `forgetSave`. */
 export function save(model: ModelId, sql: string) {
-    const id = ++saveIds;
+    const id = ++ids;
     const set = (values: Partial<Save>) =>
         change({ saves: state.saves.map((s) => (s.id === id ? { ...s, ...values } : s)) });
-    // One entry for each model: the newest says what holds.
-    const others = state.saves.filter((s) => s.status === 'saving' || fullName(s.model) !== fullName(model));
+    // The newest entry says what holds for a model; an SQL that was not saved stays.
+    const others = state.saves.filter(
+        (s) => fullName(s.model) !== fullName(model) || (s.status !== 'saved' && s.sql !== sql),
+    );
     change({ saves: [...others, { id, model, sql, status: 'saving', problem: null }] });
     const done = saveModel(model, sql);
     done.then(
         () => set({ status: 'saved' }),
-        (e: unknown) => set({ status: 'failed', problem: e instanceof Error ? e.message : String(e) }),
+        (e: unknown) =>
+            set({
+                // Without a code no service answered (a lost connection, a reload): it may have been saved.
+                status: e instanceof ApiError && e.code !== null ? 'failed' : 'unknown',
+                problem: e instanceof Error ? e.message : String(e),
+            }),
     );
     return { id, done };
 }
 export const forgetSave = (id: number) => change({ saves: state.saves.filter((s) => s.id !== id) });
-export function reopen(save: Save | null) {
-    change({ reopen: save, saves: save === null ? state.saves : state.saves.filter((s) => s.id !== save.id) });
+/** The model editor opens the save's SQL, and forgets the save once it shows it. */
+export const reopen = (save: Save | null) => change({ reopen: save });
+
+/** Starts a run; every page shows it from now on. */
+export async function start(key: string, model: string | null) {
+    const run = await startRun(key, model);
+    change({ runs: [run, ...state.runs.filter((r) => r.id !== run.id)] });
+    return run;
 }
+/** For a page that was left before the start failed. */
+export const reportNotStarted = (name: string, problem: string) =>
+    change({ notStarted: [...state.notStarted, { id: ++ids, name, problem }] });
+export const forgetNotStarted = (id: number) => change({ notStarted: state.notStarted.filter((n) => n.id !== id) });
 
 export async function readRuns(signal: AbortSignal) {
     const { runs } = await call<{ runs: Run[] }>('GET', '/activity', undefined, signal);
     change({ runs });
     return runs;
 }
-export async function cancelRun(id: string) {
-    const run = await call<Run>('POST', `/activity/runs/${encodeURIComponent(id)}/cancel`, {});
-    change({ runs: state.runs.map((r) => (r.id === id ? run : r)) });
-    return run;
+export const isActive = (run: Run) => run.status === null || ACTIVE.includes(run.status);
+
+/** The Cancel button of a run: whether it was pressed, and why the run goes on. */
+export function useCancel(id: string, onAnswer?: (run: Run) => void) {
+    const [asked, setAsked] = useState(false);
+    const [problem, setProblem] = useState<string | null>(null);
+    const cancel = async () => {
+        setAsked(true);
+        setProblem(null);
+        try {
+            const run = await call<Run>('POST', `/activity/runs/${encodeURIComponent(id)}/cancel`, {});
+            change({ runs: state.runs.map((r) => (r.id === id ? run : r)) });
+            onAnswer?.(run);
+            if (isActive(run) && run.status !== 'canceling') setProblem('the run goes on. Try again.');
+        } catch (e) {
+            setProblem(e instanceof Error ? e.message : String(e));
+        } finally {
+            setAsked(false);
+        }
+    };
+    return { cancel, asked, problem };
 }
 export function markSeen(id: string) {
     if (state.seen.ids.includes(id)) return;

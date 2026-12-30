@@ -30,7 +30,7 @@ The screens start and watch the pipeline but change nothing in it. ADR-0012 plan
 4. **A service of its own, `model-editor`,** holds these read credentials, in the pipeline image. It is on the internal networks, publishes no port, and is called by the Control Plane only. It never holds the writer's secret; the code location, which does, reads the saved models from a read-only mount.
 5. **Tables are created only through dbt models in v0.1.0** (founder, 2026-12-30). Hand-written DDL comes with the environment dev in v0.2.0, with a separate right to drop and rebuild (ADR-0013, decision 2, option c).
 6. **A saved model's table is emptied and filled in one transaction on every run**, because `mg_writer` may not drop a table. A failing query keeps the old rows. A saved model can gain columns but not lose or retype them, and deleting a model leaves its table.
-7. **Leaving a page stops nothing** (founder, 2026-12-30). A save and a run go on in the services; only *Cancel* stops a run. A bar on every page shows what is in progress, from the server for runs, and keeps what ended until the person closes it. The SQL of a save that failed after its page was left can be opened again from the bar (kept in the tab, so not after a reload). A canceled or killed run leaves the old rows: all rows are replaced in one commit (tried on 3.47 million rows on 2026-12-30: during the query, between the delete and the insert, and with the process killed).
+7. **Leaving a page stops nothing** (founder, 2026-12-30). A save and a run go on in the services; only *Cancel* stops a run. A bar on every page shows what is in progress, from the server for runs, and keeps what ended until the person closes it. The SQL of a save that failed after its page was left can be opened again from the bar, also after a reload (kept in the tab until it is closed). *Cancel* shows "Canceling" until the run has stopped. A canceled or killed run leaves the old rows: all rows are replaced in one commit (tried on 3.47 million rows on 2026-12-30: during the query, between the delete and the insert, and with the process killed).
 8. **Local mode only, no approval** (ADR-0012, section 5): the token's holder is the only person. Each save and delete is an audit line of the Control Plane.
 
 ## Not in this step
@@ -40,7 +40,7 @@ Editing the project's own models in place (they open, run, and save under anothe
 ## Consequences
 
 - One more long-running container (about 30 MiB idle and up to 134 MiB during a query or a save, sampled on the demo on 2026-12-30) and one more volume, `user-models`. Backup does not cover the volume yet: the models must be added to the archive before v0.1.0 (ADR-0010 rule 1).
-- Saving reloads the code location, which would end a run in progress; so a save is refused while a run is queued or running. A run that a schedule starts in the few seconds of a reload can still fail; its retry repeats it.
+- Saving reloads the code location, which would end a run in progress; so a save is refused while a run is queued or running, and a model whose save is overtaken by a run stays unloaded until it is run or saved again. A run that a schedule, a retry or a command starts during the reload itself (about 6 s, at most 40 s) can still fail; its retry repeats it.
 - Each run of a saved model adds one data file and one delete file that nothing merges yet; table maintenance is a later step.
 
 ## Alternatives

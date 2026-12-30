@@ -28,12 +28,11 @@ import {
     READS_BRONZE,
     runQuery,
     type SavePlan,
-    startRun,
     type Table,
     type Warning,
 } from '@/lib/editor';
 import { exampleTable, firstRows, fullName, namesBronze, starter, writtenTable } from '@/lib/sqlText';
-import { forgetSave, reopen, save as sendSave, useActivity } from '@/lib/activity';
+import { forgetSave, reopen, reportNotStarted, save as sendSave, start as startRun, useActivity } from '@/lib/activity';
 import { cn } from '@/lib/utils';
 
 interface Doc {
@@ -43,6 +42,8 @@ interface Doc {
     model: ModelId | null;
     /** The text as it was opened or last saved. */
     base: string;
+    /** What the editor shows first, if that is not `base`: an SQL whose save failed. */
+    draft?: string;
 }
 /** check: a run that a save needs first. */
 type Busy = 'query' | 'check' | 'save' | 'delete' | 'start' | null;
@@ -261,14 +262,14 @@ export default function EditorPage({
     const open = (next: Omit<Doc, 'id'>, then?: () => void) => {
         const show = () => {
             setDoc({ ...next, id: doc.id + 1 });
-            setText(next.base);
+            setText(next.draft ?? next.base);
             setOutcome(null);
             setNotice(null);
             setHints([]);
             setChecked(null);
             then?.();
         };
-        if (next.model !== null && fullName(next.model) === name) return;
+        if (next.draft === undefined && next.model !== null && fullName(next.model) === name) return then?.();
         if (dirty) setLeaving(() => show);
         else show();
     };
@@ -282,11 +283,20 @@ export default function EditorPage({
     // A save that ended after its page was left, opened from the activity bar.
     const again = activity.reopen;
     useEffect(() => {
-        if (again === null) return;
-        const kept = again.status === 'saved';
-        open({ kind: kept ? 'own' : 'new', model: kept ? again.model : null, base: again.sql });
+        if (again === null || busy !== null) return;
         reopen(null);
-    }, [again]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each save
+        // Until the SQL is shown the bar keeps it: the person may choose to go on with the text here.
+        const shown = () => forgetSave(again.id);
+        const { model, sql } = again;
+        if (again.status === 'saved') return open({ kind: 'own', model, base: sql }, shown);
+        const kept = own.find((m) => fullName(m) === fullName(model));
+        open(
+            kept === undefined
+                ? { kind: 'new', model: null, base: '', draft: sql }
+                : { kind: 'own', model, base: kept.sql, draft: sql },
+            shown,
+        );
+    }, [again, busy]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each save
     const savedElsewhere = activity.saves.filter((s) => s.id !== saveId && s.status === 'saved').length;
     useEffect(() => {
         if (savedElsewhere > 0) refresh();
@@ -378,7 +388,7 @@ export default function EditorPage({
                     { schema, name: called, custom: true, sql, depends_on, problem: null },
                 ].sort((a, b) => Number(a.custom) - Number(b.custom) || byName(a, b)),
             );
-            setDoc({ id: doc.id, kind: 'own', model, base: sql });
+            setDoc((now) => (now.id === doc.id ? { id: doc.id, kind: 'own', model, base: sql } : now));
             setNaming(false);
             setNotice(
                 `Saved as ${fullName(model)}. A run of the pipeline builds this table. To see it now, run the model.`,
@@ -456,6 +466,7 @@ export default function EditorPage({
             setNotice(null);
             setStarted({ run: answer, model, whole });
         } catch (e) {
+            if (!here.current) return reportNotStarted(whole ? 'the whole pipeline' : model, messageOf(e));
             showProblem('The run did not start', e, '');
         } finally {
             setBusy(null);
@@ -614,7 +625,7 @@ export default function EditorPage({
                         <SqlEditor
                             ref={editor}
                             documentId={doc.id}
-                            initial={doc.base}
+                            initial={doc.draft ?? doc.base}
                             tables={tables ?? []}
                             problemLine={line}
                             onChange={setText}

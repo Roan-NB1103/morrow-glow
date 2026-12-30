@@ -2,9 +2,9 @@ import { Link } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { cancelRun, markSeen } from '@/lib/activity';
+import { isActive, markSeen, useCancel } from '@/lib/activity';
 import { ApiError, readRun } from '@/lib/editor';
-import { ACTIVE, duration, type Run, StatusBadge } from '@/lib/runs';
+import { duration, type Run, StatusBadge } from '@/lib/runs';
 
 export interface StartedRun {
     run: Run;
@@ -45,9 +45,9 @@ export default function ModelRun({
                 const next = await readRun(id, abort.signal);
                 setRun(next);
                 setProblem(null);
-                if (next.status !== null && !ACTIVE.includes(next.status)) markSeen(id);
+                if (!isActive(next)) markSeen(id);
                 if (next.status === 'success' && model !== null) done.current(model);
-                if (next.status === null || ACTIVE.includes(next.status)) timer = window.setTimeout(tick, POLL_MS);
+                if (isActive(next)) timer = window.setTimeout(tick, POLL_MS);
             } catch (e) {
                 if (abort.signal.aborted) return;
                 setProblem((e as Error).message);
@@ -63,20 +63,8 @@ export default function ModelRun({
         };
     }, [id, model]);
 
-    const active = run.status === null || ACTIVE.includes(run.status);
-    const [asked, setAsked] = useState(false);
-    const [notCanceled, setNotCanceled] = useState<string | null>(null);
-    const cancel = async () => {
-        setAsked(true);
-        setNotCanceled(null);
-        try {
-            setRun(await cancelRun(id));
-        } catch (e) {
-            setNotCanceled((e as Error).message);
-        } finally {
-            setAsked(false);
-        }
-    };
+    const active = isActive(run);
+    const { cancel, asked, problem: notCanceled } = useCancel(id, setRun);
     return (
         <section
             aria-label="Run"

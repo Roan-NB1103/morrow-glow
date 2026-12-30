@@ -79,7 +79,7 @@
 | `apps/web` (unit) | 6 | `served_hosts`, token file handling | `cargo test` in `apps/web` |
 | `apps/web/tests/*` | 43 | each page passes the Control Plane's answer to its page and shows the error state when it fails (faked Control Plane); routes need a session; Host check; the model editor's routes keep a refusal's status and reason and refuse other sites | same |
 | `crates/control-plane` (unit) | 11 | configuration parsing, loopback refusal | `cargo test -p morrow-glow-control-plane` |
-| `crates/control-plane/tests/*` | 53 | HTTP: token and Host guards, error shapes, pagination (`http.rs` 9); overview 3, catalog 2, metrics 3, ontology 8 (real Open Ontologies binary when present), runs 11 (faked Dagster GraphQL), model editor 10 (faked service), store 3; the page sizes and lengths in the code equal `openapi.json` (`openapi_limits.rs` 3) | same |
+| `crates/control-plane/tests/*` | 54 | HTTP: token and Host guards, error shapes, pagination (`http.rs` 9); overview 3, catalog 2, metrics 3, ontology 8 (real Open Ontologies binary when present), runs 11 (faked Dagster GraphQL), model editor 11 (faked service), store 3; the page sizes and lengths in the code equal `openapi.json` (`openapi_limits.rs` 3) | same |
 | `crates/connector-sdk` | 12 | bounded strict reading, record sorting, SHA-256 vectors, time format | `cargo test -p morrow-glow-connector-sdk` |
 | `crates/defaults/tests/values.rs` | 1 | the build-time constants equal `config/defaults.env` | `cargo test -p morrow-glow-defaults` |
 | `crates/docker-gate/tests/rules.rs` | 7 | the filter's rules against the requests docker-py 7.2.0 sends; 46 widening or malformed requests refused | `cargo test -p morrow-glow-docker-gate` |
@@ -105,7 +105,7 @@
 | `demo/dagster/tests/integration.sh` (+ `check_assets.py`, `ui_hosts.mjs`) | the asset graph, a full `retail_daily` run, failure and retry, the read-only webserver refuses mutations; the model editor: run, save, build alone, build twice, delete, and queries that try to write, read files or reach secrets (302 checks) |
 | `crates/control-plane/tests/objects/run.sh` (+ `../objects_live.rs`) | the Control Plane's object store reader on the pinned RustFS (setup with curl in the RustFS container, nothing else needed but docker and cargo): ranges, past the end and an empty object (IF-S3-3), a missing key, and refusals with their S3 codes for another environment's bucket, a wrong secret and an unknown key (IF-S3-4) |
 | `crates/docker-gate/tests/docker/run.sh` (+ `check.py`) | the Docker API filter on a real Docker daemon: an allowed run end to end; 9 widening creates, a pull, an exec and calls on a container made outside the gate refused, with no container created; inside the run, a read-only root, `noexec` on tmpfs, no network out and a non-root user (26 checks) |
-| `deployments/compose/tests/control-plane.sh` | the Control Plane reads the pipeline's run volumes while it runs |
+| `deployments/compose/tests/control-plane.sh` | the Control Plane reads the pipeline's run volumes while it runs; starts, follows and cancels runs, also late in their start |
 | `deployments/compose/tests/one-command.sh` | `morrow-glow up` from a checkout: every service healthy, only `127.0.0.1:8000` published, token sign-in, each page shows data, not the error state (16 checks) |
 | `deployments/compose/tests/backup-restore.sh` | backup, restore into an empty project and verify; key handling |
 

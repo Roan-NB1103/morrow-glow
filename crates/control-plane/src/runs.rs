@@ -59,6 +59,11 @@ const DBT_STATE_KEY: &str = "DbtProjectComponent[dbt]";
 /// Statuses of a run that a reload of the code location would end.
 const ACTIVE: [&str; 4] = ["QUEUED", "STARTING", "STARTED", "CANCELING"];
 const MAX_RESPONSE: usize = 4 << 20;
+/// Between two requests to stop a run that is starting.
+const CANCEL_RETRY: Duration = Duration::from_millis(500);
+/// Longer than Dagster lets a run start: `start_timeout_seconds` (180) and one
+/// `poll_interval_seconds` (30) of demo/dagster/instance/dagster.yaml.
+const CANCEL_LIMIT: Duration = Duration::from_secs(220);
 const MILLIS_PER_SECOND: i64 = 1000;
 
 /// Page sizes, as the OpenAPI document states them: runs a list shows by
@@ -335,36 +340,47 @@ async fn launch(
     Ok((run(&started["run"]), true))
 }
 
-/// Asks the orchestrator to stop a run. It interrupts a run that is queued or
-/// started, but refuses one that is `STARTING` (about 10 s, measured on
-/// 2026-12-30). Such a run is marked as canceled instead: its process reads
-/// that mark before the first step and ends.
-pub async fn cancel(dagster: &Dagster, id: &str) -> Result<Value, Failure> {
-    let asked = terminate(dagster, id, "SAFE_TERMINATE").await?;
-    if asked["status"] == "starting" {
-        return terminate(dagster, id, "MARK_AS_CANCELED_IMMEDIATELY").await;
-    }
-    Ok(asked)
+/// Whether a run with this status goes on although it was asked to stop.
+pub fn goes_on(status: Option<&str>) -> bool {
+    matches!(status, Some("queued" | "starting" | "started"))
 }
 
-/// `policy` is a value of Dagster's `TerminateRunPolicy`.
-async fn terminate(dagster: &Dagster, id: &str, policy: &str) -> Result<Value, Failure> {
+/// Asks the orchestrator to stop a run, and answers the run as it is then. It
+/// refuses a run that is `STARTING` (about 7 s, measured on 2026-12-30): see
+/// [`cancel_when_started`]. Dagster can also mark such a run as canceled, but
+/// its process may be past the one place that reads the mark, and then does
+/// all its work (seen on 2026-12-30).
+pub async fn cancel(dagster: &Dagster, id: &str) -> Result<Value, Failure> {
     let query = format!(
-        "mutation Cancel($id: String!, $policy: TerminateRunPolicy) {{ \
-         terminateRun(runId: $id, terminatePolicy: $policy) {{ __typename \
+        "mutation Cancel($id: String!) {{ \
+         terminateRun(runId: $id, terminatePolicy: SAFE_TERMINATE) {{ __typename \
          ... on TerminateRunSuccess {{ run {{ {RUN_FIELDS} }} }} \
          ... on TerminateRunFailure {{ message run {{ {RUN_FIELDS} }} }} \
          ... on RunNotFoundError {{ message }} ... on PythonError {{ message }} }} }}"
     );
-    let data = dagster
-        .graphql(&query, json!({"id": id, "policy": policy}))
-        .await?;
+    let data = dagster.graphql(&query, json!({"id": id})).await?;
     let answer = &data["terminateRun"];
     if answer["__typename"] == "TerminateRunFailure" {
         // Refused: the run has ended or is starting. Answer it as it is.
         return Ok(run(&answer["run"]));
     }
     Ok(run(&result(answer, "TerminateRunSuccess")?["run"]))
+}
+
+/// Asks again until the run stops or has ended; false when it never did.
+pub async fn cancel_when_started(dagster: &Dagster, id: &str) -> bool {
+    let asking = async {
+        loop {
+            tokio::time::sleep(CANCEL_RETRY).await;
+            // An orchestrator that does not answer now may answer the next time.
+            if let Ok(run) = cancel(dagster, id).await
+                && !goes_on(run["status"].as_str())
+            {
+                return;
+            }
+        }
+    };
+    tokio::time::timeout(CANCEL_LIMIT, asking).await.is_ok()
 }
 
 /// A cursor the orchestrator gave out, passed back as is: base64 for events

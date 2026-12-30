@@ -69,6 +69,8 @@ fn deleted() -> Value {
 enum Dagster {
     Idle,
     RunActive,
+    /// A run starts after the first check.
+    RunStarts,
     CannotLoad,
 }
 
@@ -86,7 +88,9 @@ async fn services(dagster: Dagster, editor_delay: Duration) -> (String, String, 
                     body["variables"]["statuses"],
                     json!(["QUEUED", "STARTING", "STARTED", "CANCELING"])
                 );
-                let runs = if dagster == Dagster::RunActive {
+                let checked = seen.lock().unwrap().iter().filter(|o| *o == "Active").count();
+                let started = dagster == Dagster::RunStarts && checked > 1;
+                let runs = if dagster == Dagster::RunActive || started {
                     json!([{"runId": "x"}])
                 } else {
                     json!([])
@@ -205,9 +209,11 @@ async fn a_change_is_made_between_the_run_check_and_the_load() {
         [
             "Active",
             "PUT /models/gold/orders",
+            "Active",
             "Refresh",
             "Active",
             "DELETE /models/gold/orders",
+            "Active",
             "Refresh"
         ]
     );
@@ -269,6 +275,21 @@ async fn a_change_that_is_not_loaded_says_so() {
 }
 
 #[tokio::test]
+async fn a_run_that_started_during_the_save_is_not_ended() {
+    let (dagster, editor, log) = services(Dagster::RunStarts, Duration::ZERO).await;
+    let config = config(Some(&dagster), Some(&editor));
+    let (status, problem, _) = call(&config, "PUT", MODEL, Some((JSON, SQL))).await;
+    assert_eq!(status, 502, "{problem}");
+    assert!(
+        problem
+            .to_string()
+            .contains("was saved, but the pipeline has not loaded it"),
+        "{problem}"
+    );
+    assert!(!log.lock().unwrap().contains(&"Refresh".to_owned()));
+}
+
+#[tokio::test]
 async fn a_run_starts_after_the_change_in_progress() {
     // Long enough for the run request to arrive during the save.
     let (dagster, editor, log) = services(Dagster::Idle, Duration::from_millis(300)).await;
@@ -281,7 +302,13 @@ async fn a_run_starts_after_the_change_in_progress() {
     assert_eq!((status, save.await.unwrap().0), (201, 200));
     assert_eq!(
         *log.lock().unwrap(),
-        ["Active", "PUT /models/gold/orders", "Refresh", "Launch"]
+        [
+            "Active",
+            "PUT /models/gold/orders",
+            "Active",
+            "Refresh",
+            "Launch"
+        ]
     );
 }
 

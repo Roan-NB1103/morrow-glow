@@ -52,6 +52,8 @@ class Templates(unittest.TestCase):
             ('select * from {{ source("bronze", "raw_orders") }}', "select * from lake.bronze.raw_orders"),
             ("select {{ local_date('o.at', 's.tz') }}", "select cast(timezone(s.tz, o.at) as date)"),
             ("{# a note with {{ anything }} #} select 1", " select 1"),
+            ("select 1 -- don't {{ ref('dim_store') }}", "select 1 -- don't lake.gold.dim_store"),
+            ("{# don't #}select 'a''b', \"it's\" /* isn't */", "select 'a''b', \"it's\" /* isn't */"),
             ("select '100%' as a, '{' as b, {'a': {'b': 1}} as c", None),
         ):
             with self.subTest(sql=sql):
@@ -60,6 +62,10 @@ class Templates(unittest.TestCase):
     def test_refused(self) -> None:
         for sql in (
             "select '{{ env_var('HOME') }}'",
+            # In a value a template would change what the query says.
+            "select '{# secret #}x' as c",
+            """select '{{ ref("dim_store") }}' as c""",
+            "select $${# x #}$$",
             "{{ config(post_hook='drop table x') }} select 1",
             "{% set x = run_query('select 1') %} select 1",
             "select * from {{ ref('a' ~ var('b')) }}",
@@ -322,6 +328,11 @@ class Tracing(unittest.TestCase):
             ("select current_setting('x')", "function current_setting"),
             ("select 'x'.CURRENT_SETTING()", "function"),
             ("select getvariable('x')", "function getvariable"),
+            ("select pg_sleep(1)", "function pg_sleep"),
+            ("select get_block_size('lake')", "function get_block_size"),
+            ("select format_type(1, 2)", "function format_type"),
+            # DuckDB does not take the Kelvin sign for a k.
+            ('with "\u212ax" as (select 1) select * from kx', "kx is not a table"),
             ("select list_transform([1], x -> write_log('a'))", "function write_log"),
             ("select max(x) over (order by nextval('s')) from orders", "function nextval"),
             ("select * from orders at (version => cast(getvariable('v') as int))", "function getvariable"),
@@ -340,7 +351,7 @@ class Tracing(unittest.TestCase):
         self.trace(
             "select now(), random(), uuid(), nullif(a, 1), split_part(b, '-', 1), date_trunc('month', c), unnest([1]), "
             "row_number() over (), sum(a) filter (a > 1), coalesce(a, 1), json_extract(b, '$.x'), a::decimal(10, 2), "
-            "strftime(c, '%Y'), list_transform([1], x -> x + 1), approx_quantile(a, 0.5) from orders"
+            "strftime(c, '%Y'), list_transform([1], x -> x + 1), approx_quantile(a, 0.5), pg_typeof(a), list_sum([1]) from orders"
         )
 
     def test_refused_tables(self) -> None:

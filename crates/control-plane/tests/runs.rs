@@ -6,6 +6,7 @@ mod common;
 use common::fake::{self, call};
 use morrow_glow_control_plane::{Config, runs};
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -89,10 +90,13 @@ fn answer(body: &Value, existing: bool) -> Value {
     } else if query.starts_with("mutation Refresh") {
         json!({"data": {"refreshComponentState": {"__typename": "RefreshComponentStateSuccess"}}})
     } else if query.starts_with("mutation Cancel") && body["variables"]["id"] == STARTING_ID {
-        // As Dagster 1.13.33: a run that is starting is only marked, never interrupted.
-        let (kind, status) = match body["variables"]["policy"].as_str() {
-            Some("MARK_AS_CANCELED_IMMEDIATELY") => ("TerminateRunSuccess", "CANCELED"),
-            _ => ("TerminateRunFailure", "STARTING"),
+        // As Dagster 1.13.33: a run that is starting is not interrupted. Here it
+        // has started when it is asked the third time.
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        let (kind, status) = if ASKED.fetch_add(1, Ordering::Relaxed) < 2 {
+            ("TerminateRunFailure", "STARTING")
+        } else {
+            ("TerminateRunSuccess", "CANCELING")
         };
         json!({"data": {"terminateRun": {"__typename": kind, "message": "", "run": dagster_run(status, None)}}})
     } else if query.starts_with("mutation Cancel") {
@@ -305,8 +309,10 @@ async fn a_run_that_is_starting_is_canceled_too() {
     let (url, seen) = fake_dagster(false).await;
     let path = format!("/api/v1/runs/{STARTING_ID}/cancel");
     let (status, run, _) = call(&config(Some(&url)), "POST", &path, None).await;
-    assert_eq!((status, run["status"].as_str()), (202, Some("canceled")));
-    assert_eq!(seen.lock().unwrap().len(), 2, "asked, then marked");
+    assert_eq!((status, run["status"].as_str()), (202, Some("canceling")));
+    // The request is over; the Control Plane asks until the run has started.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(seen.lock().unwrap().len(), 3, "asked until it stops");
 }
 
 #[tokio::test]

@@ -14,7 +14,8 @@
 # 4. starts a second run through the Control Plane's runs API (A4), twice with
 #    one idempotency key, and sees one run succeed; reads its log (events and
 #    raw output, whole and from each cursor on); starts and cancels a third
-#    and reads its log; finds each in the audit log; the published Dagster webserver
+#    and reads its log; cancels runs late in their start, which must write
+#    nothing; finds each in the audit log; the published Dagster webserver
 #    refuses to start runs and the internal one publishes no port;
 # 5. checks its container: non-root, read-only root file system, no
 #    capabilities, the run volumes read-only, the port on 127.0.0.1 only;
@@ -251,6 +252,31 @@ done
 log=$(logs "$run_id" whole 2>&1)
 check 'd["status"] == "canceled" and "run_canceled" in d["kinds"]' &&
   ok "the canceled run's log is readable and ends with its cancellation" || not_ok "the canceled run's log (found: $log)"
+# A run is `starting` for some 6.5 s (measured 2026-12-30), and Dagster refuses to
+# stop it then: the Control Plane asks until it can. Near the end of the start a run
+# that is only marked as canceled does all its work.
+for late in 4 5 6; do # seconds after `starting`
+  code=$(post runs '{"model":"gold.dim_store"}')
+  run_id=$(field '["id"]' 2>/dev/null)
+  i=0
+  while [ "$i" -lt 300 ] && [ "$(json "runs/$run_id" 'd["status"]' 2>/dev/null)" = queued ]; do
+    sleep 0.2; i=$((i + 1))
+  done
+  sleep "$late"
+  post "runs/$run_id/cancel" '{}' >/dev/null
+  answer=$(field '["status"]' 2>/dev/null)
+  i=0; status=
+  while [ "$i" -lt 60 ]; do
+    status=$(json "runs/$run_id" 'd["status"]' 2>/dev/null)
+    case "$status" in canceled | success | failure) break ;; esac
+    sleep 1; i=$((i + 1))
+  done
+  sleep 10 # a run that was only marked would write its table by now
+  end=$(json "runs/$run_id" 'd["status"], d["materializations"]' 2>&1)
+  [ "$answer" = canceling ] && [ "$end" = "('canceled', 0)" ] &&
+    ok "a run canceled $late s into its start stays canceled and writes nothing" ||
+    not_ok "a run canceled $late s into its start (launch $code, answer ${answer:-none}, end $end)"
+done
 dc logs control-plane 2>&1 | grep -c '"audit":"run\.' >"$work/audits" || true
 [ "$(cat "$work/audits")" -ge 4 ] && ok "every start and cancel is in the audit log ($(cat "$work/audits") lines)" ||
   not_ok "every start and cancel is in the audit log (found $(cat "$work/audits"))"

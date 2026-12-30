@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import re
+import string
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -43,6 +44,17 @@ OPENING = r"\{\{|\{%|\{#"
 # and a comment mark inside a template never hides anything.
 SCAN = re.compile(rf"(?P<comment>\{{#.*?#\}})|{TEMPLATE}|(?P<other>{OPENING})", re.DOTALL)
 MARKS = re.compile(OPENING)
+# The values in quotes, told from the quotes in templates, comments and names.
+VALUES = re.compile(
+    rf"\{{#.*?#\}}|{TEMPLATE}|--[^\n]*|/\*.*?\*/|\"[^\"]*\"|(?P<value>'[^']*'|\$\$.*?\$\$)", re.DOTALL
+)
+UPPER = {ord(c): ord(c.lower()) for c in string.ascii_uppercase}
+
+
+def lower(name: str) -> str:
+    """The name in lower case as DuckDB compares names: only A to Z. Python's
+    own would make one name of two that DuckDB tells apart."""
+    return name.translate(UPPER)
 
 # White space and comments (possessive: a long text without the rest of the
 # statement must not backtrack).
@@ -65,7 +77,8 @@ TABLE_FUNCTIONS = ("range", "generate_series", "unnest")
 TABLE_NODES = {"BASE_TABLE", "TABLE_FUNCTION", "SUBQUERY", "JOIN", "EXPRESSION_LIST", "EMPTY", "PIVOT"}
 # Every function DuckDB has, except those that only compute: a scalar one that
 # changes something or answers differently each time (VOLATILE), the two that
-# read the session, and all table functions and pragmas.
+# read the session, the macros that hide such a call (PostgreSQL's names, and
+# those with a query of their own), and all table functions and pragmas.
 REFUSED_FUNCTIONS = """
     SELECT DISTINCT lower(function_name) FROM duckdb_functions()
     WHERE lower(function_name) NOT IN ('random', 'uuid', 'uuidv4', 'uuidv7', 'gen_random_uuid', 'unnest')
@@ -73,6 +86,8 @@ REFUSED_FUNCTIONS = """
     HAVING bool_or(coalesce(stability, '') = 'VOLATILE')
         OR bool_and(function_type NOT IN ('scalar', 'aggregate', 'window', 'macro'))
         OR lower(function_name) IN ('current_setting', 'getvariable')
+        OR bool_or(function_type = 'macro' AND lower(function_name) <> 'pg_typeof'
+            AND (schema_name = 'pg_catalog' OR macro_definition LIKE '%(SELECT %'))
 """
 # Words that cannot name a column of a table without quotes, which dbt does
 # not write.
@@ -174,6 +189,10 @@ def resolve(sql: str, tables: Tables) -> Text:
             "ref('model'), source('bronze', 'table') and local_date('timestamp', 'time zone'), with plain text arguments."
         )
 
+    for match in VALUES.finditer(sql):
+        if match["value"] and MARKS.search(match["value"]):
+            line = sql.count("\n", 0, match.start()) + 1
+            raise Invalid(f"Line {line}: a value in quotes cannot hold the template marks {{{{, {{% and {{#.")
     plain, last, edits = "", 0, []
     for match in SCAN.finditer(sql):
         plain += sql[last : match.start()]
@@ -196,7 +215,7 @@ def split(text: Text) -> tuple[Text, list[str] | None]:
     match = CREATE_AS.match(text.plain)
     if not match:
         return text, None
-    parts = [p.strip('"').lower() for p in re.findall(IDENTIFIER, match["name"])]
+    parts = [lower(p.strip('"')) for p in re.findall(IDENTIFIER, match["name"])]
     return text.cut(match.end("before"), match.end()), parts
 
 
@@ -257,7 +276,7 @@ def strip_end(sql: str) -> str:
 
 
 def same(written: str, path: list[str]) -> bool:
-    return re.sub(GAP, "", written).replace('"', "").lower() == ".".join(path)
+    return lower(re.sub(GAP, "", written).replace('"', "")) == ".".join(path)
 
 
 def as_declared(sql: str, names: list[Name], tables: Tables) -> str:
@@ -266,8 +285,8 @@ def as_declared(sql: str, names: list[Name], tables: Tables) -> str:
     for name in names:
         written = sql[name.start : name.end]
         known = tables.declared(name.table) if name.table else tables.named(name.path[-1])
-        if known and len(written.lower()) == len(written):  # every place stays
-            sql = sql[: name.start] + written.lower() + sql[name.end :]
+        if known:
+            sql = sql[: name.start] + lower(written) + sql[name.end :]
     return sql
 
 
@@ -287,7 +306,7 @@ def read(con, sql: str) -> tuple[list[Name], str | None]:
     problems: list[str] = []
 
     def table(node: dict) -> None:
-        path = [node[k].lower() for k in ("catalog_name", "schema_name", "table_name") if node[k]]
+        path = [lower(node[k]) for k in ("catalog_name", "schema_name", "table_name") if node[k]]
         start, length = node["query_location"], node["query_location_length"]
         name = Name(path)
         names.append(name)
@@ -315,25 +334,25 @@ def read(con, sql: str) -> tuple[list[Name], str | None]:
         # its second half.
         for cte in node.get("cte_map", {}).get("map", ()):
             walk(cte["value"], ctes)
-            ctes |= {cte["key"].lower()}
+            ctes |= {lower(cte["key"])}
         if "alias" in node and "sample" in node and kind not in TABLE_NODES:
             problems.append("DESCRIBE, SHOW and SUMMARIZE cannot be saved: a saved model is one SELECT.")
-        if kind == "BASE_TABLE" and (node["schema_name"] or node["table_name"].lower() not in ctes):
+        if kind == "BASE_TABLE" and (node["schema_name"] or lower(node["table_name"]) not in ctes):
             table(node)
         elif kind == "TABLE_FUNCTION":
-            name = node["function"].get("function_name", "").lower()
+            name = lower(node["function"].get("function_name", ""))
             if name not in TABLE_FUNCTIONS:
                 problems.append(f"A saved model cannot use {name}() as a table, only {', '.join(TABLE_FUNCTIONS)}.")
             walk(node["function"]["arguments"], ctes)
             return
-        elif str(node.get("function_name", "")).lower() in functions:
+        elif lower(str(node.get("function_name", ""))) in functions:
             problems.append(
                 f"A saved model cannot use the function {node['function_name']}: it does more than compute a value "
                 "from its arguments."
             )
         for key, value in node.items():
             if key == "right" and kind == "RECURSIVE_CTE_NODE":
-                walk(value, ctes | {node["cte_name"].lower()})
+                walk(value, ctes | {lower(node["cte_name"])})
             elif key != "cte_map":
                 walk(value, ctes)
 
