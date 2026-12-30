@@ -28,6 +28,10 @@ morrow-glow-connector-dlt = { path = "connectors/dlt" }
 # query strings; Tokio with the current-thread runtime, sockets, signals, timers.
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "json", "query"] }
 tokio = { version = "=1.55.0", features = ["rt", "net", "io-util", "macros", "signal", "time"] }
+# Signs the Control Plane's reads from the object store (AWS Signature
+# Version 4, HMAC-SHA256; ADR-0021 decision 16, E2b part 2): RustCrypto.
+hmac = "=0.13.0"
+sha2 = "=0.11.3"
 # Docker API filter (crates/docker-gate, ADR-0021 decision 16): hyper's own
 # HTTP/1 client and server over Unix sockets, already in the tree through axum;
 # the Control Plane's calls to the orchestrator use the same client over TCP;
