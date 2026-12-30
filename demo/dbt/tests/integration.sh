@@ -233,12 +233,12 @@ else
   not_ok "first build as mg_writer: Silver and Gold models and their tests"
   show "$work/build-1.out"
 fi
-# unit_tests FILE: the four unit tests of models/gold/_gold_unit_tests.yml ran and passed.
-unit_tests() { [ "$(grep -c 'Passed unit_test' "$1")" = 4 ] && ! grep -q 'Failed unit_test' "$1"; }
+# unit_tests FILE: the five unit tests of models/gold/_gold_unit_tests.yml ran and passed.
+unit_tests() { [ "$(grep -c 'Passed unit_test' "$1")" = 5 ] && ! grep -q 'Failed unit_test' "$1"; }
 if unit_tests "$work/build-1.out"; then
-  ok "the 4 unit tests (SCD2 versions, their sequence order, version at order time, local dates and DST) pass"
+  ok "the 5 unit tests (SCD2 versions, their sequence order, version at order time, local dates and DST, payment completed) pass"
 else
-  not_ok "the 4 unit tests (SCD2 versions, their sequence order, version at order time, local dates and DST) pass"
+  not_ok "the 5 unit tests (SCD2 versions, their sequence order, version at order time, local dates and DST, payment completed) pass"
   grep 'unit_test' "$work/build-1.out" | show
 fi
 check_both after-day-5 --truth

@@ -246,11 +246,11 @@ Not covered yet: the state at a sequence number (ADR-0016, "At a sequence number
 
 | File | Data | Days | total_revenue | order_count | average_order_value |
 |---|---|---|---|---|---|
-| `golden/demo.json` | `demo/generator/generator.toml`, every batch | 30 local dates | 664504.38 | 4393 | 151.26 |
+| `golden/demo.json` | `demo/generator/generator.toml`, every batch | 30 local dates | 842428.28 | 5570 | 151.24 |
 | `golden/small.json` | `demo/generator/tests/small.toml` (the test data), every batch | 10 local dates | 4938.55 | 80 | 61.73 |
-| `golden/small-cdc.json` | `demo/generator/tests/small-cdc.toml` (the test data with change logs), every batch | 10 local dates | 4938.55 | 80 | 61.73 |
+| `golden/small-cdc.json` | `demo/generator/tests/small-cdc.toml` (the test data with change logs), every batch | 10 local dates | 6679.35 | 80 | 83.49 |
 
-`small-cdc` has the same orders, payments and returns as `small`, so the same values; it has its own file because a golden file records its configuration's checksum, which `tests/check_metrics.py` matches against the landing files.
+`small-cdc` has as many orders as `small`, but other products in them (its `[demand]`), so other amounts.
 
 Why `total_revenue` can be checked against the generator: each order is paid in full at checkout, a cancellation refunds the whole order and a return refunds the returned quantity at the order's price. So the revenue of the orders not cancelled, net of returns, equals the net amount received (payments minus refunds) in the generator's ground truth, and `order_count` equals its orders not cancelled. Every golden file satisfies this.
 
