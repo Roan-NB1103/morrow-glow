@@ -81,7 +81,7 @@ export default function SaveModel({
         <Modal
             open
             title="Save as model"
-            description="The query becomes a dbt model: a table that the pipeline builds every day, after the tables that the query reads."
+            description="The query becomes a dbt model: a table that every run of the pipeline builds, after the tables that the query reads."
             onClose={onClose}
         >
             <form onSubmit={submit} className="grid grid-cols-1 gap-4" noValidate>

@@ -381,7 +381,7 @@ export default function EditorPage({
             setDoc({ id: doc.id, kind: 'own', model, base: sql });
             setNaming(false);
             setNotice(
-                `Saved as ${fullName(model)}. The pipeline builds this table every day. To see it now, run the model.`,
+                `Saved as ${fullName(model)}. A run of the pipeline builds this table. To see it now, run the model.`,
             );
             showResult('Rows of the saved query', result);
             showHints(sql, result.warnings);
@@ -636,7 +636,7 @@ export default function EditorPage({
                                         {example}
                                     </code>
                                     . Any single SELECT runs, and it only reads. A query on silver or gold can be saved
-                                    as a table that the pipeline builds every day.
+                                    as a table that the pipeline builds.
                                 </>
                             )}
                         </p>
@@ -690,7 +690,7 @@ export default function EditorPage({
                                 {dirty
                                     ? 'A run builds the saved version, without your changes.'
                                     : saved?.problem == null
-                                      ? 'Built every day with the pipeline.'
+                                      ? 'Built in every run of the pipeline.'
                                       : 'Not built until it is corrected.'}
                             </span>
                         </div>
@@ -804,7 +804,7 @@ export default function EditorPage({
                     saving={busy === 'save'}
                     problem={nameProblem}
                     onSave={(model) => void save(model)}
-                    onClose={() => busy !== 'save' && setNaming(false)}
+                    onClose={() => setNaming(false)}
                 />
             )}
             <Modal
