@@ -14,10 +14,11 @@
 A table is identified by its schema and name ("gold.orders"); the same name may
 exist in several schemas. A saved model runs in the pipeline as the writer
 principal, so trace() lets through only what cannot act there: DuckDB's own
-parser reads the statement (json_serialize_sql), and it may name declared Silver
-and Gold tables, three harmless table functions, and scalar functions that read
-nothing but their arguments. The dbt model holds no template but the ref() calls
-written here.
+parser reads the statement (json_serialize_sql), and it may name declared tables,
+three harmless table functions, and scalar functions that read nothing but their
+arguments. The dbt model holds no template but the ref() and source() calls
+written here. SQL that reads a Bronze table is a Silver model, and works on the
+rows of that one table (ADR-0026, decision 2).
 """
 
 from __future__ import annotations
@@ -89,6 +90,15 @@ REFUSED_FUNCTIONS = """
         OR bool_or(function_type = 'macro' AND lower(function_name) <> 'pg_typeof'
             AND (schema_name = 'pg_catalog' OR macro_definition LIKE '%(SELECT %'))
 """
+# The window functions of SQL that reads Bronze: they rank rows, or take the
+# first, last, smallest or largest value.
+RANKING = {
+    *("row_number", "rank", "dense_rank", "rank_dense", "percent_rank", "cume_dist", "ntile"),
+    *("first", "first_value", "last", "last_value", "any_value", "min", "max"),
+    *("arg_min", "arg_max", "argmin", "argmax", "min_by", "max_by", "arg_min_null", "arg_max_null"),
+}
+AGGREGATES = "SELECT DISTINCT lower(function_name) FROM duckdb_functions() WHERE function_type = 'aggregate'"
+NEXT_STEP = "Make the clean table first; then join and sum in the next model, which reads the new Silver table."
 # Words that cannot name a column of a table without quotes, which dbt does
 # not write.
 RESERVED = "SELECT keyword_name FROM duckdb_keywords() WHERE keyword_category IN ('reserved', 'type_function')"
@@ -96,6 +106,10 @@ RESERVED = "SELECT keyword_name FROM duckdb_keywords() WHERE keyword_category IN
 
 class Invalid(Exception):
     """The SQL cannot be used; the text says what to change."""
+
+    def __init__(self, detail: str, code: str = "invalid_sql") -> None:
+        super().__init__(detail)
+        self.code = code
 
 
 @dataclass
@@ -219,13 +233,14 @@ def split(text: Text) -> tuple[Text, list[str] | None]:
     return text.cut(match.end("before"), match.end()), parts
 
 
-def target(created: list[str] | None) -> tuple[str, str | None]:
-    """The schema of the model, and its name if the SQL gives one: Gold, unless
-    it is written as a table of silver."""
+def target(created: list[str] | None) -> tuple[str | None, str | None]:
+    """The schema and the name of the model, where the SQL gives them."""
     if created is None:
-        return "gold", None
+        return None, None
     *namespace, name = created
-    schema = namespace[-1] if namespace else "gold"
+    if not namespace:
+        return None, name
+    schema = namespace[-1]
     if schema not in LAYERS or namespace[:-1] not in ([], [CATALOG]):
         raise Invalid(
             f"The statement creates {'.'.join(created)}, but a saved model is a table of gold or silver: "
@@ -257,6 +272,8 @@ class Traced:
     found: list[tuple[Name, str]]  # the names of declared tables, and which table each means
     depends_on: list[str]
     problem: str | None  # why the SQL cannot be saved
+    schema: str = "gold"  # where the model belongs
+    bronze: str | None = None  # the Bronze table that it reads
     compiled: str = ""  # the SQL that dbt will make of the model
     model: str = ""  # the model's text for dbt
 
@@ -290,20 +307,23 @@ def as_declared(sql: str, names: list[Name], tables: Tables) -> str:
     return sql
 
 
-def read(con, sql: str) -> tuple[list[Name], str | None]:
-    """The table names of one SELECT, without those that a WITH defines; and the
-    first thing in it that a saved model may not have."""
+def read(con, sql: str) -> tuple[list[Name], str | None, str | None]:
+    """The table names of one SELECT, without those that a WITH defines; the
+    first thing in it that a saved model may not have; and the first one that a
+    model of a Bronze table may not have."""
     parsed = json.loads(con.execute("SELECT json_serialize_sql(?::varchar)", [sql]).fetchone()[0])
     if parsed["error"]:
         if parsed["error_type"] == "not implemented":
-            return [], "A saved model is one SELECT statement."
-        return [], f"{parsed['error_type'].capitalize()} error: {parsed['error_message']}"
+            return [], "A saved model is one SELECT statement.", None
+        return [], f"{parsed['error_type'].capitalize()} error: {parsed['error_message']}", None
     if len(parsed["statements"]) != 1:
-        return [], "A saved model is one SELECT statement."
+        return [], "A saved model is one SELECT statement.", None
     text = sql.encode()  # DuckDB counts in bytes
     functions = {name for (name,) in con.execute(REFUSED_FUNCTIONS).fetchall()}
+    aggregates = {name for (name,) in con.execute(AGGREGATES).fetchall()}
     names: list[Name] = []
     problems: list[str] = []
+    grouped: list[str] = []
 
     def table(node: dict) -> None:
         path = [lower(node[k]) for k in ("catalog_name", "schema_name", "table_name") if node[k]]
@@ -335,6 +355,13 @@ def read(con, sql: str) -> tuple[list[Name], str | None]:
         for cte in node.get("cte_map", {}).get("map", ()):
             walk(cte["value"], ctes)
             ctes |= {lower(cte["key"])}
+        function = lower(str(node.get("function_name", "")))
+        if node.get("group_expressions") or node.get("aggregate_handling") == "FORCE_AGGREGATES":
+            grouped.append("GROUP BY")
+        elif node.get("class") == "WINDOW" and function not in RANKING:
+            grouped.append(f"{function}() over (...)")
+        elif node.get("class") == "FUNCTION" and function in aggregates:
+            grouped.append("count(*)" if function == "count_star" else f"{function}()")
         if "alias" in node and "sample" in node and kind not in TABLE_NODES:
             problems.append("DESCRIBE, SHOW and SUMMARIZE cannot be saved: a saved model is one SELECT.")
         if kind == "BASE_TABLE" and (node["schema_name"] or lower(node["table_name"]) not in ctes):
@@ -345,7 +372,7 @@ def read(con, sql: str) -> tuple[list[Name], str | None]:
                 problems.append(f"A saved model cannot use {name}() as a table, only {', '.join(TABLE_FUNCTIONS)}.")
             walk(node["function"]["arguments"], ctes)
             return
-        elif lower(str(node.get("function_name", ""))) in functions:
+        elif function in functions:
             problems.append(
                 f"A saved model cannot use the function {node['function_name']}: it does more than compute a value "
                 "from its arguments."
@@ -359,17 +386,18 @@ def read(con, sql: str) -> tuple[list[Name], str | None]:
     try:
         walk(parsed["statements"], frozenset())
     except RecursionError:
-        return [], "The SQL is nested too deeply."
-    return names, problems[0] if problems else None
+        return [], "The SQL is nested too deeply.", None
+    return names, problems[0] if problems else None, grouped[0] if grouped else None
 
 
 def trace(
-    con, sql: str, tables: Tables, schema: str = "gold", own: str | None = None, refused: dict[str, str] | None = None
+    con, sql: str, tables: Tables, schema: str | None = None, own: str | None = None, refused: dict[str, str] | None = None
 ) -> Traced:
-    """The dbt model of one SELECT, to be saved in `schema`. own: the model's
-    own table. refused: tables it may not read, each with the reason."""
+    """The dbt model of one SELECT. schema: where the SQL itself says that it
+    belongs, else Silver when it reads Bronze and Gold otherwise. own: the
+    model's own table. refused: tables it may not read, each with the reason."""
     sql = strip_end(sql)
-    names, problem = read(con, sql)
+    names, problem, grouped = read(con, sql)
     problems = [problem] if problem else []
     found: list[tuple[Name, str]] = []
     for name in names:
@@ -392,25 +420,37 @@ def trace(
         found.append((name, table))
         if name.problem:
             problems.append(name.problem)
-        if table.startswith("bronze."):
-            silver = tables.silver_of.get(table)
-            problems.append(
-                f"SQL that reads {table} cannot be saved: Bronze keeps every version of a row, and repeated rows. "
-                + (f"Read {silver}, which is made from it." if silver else "A saved model reads silver and gold.")
-            )
-        elif table in (refused or {}):
+        if table in (refused or {}):
             problems.append((refused or {})[table])
         elif schema == "silver" and table.startswith("gold."):
             problems.append(f"A Silver model reads Silver only, and {table} is Gold: save this SQL as a Gold model.")
-    traced = Traced(names, found, sorted({table for _, table in found}), problems[0] if problems else None)
+    reads = sorted({table for _, table in found})
+    bronze = [table for table in reads if table.startswith("bronze.")]
+    if bronze:
+        if schema == "gold":
+            problems.append(f"A Gold model reads Silver and Gold, and {bronze[0]} is Bronze: write create table silver.NAME as ...")
+        if len(reads) > 1:
+            problems.append(f"SQL that reads Bronze reads one table and nothing else, but this reads {listed(reads)}. {NEXT_STEP}")
+        if grouped:
+            problems.append(f"SQL that reads Bronze works row by row, without {grouped}: it holds old versions. {NEXT_STEP}")
+    traced = Traced(
+        names,
+        found,
+        reads,
+        problems[0] if problems else None,
+        schema or ("silver" if bronze else "gold"),
+        bronze[0] if bronze else None,
+    )
     if problems:
         return traced
     kept, last = [], 0
     for start, end, table in sorted({(name.start, name.end, table) for name, table in found}):
         kept.append(sql[last:start])
         traced.compiled += kept[-1] + ".".join(f'"{part}"' for part in (CATALOG, *table.split(".")))
-        ref = dbt_name(table) if table in tables.saved else table.partition(".")[2]
-        traced.model += f"{kept[-1]}{{{{ ref('{ref}') }}}}"
+        layer, _, own_name = table.partition(".")
+        ref = dbt_name(table) if table in tables.saved else own_name
+        call = f"source('bronze', '{own_name}')" if layer == "bronze" else f"ref('{ref}')"
+        traced.model += f"{kept[-1]}{{{{ {call} }}}}"
         last = end
     kept.append(sql[last:])
     # No part between the calls may open a template, alone or with the call's own marks.

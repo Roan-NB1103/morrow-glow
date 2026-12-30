@@ -17,7 +17,9 @@ from unittest import mock
 
 DBT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DBT / "editor"))
+import bronze  # noqa: E402
 import model_sql  # noqa: E402
+import pipelines  # noqa: E402
 import saved_models  # noqa: E402
 import server  # noqa: E402
 
@@ -119,14 +121,14 @@ class ProjectTables(unittest.TestCase):
 class CreateTableAs(ProjectTables):
     def test_accepted(self) -> None:
         for sql, query, target in (
-            ("select 1 as created", "select 1 as created", ("gold", None)),
-            ("create table m as select 1", " select 1", ("gold", "m")),
+            ("select 1 as created", "select 1 as created", (None, None)),
+            ("create table m as select 1", " select 1", (None, "m")),
             ("Create Or Replace Table gold.M AS\nselect 1", "\nselect 1", ("gold", "m")),
             ('create table if not exists lake . silver."m" as (select 1)', " (select 1)", ("silver", "m")),
             (
                 "-- why\n/* x */ create /* y */ table m -- z\n as with a as (select 1) from a",
                 "-- why\n/* x */ \n with a as (select 1) from a",
-                ("gold", "m"),
+                (None, "m"),
             ),
         ):
             with self.subTest(sql=sql):
@@ -156,9 +158,7 @@ class CreateTableAs(ProjectTables):
         ):
             with self.subTest(sql=sql):
                 self.assertIn(message, self.save("gold", "m", sql).detail)
-        for sql in ("select 1 as a", "create table m as select 1 as a", "create table gold.m as select 1 as a"):
-            with self.subTest(sql=sql):
-                self.assertIn("a table of gold, not of silver", self.save("silver", "m", sql).detail)
+        self.assertIn("of gold, not of silver", self.save("silver", "m", "create table gold.m as select 1 as a").detail)
 
     def test_long_text_ends_quickly(self) -> None:
         text = model_sql.Text("", "create table " + "/**/" * 10_000 + " x")
@@ -169,15 +169,15 @@ class CreateTableAs(ProjectTables):
 
         def query(request: dict) -> dict:
             asked.append(request)
-            return {"columns": [column("a", "BIGINT")], "model": {"schema": request["schema"], "problem": None}}
+            return {"columns": [column("a", "BIGINT")], "model": {"schema": request["schema"] or "gold", "problem": None}}
 
         for sql, model, problem in (
-            ("select 1 as a", ("gold", None), None),
+            ("select 1 as a", (None, None), None),
             ("create table silver.new as select 1 as a", ("silver", "silver.new"), None),
             ("create table silver.orders as select 1 as a", ("silver", "silver.orders"), "table of the project"),
             ("create table gold.orders as select 1 as a", ("gold", "gold.orders"), None),
-            ("create table bronze.new as select 1 as a", ("gold", None), "gold or silver"),
-            ('create table "New one" as select 1 as a', ("gold", "gold.new one"), "lower-case letter"),
+            ("create table bronze.new as select 1 as a", (None, None), "gold or silver"),
+            ('create table "New one" as select 1 as a', (None, "gold.new one"), "lower-case letter"),
         ):
             with (
                 self.subTest(sql=sql),
@@ -279,6 +279,21 @@ class Tracing(unittest.TestCase):
             with self.subTest(sql=sql):
                 self.assertEqual(self.trace(sql).depends_on, tables)
 
+    def test_bronze_makes_silver(self) -> None:
+        for sql in (
+            "select a, b from bronze.raw_orders",
+            "select distinct on (a) a from raw_orders order by a, b desc",
+            "select a from raw_orders qualify row_number() over (partition by a order by b desc) = 1",
+            "with n as (from raw_orders) select a from n join raw_orders using (a) qualify b = max(b) over (partition by a)",
+        ):
+            with self.subTest(sql=sql):
+                traced = self.trace(sql)
+                self.assertEqual((traced.schema, traced.bronze), ("silver", "bronze.raw_orders"))
+                self.assertIn("{{ source('bronze', 'raw_orders') }}", traced.model)
+        self.assertEqual((self.trace("from orders").schema, self.trace("from orders").bronze), ("gold", None))
+        with self.assertRaisesRegex(model_sql.Invalid, "Gold model reads Silver and Gold"):
+            self.trace("select a from raw_orders", schema="gold")
+
     def test_the_rows_are_those_of_the_text(self) -> None:
         """The traced SQL gives what DuckDB gives for the SQL as it was written."""
         self.con.execute("attach ':memory:' as lake")
@@ -312,9 +327,15 @@ class Tracing(unittest.TestCase):
             ("select * from (show tables)", "DESCRIBE"),
             ("table orders", "select \\* from orders"),
             ("from customers", "gold.customers and silver.customers: write the one you mean"),
-            ("from bronze.raw_orders", "reads bronze.raw_orders cannot be saved.*Read silver.orders"),
-            ("from raw_orders", "Read silver.orders"),
-            ("from bronze.raw_log", "reads silver and gold"),
+            ("from bronze.raw_orders, orders", "one table and nothing else.*bronze.raw_orders and silver.orders"),
+            ("from raw_orders, bronze.raw_log", "bronze.raw_log and bronze.raw_orders"),
+            ("select a, count(*) from raw_orders group by a", "without GROUP BY"),
+            ("select a, count(*) from raw_orders group by all", "without GROUP BY"),
+            ("select count(*) from raw_orders", "without count"),
+            ("select max(a) from raw_orders", "without max"),
+            ("select a, sum(b) over (partition by a) from raw_orders", "without sum"),
+            ("select a, lag(b) over (order by a) from raw_orders", "without lag"),
+            ("from raw_orders where a = (select max(a) from raw_orders)", "without max"),
             ("select * from unknown", "unknown is not a table"),
             ("select * from other.orders", "not a table"),
             ("select * from memory.gold.mine", "not a table"),
@@ -418,7 +439,7 @@ class Tracing(unittest.TestCase):
 
     def test_declared_tables_in_lower_case(self) -> None:
         sql = 'select Orders.V from Orders, GOLD."Dim_Store", Gold.Unknown, (from Orders) O'
-        names, _ = model_sql.read(self.con, sql)
+        names = model_sql.read(self.con, sql)[0]
         self.assertEqual(
             model_sql.as_declared(sql, names, TABLES),
             'select Orders.V from orders, gold."dim_store", Gold.Unknown, (from orders) O',
@@ -460,6 +481,7 @@ class SavedModels(unittest.TestCase):
         server.replace(saved_models.build_file(table, "yml"), "{}")
         server.replace(saved_models.build_file(table, "sql"), text)
         server.replace(saved_models.text_file(table), f"select {table}")
+        server.replace(saved_models.text_file(table).with_suffix(".json"), '{"key": ["a"], "check": null}')
 
     def test_only_the_broken_ones_are_left_out(self) -> None:
         self.write("gold.fine", "orders", "gold__also_fine")
@@ -520,6 +542,7 @@ class SavedModels(unittest.TestCase):
         self.assertFalse(listed["silver.orders"]["custom"])
         self.assertEqual(listed["gold.dim_store"]["depends_on"], ["silver.stores"])
         self.assertEqual(listed["gold.orders"]["sql"], "select gold.orders")
+        self.assertEqual((listed["gold.orders"]["key"], listed["silver.orders"]["key"]), (["a"], None))
         self.assertEqual(listed["gold.orders"]["depends_on"], ["gold.dim_store", "silver.orders"])
         self.assertIsNone(listed["gold.orders"]["problem"])
         self.assertIn("missing", listed["gold.broken"]["problem"])
@@ -534,6 +557,75 @@ class SavedModels(unittest.TestCase):
             self.assertEqual(server.delete(schema, name), {"schema": schema, "name": name})
         self.assertEqual(saved_models.saved(), [])
         self.assertEqual([p for p in saved_models.MODELS.rglob("*") if p.is_file()], [])
+
+    def test_rebuild(self) -> None:
+        """A restored backup has only what people wrote; a model waits for the one that it reads."""
+        for table in ("gold.a", "gold.reads_a", "silver.broken", "silver.whole"):
+            self.write(table)
+        for table in ("gold.a", "gold.reads_a", "silver.broken"):
+            saved_models.build_file(table, "yml").unlink()
+        made = []
+
+        def save(schema: str, name: str, sql: str, key: list[str]) -> None:
+            table = f"{schema}.{name}"
+            self.assertEqual((sql, key), (f"select {table}", ["a"]))
+            if table == "silver.broken" or table == "gold.reads_a" and "gold.a" not in made:
+                raise server.invalid("not now")
+            made.append(table)
+            saved_models.build_file(table, "yml").touch()
+
+        with (
+            mock.patch.object(saved_models, "saved", return_value=["gold.reads_a", "gold.a", "silver.broken", "silver.whole"]),
+            mock.patch.object(server, "save", save),
+            mock.patch("sys.stderr"),
+        ):
+            server.rebuild()
+        self.assertEqual(made, ["gold.a", "gold.reads_a"])
+
+    def test_pipelines(self) -> None:
+        self.write("silver.mine", "orders")
+        self.write("gold.total", "silver__mine", "dim_store")
+        reads = {"gold.dim_store": ["silver.stores"], "silver.stores": ["bronze.raw_log"], "silver.orders": ["bronze.raw_orders"]}
+        flags = {"include_upstream": False, "load_new_data": False}
+        with mock.patch.object(server.project_reads, "reads", reads):
+            for asked, builds in (
+                ({**flags, "tables": ["gold.total", "silver.mine", "gold.total"]}, ["silver.mine", "gold.total"]),
+                (
+                    {**flags, "tables": ["gold.total"], "include_upstream": True},
+                    ["silver.stores", "gold.dim_store", "silver.orders", "silver.mine", "gold.total"],
+                ),
+                (
+                    {**flags, "tables": ["silver.mine"], "load_new_data": True},
+                    ["bronze.raw_orders", "bronze.raw_log", "silver.mine"],
+                ),
+            ):
+                with self.subTest(asked=asked):
+                    answer = server.save_pipeline("mine", asked)
+                    self.assertEqual((answer["builds"], answer["problem"]), (builds, None))
+            self.assertEqual(answer, server.own_pipeline("mine"))
+            with self.assertRaisesRegex(server.Refused, "The pipeline mine builds silver.mine"):
+                server.save_pipeline("mine", {**flags, "tables": ["silver.mine"]})
+                saved_models.build_file("gold.total", "sql").write_text("select 1")
+                server.delete("silver", "mine")
+            for name, tables in (("A", ["silver.mine"]), ("x", []), ("x", ["bronze.raw_log"]), ("x", ["gold.none"])):
+                with self.subTest(name=name, tables=tables), self.assertRaises(server.Refused) as refused:
+                    server.save_pipeline(name, {**flags, "tables": tables})
+                self.assertEqual(refused.exception.code, "invalid_pipeline")
+            # A table that is gone, or that every run leaves out, stops the pipeline.
+            self.write("silver.mine", "gone")
+            server.problems.forget()
+            self.assertIn("left out of every run", server.own_pipeline("mine")["problem"])
+            pipelines.file("mine").write_text('{"tables": ["gold.x"], "include_upstream": true, "load_new_data": false}')
+            self.assertEqual(server.own_pipeline("mine")["problem"], "gold.x no longer exists.")
+        with mock.patch.object(server.project_reads, "reads", {}):
+            self.assertIn("could not find out", server.save_pipeline("p", {**flags, "tables": ["gold.dim_store"]})["problem"])
+        for bad in ("{", "[]", '{"tables": []}', '{"tables": [1], "include_upstream": true, "load_new_data": true}'):
+            pipelines.file("bad").write_text(bad)
+            self.assertEqual(sorted(pipelines.stored()), ["mine", "p"])
+        self.assertEqual(server.delete_pipeline("p"), {"name": "p"})
+        with self.assertRaises(server.Refused) as refused:
+            server.delete_pipeline("p")
+        self.assertEqual(refused.exception.code, "pipeline_not_found")
 
     def test_circles(self) -> None:
         self.write("gold.a", "gold__b")
@@ -624,7 +716,162 @@ class ProjectReads(unittest.TestCase):
         self.assertIn(f"macro {saved_models.CURRENT_STATE.rpartition('.')[2]}(", text)
 
 
+class Bodies(unittest.TestCase):
+    def test_fields(self) -> None:
+        kinds = {"sql": str, "key": server.NAMES}
+        self.assertEqual(server.fields({"sql": "x"}, **kinds), {"sql": "x", "key": None})
+        self.assertEqual(server.fields({"sql": "x", "key": ["a"]}, **kinds)["key"], ["a"])
+        for body in ({}, {"sql": 1}, {"sql": "x", "more": 1}, {"sql": "x", "key": "a"}, {"sql": "x", "key": [1]}):
+            with self.subTest(body=body), self.assertRaises(server.Refused) as refused:
+                server.fields(body, **kinds)
+            self.assertEqual(refused.exception.code, "invalid_body")
+
+
+@unittest.skipUnless(duckdb, "needs DuckDB: runs in the pipeline image")
+class FromBronze(unittest.TestCase):
+    """Drafts, keys and checks (ADR-0026) on a small Bronze: orders with three
+    versions, one of them a repeated row, and a change log with a delete."""
+
+    ORDERS = """select * from (values
+        ('o1', 'c1', 'new', '10.50', '2026-01-01T08:00:00Z', '1', 'f1', 1),
+        ('o1', 'c1', 'paid', '10.50', '2026-01-02T08:00:00Z', '2', 'f2', 1),
+        ('o1', 'c1', 'paid', '10.50', '2026-01-02T08:00:00Z', '3', 'f3', 1),
+        ('o2', 'c1', 'new', '7.00', '2026-01-01T09:00:00Z', '1', 'f1', 2),
+        ('o3', 'c2', 'new', '3.25', '2026-01-03T09:00:00Z', '3', 'f3', 2),
+        ('o3', 'c2', 'cancelled', '3.25', '2026-01-04T09:00:00Z', '3', 'f3', 3)
+    ) t(order_id, customer_id, status, total, updated_at, _dlt_load_id, _mg_source_file, _mg_source_line)"""
+    LOG = """select * from (values
+        ('a', 'A', '1', '2026-01-01T08:00:00Z', 'insert', 1, 'change_log'),
+        ('a', 'B', '1', '2026-01-01T08:00:00Z', 'update', 2, 'change_log'),
+        ('b', 'C', '2', '2026-01-02T08:00:00Z', 'insert', 3, 'change_log'),
+        ('b', null, null, '2026-01-03T08:00:00Z', 'delete', 4, 'full_load')
+    ) t(id, name, size, updated_at, _mg_op, _mg_seq, _mg_capture)"""
+    NEWEST = " qualify row_number() over (partition by {} order by updated_at desc) = 1"
+
+    def setUp(self) -> None:
+        import query
+
+        self.query = query
+        self.con = duckdb.connect()
+        self.con.execute("attach ':memory:' as lake")
+        for schema in model_sql.SCHEMAS:
+            self.con.execute(f"create schema lake.{schema}")
+        self.con.execute(f"create table lake.bronze.raw_orders as {self.ORDERS}")
+        self.con.execute(f"create table lake.bronze.raw_log as {self.LOG}")
+        self.con.execute("use lake")
+        patch = mock.patch.object(query, "connect", self.connect)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def connect(self) -> duckdb.DuckDBPyConnection:
+        con = self.con.cursor()
+        con.execute("use lake")
+        return con
+
+    def draft(self, table: str, key: list[str] | None = None, version: str | None = None) -> dict:
+        return self.query.answer({"draft": table, "name": "mine", "key": key, "version": version})
+
+    def save(self, sql: str, key: list[str] | None) -> dict:
+        text, created = model_sql.split(model_sql.resolve(sql, TABLES))
+        schema = model_sql.target(created)[0]
+        request = server.request(text, TABLES, schema, "silver.mine", {}, save=True, key=key)
+        return self.query.answer(request)
+
+    def test_drafts(self) -> None:
+        orders = self.draft("bronze.raw_orders")
+        self.assertEqual((orders["key"], orders["version"], orders["rows"]), (["order_id"], "updated_at", 3))
+        self.assertEqual([c["type"] for c in orders["columns"]], [*["varchar"] * 3, "decimal(18, 2)", "timestamptz"])
+        saved = self.save(orders["sql"], orders["key"])
+        self.assertEqual([row[:3] for row in sorted(saved["rows"])], [["o1", "c1", "paid"], ["o2", "c1", "new"], ["o3", "c2", "cancelled"]])
+        self.assertEqual(
+            saved["check"],
+            {
+                "rows": 3,
+                "bronze_rows": 6,
+                "row_column": "order_id",
+                "row_column_distinct": 3,
+                "not_compared": [],
+                "warnings": [],
+            },
+        )
+        log = self.draft("bronze.raw_log")
+        self.assertEqual([w["code"] for w in log["warnings"]], ["full_load"])
+        saved = self.save(log["sql"], log["key"])
+        self.assertEqual([row[:3] + row[4:5] for row in sorted(saved["rows"])], [["a", "B", 1, False], ["b", "C", 2, True]])
+        self.assertEqual((saved["check"]["not_compared"], saved["check"]["warnings"]), ([], log["warnings"]))
+        self.assertEqual(self.draft("bronze.raw_orders", ["customer_id"])["rows"], 2)
+        for key, version in ((["x"], None), (["_dlt_load_id"], None), (None, "status")):
+            with self.subTest(key=key, version=version):
+                self.assertEqual(self.draft("bronze.raw_orders", key, version)["code"], "invalid_draft")
+
+    def test_refused_keys(self) -> None:
+        good = "select order_id, status from bronze.raw_orders" + self.NEWEST.format("order_id")
+        for sql, key, code, message in (
+            (good, None, "key_required", "Name the key"),
+            (good, ["customer_id"], "invalid_key", "not a column of the result"),
+            (good, ["order_id) or (true"], "invalid_key", "not a column of the result"),
+            ("select row_number() over () as n from raw_orders", ["n"], "invalid_key", "not a column of the source"),
+            ("select row_number() over () as order_id from raw_orders", ["order_id"], "invalid_key", "6 rows have a value"),
+            ("select _dlt_load_id from raw_orders", ["_dlt_load_id"], "invalid_key", "not a column of the source"),
+            ("select order_id from raw_orders", ["order_id"], "key_not_unique", "o1 has 3 rows. The result has 6 rows for 3"),
+            ("select nullif(order_id, 'o1') as order_id from raw_orders", ["order_id"], "key_not_unique", "3 of 6 rows"),
+            ("from range(2) t(a), range(2) u(b)", ["a"], "key_not_unique", "Keep one row for each"),
+        ):
+            with self.subTest(sql=sql, key=key):
+                answer = self.save(sql if "raw" in sql else f"create table silver.mine as {sql}", key)
+                self.assertEqual(answer.get("code"), code)
+                self.assertIn(message, answer["error"])
+
+    def test_warnings(self) -> None:
+        columns = "select order_id, customer_id, status from bronze.raw_orders"
+        for sql, key, found, not_compared in (
+            (columns + self.NEWEST.format("order_id, status"), ["order_id", "status"], [("key_finer", 2)], []),
+            (columns + self.NEWEST.format("customer_id"), ["customer_id"], [("key_coarser", 1)], []),
+            (columns + self.NEWEST.format("order_id").replace(" desc", ""), ["order_id"], [("not_newest", 2)], []),
+            (columns + " where status <> 'cancelled'" + self.NEWEST.format("order_id"), ["order_id"], [("not_newest", 1)], []),
+            (
+                "select order_id, upper(status) as status, 1 as one from raw_orders" + self.NEWEST.format("order_id"),
+                ["order_id"],
+                [],
+                ["status", "one"],
+            ),
+            # Two changes of one second: the time alone does not say which one is the newest.
+            (
+                "select id, name from raw_log" + self.NEWEST.format("id").replace("desc", "desc, _mg_seq desc"),
+                ["id"],
+                [("deleted_rows", 1), ("full_load", None)],
+                [],
+            ),
+        ):
+            with self.subTest(sql=sql):
+                saved = self.save(sql, key)
+                self.assertNotIn("error", saved)
+                check = saved["check"]
+                self.assertEqual([(w["code"], w["count"]) for w in check["warnings"]], found)
+                self.assertEqual(check["not_compared"], not_compared)
+
+    def test_the_model_checks_its_key(self) -> None:
+        for sql, error in (
+            ("select 1 as a union all select 2", None),
+            ("select 1 as a union all select 1 -- end", "mg_key_twice: 1"),
+            ("select null::int as a", "mg_key_null"),
+        ):
+            with self.subTest(sql=sql):
+                model = bronze.guard(sql, ["a"])
+                if error is None:
+                    self.assertEqual(len(self.con.execute(model).fetchall()), 2)
+                else:
+                    with self.assertRaisesRegex(duckdb.Error, error):
+                        self.con.execute(model).fetchall()
+
+
 class Properties(unittest.TestCase):
+    def test_the_key_has_tests(self) -> None:
+        columns = [column("a", "BIGINT"), column("b", "BIGINT")]
+        for key, tests in ((["a"], [["not_null", "unique"], None]), (["a", "b"], [["not_null"], ["not_null"]])):
+            model = json.loads(server.properties("m", "silver", columns, None, key))["models"][0]
+            self.assertEqual([c.get("data_tests") for c in model["columns"]], tests)
+
     def test_types_and_config(self) -> None:
         columns = [column("a", "BIGINT"), column("b", "DECIMAL(38,2)"), column("c", "TIMESTAMP WITH TIME ZONE")]
         for schema in ("silver", "gold"):
