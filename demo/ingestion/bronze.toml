@@ -15,16 +15,16 @@ dataset = "bronze"                  # Iceberg namespace
 table_prefix = "raw_"
 tables = ["stores", "products", "customers", "orders", "order_items", "payments", "returns"]
 
+# Left out below: catalog.uri, storage.endpoint and storage.region. They are then
+# the Playground's, with the ports and the region of config/defaults.env
+# (ADR-0022); set them to load into another catalog or object store.
 [catalog]
-uri = "http://polaris:8181/api/catalog"
 warehouse = "playground"
 principal = "mg_writer"             # least-privilege writer principal (lakehouse-bootstrap)
 secret_ref = "polaris_writer_secret"
 
 [storage]
 bucket_url = "s3://warehouse/playground"   # the catalog's allowed location
-endpoint = "http://rustfs:9000"
-region = "us-east-1"
 access_key_ref = "rustfs_access_key"
 secret_key_ref = "rustfs_secret_key"
 

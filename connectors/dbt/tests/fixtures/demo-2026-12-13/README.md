@@ -35,4 +35,4 @@ Without the change, that command writes the original byte for byte (dbt-oss writ
 
 No absolute path of the host, no credential and no secret value. The error messages in `failure/run_results.json` name the Compose service `polaris:8181` and the principal `mg_writer`, both defined in this repository. `metadata.env` is empty and `send_anonymous_usage_stats` and `user_id` are null.
 
-`success.expected.jsonl` and `failure.expected.jsonl` are the extractor's output for the two runs, written with `MG_WRITE_EXPECTED=1` and reviewed. Rewritten on 2026-12-16, when each node's `runs` relation gained its `timing` phases: the 14 node relations of each run changed, nothing else.
+`success.expected.jsonl` and `failure.expected.jsonl` are the extractor's output for the two runs, written with `MG_WRITE_EXPECTED=1` and reviewed. Rewritten on 2026-12-16, when each node's `runs` relation gained its `timing` phases: the 14 node relations of each run changed, nothing else. Rewritten on 2026-12-30, when `demo/dbt/catalogs.yml` got a placeholder for the port: only that file's SHA-256 changed.

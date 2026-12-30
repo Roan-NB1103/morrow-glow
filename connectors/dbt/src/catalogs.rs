@@ -456,7 +456,12 @@ mod tests {
                         m(vec![(
                             "duckdb",
                             m(vec![
-                                ("endpoint", s("http://polaris:8181/api/catalog")),
+                                (
+                                    "endpoint",
+                                    s(
+                                        "http://polaris:@MG_POLARIS_CATALOG_CONTAINER_PORT@/api/catalog"
+                                    )
+                                ),
                                 ("warehouse", s("playground")),
                                 ("secret", s("polaris")),
                                 ("authorization_type", s("OAUTH2")),

@@ -42,7 +42,12 @@ services:
     image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
     profiles: [test]
     user: "${MG_INGEST_UID:?}:${MG_INGEST_GID:?}"
-    entrypoint: ["python", "-s", "/opt/morrow-glow/tests/catalog_gate.py"]
+    entrypoint:
+      - python
+      - -s
+      - /opt/morrow-glow/tests/catalog_gate.py
+      - --listen-port=${MG_POLARIS_CATALOG_CONTAINER_PORT:?}
+      - --upstream=http://polaris:${MG_POLARIS_CATALOG_CONTAINER_PORT:?}
     environment:
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:

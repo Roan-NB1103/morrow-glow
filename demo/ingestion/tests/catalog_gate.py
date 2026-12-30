@@ -162,8 +162,8 @@ def handler(gate: Gate) -> type[BaseHTTPRequestHandler]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--listen-port", type=int, default=8181)
-    parser.add_argument("--upstream", default="http://polaris:8181")
+    parser.add_argument("--listen-port", type=int, required=True)
+    parser.add_argument("--upstream", required=True, help="the catalog, http://HOST:PORT")
     parser.add_argument("--mode", choices=("before", "after"), required=True)
     parser.add_argument("--at", type=int, required=True, help="trip at this append commit (1 = the first)")
     args = parser.parse_args()

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Container entry point of the dbt client (compose.dbt.yaml). Writes
-# profiles.yml from the template profiles.yml.in with the Compose secret files,
+# profiles.yml from the template profiles.yml.in with the Compose secret files
+# and the shared ports and region (render_config.py, which also fills in catalogs.yml),
 # into a directory only the container user can read (secrets never pass through
 # environment variables or the command line, ADR-0006), copies the read-only
 # project to /tmp because dbt writes target/ and logs/ next to it, and runs dbt
@@ -22,40 +23,9 @@ mkdir -m 700 /tmp/profile /tmp/project
 mkdir -p -m 700 /tmp/.duckdb
 ln -sfn /opt/morrow-glow/duckdb-extensions /tmp/.duckdb/extensions
 # Python reads the secret files itself, so no value appears in an argument list.
-python3 -I - "$project/profiles.yml.in" "$MG_POLARIS_PRINCIPAL" "$catalog_secret" <<'PY'
-import os
-import re
-import sys
-
-template, principal, catalog_secret = sys.argv[1:]
-
-
-def secret(name):
-    with open(f"/run/secrets/{name}", encoding="utf-8") as handle:
-        value = handle.read().rstrip("\n")
-    if not re.fullmatch(r"[A-Za-z0-9]+", value):
-        sys.exit(f"error: secret {name} is not alphanumeric")
-    return value
-
-
-values = {
-    "MG_POLARIS_CLIENT_ID": principal,
-    "MG_POLARIS_CLIENT_SECRET": secret(catalog_secret),
-    "MG_RUSTFS_ACCESS_KEY": secret("rustfs_access_key"),
-    "MG_RUSTFS_SECRET_KEY": secret("rustfs_secret_key"),
-}
-with open(template, encoding="utf-8") as handle:
-    text = handle.read()
-for name, value in values.items():
-    text = text.replace(f"@{name}@", value)
-if "@MG_" in text:
-    sys.exit("error: profiles.yml.in has an unknown placeholder")
-fd = os.open("/tmp/profile/profiles.yml", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-with os.fdopen(fd, "w", encoding="utf-8") as handle:
-    handle.write(text)
-PY
+python3 -I "$project/scripts/render_config.py" "$MG_POLARIS_PRINCIPAL" "$catalog_secret" /tmp/profile/profiles.yml /tmp/project/catalogs.yml
 # Only the dbt project itself: not the runtime, scripts or tests.
-cp -R "$project/dbt_project.yml" "$project/catalogs.yml" "$project/macros" "$project/models" "$project/data-tests" /tmp/project/
+cp -R "$project/dbt_project.yml" "$project/macros" "$project/models" "$project/data-tests" /tmp/project/
 # Vendored dbt packages, if any (README.md, "Packages"): packages.yml lists only
 # local packages under vendor/ (tests/check_packages.py), which dbt installs
 # into the copy without network before each command.

@@ -13,6 +13,12 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+# The connection that ingest.py itself would use (config/defaults.env, ADR-0022).
+INGESTION = Path("/opt/morrow-glow/ingestion")
+sys.path.insert(0, str(INGESTION))
+import ingest  # noqa: E402
+
+CONFIG = ingest.load_config(INGESTION / "bronze.toml")
 LANDING = Path("/data/landing")
 SECRETS = Path("/run/secrets")
 SOURCE_TABLES = ("stores", "products", "customers", "orders", "order_items", "payments", "returns")
@@ -46,9 +52,9 @@ def unreferenced_data_files(iceberg: Any) -> int:
     s3 = fs.S3FileSystem(
         access_key=secret("rustfs_access_key"),
         secret_key=secret("rustfs_secret_key"),
-        endpoint_override="rustfs:9000",
+        endpoint_override=CONFIG["storage"]["endpoint"].removeprefix("http://"),
         scheme="http",
-        region="us-east-1",
+        region=CONFIG["storage"]["region"],
     )
     location = iceberg.location().removeprefix("s3://").rstrip("/")
     stored = {
@@ -66,16 +72,16 @@ def main() -> int:
     catalog = load_catalog(
         "playground",
         type="rest",
-        uri="http://polaris:8181/api/catalog",
+        uri=CONFIG["catalog"]["uri"],
         warehouse="playground",
         credential=f"mg_reader:{secret('polaris_reader_secret')}",
         scope="PRINCIPAL_ROLE:ALL",
         **{
             "header.X-Iceberg-Access-Delegation": "",
-            "s3.endpoint": "http://rustfs:9000",
+            "s3.endpoint": CONFIG["storage"]["endpoint"],
             "s3.access-key-id": secret("rustfs_access_key"),
             "s3.secret-access-key": secret("rustfs_secret_key"),
-            "s3.region": "us-east-1",
+            "s3.region": CONFIG["storage"]["region"],
             "s3.force-virtual-addressing": "false",
         },
     )

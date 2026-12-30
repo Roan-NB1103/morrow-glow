@@ -25,6 +25,9 @@ set -u
 dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 repo=$(CDPATH='' cd -- "$dir/../.." && pwd)
 compose_dir=$repo/deployments/compose
+# The catalog's port, for the gate below (config/defaults.env, ADR-0022).
+# shellcheck source=SCRIPTDIR/../../../config/defaults.env
+. "$repo/config/defaults.env"
 project="mg-ingest-$$"
 work=$(mktemp -d)
 ingest="$project-ingest"
@@ -108,7 +111,7 @@ pyq() { python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print(ev
 # it. As soon as the gate has tripped, the process gets SIGKILL. It runs in the
 # same container as the commands after it, so whatever dlt left in its working
 # directory is still there for them.
-sed 's|^uri = "http://polaris:8181/api/catalog"|uri = "http://catalog-gate:8181/api/catalog"|' "$dir/$config_rel" |
+sed "s|^\[catalog\]\$|&\nuri = \"http://catalog-gate:$MG_POLARIS_CATALOG_CONTAINER_PORT/api/catalog\"|" "$dir/$config_rel" |
   docker exec -i "$ingest" sh -c 'cat >/tmp/gate.toml'
 crash() {
   name=$1 mode=$2 at=$3

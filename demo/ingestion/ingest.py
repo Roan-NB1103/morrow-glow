@@ -158,8 +158,8 @@ class IngestError(Exception):
 # --------------------------------------------------------------------------------------
 
 
-def _shared_default(key: str) -> int:
-    """A whole-number value of config/defaults.env (ADR-0022), from the nearest
+def _shared_default(key: str) -> str:
+    """A value of config/defaults.env (ADR-0022), from the nearest
     config/defaults.env above this file: the repository, or /opt/morrow-glow
     in the pipeline image. Rust reads the same value through morrow-glow-defaults."""
     for parent in Path(__file__).resolve().parents:
@@ -168,13 +168,13 @@ def _shared_default(key: str) -> int:
             for line in path.read_text(encoding="utf-8").splitlines():
                 name, sep, value = line.partition("=")
                 if sep and name == key:
-                    return int(value)
+                    return value
             raise LookupError(f"{path}: no {key}")
     raise FileNotFoundError(f"no config/defaults.env above {__file__}")
 
 
 # The dlt extractor in connectors/dlt accepts the same names.
-NAME_MAX_CHARS = _shared_default("MG_DLT_NAME_MAX_CHARS")
+NAME_MAX_CHARS = int(_shared_default("MG_DLT_NAME_MAX_CHARS"))
 NAME = rf"^[a-z][a-z0-9_]{{0,{NAME_MAX_CHARS - 1}}}$"
 SECRET_REF = r"^[a-z][a-z0-9_]{0,62}$"
 # Path segments may not start with a dot, so neither "." nor ".." can appear.
@@ -189,6 +189,7 @@ class Field:
     description: str
     pattern: str = ""
     const: Any = None
+    default: str | None = None  # the value when the file leaves the key out; None: the key is required
 
 
 SECTIONS: dict[str, tuple[Field, ...]] = {
@@ -203,15 +204,33 @@ SECTIONS: dict[str, tuple[Field, ...]] = {
         Field("tables", "tables", "Source tables to load, in load order."),
     ),
     "catalog": (
-        Field("uri", "string", "Iceberg REST catalog endpoint.", URL),
+        Field(
+            "uri",
+            "string",
+            "Iceberg REST catalog endpoint. Left out: the Playground's Polaris.",
+            URL,
+            default=f"http://polaris:{_shared_default('MG_POLARIS_CATALOG_CONTAINER_PORT')}/api/catalog",
+        ),
         Field("warehouse", "string", "Polaris catalog name.", NAME),
         Field("principal", "string", "Client ID of the catalog principal that writes.", NAME),
         Field("secret_ref", "string", "Name of the secret file with the principal's client secret.", SECRET_REF),
     ),
     "storage": (
         Field("bucket_url", "string", "Base location of the tables; inside the catalog's allowed location.", BUCKET_URL),
-        Field("endpoint", "string", "S3 endpoint of the object store.", URL),
-        Field("region", "string", "S3 region name.", r"^[a-z0-9-]{1,32}$"),
+        Field(
+            "endpoint",
+            "string",
+            "S3 endpoint of the object store. Left out: the Playground's RustFS.",
+            URL,
+            default=f"http://rustfs:{_shared_default('MG_RUSTFS_S3_CONTAINER_PORT')}",
+        ),
+        Field(
+            "region",
+            "string",
+            "S3 region name. Left out: the Playground's (MG_RUSTFS_REGION in config/defaults.env).",
+            r"^[a-z0-9-]{1,32}$",
+            default=_shared_default("MG_RUSTFS_REGION"),
+        ),
         Field("access_key_ref", "string", "Name of the secret file with the S3 access key ID.", SECRET_REF),
         Field("secret_key_ref", "string", "Name of the secret file with the S3 secret access key.", SECRET_REF),
     ),
@@ -285,9 +304,9 @@ def parse_config(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
         values: dict[str, Any] = {}
         for f in fields:
             where = f"{section}.{f.name}"
-            if f.name not in table:
+            value = table.get(f.name, f.default)
+            if value is None:
                 raise IngestError(f"{where}: missing")
-            value = table[f.name]
             if f.kind == "bool":
                 if not isinstance(value, bool):
                     raise IngestError(f"{where}: must be true or false")
@@ -351,7 +370,7 @@ def json_schema() -> dict[str, Any]:
         properties[section] = {
             "type": "object",
             "additionalProperties": False,
-            "required": [f.name for f in fields],
+            "required": [f.name for f in fields if f.default is None],
             "properties": {f.name: prop(f) for f in fields},
         }
     entry = {

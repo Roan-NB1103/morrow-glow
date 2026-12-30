@@ -345,13 +345,13 @@ grant_call() {
     printf 'header = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\n' "$token"
     printf 'data = "%s"\n' "$(printf '%s' "$2" | sed 's/["\\]/\\&/g')"
   } | docker exec -i "$polaris" curl -s -m 10 -K - -X "$1" -o /dev/null -w '%{http_code} ' \
-    "http://127.0.0.1:8181/api/management/v1/catalogs/playground/catalog-roles/writer/grants"
+    "http://127.0.0.1:$MG_POLARIS_CATALOG_CONTAINER_PORT/api/management/v1/catalogs/playground/catalog-roles/writer/grants"
 }
 # writer_grants fault | repair: prints the four HTTP codes (201 each).
 writer_grants() {
   token=$(printf 'grant_type=client_credentials&client_id=root&client_secret=%s&scope=PRINCIPAL_ROLE:ALL' \
     "$(sed -n 's/^MG_POLARIS_ROOT_SECRET=//p' "$MG_COMPOSE_SECRETS_DIR/compose.env")" |
-    docker exec -i "$polaris" curl -s -m 10 -d @- http://127.0.0.1:8181/api/catalog/v1/oauth/tokens |
+    docker exec -i "$polaris" curl -s -m 10 -d @- "http://127.0.0.1:$MG_POLARIS_CATALOG_CONTAINER_PORT/api/catalog/v1/oauth/tokens" |
     sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
   for privilege in TABLE_WRITE_DATA TABLE_WRITE_PROPERTIES; do
     catalog="{\"grant\":{\"type\":\"catalog\",\"privilege\":\"$privilege\"}}"

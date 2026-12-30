@@ -26,8 +26,8 @@ demo/dbt/scripts/dbt.sh --reader show --output json --limit 1000 --inline "$(pyt
 | Path | Purpose |
 |---|---|
 | `dbt_project.yml` | Project `mg_retail`; every model is incremental (merge; `dim_customer_scd2` delete+insert), ignores `--full-refresh`, and enforces its contract; Silver in the namespace `silver`, Gold in `gold` |
-| `catalogs.yml` | The Polaris catalog, attached by dbt as the database `lake` |
-| `profiles.yml.in` | Profile template; `scripts/entry.sh` fills in the secrets when the container starts |
+| `catalogs.yml` | The Polaris catalog, attached by dbt as the database `lake`; `scripts/render_config.py` fills in the port of [`config/defaults.env`](../../config/defaults.env) |
+| `profiles.yml.in` | Profile template; `scripts/render_config.py`, run by `scripts/entry.sh`, fills in the secrets, ports and region when the container starts |
 | `macros/silver.sql` | The shared parts of the Silver models: each Bronze row's capture mode and record time, the order of a key's changes, the current state and the version keys (see "Capture modes") |
 | `macros/gold.sql` | `local_date`: the date of a UTC timestamp in an IANA time zone |
 | `macros/as_of.sql` | As-of reads: the versions' windows, the state at an instant, at the end of a period and as known at a record time (see "As-of queries") |
