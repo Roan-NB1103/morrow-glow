@@ -125,6 +125,7 @@ Path-style S3 REST with Signature V4, on the internal network only. The region i
 | IF-S3-2 | `PUT` of an existing bucket answers `200`, so existence is checked with a list first | `smoke-test.sh` |
 | IF-S3-3 | A ranged GET answers `206` with `Content-Range: bytes {first}-{last}/{size}`; a range at or past the end, and any range of an empty object, answers `416` with code `InvalidRange`. The reader takes `206` only when the range starts at the offset asked for, and `200` (a server that ignored the range) only at offset 0 and no longer than asked | [`objects/run.sh`](../../crates/control-plane/tests/objects/run.sh) (RustFS 1.0.7); the `200` and mismatch cases in `objects.rs` unit tests |
 | IF-S3-4 | A missing key in the reader's own bucket answers `404` with code `NoSuchKey`, also without `s3:ListBucket` (measured on RustFS 1.0.7; AWS S3 answers `403` there); a refusal answers `403` with its code, which the reader keeps: `AccessDenied` (another environment's bucket, present key or not), `SignatureDoesNotMatch` (wrong secret), `InvalidAccessKeyId` (unknown key). `RequestTimeTooSkewed` (clock skew) is not pinned | [`objects/run.sh`](../../crates/control-plane/tests/objects/run.sh) |
+| IF-S3-5 | RustFS listens for S3 on `RUSTFS_ADDRESS` (`:{port}`), and only there | `smoke-test.sh`, step 17 |
 
 ## IF-POLARIS: Polaris
 
@@ -133,11 +134,13 @@ Credential vending is off; clients reach storage with their own key (ledger ENV-
 - **Management API v1** (`/api/management/v1`), bootstrap only: `catalogs`, `catalog-roles` and their `grants`, `principal-roles`, `principals` and their `principal-roles`, `principals/{name}/reset`.
 - **Iceberg REST catalog** (`/api/catalog/v1`): `oauth/tokens` (client credentials), namespaces and tables; used by the bootstrap and the pipeline, and planned for the collector (ADR-0008).
 
+The catalog API listens on `QUARKUS_HTTP_PORT`, health and metrics on `QUARKUS_MANAGEMENT_PORT` (smoke test, step 17). A catalog keeps the S3 endpoint and the region it was created with; the bootstrap stops when they differ from `config/defaults.env`.
+
 Tests: [`smoke-test.sh`](../../deployments/compose/scripts/smoke-test.sh) (catalogs, principals and their isolation: ledger ENV-01 to ENV-03).
 
 ## IF-POSTGRES: databases
 
-Polaris keeps its metastore in the database `polaris` (schema `polaris_schema`, JDBC, [`compose.yaml`](../../deployments/compose/compose.yaml)); Dagster keeps its instance storage (runs, event logs, schedules) in the database `dagster`, made by `dagster-db-setup` (ledger RUN-05). Tests: `smoke-test.sh`, `demo/dagster/tests/integration.sh`.
+The server listens on `PGPORT`, which `pg_isready` and `psql` in the same image use too (smoke test, step 17). Polaris keeps its metastore in the database `polaris` (schema `polaris_schema`, JDBC, [`compose.yaml`](../../deployments/compose/compose.yaml)); Dagster keeps its instance storage (runs, event logs, schedules) in the database `dagster`, made by `dagster-db-setup` (ledger RUN-05). Tests: `smoke-test.sh`, `demo/dagster/tests/integration.sh`.
 
 ## IF-ONTO: Open Ontologies
 

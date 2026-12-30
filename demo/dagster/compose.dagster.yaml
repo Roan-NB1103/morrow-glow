@@ -73,6 +73,9 @@ services:
     profiles: [dagster]
     user: "${MG_POSTGRES_UID:?}:${MG_POSTGRES_GID:?}"
     entrypoint: ["/bin/sh", "/opt/morrow-glow/db-setup.sh"]
+    environment:
+      # psql connects to this port.
+      PGPORT: "${MG_POSTGRES_CONTAINER_PORT:?}"
     labels:
       morrow-glow.role: job
     secrets:

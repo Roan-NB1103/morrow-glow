@@ -513,6 +513,45 @@ else
   not_ok "after reset the stack starts again"
   sed 's/^/#   /' "$work/up2.log"
 fi
+# 17. The services listen where config/defaults.env says: with other container
+# ports they move, and nothing stays on the shipped ones. The catalogs created
+# above keep the S3 endpoint of their creation, so the bootstrap stops first (drift).
+moved=100 # added to each shipped port; any free port would do
+moved_dc() {
+  (
+    MG_POSTGRES_CONTAINER_PORT=$((MG_POSTGRES_CONTAINER_PORT + moved))
+    MG_RUSTFS_S3_CONTAINER_PORT=$((MG_RUSTFS_S3_CONTAINER_PORT + moved))
+    MG_POLARIS_CATALOG_CONTAINER_PORT=$((MG_POLARIS_CATALOG_CONTAINER_PORT + moved))
+    MG_POLARIS_MANAGEMENT_CONTAINER_PORT=$((MG_POLARIS_MANAGEMENT_CONTAINER_PORT + moved))
+    export MG_POSTGRES_CONTAINER_PORT MG_RUSTFS_S3_CONTAINER_PORT MG_POLARIS_CATALOG_CONTAINER_PORT MG_POLARIS_MANAGEMENT_CONTAINER_PORT
+    dc "$project" "$work/good" "$@"
+  )
+}
+moved_dc up -d --wait --wait-timeout 180 >"$work/up-moved.log" 2>&1
+moved_dc wait lakehouse-bootstrap >>"$work/up-moved.log" 2>&1
+rc=$?
+expect "with another S3 port lakehouse-bootstrap exits 1 on the existing catalog (drift)" \
+  "$rc:$(lb_log | grep -c '^error: catalog dev has another S3 endpoint than ')" 1:1
+in_project "$project" "$work/good" "$scripts/reset.sh" --yes >/dev/null 2>&1
+if moved_dc up -d --wait --wait-timeout 180 >"$work/up-moved.log" 2>&1 &&
+  moved_dc wait lakehouse-bootstrap >>"$work/up-moved.log" 2>&1; then
+  ok "with other container ports a new stack starts and bootstraps"
+else
+  not_ok "with other container ports a new stack starts and bootstraps"
+  sed 's/^/#   /' "$work/up-moved.log"
+fi
+# listens SERVICE PORT: whether the service accepts a TCP connection on PORT, asked
+# from the RustFS container (curl exits 7 when the connection is refused).
+listens() {
+  docker exec "$(dc "$project" "$work/good" ps -q rustfs)" curl -s -m 5 -o /dev/null "telnet://$1:$2" </dev/null
+  if [ $? -eq 7 ]; then echo refused; else echo open; fi
+}
+for at in "postgres $MG_POSTGRES_CONTAINER_PORT" "rustfs $MG_RUSTFS_S3_CONTAINER_PORT" \
+  "polaris $MG_POLARIS_CATALOG_CONTAINER_PORT" "polaris $MG_POLARIS_MANAGEMENT_CONTAINER_PORT"; do
+  svc=${at% *} shipped=${at#* }
+  expect "$svc moved from port $shipped to $((shipped + moved))" \
+    "$(listens "$svc" "$shipped"):$(listens "$svc" "$((shipped + moved))")" refused:open
+done
 check "reset.sh --yes --secrets succeeds" in_project "$project" "$work/good" "$scripts/reset.sh" --yes --secrets
 expect "reset.sh --secrets removes the secrets file and the volumes" "$([ -e "$work/good/compose.env" ] && echo present || echo absent):$(volumes)" absent:0
 
