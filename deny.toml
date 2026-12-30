@@ -2,7 +2,7 @@
 # approval of serde, serde_json and this gate on 2026-12-13).
 # Run with tools/cargo-deny.sh. The pre-commit hook runs the offline checks
 # (licenses, bans, sources); advisories need the RustSec database and run in
-# CI (.github/workflows-pending/rust.yml).
+# CI (.github/workflows/rust.yml).
 
 [graph]
 all-features = true

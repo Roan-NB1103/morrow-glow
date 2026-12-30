@@ -14,8 +14,8 @@ What is enforced in this repository, how pinned tools are refreshed, and the Git
 | Workflow security audit | zizmor (offline, auditor persona) in CI and pre-commit | Locally 2026-12-10: dangerous trigger, template injection, unpinned action detected |
 | No third-party actions; plain-git checkout without persisted credentials | `ci.yml`, `rust.yml`, `web.yml` | Static review; `ci.yml` green on GitHub 2026-12-10 |
 | Least-privilege token (`permissions: {}` default, `contents: read` per job) | `ci.yml` | zizmor clean |
-| Rust formatting, lints (`-D warnings`) and tests on every PR and push to `main`; `--locked` | `.github/workflows-pending/rust.yml` (the founder moves it to `.github/workflows/`) | Locally 2026-12-10 in a fresh clone: passes; misformatting, `dbg!`, a failing test and a dependency added without a lockfile update each fail. First GitHub run pending |
-| Web front-end formatting, lints and type check on every PR and push to `main`; packages from the lock file, install scripts off | `.github/workflows-pending/web.yml` (the founder moves it to `.github/workflows/`) | Locally 2026-12-30 without `node_modules`: `main` passes; a planted type error fails. First GitHub run pending |
+| Rust formatting, lints (`-D warnings`) and tests on every PR and push to `main`; `--locked` | `.github/workflows/rust.yml` | Locally 2026-12-10 in a fresh clone: passes; misformatting, `dbg!`, a failing test and a dependency added without a lockfile update each fail. On GitHub: passes on `main` since 2026-12-30 (65985ac) |
+| Web front-end formatting, lints and type check on every PR and push to `main`; packages from the lock file, install scripts off | `.github/workflows/web.yml` | Locally 2026-12-30 without `node_modules`: `main` passes; a planted type error fails. On GitHub: passes on `main` since 2026-12-30 (65985ac) |
 | No unsafe Rust | `Cargo.toml` (`unsafe_code = "forbid"`) | Locally 2026-12-10: an `unsafe` block fails the build |
 | Hashed install of CI Python tools | `.github/requirements-ci.txt` (`--require-hashes`) | Locally 2026-12-10 |
 | Ownership of agent/CI/security files | `.github/CODEOWNERS` | Takes effect with branch protection |

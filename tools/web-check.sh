@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Front-end checks of the web application (apps/web, ADR-0017) for pre-commit
-# and the staged workflow web.yml:
+# and the workflow web.yml:
 # formatting, lint and type check (`vp check`). The locked packages are
 # installed first (npm ci; install scripts off by apps/web/.npmrc) when
 # node_modules is missing or older than the lockfile. The shared defaults
