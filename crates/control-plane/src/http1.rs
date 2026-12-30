@@ -1,36 +1,78 @@
 //! The Control Plane's HTTP/1.1 client for the services on its internal
-//! networks (the orchestrator; the object store next): one request per
+//! networks (the orchestrator, the object store): one request per
 //! connection on hyper's own client, as the Docker API filter does
 //! (`crates/docker-gate/src/proxy.rs`), the answer read whole up to a limit.
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
-use hyper::Request;
+use hyper::{HeaderMap, Request};
 use hyper_util::rt::TokioIo;
+use std::time::Duration;
 
 /// The HTTP status codes the callers tell apart (RFC 9110 section 15).
 pub const OK: u16 = 200;
 
+/// How long one exchange may take, connection included. A project choice:
+/// the services behind this client are on the same host, answer in well
+/// under a second when healthy, and a page that waits longer than this for
+/// one of them is better shown as "unavailable".
+pub const TIMEOUT: Duration = Duration::from_secs(15);
+
 /// Why an exchange failed: no connection (`Unreachable`, with the I/O
-/// error), an answer larger than the caller allows, or one that is not
-/// HTTP/1.1 or was cut off (`Broken`, with hyper's error).
+/// error), no whole answer within [`TIMEOUT`], an answer larger than the
+/// caller allows, or one that is not HTTP/1.1 or was cut off (`Broken`,
+/// with hyper's error).
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     Unreachable(String),
+    TimedOut,
     TooLarge,
     Broken(String),
 }
 
-/// The status and the body of an answer.
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Unreachable(e) => write!(f, "not reachable: {e}"),
+            Error::TimedOut => write!(f, "no answer within {} s", TIMEOUT.as_secs()),
+            Error::TooLarge => write!(f, "the answer is larger than allowed"),
+            Error::Broken(e) => write!(f, "the answer was broken: {e}"),
+        }
+    }
+}
+
+/// The status, the headers and the body of an answer.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Response {
     pub status: u16,
+    pub headers: HeaderMap,
     pub body: Bytes,
 }
 
 /// Sends `request` to `host:port` and reads the answer, at most `max` bytes
-/// of body. The request carries its own `Host` header.
+/// of body, within [`TIMEOUT`]. The request carries its own `Host` header.
 pub async fn exchange(
+    host: &str,
+    port: u16,
+    request: Request<Full<Bytes>>,
+    max: usize,
+) -> Result<Response, Error> {
+    within(TIMEOUT, host, port, request, max).await
+}
+
+async fn within(
+    limit: Duration,
+    host: &str,
+    port: u16,
+    request: Request<Full<Bytes>>,
+    max: usize,
+) -> Result<Response, Error> {
+    tokio::time::timeout(limit, exchange_once(host, port, request, max))
+        .await
+        .map_err(|_| Error::TimedOut)?
+}
+
+async fn exchange_once(
     host: &str,
     port: u16,
     request: Request<Full<Bytes>>,
@@ -59,6 +101,7 @@ pub async fn exchange(
         .to_bytes();
     Ok(Response {
         status: parts.status.as_u16(),
+        headers: parts.headers,
         body,
     })
 }
@@ -93,13 +136,12 @@ mod tests {
     #[tokio::test]
     async fn answers_are_read_or_refused() {
         let port = server(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await;
+        let answer = get(port, 2).await.unwrap();
         assert_eq!(
-            get(port, 2).await,
-            Ok(Response {
-                status: 200,
-                body: Bytes::from_static(b"ok")
-            })
+            (answer.status, answer.body),
+            (200, Bytes::from_static(b"ok"))
         );
+        assert_eq!(answer.headers["content-length"], "2");
         let port = server(
             b"HTTP/1.1 206 Partial Content\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n",
         )
@@ -120,5 +162,22 @@ mod tests {
         let port = closed.local_addr().unwrap().port();
         drop(closed);
         assert!(matches!(get(port, 10).await, Err(Error::Unreachable(_))));
+    }
+
+    #[tokio::test]
+    async fn a_silent_server_times_out() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (_stream, _) = listener.accept().await.unwrap();
+            std::future::pending::<()>().await;
+        });
+        let request = Request::get("/x")
+            .header("host", "test")
+            .body(Full::new(Bytes::new()))
+            .unwrap();
+        let limit = Duration::from_millis(50); // short, so the test is quick
+        let answer = within(limit, "127.0.0.1", port, request, 10).await;
+        assert_eq!(answer, Err(Error::TimedOut));
     }
 }
