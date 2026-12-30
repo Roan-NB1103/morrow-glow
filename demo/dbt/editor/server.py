@@ -12,6 +12,9 @@ IF-EDITOR); it listens on the internal networks only and publishes no port.
     GET    /pipelines             the own pipelines (pipelines.py)
     PUT    /pipelines/NAME        {"tables", "include_upstream", "load_new_data"}
     DELETE /pipelines/NAME
+    GET    /metrics               the metrics' definitions (metrics.py)
+    POST   /metrics/query         {"metrics", "dimensions"?, "grain", "period", "filters"?} -> values
+    GET    /metrics/values?dimension=TABLE.COLUMN   the values to filter by
 
 A person writes ordinary SQL: a SELECT, or create table NAME as SELECT, whose
 SELECT is what runs here. model_sql.py makes the dbt model from DuckDB's own reading of the
@@ -33,11 +36,14 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
+import metrics
 import model_sql
 import pipelines
 import saved_models
@@ -162,10 +168,15 @@ def properties(
 
 def query(request: dict[str, object]) -> dict[str, object]:
     """One call of query.py."""
+    return child("query.py", request, "invalid_sql")
+
+
+def child(script: str, request: dict[str, object], late: str) -> dict[str, object]:
+    """One call of a script that answers in JSON; `late` is the code when it takes too long."""
     env = {"PATH": os.environ.get("PATH", ""), "HOME": "/tmp", "PYTHONPATH": SITE, "PYTHONDONTWRITEBYTECODE": "1"}
     try:
         done = subprocess.run(
-            [sys.executable, "-s", str(Path(__file__).with_name("query.py"))],
+            [sys.executable, "-s", str(Path(__file__).with_name(script))],
             input=json.dumps(request),
             env=env,
             capture_output=True,
@@ -174,7 +185,8 @@ def query(request: dict[str, object]) -> dict[str, object]:
             check=False,
         )
     except subprocess.TimeoutExpired:
-        raise invalid(f"The query did not finish within {QUERY_TIMEOUT_SECONDS} s.") from None
+        detail = f"The query did not finish within {QUERY_TIMEOUT_SECONDS} s."
+        raise Refused(HTTPStatus.UNPROCESSABLE_ENTITY, late, detail) from None
     if done.returncode != 0:
         # Its text could name a credential: into this log, not the answer.
         print(done.stderr[-CHILD_LOG_CHARS:], file=sys.stderr, flush=True)
@@ -194,14 +206,21 @@ class ProjectReads:
 
     reads: dict[str, list[str]] = {}
     silver_of: dict[str, str] = {}
+    engine: metrics.Engine | None = None
 
     def load(self) -> None:
         for _ in range(PROJECT_ATTEMPTS_COUNT):
             try:
-                self.reads, self.silver_of = saved_models.project_reads()
-                return
+                self.reads, self.silver_of, semantic = saved_models.project_reads()
+                break
             except saved_models.DbtError as error:
                 print(f"the dbt project could not be read: {error}", file=sys.stderr, flush=True)
+        else:
+            return
+        try:
+            self.engine = metrics.Engine(semantic)
+        except Exception:  # noqa: BLE001 - a metric that MetricFlow refuses must not stop the editor
+            print(f"the metrics could not be read:\n{traceback.format_exc()}", file=sys.stderr, flush=True)
 
 
 # At start-up the machine may be busy; the health check allows 20 s.
@@ -569,6 +588,49 @@ def delete_pipeline(name: str) -> dict[str, object]:
     return {"name": name}
 
 
+def metric_engine() -> metrics.Engine:
+    if project_reads.engine is None:
+        raise Refused(HTTPStatus.SERVICE_UNAVAILABLE, "metrics_unavailable", "The metrics could not be read; see the editor's log.")
+    return project_reads.engine
+
+
+def measure(request: dict[str, object]) -> dict[str, object]:
+    return child("metric_query.py", request, "query_timeout")
+
+
+def all_metrics() -> dict[str, object]:
+    listed = sorted(metric_engine().metrics.values(), key=lambda m: (m.category, m.label))
+    ranges = measure({"ranges": {m.table: metrics.range_sql(m) for m in listed}})["ranges"]
+    return {"metrics": [metrics.definition(m, metrics.data_range(ranges[m.table])) for m in listed]}
+
+
+def metric_answer(body: dict[str, object]) -> dict[str, object]:
+    started = time.monotonic()
+    engine = metric_engine()
+    try:
+        asked = metrics.question(body, engine.metrics)
+        plan = engine.plan(asked)
+        table = asked.metric.table
+        found = measure(
+            {"ranges": {table: metrics.range_sql(asked.metric)}, "query": {"sql": plan["sql"], "values": plan["values"]}}
+        )
+        data = metrics.data_range(found["ranges"][table])
+        return {**metrics.answer(asked, found["query"], data, plan["shown"]), "elapsed_ms": elapsed(started)}
+    except metrics.Refused as error:
+        status = HTTPStatus.BAD_REQUEST if error.code == "invalid_body" else HTTPStatus.UNPROCESSABLE_ENTITY
+        raise Refused(status, error.code, str(error)) from None
+
+
+def metric_values(name: str) -> dict[str, object]:
+    known = {d.name: d for m in metric_engine().metrics.values() for d in m.dimensions.values()}
+    if name not in known:
+        raise Refused(HTTPStatus.UNPROCESSABLE_ENTITY, "unknown_dimension", f"No metric has the dimension {name}.")
+    rows = measure({"ranges": {}, "values": metrics.values_sql(known[name])})["values"]
+    values = [{"key": key, "label": label} for key, label in rows[: metrics.VALUES_MAX_COUNT]]
+    # A row may have no value, or one that its linked table does not know.
+    return {"values": [*values, {"key": None, "label": None}], "truncated": len(rows) > metrics.VALUES_MAX_COUNT}
+
+
 def rebuild() -> None:
     """Makes the dbt models that are missing beside their text: a restored
     backup holds only what people wrote (ADR-0010). A model that reads another
@@ -655,6 +717,16 @@ class Handler(BaseHTTPRequestHandler):
             raise bad_body("The body is a JSON object.")
         return body
 
+    def metrics_request(self, method: str, body: dict[str, object]) -> dict[str, object]:
+        address = urlsplit(self.path)
+        if (method, address.path) == ("GET", "/metrics"):
+            return all_metrics()
+        if (method, address.path) == ("POST", "/metrics/query"):
+            return metric_answer(body)
+        if (method, address.path) == ("GET", "/metrics/values"):
+            return metric_values(parse_qs(address.query).get("dimension", [""])[0])
+        raise Refused(HTTPStatus.NOT_FOUND, "not_found", "No resource at this path.")
+
     def handle_request(self) -> dict[str, object]:
         method, path = self.command, self.path
         if (method, path) == ("GET", "/health"):
@@ -663,6 +735,8 @@ class Handler(BaseHTTPRequestHandler):
         pipeline = path.removeprefix("/pipelines/") if path.startswith("/pipelines/") else ""
         body = self.body() if method in ("POST", "PUT") else {}
         with self.lock:
+            if path.startswith("/metrics"):
+                return self.metrics_request(method, body)
             if (method, path) == ("GET", "/models"):
                 return models()
             if (method, path) == ("GET", "/tables"):

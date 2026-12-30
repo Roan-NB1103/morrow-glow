@@ -66,12 +66,59 @@
     "/api/v1/metrics": {
       "get": {
         "operationId": "getMetrics",
-        "summary": "Metric definitions and their values per day and in total",
-        "description": "The proposed revenue metric definitions and, until the metric layer exists, the recorded result of the metric golden query given with --metrics (source.kind golden-result). At most 1000 daily rows; truncated says when more exist. A file that cannot be read is reported in problems.",
+        "summary": "The metrics' definitions",
+        "description": "What each metric means, what it can be grouped and filtered by, and for which days there is data (ADR-0025).",
         "responses": {
           "200": {
-            "description": "The metrics.",
+            "description": "The metrics, by category and label.",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Metrics"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
+    "/api/v1/metrics/query": {
+      "post": {
+        "operationId": "queryMetrics",
+        "summary": "The values of a metric in a period",
+        "description": "In total, by time, and by the values of a dimension. Each part is computed on its own; groups need not add up to the total, because one order can be in several groups.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MetricQuery"}}}},
+        "responses": {
+          "200": {
+            "description": "The values.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MetricResult"}}}
+          },
+          "422": {
+            "description": "unknown_metric, unknown_dimension, invalid_period, invalid_filter, not_supported (more than one metric or dimension), table_not_built, mixed_currencies (filter by one), key_not_unique (rows would count twice) or query_timeout; the detail says what to change.",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
+    "/api/v1/metrics/values": {
+      "get": {
+        "operationId": "getDimensionValues",
+        "summary": "The values of a dimension to filter by",
+        "parameters": [
+          {
+            "name": "dimension",
+            "in": "query",
+            "required": true,
+            "description": "The name of a dimension, from a metric's definition.",
+            "schema": {"type": "string", "maxLength": 1024}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The values, by label.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DimensionValues"}}}
+          },
+          "422": {
+            "description": "unknown_dimension, table_not_built or query_timeout.",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}
           },
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "default": {"$ref": "#/components/responses/Problem"}
@@ -613,38 +660,210 @@
         "found": {"type": "integer", "minimum": 0}, "missing": {"type": "integer", "minimum": 0}, "unchecked": {"type": "integer", "minimum": 0}}},
       "Metrics": {
         "type": "object",
-        "required": ["definitions", "source", "daily", "totals", "truncated", "problems"],
+        "required": ["metrics"],
+        "properties": {"metrics": {"type": "array", "items": {"$ref": "#/components/schemas/MetricDefinition"}}}
+      },
+      "MetricDefinition": {
+        "type": "object",
+        "required": ["name", "label", "description", "category", "custom", "unit", "table", "date_column", "grains", "dimensions", "data", "problem", "warnings"],
         "properties": {
-          "definitions": {"type": "array", "items": {
-            "type": "object",
-            "required": ["name", "label", "unit", "definition", "grain", "status"],
-            "properties": {
-              "name": {"type": "string"}, "label": {"type": "string"},
-              "unit": {"enum": ["currency", "count"]}, "definition": {"type": "string"},
-              "grain": {"type": "string"}, "status": {"enum": ["proposed", "approved"]}
+          "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"},
+          "label": {"type": "string"},
+          "description": {"type": "string"},
+          "category": {"type": "string"},
+          "custom": {"type": "boolean", "description": "Defined by a person, not by the project."},
+          "unit": {"type": "object", "required": ["kind"], "properties": {"kind": {"enum": ["currency", "count", "number"]}}},
+          "table": {"type": "string", "description": "schema.table"},
+          "date_column": {"type": "string", "description": "The day on which a row counts, in the store's time zone."},
+          "grains": {"type": "array", "items": {"enum": ["day", "week", "month"], "description": "A week starts on Monday."}},
+          "dimensions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "label"],
+              "properties": {
+                "name": {"type": "string", "description": "schema.table.column; take it from here, do not build it."},
+                "label": {"type": "string"}
+              }
             }
-          }},
-          "source": {"oneOf": [{"type": "null"}, {
-            "type": "object",
-            "required": ["kind", "description", "through_batch"],
-            "properties": {"kind": {"const": "golden-result"}, "description": {"type": "string"}, "through_batch": {"type": "string"}}
-          }]},
-          "daily": {"type": "array", "items": {"$ref": "#/components/schemas/MetricRow"}},
-          "totals": {"type": "array", "items": {"$ref": "#/components/schemas/MetricRow"}},
-          "truncated": {"type": "boolean"},
-          "problems": {"type": "array", "items": {"type": "string"}}
+          },
+          "data": {"$ref": "#/components/schemas/MetricData"},
+          "problem": {"type": ["string", "null"], "description": "Why the metric cannot be queried."},
+          "warnings": {"type": "array", "items": {"$ref": "#/components/schemas/MetricWarning"}}
         }
       },
-      "MetricRow": {
+      "MetricData": {
+        "oneOf": [
+          {"type": "null"},
+          {
+            "type": "object",
+            "required": ["from", "through", "complete_from", "complete_through"],
+            "properties": {
+              "from": {"type": "string", "format": "date", "description": "The first day with data."},
+              "through": {"type": "string", "format": "date", "description": "The last day with data."},
+              "complete_from": {"type": ["string", "null"], "format": "date"},
+              "complete_through": {"type": ["string", "null"], "format": "date"}
+            }
+          }
+        ],
+        "description": "The days in the table, and the first and the last one that is known to be complete: the data starts and ends at a moment, not at midnight. Null while the table is not built."
+      },
+      "MetricWarning": {
         "type": "object",
-        "description": "One row of the golden query: amounts are decimal strings in the row's currency.",
-        "required": ["currency", "grain", "order_date_local", "gross_revenue", "returned_amount", "total_revenue", "order_count", "average_order_value"],
+        "required": ["code", "message"],
+        "properties": {"code": {"type": "string"}, "message": {"type": "string"}}
+      },
+      "MetricQuery": {
+        "type": "object",
+        "required": ["metrics", "grain", "period"],
         "properties": {
-          "currency": {"type": "string"}, "grain": {"enum": ["day", "total"]},
-          "order_date_local": {"type": ["string", "null"], "format": "date"},
-          "gross_revenue": {"type": "string"}, "returned_amount": {"type": "string"},
-          "total_revenue": {"type": "string"}, "order_count": {"type": "integer"},
-          "average_order_value": {"type": "string"}
+          "metrics": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 1},
+          "dimensions": {"type": "array", "items": {"type": "string"}, "maxItems": 1},
+          "grain": {"enum": ["day", "week", "month"], "description": "A week starts on Monday."},
+          "period": {
+            "type": "object",
+            "required": ["start", "end"],
+            "properties": {
+              "start": {"type": "string", "format": "date", "description": "The first day."},
+              "end": {"type": "string", "format": "date", "description": "The last day, included."}
+            },
+            "description": "Only the days in it count, also with weeks and months. At most 400 days, weeks or months.",
+            "additionalProperties": false
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["dimension", "operator", "values"],
+              "properties": {
+                "dimension": {"type": "string"},
+                "operator": {"enum": ["any_of", "none_of"], "description": "none_of keeps rows without a value, unless null is listed."},
+                "values": {
+                  "type": "array",
+                  "items": {"type": ["string", "null"], "description": "A key; null is no value."},
+                  "minItems": 1,
+                  "maxItems": 100
+                }
+              },
+              "additionalProperties": false
+            },
+            "maxItems": 10,
+            "description": "All must hold, besides the filters of the definition."
+          }
+        },
+        "additionalProperties": false
+      },
+      "MetricResult": {
+        "type": "object",
+        "required": ["metrics", "period", "total", "line", "groups", "points", "groups_count", "sql", "elapsed_ms"],
+        "properties": {
+          "metrics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "unit", "data", "warnings"],
+              "properties": {
+                "name": {"type": "string"},
+                "unit": {
+                  "type": "object",
+                  "required": ["kind"],
+                  "properties": {
+                    "kind": {"enum": ["currency", "count", "number"]},
+                    "code": {"type": ["string", "null"], "description": "ISO 4217; only for a currency, null without rows."}
+                  }
+                },
+                "data": {"$ref": "#/components/schemas/MetricData"},
+                "warnings": {"type": "array", "items": {"$ref": "#/components/schemas/MetricWarning"}}
+              }
+            },
+            "description": "values, total and complete below follow its order."
+          },
+          "period": {
+            "type": "object",
+            "required": ["start", "end"],
+            "properties": {
+              "start": {"type": "string", "format": "date", "description": "The first day."},
+              "end": {"type": "string", "format": "date", "description": "The last day."}
+            }
+          },
+          "total": {
+            "type": "array",
+            "items": {"type": ["string", "null"], "description": "A decimal number as text; null for no data. The unit says what it is."}
+          },
+          "line": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["start", "complete", "values"],
+              "properties": {
+                "start": {"type": "string", "format": "date", "description": "The first day of the day, week or month, also when that is before the period."},
+                "complete": {
+                  "type": "array",
+                  "items": {"type": "boolean", "description": "The whole day, week or month is in the period and has all its data."}
+                },
+                "values": {
+                  "type": "array",
+                  "items": {"type": ["string", "null"], "description": "A decimal number as text; null for no data. The unit says what it is."}
+                }
+              }
+            },
+            "description": "By time. A time without rows has no entry.",
+            "maxItems": 400
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["keys", "labels", "values"],
+              "properties": {
+                "keys": {"type": "array", "items": {"type": ["string", "null"]}},
+                "labels": {"type": "array", "items": {"type": ["string", "null"]}},
+                "values": {
+                  "type": "array",
+                  "items": {"type": ["string", "null"], "description": "A decimal number as text; null for no data. The unit says what it is."}
+                }
+              }
+            },
+            "maxItems": 100,
+            "description": "By the dimension, the largest first."
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["start", "group", "complete", "values"],
+              "properties": {
+                "start": {"type": "string", "format": "date", "description": "As in line."},
+                "group": {"type": "integer", "minimum": 0, "maximum": 5, "description": "The place in groups, from 0."},
+                "complete": {"type": "array", "items": {"type": "boolean"}},
+                "values": {
+                  "type": "array",
+                  "items": {"type": ["string", "null"], "description": "A decimal number as text; null for no data. The unit says what it is."}
+                }
+              }
+            },
+            "description": "By time, for the 6 largest groups."
+          },
+          "groups_count": {"type": "integer", "description": "How many groups there are; 0 without a dimension."},
+          "sql": {"type": "string", "description": "The SQL of the groups, or without a dimension of the line, to go on with in the SQL editor."},
+          "elapsed_ms": {"type": "integer"}
+        }
+      },
+      "DimensionValues": {
+        "type": "object",
+        "required": ["values", "truncated"],
+        "properties": {
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["key", "label"],
+              "properties": {"key": {"type": ["string", "null"]}, "label": {"type": ["string", "null"]}}
+            },
+            "description": "At most 1,000, then one with a null key: no value.",
+            "maxItems": 1001
+          },
+          "truncated": {"type": "boolean"}
         }
       },
       "Health": {

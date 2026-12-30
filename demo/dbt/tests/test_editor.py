@@ -705,9 +705,11 @@ class ProjectReads(unittest.TestCase):
         def dbt(project: Path, *args: str, seconds: int) -> None:
             (project / "target").mkdir()
             (project / "target/manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            (project / "target/semantic_manifest.json").write_text("{}", encoding="utf-8")
 
         with mock.patch.object(saved_models, "dbt", dbt):
-            reads, silver_of = saved_models.project_reads()
+            reads, silver_of, semantic = saved_models.project_reads()
+        self.assertEqual(semantic, "{}")
         self.assertEqual(silver_of, {"bronze.raw_a": "silver.first", "bronze.raw_b": "silver.second"})
         self.assertEqual(reads["silver.first"], ["bronze.commits", "bronze.raw_a"])
 
