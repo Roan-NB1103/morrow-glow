@@ -1,10 +1,13 @@
 """The models people saved in the editor, and which of them the pipeline can
 use (ADR-0024). In MODELS, the volume user-models:
 
-    NAME.sql           what the person wrote
-    previous/NAME.sql  the text it replaced
-    build/NAME.sql     the dbt model made from it (model_sql.py)
-    build/NAME.yml     its columns, types and settings
+    SCHEMA/NAME.sql           what the person wrote
+    previous/SCHEMA/NAME.sql  the text it replaced
+    build/SCHEMA__NAME.sql    the dbt model made from it (model_sql.py)
+    build/SCHEMA__NAME.yml    its columns, types and settings
+
+A model is identified by its table, "gold.orders"; dbt, whose model names are
+unique across schemas, knows it as gold__orders with the alias orders.
 
     saved_models.py install PROJECT   (demo/dagster/scripts/dbt)
 
@@ -16,6 +19,7 @@ because it asks the same function, problems().
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -23,6 +27,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from model_sql import LAYERS, dbt_name
 
 PROJECT = Path(__file__).resolve().parents[1]
 MODELS = Path(os.environ.get("MG_USER_MODELS_DIR") or "/var/lib/mg-user-models")
@@ -36,7 +42,9 @@ DBT_TIMEOUT_SECONDS = 5
 # The same when the pipeline starts: no request waits, and the machine is busy.
 INSTALL_TIMEOUT_SECONDS = 60
 # The calls that model_sql.py writes; nothing else in a dbt model looks like them.
-USES = re.compile(r"\{\{ (ref|source)\((?:'bronze', )?'(\w+)'\) \}\}")
+USES = re.compile(r"\{\{ ref\('(\w+)'\) \}\}")
+# The macro that makes a Silver table of one row per key (macros/silver.sql).
+CURRENT_STATE = "macro.mg_retail.current_state"
 # No secret and a DuckDB that can reach nothing: a compile that asks the
 # database anything fails.
 PROFILE = """mg_retail:
@@ -69,17 +77,52 @@ def project_tables() -> dict[str, list[str]]:
     return {**layers, "bronze": [table["name"] for source in sources for table in source["tables"]]}
 
 
-def names() -> list[str]:
-    return sorted(path.stem for path in MODELS.glob("*.sql"))
+def project_reads(seconds: int = DBT_TIMEOUT_SECONDS) -> tuple[dict[str, list[str]], dict[str, str]]:
+    """From dbt's manifest of the project alone: the tables that each of its
+    models reads, and for each Bronze table the Silver table made from it: of
+    its Silver readers, the one with a row per key in its current state."""
+    with tempfile.TemporaryDirectory(prefix="project-") as directory:
+        project = Path(directory)
+        copy_project(project, [])
+        dbt(project, "parse", seconds=seconds)
+        manifest = json.loads((project / "target/manifest.json").read_text(encoding="utf-8"))
+    nodes = {**manifest["sources"], **manifest["nodes"]}
+    table = {key: f"{n['schema']}.{n.get('alias') or n['name']}" for key, n in nodes.items()}
+    models = {key: n["depends_on"] for key, n in nodes.items() if n["resource_type"] == "model"}
+    reads = {table[key]: sorted(table[node] for node in uses["nodes"]) for key, uses in models.items()}
+    silver_of = {}
+    for bronze in (table[key] for key in manifest["sources"]):
+        readers = [key for key in models if table[key].startswith("silver.") and bronze in reads[table[key]]]
+        current = [key for key in readers if CURRENT_STATE in models[key]["macros"]]
+        if len(made := current or readers) == 1:
+            silver_of[bronze] = table[made[0]]
+    return reads, silver_of
 
 
-def depends_on(name: str, tables: dict[str, list[str]]) -> list[str]:
-    """The tables a saved model reads, as "schema.name"."""
-    path = BUILD / f"{name}.sql"
-    calls = USES.findall(path.read_text(encoding="utf-8")) if path.is_file() else []
-    return sorted(
-        {f"{'bronze' if c == 'source' else 'silver' if t in tables['silver'] else 'gold'}.{t}" for c, t in calls}
-    )
+def saved() -> list[str]:
+    """The tables of the saved models."""
+    return [f"{schema}.{path.stem}" for schema in LAYERS for path in sorted((MODELS / schema).glob("*.sql"))]
+
+
+def text_file(table: str, root: Path | None = None) -> Path:
+    return (root or MODELS) / f"{table.replace('.', '/')}.sql"
+
+
+def build_file(table: str, kind: str) -> Path:
+    return BUILD / f"{dbt_name(table)}.{kind}"
+
+
+def depends_on(table: str, tables: dict[str, list[str]]) -> list[str]:
+    """The tables a saved model reads. One that is gone from the project has no
+    schema any more: only its name is left."""
+
+    def named(ref: str) -> str:
+        schema, _, name = ref.partition("__")
+        here = [layer for layer in LAYERS if ref in tables[layer]]
+        return f"{here[0]}.{ref}" if here else f"{schema}.{name}" if schema in LAYERS and name else ref
+
+    path = build_file(table, "sql")
+    return sorted({named(ref) for ref in USES.findall(path.read_text(encoding="utf-8"))}) if path.is_file() else []
 
 
 def copy_project(target: Path, models: list[str]) -> Path:
@@ -91,14 +134,14 @@ def copy_project(target: Path, models: list[str]) -> Path:
     (target / "profiles.yml").write_text(PROFILE, encoding="utf-8")
     custom = target / "models" / "custom"
     custom.mkdir()
-    for name in models:
-        add(custom, name)
+    for table in models:
+        add(custom, table)
     return custom
 
 
-def add(custom: Path, name: str) -> None:
+def add(custom: Path, table: str) -> None:
     for kind in ("sql", "yml"):
-        shutil.copy(BUILD / f"{name}.{kind}", custom)
+        shutil.copy(build_file(table, kind), custom)
 
 
 def dbt(project: Path, *args: str, seconds: int = DBT_TIMEOUT_SECONDS) -> None:
@@ -139,39 +182,39 @@ def dbt_errors(output: str) -> str:
     return "\n".join(kept).strip() or "dbt could not read the model."
 
 
-def in_order(models: list[str], uses: dict[str, list[str]]) -> list[str]:
-    """Each model after the saved models that it reads."""
+def in_order(uses: dict[str, list[str]]) -> list[str]:
+    """The saved models, each after those that it reads."""
     ordered: list[str] = []
     seen: set[str] = set()
 
-    def visit(name: str) -> None:
-        if name in models and name not in seen:
-            seen.add(name)
-            for table in uses[name]:
-                visit(table.partition(".")[2])
-            ordered.append(name)
+    def visit(table: str) -> None:
+        if table in uses and table not in seen:
+            seen.add(table)
+            for other in uses[table]:
+                visit(other)
+            ordered.append(table)
 
-    for name in models:
-        visit(name)
+    for table in uses:
+        visit(table)
     return ordered
 
 
 def problems(tables: dict[str, list[str]], seconds: int = DBT_TIMEOUT_SECONDS) -> dict[str, str]:
     """The saved models that the pipeline leaves out, each with the reason."""
     known = {f"{schema}.{name}" for schema in tables for name in tables[schema]}
-    uses = {name: depends_on(name, tables) for name in names()}
+    uses = {table: depends_on(table, tables) for table in saved()}
     found: dict[str, str] = {}
     usable: list[str] = []
-    for name in in_order(list(uses), uses):
-        if name in tables["gold"] or name in tables["silver"]:
-            found[name] = "The project itself now has a model of this name: save this one under another name."
-        elif not all((BUILD / f"{name}.{kind}").is_file() for kind in ("sql", "yml")):
-            found[name] = "It has no dbt model: save it again."
-        elif missing := [t for t in uses[name] if t not in known and t.partition(".")[2] not in usable]:
-            why = "is itself left out" if missing[0].partition(".")[2] in uses else "no longer exists"
-            found[name] = f"It reads {missing[0]}, which {why}."
+    for table in in_order(uses):
+        if table in known:
+            found[table] = "The project itself now has this table: save the model under another name."
+        elif not all(build_file(table, kind).is_file() for kind in ("sql", "yml")):
+            found[table] = "It has no dbt model: save it again."
+        elif missing := [t for t in uses[table] if t not in known and t not in usable]:
+            why = "is itself left out" if missing[0] in uses else "no longer exists"
+            found[table] = f"It reads {missing[0]}, which {why}."
         else:
-            usable.append(name)
+            usable.append(table)
     if not usable:
         return found
     with tempfile.TemporaryDirectory(prefix="models-") as directory:
@@ -185,17 +228,17 @@ def problems(tables: dict[str, list[str]], seconds: int = DBT_TIMEOUT_SECONDS) -
             # dbt names one error at a time at best: add the models one by one.
             shutil.rmtree(custom)
             custom.mkdir()
-            for name in usable:
-                if left_out := [t for t in uses[name] if t not in known and t.partition(".")[2] in found]:
-                    found[name] = f"It reads {left_out[0]}, which is itself left out."
+            for table in usable:
+                if left_out := [t for t in uses[table] if t in found]:
+                    found[table] = f"It reads {left_out[0]}, which is itself left out."
                     continue
-                add(custom, name)
+                add(custom, table)
                 try:
                     dbt(project, "parse", seconds=seconds)
                 except DbtError as error:
-                    found[name] = str(error)
+                    found[table] = str(error)
                     for kind in ("sql", "yml"):
-                        (custom / f"{name}.{kind}").unlink()
+                        (custom / build_file(table, kind).name).unlink()
     return found
 
 
@@ -203,15 +246,15 @@ def install(project: Path) -> None:
     """Replaces PROJECT/models/custom: the new directory is complete before it
     takes the old one's name."""
     left_out = problems(project_tables(), INSTALL_TIMEOUT_SECONDS)
-    for name, why in left_out.items():
-        print(f"warning: the saved model {name} is left out: {why}", file=sys.stderr)
+    for table, why in left_out.items():
+        print(f"warning: the saved model {table} is left out: {why}", file=sys.stderr)
     custom, new, old = project / "models/custom", project / ".custom.new", project / ".custom.old"
     for path in (new, old):
         shutil.rmtree(path, ignore_errors=True)
     new.mkdir()
-    for name in names():
-        if name not in left_out:
-            add(new, name)
+    for table in saved():
+        if table not in left_out:
+            add(new, table)
     if custom.exists():
         custom.rename(old)
     new.rename(custom)

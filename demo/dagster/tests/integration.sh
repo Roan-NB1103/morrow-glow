@@ -43,7 +43,8 @@
 #      directories and leave every other entry alone;
 #  13. the SQL editor (after step 4): its unit tests with DuckDB in the
 #      pipeline image, then a person's whole path and the refusals
-#      (tests/check_editor.py); it holds the read-only keys only.
+#      (tests/check_editor.py); it holds the read-only keys only, with
+#      which no query can write an object to the bucket.
 #
 # Usage: integration.sh [editor]
 #   editor   only what the SQL editor needs: the image, the stack, the first
@@ -342,6 +343,36 @@ if [ "$keys" = "polaris_reader_secret rustfs_reader_access_key rustfs_reader_sec
   ok "the editor holds the keys of the catalog's reader and the storage's reader only"
 else
   not_ok "the editor holds the keys of the catalog's reader and the storage's reader only (found: $keys)"
+fi
+# The bucket's objects, listed with the pipeline's key: the editor's may not list.
+objects() {
+  dc exec -T dagster-code python3 -s - <<'EOF'
+import sys
+
+sys.path.insert(0, "/opt/morrow-glow/dbt/scripts")
+import duckdb
+import render_config
+
+shared, secret = render_config.shared_defaults(), render_config.secret
+con = duckdb.connect(config={"extension_directory": "/opt/morrow-glow/duckdb-extensions"})
+con.execute("LOAD httpfs")
+con.execute(
+    f"CREATE SECRET (TYPE s3, KEY_ID '{secret('rustfs_access_key')}', SECRET '{secret('rustfs_secret_key')}', "
+    f"ENDPOINT 'rustfs:{shared['MG_RUSTFS_S3_CONTAINER_PORT']}', URL_STYLE 'path', USE_SSL false, "
+    f"REGION '{shared['MG_RUSTFS_REGION']}')"
+)
+print(*con.execute("SELECT count(*), md5(string_agg(file, ',' ORDER BY file)) FROM glob('s3://warehouse/**')").fetchone())
+EOF
+}
+before=$(objects 2>"$work/objects.err")
+dc exec -T model-editor python3 -I - writes <"$dir/tests/check_editor.py" >"$work/editor-writes.out" 2>&1
+tap "$work/editor-writes.out"
+after=$(objects 2>>"$work/objects.err")
+if [ "${before%% *}" -gt 0 ] && [ "$before" = "$after" ]; then
+  ok "the queries that try to write leave the bucket's ${before%% *} objects as they were"
+else
+  not_ok "the queries that try to write leave the bucket's objects as they were (before: $before, after: $after)"
+  show "$work/editor-writes.out" "$work/objects.err"
 fi
 dc exec -T model-editor python3 -I - <"$dir/tests/check_editor.py" >"$work/editor.out" 2>&1
 tap "$work/editor.out"
