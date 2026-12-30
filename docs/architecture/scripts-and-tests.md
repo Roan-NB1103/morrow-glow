@@ -55,7 +55,7 @@
 | Script | Responsibility | Tested by |
 |---|---|---|
 | `domains.py` | render `config/domains.toml` into every managed block (ADR-0009) | its `--check` mode in CI |
-| `license_watch.py` | inventory licenses vs recorded ones; a change fails | CI (staged workflow); `tests/test_license_watch.py` (2) |
+| `license_watch.py` | inventory licenses vs recorded ones; a change fails | CI (`license-watch.yml`); `tests/test_license_watch.py` (2) |
 | `cargo-deny.sh` | Rust licenses, bans, sources (offline), advisories | pre-commit / CI |
 | `npm_lockfile.py` | web lockfile: registry, integrity, license allow lists | pre-commit |
 | `web-check.sh` | web formatting, lint, type check | pre-commit; CI (`web.yml`) |
@@ -111,4 +111,4 @@
 - `.devcontainer/preview.sh`: no automated test (the `setup` → `start` order was checked by hand on 2026-12-26).
 - `demo/ingestion/scripts/export-runs.sh`, `demo/dbt/scripts/docs.sh`: no test.
 - The web UI's React pages: type check and lint only; no component or accessibility tests yet (`AGENTS.md` asks for them for TypeScript).
-- GitHub CI runs the repository-hygiene checks (`ci.yml`), the Rust checks (`rust.yml`), the web checks (`web.yml`) and, when their files change, the backup and restore test (`backup-restore.yml`). The integration, demo, license-watch and Codespaces watchdog workflows are staged in `.github/workflows-pending/` for the founder to move.
+- GitHub CI runs, on every PR and push to `main`, the repository-hygiene checks (`ci.yml`), the Rust checks (`rust.yml`), the web checks (`web.yml`), the demo's unit tests (`demo.yml`) and the dependency inventory check (`license-watch.yml`, which also compares the licenses online every week). When their files change it runs the smoke test (`integration.yml`) and the backup and restore test (`backup-restore.yml`). It does not run the ingestion, dbt, Dagster and docker-gate integration tests. The Codespaces watchdog is staged in `.github/workflows-pending/`: it needs a token first.
