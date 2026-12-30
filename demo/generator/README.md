@@ -4,7 +4,7 @@
 
 - Standard library only, Python 3.11 or later.
 - Deterministic: the same configuration gives byte-identical files.
-- Tests: 76 unit tests. On 2026-12-21 they passed locally on Python 3.11, 3.12, 3.13 and 3.14 with the same golden checksums. They do not run in CI yet: the workflow is staged in `.github/workflows-pending/demo.yml` for the founder to move. The pre-commit hook runs them.
+- Tests: 76 unit tests. On 2026-12-21 they passed locally on Python 3.11, 3.12, 3.13 and 3.14 with the same golden checksums. CI runs them on Python 3.11, 3.14 and the runner's Python (`.github/workflows/demo.yml`). The pre-commit hook runs them.
 - Change data capture (`[cdc]`, ADR-0016 stage 1): change columns and delete events on customers and products, with four fixtures. It is on in `generator.toml`; a configuration without it writes customers and products as plain rows ("Change data capture" below).
 - Demand (`[demand]`): long-sellers, a long tail, holidays with more orders, a yearly swing per product and short trends. It is on in `generator.toml`; without it every order draws its products uniformly ("Demand" below).
 
