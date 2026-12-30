@@ -3,7 +3,7 @@
 - Status: Accepted (2026-12-27). The founder approved `config/defaults.env` and the three layers below in the agent session on 2026-12-27
 - Date: 2026-12-27
 - Deciders: founder
-- Related: `AGENTS.md` section 5 (no magic numbers), ADR-0009 (one domain config, rendered by `tools/domains.py`), ROADMAP 2026-12-27 re-plan (refactor R0)
+- Related: `AGENTS.md` section 5 (no magic numbers), ADR-0009 (one domain config; since its amendment of 2026-12-30 it follows decision 3 too), ROADMAP 2026-12-27 re-plan (refactor R0)
 
 ## Context
 
