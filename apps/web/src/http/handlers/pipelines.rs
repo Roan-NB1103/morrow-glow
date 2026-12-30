@@ -49,15 +49,18 @@ pub async fn show() -> Page {
     )
 }
 
+/// An idempotency key as the Control Plane accepts it.
+pub fn well_formed_key(key: &str) -> bool {
+    (1..=morrow_glow_defaults::IDEMPOTENCY_KEY_MAX_CHARS).contains(&key.len())
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 /// Starts a run of the retail daily load now.
 pub async fn start(Valid(input): Valid<Start>) -> laravel::Result<Redirect> {
     let key = input.idempotency_key;
-    let well_formed = key.len() <= morrow_glow_defaults::IDEMPOTENCY_KEY_MAX_CHARS
-        && !key.is_empty()
-        && key
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-    if !well_formed {
+    if !well_formed_key(&key) {
         invalid!(idempotency_key => "The form is out of date: reload the page.");
     }
     let flash = match control_plane::post("/api/v1/runs", json!({ "idempotency_key": key })).await {

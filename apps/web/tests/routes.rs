@@ -45,6 +45,7 @@ async fn every_page_needs_a_signed_in_session(app: Application) {
         "/ontology",
         "/agent-audit",
         "/pipelines",
+        "/editor",
     ] {
         app.get(page).await.assert_redirect_to("/sign-in");
     }
