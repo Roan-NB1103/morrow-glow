@@ -55,7 +55,7 @@
 | Script | Responsibility | Tested by |
 |---|---|---|
 | `domains.py` | render `config/domains.toml` into every managed block (ADR-0009) | its `--check` mode in CI |
-| `license_watch.py` | inventory licenses vs recorded ones; a change fails | CI (staged workflow) |
+| `license_watch.py` | inventory licenses vs recorded ones; a change fails | CI (staged workflow); `tests/test_license_watch.py` (2) |
 | `cargo-deny.sh` | Rust licenses, bans, sources (offline), advisories | pre-commit / CI |
 | `npm_lockfile.py` | web lockfile: registry, integrity, license allow lists | pre-commit |
 | `web-check.sh` | web formatting, lint, type check | pre-commit; CI (`web.yml`) |

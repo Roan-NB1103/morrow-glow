@@ -134,6 +134,8 @@ def check_schema(components: list[dict], report: Report) -> None:
         names.add(label)
         if "license" in c and not SPDX_EXPR.match(str(c["license"])):
             report.error(f"{label}: license '{c['license']}' is not an SPDX expression")
+        if not c.get("upstream_license", True):
+            report.error(f"{label}: 'upstream_license' is empty")
         checked = c.get("license_checked")
         if checked is not None and (not isinstance(checked, dt.date) or checked > today):
             report.error(f"{label}: license_checked must be a past date")
@@ -322,7 +324,8 @@ def license_watch(components: list[dict], report: Report) -> None:
         watch = c.get("watch")
         if not isinstance(watch, dict):
             continue
-        name, recorded = c["name"], c["license"]
+        # What the source is expected to answer: the license, or upstream's own words for it.
+        name, recorded = c["name"], c.get("upstream_license", c["license"])
         if watch["method"] == "manual":
             age = (today - c["license_checked"]).days
             msg = f"{name}: manual check at {watch['url']} (last {c['license_checked']}, {age} days ago)"

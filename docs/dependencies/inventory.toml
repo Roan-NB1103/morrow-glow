@@ -212,6 +212,7 @@ pinned_in = ["demo/dagster/requirements.txt"]
 license = "LGPL-3.0-or-later"
 license_checked = 2026-12-29
 license_source = "wheel LICENSE (psycopg2-binary 2.9.13): LGPL-3.0-or-later with an exception permitting linking with OpenSSL; METADATA says 'LGPL with exceptions'"
+upstream_license = "LGPL with exceptions"
 watch = { method = "pypi", package = "psycopg2-binary" }
 redistribution = "not-distributed"
 notes = "First LGPL component; accepted by the founder in the agent session on 2026-12-29 for dagster-postgres. LGPL reaches only psycopg2 itself, not the code that imports it. The manylinux wheel bundles shared libraries (psycopg2_binary.libs/): libpq, OpenSSL 3 (libssl, libcrypto), OpenLDAP (libldap, liblber), Cyrus SASL, MIT Kerberos (libkrb5, libgssapi_krb5, libk5crypto, libkrb5support), libcom_err, keyutils, PCRE 8.32 and libselinux; its auditwheel SBOM names the CentOS 7 packages but no licenses. Their licenses are taken from the upstream projects and are not yet checked file by file: required before any image that contains them is published (D011), together with the LGPL duties (license texts in the image, the psycopg2 source of this version offered). The aarch64 wheel's bundle was not inspected."
