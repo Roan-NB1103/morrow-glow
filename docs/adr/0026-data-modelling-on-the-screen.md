@@ -5,7 +5,7 @@
 - Deciders: founder
 - Related: changes ADR-0024 (decision 2: SQL that reads Bronze); ADR-0012 (GUI editing), ADR-0013 (`mg_writer` cannot drop a table), ADR-0016 (change log, soft deletes), ADR-0021 (environments), ADR-0023 (Light)
 
-"Tested" means tried on 2026-12-30: SQL on the running demo's Iceberg tables with the read-only principal; builds with dbt-oss 2.0.15 on a local DuckDB file; Dagster 1.13.33 in the pipeline image with the real Bronze asset and stand-ins for the dbt models. The whole path on a running stack is not tested yet.
+"Tested" means tried on 2026-12-30: SQL on the running demo's Iceberg tables with the read-only principal; builds with dbt-oss 2.0.15 on a local DuckDB file; Dagster 1.13.33 in the pipeline image with the real Bronze asset and stand-ins for the dbt models. What was tested on a running stack is in "Validation".
 
 ## Context
 
@@ -42,7 +42,7 @@ Someone who learns data modelling must make a clean table from raw rows. Bronze 
    | `deleted_rows` | 12 customers deleted at the source stay, without `is_deleted` | found |
 
    Correct drafts of all seven tables gave no warning. The comparison took 0.02 to 0.2 s. A column is compared when it keeps its Bronze name; the answer names the columns that were not. The answer always says "5,740 rows for 5,740 `order_id`; Bronze has 16,462 rows".
-6. **A draft to start from.** "New Silver table" on a Bronze table proposes key, version column, types and name and writes ordinary, commented SQL into the editor. From there it is the normal *Run* and *Save*. For a change log (ADR-0016) it has two steps: the newest change decides whether the row is deleted, the newest change that is not a delete gives the values. Tested: for all seven tables the draft equals the project's Silver table in both directions, over the columns that both have. The key is the text or whole-number column with the most different values; the person confirms it, because in `raw_returns` three columns fit equally well.
+6. **A draft to start from.** "New Silver table" on a Bronze table proposes key, version column, types and name and writes ordinary, commented SQL into the editor. From there it is the normal *Run* and *Save*. For a change log (ADR-0016) it has two steps: the newest change decides whether the row is deleted, the newest change that is not a delete gives the values. Tested: for all seven tables the draft equals the project's Silver table in both directions, over the columns that both have. The key is the text or whole-number column that is never empty and has the most different values, `id` and `*_id` first; the person confirms it, because in `raw_returns` three columns fit equally well.
 7. **The name is new.** `silver.orders` is the project's and stays refused; the draft proposes `silver.my_orders`. A second Silver table of one source departs from dbt's one-per-source rule on purpose, for learning, and the page says which table the project already makes. "Compare with silver.orders" writes an ordinary query that shows the rows that differ.
 8. **Each run computes the table again from all of Bronze** (`mg_refill`, ADR-0024 decision 6), so late rows are right without a rule about "new" rows. Measured: 1.6 million raw rows in 0.9 s with 1 GB of memory (local storage, not Iceberg).
 
@@ -64,7 +64,12 @@ Someone who learns data modelling must make a clean table from raw rows. Bronze 
 - When the very first build of a table fails, an empty table is left (tested on local DuckDB). The save has tried the same SQL before, so this needs a load in between.
 - An error text can hold a key's value, for example an e-mail address when that is the key. It goes to the run's log, which only the local user sees.
 - The drafts copy names and e-mail addresses. The demo's are synthetic; for own datasets the choice belongs to the form of v0.2.0.
-- The backup must cover `pipelines/` and the keys together with the saved models (ADR-0024).
+- The backup holds the SQL, the keys and the pipelines, not the dbt models made from them (`build/`): an archive is not authenticated, and dbt runs those templates with the writer's credentials. The editor makes them again from the SQL, with every check; one that fails is named in its log and left out.
+
+- A computed key is found by its name in the SQL (`… as order_id`, `* replace`, `* rename`, `t(order_id)`). A `union` can still give a column another value by its place; then the values must exist in Bronze and be unique.
+- In a change log whose deletes have no time, a delete sorts as the oldest change and is not seen. The ingestion refuses such a row today; datasets of v0.2.0 need a rule.
+- The platform's own Bronze table, `mg_load_commits`, gets no draft: its row is a load and a table, not a row of a source.
+- The pipeline form does not ask before a page is left with unsaved choices.
 
 ## Not in this step
 
@@ -82,4 +87,18 @@ Loading new data into Bronze, replacing the project's models, incremental models
 
 ## Validation
 
-Before Accepted, on the real stack: save, build and rebuild an own Silver table, with a repeated key added in between (Iceberg keeps the old rows); the equality of all seven drafts; each wrong model of decisions 3 and 5; a composite key; a pipeline with and without upstream and loading, whose built tables equal the list on the card and whose tests ran; a pipeline with a missing table beside a working `retail_daily`; the whole path in a browser.
+Done on 2026-12-30 on the running demo, in a browser and through its routes:
+
+| What | Result |
+|---|---|
+| Draft, save, build and compare `silver.my_orders` | 5,740 rows; no row differs from `silver.orders` |
+| All seven drafts against the project's Silver | no row differs |
+| 17 wrong models of decisions 3 and 5 | each refused or warned about as written there |
+| A key that repeats only after the save | the run fails, the table keeps its 5,740 rows, the pipeline's other tables are built |
+| Composite key | saved with `key_finer`, built |
+| Own pipeline: with upstream, without, with loading | 2, 1 and 10 tables, as the page lists |
+| A table that is gone | both pipelines that need it do not start (`pipeline_problem`); `retail_daily` succeeds |
+| *Cancel* at four moments of a run with loading | row counts unchanged, the next run succeeds |
+| `build/` removed, as after a restore | made again at the start; the code location waits for it |
+
+The list that was asked for: save, build and rebuild an own Silver table, with a repeated key added in between (Iceberg keeps the old rows); the equality of all seven drafts; each wrong model of decisions 3 and 5; a composite key; a pipeline with and without upstream and loading, whose built tables equal the list on the card and whose tests ran; a pipeline with a missing table beside a working `retail_daily`; the whole path in a browser.

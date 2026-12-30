@@ -332,3 +332,27 @@ async fn the_routes_need_sign_in(app: Application) {
     }
     http.assert_sent_count(0);
 }
+
+#[laravel::test]
+async fn a_draft_and_a_key_go_through(app: Application) {
+    let draft = json!({ "name": "my_orders", "key": ["order_id"], "sql": SQL });
+    let http = client::fake()
+        .with("*/api/v1/models/draft", draft.clone())
+        .with(
+            "*/api/v1/models/silver/my_orders",
+            json!({ "name": "my_orders" }),
+        );
+    app.post("/editor/draft")
+        .with_session(signed_in())
+        .json(json!({ "table": "bronze.raw_orders" }))
+        .await
+        .assert_ok()
+        .assert_exact_json(draft);
+    app.put("/editor/models/silver/my_orders")
+        .with_session(signed_in())
+        .json(json!({ "sql": SQL, "key": ["order_id"] }))
+        .await
+        .assert_ok();
+    http.assert_sent(|r| r.data() == json!({ "table": "bronze.raw_orders" }));
+    http.assert_sent(|r| r.data() == json!({ "sql": SQL, "key": ["order_id"] }));
+}

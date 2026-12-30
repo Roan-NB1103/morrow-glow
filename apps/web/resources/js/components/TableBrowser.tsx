@@ -40,6 +40,7 @@ function TableRow({
     onToggle,
     onInsert,
     onQuery,
+    onDraft,
 }: {
     table: Table;
     open: boolean;
@@ -49,6 +50,7 @@ function TableRow({
     onToggle: () => void;
     onInsert: (sql: string) => void;
     onQuery: (table: Table) => void;
+    onDraft: (table: Table) => void;
 }) {
     const id = useId();
     const name = fullName(table);
@@ -101,6 +103,19 @@ function TableRow({
                     )}
                 </span>
             </div>
+            {open && isBronze(table.schema) && !table.name.startsWith('mg_') && table.columns !== null && (
+                <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    aria-label={`New Silver table from ${name}`}
+                    title="Write SQL that keeps the newest version of each row"
+                    onClick={() => onDraft(table)}
+                    className="my-1 ml-5"
+                >
+                    New Silver table
+                </Button>
+            )}
             {open && (
                 <ul id={id} aria-label={`Columns of ${name}`} className="mb-1 ml-3.5 border-l pl-2">
                     {shown === null && (
@@ -143,6 +158,7 @@ export default function TableBrowser({
     busy,
     onInsert,
     onQuery,
+    onDraft,
 }: {
     /** null when the list could not be read; `error` says why. */
     tables: Table[] | null;
@@ -150,6 +166,8 @@ export default function TableBrowser({
     busy: boolean;
     onInsert: (sql: string) => void;
     onQuery: (table: Table) => void;
+    /** Drafts a Silver table from a Bronze one. */
+    onDraft: (table: Table) => void;
 }) {
     const [filter, setFilter] = useState('');
     const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -235,7 +253,7 @@ export default function TableBrowser({
                             {!shut && isBronze(schema) && (
                                 <p className="px-2 pb-1.5 text-xs text-muted-foreground">
                                     Loaded rows with their history: one row can be here many times. For totals, read
-                                    silver.
+                                    silver, or open a table here and make your own silver table from it.
                                 </p>
                             )}
                             {!shut && (
@@ -249,6 +267,7 @@ export default function TableBrowser({
                                             onToggle={() => setOpen(flip(open, key))}
                                             onInsert={onInsert}
                                             onQuery={onQuery}
+                                            onDraft={onDraft}
                                         />
                                     ))}
                                 </ul>

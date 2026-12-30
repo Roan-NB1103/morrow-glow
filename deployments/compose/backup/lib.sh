@@ -135,6 +135,43 @@ rclone_run() {
     -v "$conf:/run/rclone.conf:ro" -v "$data:/data" "$RCLONE_IMAGE" "$@"
 }
 
+# The volume of the model editor (demo/dagster/compose.dagster.yaml).
+MODELS_VOLUME=user-models
+# models_tool ACCESS ARGS...: a shell command at /models, the volume with what
+# people saved in the model editor, as the containers' user, without network.
+models_tool() {
+  access=$1
+  shift
+  docker run --rm -i --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+    --user "$MG_DAGSTER_UID:$MG_DAGSTER_GID" -v "${project}_$MODELS_VOLUME:/models:$access" -w /models \
+    --entrypoint /bin/sh "$RCLONE_IMAGE" -c "$@"
+}
+# models_save DIR: the SQL, keys and pipelines that people saved, into DIR/models;
+# nothing without the volume. Not build/ (archive.py, MODEL).
+models_save() {
+  docker volume inspect "${project}_$MODELS_VOLUME" >/dev/null 2>&1 || return 0
+  mkdir "$1/models"
+  models_tool ro 'for d in silver gold previous/silver previous/gold pipelines; do
+      for f in "$d"/*.sql "$d"/*.json; do [ -f "$f" ] && printf "%s\n" "$f"; done
+    done >/dev/shm/names
+    [ ! -s /dev/shm/names ] || tar -cf - -T /dev/shm/names' >"$work/models.tar" || return 1
+  # Nothing saved yet: tar makes no empty archive.
+  [ -s "$work/models.tar" ] || { rm -f "$work/models.tar"; return 0; }
+  tar -xf "$work/models.tar" -C "$1/models" --no-same-owner || return 1
+  rm -f "$work/models.tar"
+}
+# models_restore DIR: DIR/models into a new volume; the containers' user owns it.
+# nocopy: Docker would give an empty volume the owner of the image's directory again.
+models_restore() {
+  [ -d "$1/models" ] || return 0
+  docker volume create --label "com.docker.compose.project=$project" \
+    --label "com.docker.compose.volume=$MODELS_VOLUME" "${project}_$MODELS_VOLUME" >/dev/null || return 1
+  docker run --rm --network none --cap-drop ALL --cap-add CHOWN --cap-add FOWNER --security-opt no-new-privileges --read-only \
+    -v "${project}_$MODELS_VOLUME:/models:nocopy" --entrypoint /bin/sh "$RCLONE_IMAGE" \
+    -c "chown $MG_DAGSTER_UID:$MG_DAGSTER_GID /models && chmod 0700 /models" || return 1
+  tar -cf - -C "$1/models" . | models_tool rw,nocopy 'umask 077 && tar -xf - -o'
+}
+
 # token PRINCIPAL SECRET_NAME: an OAuth token for a catalog principal, or nothing.
 token() {
   printf 'grant_type=client_credentials&client_id=%s&client_secret=%s&scope=PRINCIPAL_ROLE:ALL' "$1" "$(secret "$2")" |

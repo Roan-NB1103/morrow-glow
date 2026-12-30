@@ -117,3 +117,108 @@ async fn the_pipelines_page_needs_sign_in(app: Application) {
         .assert_redirect_to("/sign-in");
     http.assert_sent_count(0);
 }
+
+fn own_pipeline() -> serde_json::Value {
+    json!({
+        "name": "mine", "title": "mine", "description": "", "schedule": null, "custom": true,
+        "tables": ["gold.total"], "include_upstream": true, "load_new_data": false,
+        "builds": ["silver.orders", "gold.total"], "problem": null
+    })
+}
+
+#[laravel::test]
+async fn an_own_pipeline_has_a_page_with_its_runs(app: Application) {
+    let project = json!({ "name": "retail_daily", "custom": false });
+    let list = |warning: serde_json::Value| json!({ "pipelines": [project, own_pipeline()], "warning": warning });
+    let tables = json!({ "tables": [] });
+    let runs = json!({ "runs": [{ "id": RUN, "status": "success" }] });
+    let http = client::fake()
+        .with("*/api/v1/pipelines", list(serde_json::Value::Null))
+        .with("*/api/v1/runs?limit=25&pipeline=mine", runs.clone())
+        .with("*/api/v1/tables", tables.clone());
+    app.get("/pipelines/mine")
+        .with_session(signed_in())
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Pipeline")
+        .equals("pipeline_name", "mine")
+        .equals("pipeline", own_pipeline())
+        .equals("runs", runs)
+        .equals("tables", tables.clone())
+        .equals("error", serde_json::Value::Null);
+    // No page for one of the project, an unknown one, or a name that cannot be one.
+    for name in ["retail_daily", "gone", "Mine", "..%2Fruns"] {
+        app.get(format!("/pipelines/{name}"))
+            .with_session(signed_in())
+            .await
+            .assert_not_found();
+    }
+    app.get("/pipelines/new-pipeline")
+        .with_session(signed_in())
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("PipelineNew")
+        .equals("taken", json!(["retail_daily", "mine"]))
+        .equals("tables", tables);
+    http.assert_sent(|r| r.url().ends_with("/api/v1/runs?limit=25&pipeline=mine"));
+}
+
+#[laravel::test]
+async fn an_own_pipeline_is_saved_started_and_deleted(app: Application) {
+    let http = client::fake()
+        .with("*/api/v1/pipelines/mine", own_pipeline())
+        .with("*/api/v1/pipelines/taken", {
+            let problem = json!({ "code": "pipeline_name_taken", "detail": "The project has it." });
+            client::response().status(409).json(problem)
+        })
+        .with(RUNS, json!({ "id": RUN, "status": "queued" }));
+    let tables =
+        json!({ "tables": ["gold.total"], "include_upstream": true, "load_new_data": false });
+    app.put("/pipelines/mine")
+        .with_session(signed_in())
+        .json(tables.clone())
+        .await
+        .assert_ok()
+        .assert_exact_json(own_pipeline());
+    let sent = tables.clone();
+    http.assert_sent(move |r| {
+        r.method() == "PUT" && r.url().ends_with("/api/v1/pipelines/mine") && r.data() == sent
+    });
+    app.put("/pipelines/taken")
+        .with_session(signed_in())
+        .json(tables.clone())
+        .await
+        .assert_status(409)
+        .assert_exact_json(
+            json!({ "error": "The project has it.", "code": "pipeline_name_taken" }),
+        );
+    app.put("/pipelines/No")
+        .with_session(signed_in())
+        .json(tables)
+        .await
+        .assert_status(422);
+    app.post("/runs")
+        .with_session(signed_in())
+        .form([("idempotency_key", "ui-key-3"), ("pipeline", "mine")])
+        .await
+        .assert_redirect_to("/pipelines");
+    app.post("/editor/runs")
+        .with_session(signed_in())
+        .json(json!({ "idempotency_key": "ui-key-4", "pipeline": "mine" }))
+        .await
+        .assert_ok();
+    for key in ["ui-key-3", "ui-key-4"] {
+        http.assert_sent(move |r| {
+            r.method() == "POST"
+                && r.data() == json!({ "idempotency_key": key, "pipeline": "mine" })
+        });
+    }
+    app.delete("/pipelines/mine")
+        .with_session(signed_in())
+        .await
+        .assert_ok();
+    http.assert_sent(|r| r.method() == "DELETE" && r.url().ends_with("/api/v1/pipelines/mine"));
+    http.assert_sent_count(5);
+}

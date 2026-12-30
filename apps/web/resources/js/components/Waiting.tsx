@@ -10,6 +10,8 @@ const REASONS = {
     check: 'The query runs once before it is saved. It can take up to 40 seconds when another request comes first.',
     save: 'A save checks the query and loads the pipeline again. It can take up to two minutes.',
     delete: 'The pipeline is loaded again. It can take up to two minutes.',
+    draft: 'All values of the table are looked at. It can take up to 40 seconds when another request comes first.',
+    pipeline: 'It can take up to 50 seconds when another request comes first.',
     start: 'The orchestrator has not answered yet.',
 };
 

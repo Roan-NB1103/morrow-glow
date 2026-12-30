@@ -6,8 +6,9 @@
 //! The API follows the run APIs of managed orchestrators (Databricks Jobs
 //! `run-now` with `idempotency_token`, Dagster+ `launchRun`):
 //! - `GET /api/v1/runs` lists the newest runs;
-//! - `POST /api/v1/runs` starts a run of every asset, or of the one
-//!   model that `model` names (`gold.orders`); with an `idempotency_key`, a
+//! - `POST /api/v1/runs` starts a run of every asset, of the one model that
+//!   `model` names (`gold.orders`), or of the tables of the own pipeline that
+//!   `pipeline` names (ADR-0026); with an `idempotency_key`, a
 //!   repeated request answers the run that the first one started instead of
 //!   starting another (the key is a tag of the run, so it holds across
 //!   restarts of the Control Plane);
@@ -48,11 +49,13 @@ pub const PIPELINES: [(&str, &str, &str); 2] = [
 /// Tags of a run: who started it here, the request's idempotency key, and
 /// how it was started (`manual` through this API, `command_line` through
 /// demo/dagster/scripts/dagster.sh, `schedule` by a schedule), and the model
-/// (`schema.name`) when the run builds one model alone.
+/// (`schema.name`) when the run builds one model alone, or the own pipeline
+/// when it builds the tables of one.
 pub const TAG_LAUNCHED_BY: &str = "morrow-glow/launched_by";
 pub const TAG_IDEMPOTENCY: &str = "morrow-glow/idempotency_key";
 pub const TAG_TRIGGER: &str = "morrow-glow/trigger";
 pub const TAG_MODEL: &str = "morrow-glow/model";
+pub const TAG_PIPELINE: &str = "morrow-glow/pipeline";
 /// The state of the code location that holds dbt's models (the component in
 /// demo/dagster/src/mg_dagster/definitions.py, as Dagster names it).
 const DBT_STATE_KEY: &str = "DbtProjectComponent[dbt]";
@@ -96,6 +99,33 @@ pub enum Failure {
     Error(String),
     NotFound,
     UnknownModel,
+}
+
+/// What a run builds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    /// Everything that the pipeline JOB builds, with the tests.
+    Everything,
+    /// One model, without its tests.
+    Model(ModelId),
+    /// The tables of an own pipeline, with their tests.
+    Own { name: String, tables: Vec<String> },
+}
+
+impl Target {
+    /// The model and the own pipeline, for the audit log.
+    pub fn names(&self) -> (Option<String>, Option<&str>) {
+        match self {
+            Self::Everything => (None, None),
+            Self::Model(model) => (Some(model.to_string()), None),
+            Self::Own { name, .. } => (None, Some(name)),
+        }
+    }
+}
+
+/// Whether the project has a pipeline of this name.
+pub fn is_project_pipeline(name: &str) -> bool {
+    PIPELINES.iter().any(|(project, _, _)| *project == name)
 }
 
 /// The orchestrator's GraphQL endpoint: `http://HOST:PORT`, no path.
@@ -174,12 +204,16 @@ pub fn valid_run_id(id: &str) -> bool {
     Uuid::parse(id).is_ok()
 }
 
-pub async fn list(dagster: &Dagster, limit: u32) -> Result<Value, Failure> {
+/// The newest runs, or those of one own pipeline.
+pub async fn list(dagster: &Dagster, limit: u32, pipeline: Option<&str>) -> Result<Value, Failure> {
     let query = format!(
-        "query Runs($limit: Int) {{ runsOrError(limit: $limit) {{ __typename \
+        "query Runs($limit: Int, $filter: RunsFilter) {{ runsOrError(limit: $limit, filter: $filter) {{ __typename \
          ... on Runs {{ results {{ {RUN_FIELDS} }} }} ... on PythonError {{ message }} }} }}"
     );
-    let data = dagster.graphql(&query, json!({"limit": limit})).await?;
+    let filter = pipeline.map(|name| json!({"tags": [{"key": TAG_PIPELINE, "value": name}]}));
+    let data = dagster
+        .graphql(&query, json!({"limit": limit, "filter": filter}))
+        .await?;
     let runs = result(&data["runsOrError"], "Runs")?;
     let runs: Vec<Value> = runs["results"]
         .as_array()
@@ -191,7 +225,7 @@ pub async fn list(dagster: &Dagster, limit: u32) -> Result<Value, Failure> {
 }
 
 /// The code location's jobs with their schedules: when each runs next.
-pub async fn pipelines(dagster: &Dagster) -> Result<Value, Failure> {
+pub async fn pipelines(dagster: &Dagster) -> Result<Vec<Value>, Failure> {
     let query = format!(
         "query Schedules {{ schedulesOrError(repositorySelector: \
          {{repositoryLocationName: \"{LOCATION}\", repositoryName: \"{REPOSITORY}\"}}) {{ __typename \
@@ -202,7 +236,7 @@ pub async fn pipelines(dagster: &Dagster) -> Result<Value, Failure> {
     let data = dagster.graphql(&query, json!({})).await?;
     let schedules = result(&data["schedulesOrError"], "Schedules")?;
     let schedules = schedules["results"].as_array().cloned().unwrap_or_default();
-    let pipelines: Vec<Value> = PIPELINES
+    let pipelines = PIPELINES
         .iter()
         .map(|(name, title, description)| {
             let schedule = schedules
@@ -222,10 +256,14 @@ pub async fn pipelines(dagster: &Dagster) -> Result<Value, Failure> {
                         },
                     })
                 });
-            json!({"name": name, "title": title, "description": description, "schedule": schedule})
+            json!({
+                "name": name, "title": title, "description": description, "schedule": schedule,
+                "custom": false, "tables": null, "include_upstream": null, "load_new_data": null,
+                "builds": null, "problem": null,
+            })
         })
         .collect();
-    Ok(json!({"pipelines": pipelines}))
+    Ok(pipelines)
 }
 
 pub async fn get(dagster: &Dagster, id: &str) -> Result<Value, Failure> {
@@ -245,6 +283,16 @@ pub async fn any_active(dagster: &Dagster) -> Result<bool, Failure> {
     let data = dagster.graphql(query, json!({"statuses": ACTIVE})).await?;
     let runs = result(&data["runsOrError"], "Runs")?;
     Ok(runs["results"].as_array().is_some_and(|r| !r.is_empty()))
+}
+
+/// An own pipeline of the model editor as the API shows it: like one of the
+/// project, with its name as the title.
+pub fn own_pipeline(entry: &Value) -> Value {
+    json!({
+        "name": entry["name"], "title": entry["name"], "description": "", "schedule": null, "custom": true,
+        "tables": entry["tables"], "include_upstream": entry["include_upstream"],
+        "load_new_data": entry["load_new_data"], "builds": entry["builds"], "problem": entry["problem"],
+    })
 }
 
 /// Makes the code location read dbt's models again; it reloads itself before
@@ -273,40 +321,43 @@ pub async fn load_models(dagster: &Dagster) -> Result<(), Failure> {
 pub async fn launch_loaded(
     dagster: &Dagster,
     key: Option<&str>,
-    model: Option<&ModelId>,
+    target: &Target,
     principal: &str,
 ) -> Result<(Value, bool), Failure> {
-    match launch(dagster, key, model, principal).await {
+    match launch(dagster, key, target, principal).await {
         // A load would end a run that is active.
         Err(Failure::UnknownModel) if !any_active(dagster).await? => {
             load_models(dagster).await?;
-            launch(dagster, key, model, principal).await
+            launch(dagster, key, target, principal).await
         }
         answer => answer,
     }
 }
 
-/// Starts a run of the pipeline (JOB), or of `model` alone, or finds the run
+/// The run that a request with this idempotency key started.
+pub async fn started_with(dagster: &Dagster, key: &str) -> Result<Option<Value>, Failure> {
+    let query = format!(
+        "query Existing($tags: [ExecutionTag!]) {{ runsOrError(filter: {{tags: $tags}}, limit: 1) {{ __typename \
+         ... on Runs {{ results {{ {RUN_FIELDS} }} }} ... on PythonError {{ message }} }} }}"
+    );
+    let tags = json!([{"key": TAG_IDEMPOTENCY, "value": key}]);
+    let data = dagster.graphql(&query, json!({"tags": tags})).await?;
+    let runs = &result(&data["runsOrError"], "Runs")?["results"];
+    Ok(runs.as_array().and_then(|r| r.first()).map(run))
+}
+
+/// Starts a run of the pipeline (JOB), or of the target's tables alone, or finds the run
 /// an earlier request with the same key started. `Ok((run, true))` when this call started it.
 async fn launch(
     dagster: &Dagster,
     key: Option<&str>,
-    model: Option<&ModelId>,
+    target: &Target,
     principal: &str,
 ) -> Result<(Value, bool), Failure> {
-    if let Some(key) = key {
-        let query = format!(
-            "query Existing($tags: [ExecutionTag!]) {{ runsOrError(filter: {{tags: $tags}}, limit: 1) {{ __typename \
-             ... on Runs {{ results {{ {RUN_FIELDS} }} }} ... on PythonError {{ message }} }} }}"
-        );
-        let tags = json!([{"key": TAG_IDEMPOTENCY, "value": key}]);
-        let data = dagster.graphql(&query, json!({"tags": tags})).await?;
-        if let Some(existing) = result(&data["runsOrError"], "Runs")?["results"]
-            .as_array()
-            .and_then(|r| r.first())
-        {
-            return Ok((run(existing), false));
-        }
+    if let Some(key) = key
+        && let Some(existing) = started_with(dagster, key).await?
+    {
+        return Ok((existing, false));
     }
     let mut tags = vec![
         json!({"key": "dagster/retry_strategy", "value": "FROM_ASSET_FAILURE"}),
@@ -323,17 +374,29 @@ async fn launch(
     );
     let mut selector =
         json!({"repositoryLocationName": LOCATION, "repositoryName": REPOSITORY, "jobName": JOB});
-    if let Some(model) = model {
-        tags.push(json!({"key": TAG_MODEL, "value": model.to_string()}));
-        selector["assetSelection"] = json!([{"path": model.asset_path()}]);
-        selector["assetCheckSelection"] = json!([]);
+    match target {
+        Target::Everything => {}
+        Target::Model(model) => {
+            tags.push(json!({"key": TAG_MODEL, "value": model.to_string()}));
+            selector["assetSelection"] = json!([{"path": model.asset_path()}]);
+            selector["assetCheckSelection"] = json!([]);
+        }
+        Target::Own { name, tables } => {
+            tags.push(json!({"key": TAG_PIPELINE, "value": name}));
+            let assets = tables.iter().map(|table| {
+                let path: Vec<&str> = table.split('.').collect();
+                json!({"path": path})
+            });
+            // Without a selection of checks, a run has those of its tables.
+            selector["assetSelection"] = assets.collect();
+        }
     }
     let params = json!({
         "selector": selector,
         "executionMetadata": {"tags": tags},
     });
     let data = dagster.graphql(&query, json!({"params": params})).await?;
-    if model.is_some() && data["launchRun"]["__typename"] == "InvalidSubsetError" {
+    if *target != Target::Everything && data["launchRun"]["__typename"] == "InvalidSubsetError" {
         return Err(Failure::UnknownModel);
     }
     let started = result(&data["launchRun"], "LaunchRunSuccess")?;
@@ -585,6 +648,7 @@ pub fn run(r: &Value) -> Value {
     };
     let stats = &r["stats"];
     let job = r["jobName"].as_str();
+    let own = tag(TAG_PIPELINE);
     let title = job.map(|job| {
         PIPELINES
             .iter()
@@ -606,7 +670,7 @@ pub fn run(r: &Value) -> Value {
     };
     json!({
         "id": r["runId"],
-        "pipeline": {"name": job, "title": title},
+        "pipeline": {"name": own.as_deref().or(job), "title": own.as_deref().or(title)},
         "model": tag(TAG_MODEL),
         "trigger": trigger,
         "status": r["status"].as_str().map(str::to_ascii_lowercase),

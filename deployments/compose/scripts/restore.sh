@@ -162,6 +162,9 @@ if [ -s "$work/lists/unreferenced.txt" ]; then
   note "Not restored, as no table of the restored catalog references them: $(cat "$work/unreferenced.out")"
 fi
 rm -f "$work/rclone.conf"
+note "Restoring project $project: saved models and pipelines"
+# Only their text: the model editor makes the dbt models again when it starts.
+models_restore "$work/stage" || die "the saved models could not be restored"
 note "Restoring project $project: starting the stack"
 if ! { dc up -d --wait --wait-timeout "$CATALOG_START_TIMEOUT_SECONDS" && dc wait lakehouse-bootstrap; } >>"$work/up.log" 2>&1; then
   die "the stack did not start: $(tail -n "$LOG_TAIL_LINES" "$work/up.log")"

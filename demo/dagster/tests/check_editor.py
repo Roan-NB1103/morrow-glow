@@ -129,7 +129,14 @@ def queries() -> None:
         status == 200
         and set(answer) == {"columns", "rows", "truncated", "compiled_sql", "elapsed_ms", "warnings", "model"}
         and answer["rows"][0][0] > 0
-        and answer["model"] == {"schema": "gold", "depends_on": ["gold.fct_order_items"], "problem": None}
+        and answer["model"]
+        == {
+            "schema": "gold",
+            "depends_on": ["gold.fct_order_items"],
+            "problem": None,
+            "key_required": False,
+            "key_columns": [],
+        }
         and warned(answer) == [("schema_missing", 1, 27, "fct_order_items", "gold.fct_order_items")],
         "a query runs as it is written, and says what its table's full name is and how it would be saved",
         answer,
@@ -145,7 +152,7 @@ def queries() -> None:
             ("schema_missing", 3, 35, "raw_customers", "bronze.raw_customers"),
             ("reads_bronze", 3, 35, "raw_customers", "silver.customers"),
         ]
-        and "silver.orders" in answer["model"]["problem"],
+        and "bronze.raw_customers" in answer["model"]["problem"],
         "a query of Bronze runs, with the Silver tables to read instead",
         answer,
     )
@@ -228,8 +235,8 @@ def save_refusals() -> None:
         (f"create table silver.{SALES} as select 1 as a", "a table of silver, not of gold"),
         ("create view v as select 1 as a", "not as a view"),
         ("select * from gold.no_such_table", "not a table"),
-        ("select order_id from bronze.raw_orders", "cannot be saved", "silver.orders"),
-        ("select order_id from raw_orders", "cannot be saved", "silver.orders"),
+        ("select order_id from bronze.raw_orders", "a table of silver, not of gold"),
+        ("select order_id from raw_orders", "a table of silver, not of gold"),
         (f"select * from gold.{SALES}", "its own table"),
         ("select current_setting('threads') as a", "current_setting"),
         ("select * from query('select 1 as a')", "query()"),
@@ -275,7 +282,17 @@ def path_of_a_model() -> None:
     )
     model = saved(SALES)
     check(
-        model == {"schema": "gold", "name": SALES, "custom": True, "sql": WRITTEN, "depends_on": reads, "problem": None},
+        model
+        == {
+            "schema": "gold",
+            "name": SALES,
+            "custom": True,
+            "sql": WRITTEN,
+            "depends_on": reads,
+            "problem": None,
+            "key": None,
+            "check": None,
+        },
         "the list gives the text as it was written",
         model,
     )

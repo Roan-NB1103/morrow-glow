@@ -198,6 +198,11 @@ services:
         condition: service_completed_successfully
       lakehouse-bootstrap:
         condition: service_completed_successfully
+      # After a restore the model editor makes the dbt models of the saved
+      # tables again before it answers. The pipeline runs without it too.
+      model-editor:
+        condition: service_healthy
+        required: false
     healthcheck:
       test: ["CMD", "python3", "-s", "-m", "dagster", "api", "grpc-health-check", "--port", "${MG_DAGSTER_CODE_CONTAINER_PORT:?}"]
       interval: 5s
@@ -245,7 +250,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: ${MG_HEALTHCHECK_RETRIES_COUNT:?}
-      start_period: 20s
+      start_period: 180s # after a restore it first makes every saved model again, a few seconds each
       start_interval: 1s
 
   dagster-webserver:

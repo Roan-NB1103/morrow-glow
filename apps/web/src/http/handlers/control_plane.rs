@@ -5,6 +5,10 @@
 use laravel::http::client;
 use laravel::prelude::StatusCode;
 use serde_json::Value;
+use std::time::Duration;
+
+/// How long a page waits for one answer (project choice, laravel-rust's own default).
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The Control Plane's base URL (`CONTROL_PLANE_URL`); loopback by default.
 pub fn control_plane_url() -> String {
@@ -13,6 +17,11 @@ pub fn control_plane_url() -> String {
 
 /// The answer to `GET <base>/<path>`: the JSON value or an error message, and the URL read.
 pub async fn get(path: &str) -> (Option<Value>, Option<String>, String) {
+    get_within(path, READ_TIMEOUT).await
+}
+
+/// `get` for an answer that can take longer.
+pub async fn get_within(path: &str, limit: Duration) -> (Option<Value>, Option<String>, String) {
     let source = format!("{}{path}", control_plane_url().trim_end_matches('/'));
     let token = match crate::http::token::read() {
         Ok(token) => token,
@@ -24,7 +33,7 @@ pub async fn get(path: &str) -> (Option<Value>, Option<String>, String) {
             );
         }
     };
-    let (value, error) = match client::get(&source).token(&token).await {
+    let (value, error) = match client::get(&source).timeout(limit).token(&token).await {
         Ok(response) if response.successful() => match response.json::<Value>() {
             Ok(value) => (Some(value), None),
             Err(error) => (

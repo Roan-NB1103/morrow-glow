@@ -20,8 +20,10 @@ export default function SaveModel({
     sql,
     plan,
     suggestion,
+    chosenKey,
     saving,
     problem,
+    keyProblem,
     onSave,
     onClose,
 }: {
@@ -30,15 +32,24 @@ export default function SaveModel({
     /** The service's answer for this SQL. */
     plan: SavePlan;
     suggestion: string;
+    /** The key of the saved model or of the last try. */
+    chosenKey: string[] | null;
     saving: boolean;
     /** Why the last name was refused. */
     problem: string | null;
-    onSave: (model: ModelId) => void;
+    /** Why the last key was refused. */
+    keyProblem: string | null;
+    onSave: (model: ModelId, key: string[] | null) => void;
     onClose: () => void;
 }) {
     const [created] = useState(() => createdTable(sql));
     const { schema, depends_on: reads } = plan;
     const [name, setName] = useState(created?.name ?? suggestion);
+    const [key, setKey] = useState(() => {
+        const kept = (chosenKey ?? []).filter((column) => plan.key_columns.includes(column));
+        return kept.length > 0 ? kept : plan.key_columns.slice(0, 1);
+    });
+    const noKey = plan.key_required && key.length === 0;
     if (plan.problem !== null) {
         return (
             <Modal
@@ -75,7 +86,8 @@ export default function SaveModel({
         reads.every((table) => table.startsWith(`${SILVER}.`));
     const submit = (event: FormEvent) => {
         event.preventDefault();
-        if (name !== '' && wrong === null && !saving) onSave({ schema, name });
+        if (name !== '' && wrong === null && !noKey && !saving)
+            onSave({ schema, name }, plan.key_required ? key : null);
     };
     return (
         <Modal
@@ -132,6 +144,51 @@ export default function SaveModel({
                         <p className="text-xs text-muted-foreground">It is another table than {fullName(elsewhere)}.</p>
                     )}
                 </div>
+                {plan.key_required && (
+                    <fieldset
+                        className="grid grid-cols-1 gap-1.5"
+                        aria-describedby={keyProblem === null ? 'model-key-help' : 'model-key-problem model-key-help'}
+                    >
+                        <legend className="mb-1 font-medium">Key: the columns that identify one row</legend>
+                        <p id="model-key-help" className="text-xs text-muted-foreground">
+                            Bronze holds every version of a row. The save is refused when a key has more than one row,
+                            and every run checks it again.
+                        </p>
+                        <div className="grid max-h-40 grid-cols-1 gap-1 overflow-y-auto rounded-md border px-3 py-2 sm:grid-cols-2">
+                            {plan.key_columns.map((column) => (
+                                <label key={column} className="flex min-h-6 items-center gap-2">
+                                    <input
+                                        type="checkbox"
+                                        checked={key.includes(column)}
+                                        onChange={(e) =>
+                                            setKey(
+                                                // In the order of the result's columns.
+                                                plan.key_columns.filter((c) =>
+                                                    c === column ? e.target.checked : key.includes(c),
+                                                ),
+                                            )
+                                        }
+                                    />
+                                    <span className="min-w-0 truncate font-mono text-xs">{column}</span>
+                                </label>
+                            ))}
+                        </div>
+                        {keyProblem !== null && (
+                            <p
+                                id="model-key-problem"
+                                role="alert"
+                                className="text-xs break-words whitespace-pre-wrap text-destructive"
+                            >
+                                {keyProblem}
+                            </p>
+                        )}
+                        {noKey && (
+                            <p role="alert" className="text-xs text-destructive">
+                                Choose at least one column.
+                            </p>
+                        )}
+                    </fieldset>
+                )}
                 {step && (
                     <p className="text-xs break-words text-muted-foreground">
                         Only a step for other tables? Start the SQL with this line:
@@ -145,7 +202,7 @@ export default function SaveModel({
                     <Button type="button" variant="outline" size="lg" onClick={onClose}>
                         {saving ? 'Close and keep saving' : 'Cancel'}
                     </Button>
-                    <Button type="submit" size="lg" disabled={name === '' || wrong !== null || saving}>
+                    <Button type="submit" size="lg" disabled={name === '' || wrong !== null || noKey || saving}>
                         {saving ? 'Checking and saving…' : existing === undefined ? 'Save' : 'Replace'}
                     </Button>
                 </div>

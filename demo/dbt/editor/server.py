@@ -6,8 +6,12 @@ IF-EDITOR); it listens on the internal networks only and publishes no port.
     GET    /tables                every declared table with its columns
     GET    /models                the Silver and Gold models: the project's and the user's
     POST   /query                 {"sql"} -> columns, rows, warnings, how it would be saved
-    PUT    /models/SCHEMA/NAME    {"sql"} -> runs it as a query, then saves
+    POST   /models/draft          {"table", "name"?, "key"?, "version"?} -> SQL of a Silver table (bronze.py)
+    PUT    /models/SCHEMA/NAME    {"sql", "key"?} -> runs it as a query, then saves
     DELETE /models/SCHEMA/NAME    removes the definition; the table stays
+    GET    /pipelines             the own pipelines (pipelines.py)
+    PUT    /pipelines/NAME        {"tables", "include_upstream", "load_new_data"}
+    DELETE /pipelines/NAME
 
 A person writes ordinary SQL: a SELECT, or create table NAME as SELECT, whose
 SELECT is what runs here. model_sql.py makes the dbt model from DuckDB's own reading of the
@@ -20,6 +24,7 @@ write. This container never holds the writer's secret.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -34,6 +39,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import model_sql
+import pipelines
 import saved_models
 from saved_models import PREVIOUS, PROJECT, SITE
 
@@ -60,7 +66,8 @@ def shared(key: str) -> int:
 PORT = shared("MG_MODEL_EDITOR_CONTAINER_PORT")
 SQL_MAX_BYTES = shared("MG_MODEL_SQL_MAX_BYTES")
 PREVIEW_ROWS = shared("MG_MODEL_PREVIEW_MAX_COUNT")
-NAME = re.compile(rf"[a-z][a-z0-9_]{{0,{shared('MG_MODEL_NAME_MAX_CHARS') - 1}}}")
+NAME_MAX_CHARS = shared("MG_MODEL_NAME_MAX_CHARS")
+NAME = re.compile(rf"[a-z][a-z0-9_]{{0,{NAME_MAX_CHARS - 1}}}")
 COLUMN = re.compile(r"[a-z_][a-z0-9_]*")
 # JSON around the SQL: every character may become an escape of six (\u0000).
 BODY_MAX_BYTES = 6 * SQL_MAX_BYTES + 1024  # and the field's name
@@ -112,7 +119,9 @@ def stored_type(column: dict[str, str]) -> str:
     )
 
 
-def properties(name: str, schema: str, columns: list[dict[str, str]], table: list[dict[str, str]] | None) -> str:
+def properties(
+    name: str, schema: str, columns: list[dict[str, str]], table: list[dict[str, str]] | None, key: list[str] | None = None
+) -> str:
     """The model's YAML (written as JSON, which is YAML): its columns and types,
     and how its table is refreshed: emptied and filled again in one
     transaction (macros/saved_models.sql), because the writer principal may
@@ -124,7 +133,11 @@ def properties(name: str, schema: str, columns: list[dict[str, str]], table: lis
         if column["name"] in seen:
             raise invalid(f"Two columns are named {column['name']}.")
         seen.add(column["name"])
-    declared = [{"name": c["name"], "data_type": stored_type(c)} for c in columns]
+    declared: list[dict[str, object]] = [{"name": c["name"], "data_type": stored_type(c)} for c in columns]
+    # The model checks its key itself (bronze.guard); the tests say it to dbt and its readers.
+    for entry in declared:
+        if key and entry["name"] in key:
+            entry["data_tests"] = ["not_null", "unique"] if len(key) == 1 else ["not_null"]
     new = {c["name"]: c["type"] for c in columns}
     for old in table or []:
         if new.get(old["name"]) != old["type"]:
@@ -168,7 +181,7 @@ def query(request: dict[str, object]) -> dict[str, object]:
         raise Refused(HTTPStatus.BAD_GATEWAY, "query_failed", "The query process failed; see the editor's log.")
     result = json.loads(done.stdout)
     if "error" in result:
-        raise invalid(str(result["error"]))
+        raise Refused(HTTPStatus.UNPROCESSABLE_ENTITY, result["code"], str(result["error"]))
     if done.stderr:
         print(done.stderr[-CHILD_LOG_CHARS:], file=sys.stderr, flush=True)
     return result
@@ -213,31 +226,34 @@ def run(sql: str) -> dict[str, object]:
     started = time.monotonic()
     known = tables()
     text, created = prepare(sql, known)
-    problem = own = None
-    schema = "gold"
+    problem = own = schema = name = None
     try:
         schema, name = model_sql.target(created)
-        if name:
-            own = f"{schema}.{name}"
-            check_name(schema, name)
+        own = f"{schema or 'gold'}.{name}" if name else None
     except model_sql.Invalid as error:
         problem = str(error)
-    except Refused as refused:
-        problem = refused.detail
     # Only the problems that are known already: finding them takes dbt.
     against = refusals(own, problems.known or {})
     result = query(request(text, known, schema, own, against, save=False))
     model = result["model"]
     if not (problem := problem or model["problem"]):
         try:
-            properties("name", schema, result["columns"], None)
+            if name:
+                check_name(model["schema"], name)
+            properties("name", model["schema"], result["columns"], None)
         except Refused as refused:
             problem = refused.detail
     return {**result, "model": {**model, "problem": problem}, "elapsed_ms": elapsed(started)}
 
 
 def request(
-    text: model_sql.Text, known: model_sql.Tables, schema: str, own: str | None, refused: dict[str, str], save: bool
+    text: model_sql.Text,
+    known: model_sql.Tables,
+    schema: str | None,
+    own: str | None,
+    refused: dict[str, str],
+    save: bool,
+    key: list[str] | None = None,
 ) -> dict[str, object]:
     return {
         "text": asdict(text),
@@ -247,6 +263,7 @@ def request(
         "schema": schema,
         "own": own,
         "refused": refused,
+        "key": key,
     }
 
 
@@ -342,6 +359,8 @@ def models() -> dict[str, object]:
             "sql": CONFIG.sub("", (PROJECT / "models" / schema / f"{name}.sql").read_text(encoding="utf-8")),
             "depends_on": project_reads.reads.get(table, []),
             "problem": None,
+            "key": None,
+            "check": None,
         }
         for schema in model_sql.LAYERS
         for name in project[schema]
@@ -351,9 +370,10 @@ def models() -> dict[str, object]:
         {
             **identity(table),
             "custom": True,
-            "sql": saved_models.text_file(table).read_text(encoding="utf-8"),
+            "sql": saved_models.text_file(table).read_text(encoding="utf-8", errors="replace"),
             "depends_on": saved_models.depends_on(table, project),
             "problem": left_out.get(table),
+            **saved_models.details(table),
         }
         for table in saved_models.saved()
     ]
@@ -419,7 +439,35 @@ def refusals(own: str | None, left_out: dict[str, str]) -> dict[str, str]:
     return refused
 
 
-def save(schema: str, name: str, sql: str) -> dict[str, object]:
+def draft(table: str, name: str | None, key: list[str] | None, version: str | None) -> dict[str, object]:
+    """The SQL of a Silver table from one Bronze table. Nothing is stored."""
+
+    def refused(detail: str) -> Refused:
+        return Refused(HTTPStatus.UNPROCESSABLE_ENTITY, "invalid_draft", detail)
+
+    known = tables()
+    layer, _, source = table.partition(".")
+    if layer != "bronze" or not known.declared(table):
+        raise refused(f"{table} is not a table of bronze.")
+    if source.startswith("mg_"):
+        raise refused(f"{table} is the platform's own record of its loads, not rows of a source.")
+    if name is None:
+        taken = {*known.project["silver"], *(t.partition(".")[2] for t in known.saved if t.startswith("silver."))}
+        base = f"my_{source.removeprefix('raw_')}"[: NAME_MAX_CHARS - NUMBER_MAX_CHARS]
+        name = next(n for i in itertools.count(1) if (n := base if i == 1 else f"{base}_{i}") not in taken)
+    try:
+        check_name("silver", name)
+    except Refused as error:
+        raise refused(error.detail) from None
+    answer = query({"draft": table, "name": name, "key": key, "version": version})
+    return {"name": name, "project_table": known.silver_of.get(table), **answer}
+
+
+# Room for the number of a draft's name, "_99".
+NUMBER_MAX_CHARS = 3
+
+
+def save(schema: str, name: str, sql: str, key: list[str] | None = None) -> dict[str, object]:
     started = time.monotonic()
     check_name(schema, name)
     own = f"{schema}.{name}"
@@ -436,14 +484,11 @@ def save(schema: str, name: str, sql: str) -> dict[str, object]:
         raise invalid(str(error)) from None
     if table and table != name:
         raise invalid(f"The statement creates the table {table}, but the model is named {name}: use one name in both.")
-    if layer != schema:
-        raise invalid(
-            f"This SQL makes a table of {layer}, not of {schema}. A Silver model is written as "
-            f"`create table silver.{name} as select ...`; everything else is Gold."
-        )
-    result = query(request(text, known, schema, own, refusals(own, problems.get()), save=True))
-    model, compiled = str(result["model"]), str(result["compiled_sql"])
-    yaml = properties(name, schema, result["columns"], result["table"])
+    if layer and layer != schema:
+        raise invalid(f"This SQL makes a table of {layer}, not of {schema}.")
+    result = query(request(text, known, layer, own, refusals(own, problems.get()), save=True, key=key))
+    model, compiled = str(result["model"]), str(result["compiled_model"])
+    yaml = properties(name, schema, result["columns"], result["table"], key)
     # Only the saved models it reads: another one cannot stand in the way.
     uses = all_uses()
     needs: list[str] = []
@@ -472,9 +517,10 @@ def save(schema: str, name: str, sql: str) -> dict[str, object]:
     # it would be built with other settings.
     replace(saved_models.build_file(own, "yml"), yaml)
     replace(saved_models.build_file(own, "sql"), model)
+    replace(written.with_suffix(".json"), json.dumps({"key": key, "check": result["check"]}, indent=JSON_INDENT) + "\n")
     replace(written, sql)
     problems.forget()
-    answer = {key: value for key, value in result.items() if key not in ("model", "table")}
+    answer = {part: value for part, value in result.items() if part not in ("model", "compiled_model", "table")}
     return {**identity(own), **answer, "elapsed_ms": elapsed(started)}
 
 
@@ -484,12 +530,100 @@ def delete(schema: str, name: str) -> dict[str, object]:
         raise Refused(HTTPStatus.NOT_FOUND, "model_not_found", f"No saved model is named {table}.")
     if users := [other for other, reads in all_uses().items() if table in reads]:
         raise invalid(f"{table} is read by {', '.join(users)}: delete or change {'it' if len(users) == 1 else 'them'} first.")
-    texts = (saved_models.text_file(table), saved_models.text_file(table, PREVIOUS))
+    if named := [name for name, pipeline in pipelines.stored().items() if table in pipeline["tables"]]:
+        raise invalid(f"The pipeline {', '.join(named)} builds {table}: take it out of the pipeline first.")
+    written = saved_models.text_file(table)
+    texts = (written, written.with_suffix(".json"), saved_models.text_file(table, PREVIOUS))
     for path in (*texts, *(saved_models.build_file(table, kind) for kind in ("sql", "yml"))):
         path.unlink(missing_ok=True)
     problems.forget()
     return identity(table)
 
+
+def own_pipeline(name: str) -> dict[str, object]:
+    pipeline = pipelines.stored()[name]
+    known, reads = tables(), {**project_reads.reads, **all_uses()}
+    return {"name": name, **pipeline, **pipelines.plan(pipeline, known, reads, problems.get())}
+
+
+def save_pipeline(name: str, asked: dict[str, object]) -> dict[str, object]:
+    def refused(detail: str) -> Refused:
+        return Refused(HTTPStatus.UNPROCESSABLE_ENTITY, "invalid_pipeline", detail)
+
+    if not NAME.fullmatch(name):
+        raise refused("A pipeline's name starts with a lower-case letter and has only lower-case letters, digits and _.")
+    chosen, known = list(dict.fromkeys(asked["tables"] or [])), tables()
+    if not chosen:
+        raise refused("Choose at least one table.")
+    if wrong := [t for t in chosen if t.startswith("bronze.") or not known.declared(t)]:
+        raise refused(f"{wrong[0]} is not a table of silver or gold that the project declares or that you saved.")
+    pipeline = {**asked, "tables": chosen}
+    replace(pipelines.file(name), json.dumps(pipeline, indent=JSON_INDENT) + "\n")
+    return own_pipeline(name)
+
+
+def delete_pipeline(name: str) -> dict[str, object]:
+    if name not in pipelines.stored():
+        raise Refused(HTTPStatus.NOT_FOUND, "pipeline_not_found", f"No pipeline of yours is named {name}.")
+    pipelines.file(name).unlink()
+    return {"name": name}
+
+
+def rebuild() -> None:
+    """Makes the dbt models that are missing beside their text: a restored
+    backup holds only what people wrote (ADR-0010). A model that reads another
+    one waits for it."""
+    waiting = {
+        table: saved_models.details(table)["key"]
+        for table in saved_models.saved()
+        if not all(saved_models.build_file(table, kind).is_file() for kind in ("sql", "yml"))
+    }
+    while waiting:
+        failed = {}
+        for table, key in waiting.items():
+            schema, _, name = table.partition(".")
+            try:
+                save(schema, name, saved_models.text_file(table).read_text(encoding="utf-8"), key)
+                print(f"made the dbt model of {table} again", file=sys.stderr, flush=True)
+            except (Refused, OSError, ValueError) as error:
+                failed[table] = str(error)
+        if len(failed) == len(waiting):
+            for table, why in failed.items():
+                print(f"the dbt model of {table} could not be made: {why}", file=sys.stderr, flush=True)
+            return
+        waiting = {table: waiting[table] for table in failed}
+
+
+OPTIONAL_TEXT = (str, type(None))
+# A list of names, or nothing.
+NAMES = (list, type(None))
+
+
+def bad_body(detail: str) -> Refused:
+    return Refused(HTTPStatus.BAD_REQUEST, "invalid_body", detail)
+
+
+def fields(body: dict[str, object], **kinds) -> dict:
+    """The fields of a body, each of its kind; one that may be null may be left out."""
+    for name in body:
+        if name not in kinds:
+            raise bad_body(f"Unknown field {name}.")
+    found = {name: body.get(name) for name in kinds}
+    for name, kind in kinds.items():
+        value = found[name]
+        if not isinstance(value, kind) or isinstance(value, list) and not all(isinstance(v, str) for v in value):
+            raise bad_body(f"The field {name} is missing or not of its type.")
+        if isinstance(value, list) and kind is NAMES and len(value) > NAMES_MAX_COUNT:
+            raise bad_body(f"The field {name} has more than {NAMES_MAX_COUNT} names.")
+    return found
+
+
+def sql_of(body: dict) -> str:
+    return re.sub("\r\n?", "\n", body["sql"])  # as the files are read back
+
+
+# More than the demo's 30 tables; a body stays small (project choice).
+NAMES_MAX_COUNT = 200
 
 # A model's path: its schema and its name.
 PATH_PARTS_COUNT = 2
@@ -508,7 +642,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def sql(self) -> str:
+    def body(self) -> dict[str, object]:
         length = self.headers.get("Content-Length", "")
         if not length.isdecimal() or int(length) > BODY_MAX_BYTES:
             raise Refused(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "payload_too_large", "The body is too large.")
@@ -517,27 +651,39 @@ class Handler(BaseHTTPRequestHandler):
             json.dumps(body, ensure_ascii=False).encode()  # half a character cannot be stored
         except ValueError:
             body = None
-        if not isinstance(body, dict) or set(body) != {"sql"} or not isinstance(body["sql"], str):
-            raise Refused(HTTPStatus.BAD_REQUEST, "invalid_body", 'The body is {"sql": text}.')
-        return re.sub("\r\n?", "\n", body["sql"])  # as the files are read back
+        if not isinstance(body, dict):
+            raise bad_body("The body is a JSON object.")
+        return body
 
     def handle_request(self) -> dict[str, object]:
         method, path = self.command, self.path
         if (method, path) == ("GET", "/health"):
             return {"status": "ok"}
         model = path.removeprefix("/models/").split("/") if path.startswith("/models/") else []
-        sql = self.sql() if method in ("POST", "PUT") else ""
+        pipeline = path.removeprefix("/pipelines/") if path.startswith("/pipelines/") else ""
+        body = self.body() if method in ("POST", "PUT") else {}
         with self.lock:
             if (method, path) == ("GET", "/models"):
                 return models()
             if (method, path) == ("GET", "/tables"):
                 return all_tables()
             if (method, path) == ("POST", "/query"):
-                return run(sql)
+                return run(sql_of(fields(body, sql=str)))
+            if (method, path) == ("POST", "/models/draft"):
+                asked = fields(body, table=str, name=OPTIONAL_TEXT, key=NAMES, version=OPTIONAL_TEXT)
+                return draft(asked["table"], asked["name"], asked["key"], asked["version"])
             if len(model) == PATH_PARTS_COUNT and method == "PUT":
-                return save(*model, sql)
+                asked = fields(body, sql=str, key=NAMES)
+                return save(*model, sql_of(asked), asked["key"])
             if len(model) == PATH_PARTS_COUNT and method == "DELETE":
                 return delete(*model)
+            if (method, path) == ("GET", "/pipelines"):
+                return {"pipelines": [own_pipeline(name) for name in pipelines.stored()]}
+            if pipeline and method == "PUT":
+                asked = fields(body, tables=NAMES, include_upstream=bool, load_new_data=bool)
+                return save_pipeline(pipeline, asked)
+            if pipeline and method == "DELETE":
+                return delete_pipeline(pipeline)
         raise Refused(HTTPStatus.NOT_FOUND, "not_found", "No resource at this path.")
 
     def do_GET(self) -> None:
@@ -555,4 +701,5 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     project_reads.load()
+    rebuild()
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

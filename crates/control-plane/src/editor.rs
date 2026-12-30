@@ -7,7 +7,7 @@
 use crate::http1;
 use bytes::Bytes;
 use hyper::Method;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::time::Duration;
 
 pub const MAX_SQL_BYTES: usize = morrow_glow_defaults::MODEL_SQL_MAX_BYTES as usize;
@@ -51,20 +51,46 @@ impl Editor {
         self.send(Method::GET, "/models", String::new()).await
     }
 
-    pub async fn query(&self, sql: &str) -> Result<Bytes, Failure> {
-        self.send(Method::POST, "/query", json!({"sql": sql}).to_string())
+    pub async fn query(&self, asked: &Value) -> Result<Bytes, Failure> {
+        self.send(Method::POST, "/query", asked.to_string()).await
+    }
+
+    /// Proposes the SQL of a Silver table from a Bronze table (ADR-0026).
+    pub async fn draft(&self, asked: &Value) -> Result<Bytes, Failure> {
+        self.send(Method::POST, "/models/draft", asked.to_string())
             .await
     }
 
-    /// Runs the SQL as a query and stores it as `model`.
-    pub async fn save(&self, model: &ModelId, sql: &str) -> Result<Bytes, Failure> {
-        let body = json!({"sql": sql}).to_string();
-        self.send(Method::PUT, &model.path(), body).await
+    /// Runs the SQL of `asked` (`sql`, `key`) as a query and stores it as `model`.
+    pub async fn save(&self, model: &ModelId, asked: &Value) -> Result<Bytes, Failure> {
+        self.send(Method::PUT, &model.path(), asked.to_string())
+            .await
     }
 
     pub async fn delete(&self, model: &ModelId) -> Result<Bytes, Failure> {
         self.send(Method::DELETE, &model.path(), String::new())
             .await
+    }
+
+    /// People's own pipelines, each with the tables that a run builds.
+    pub async fn pipelines(&self) -> Result<Vec<Value>, Failure> {
+        let body = self.send(Method::GET, "/pipelines", String::new()).await?;
+        match serde_json::from_slice::<Value>(&body).map(|mut v| v["pipelines"].take()) {
+            Ok(Value::Array(pipelines)) => Ok(pipelines),
+            _ => Err(Failure::Error(
+                "the model editor sent no list of pipelines".to_owned(),
+            )),
+        }
+    }
+
+    pub async fn save_pipeline(&self, name: &str, asked: &Value) -> Result<Bytes, Failure> {
+        let path = format!("/pipelines/{name}");
+        self.send(Method::PUT, &path, asked.to_string()).await
+    }
+
+    pub async fn delete_pipeline(&self, name: &str) -> Result<Bytes, Failure> {
+        let path = format!("/pipelines/{name}");
+        self.send(Method::DELETE, &path, String::new()).await
     }
 
     async fn send(&self, method: Method, path: &str, body: String) -> Result<Bytes, Failure> {
@@ -138,9 +164,9 @@ impl std::fmt::Display for ModelId {
     }
 }
 
-/// A model's name: a lower-case letter, then lower-case letters, digits and
+/// The name of a model or a pipeline: a lower-case letter, then lower-case letters, digits and
 /// `_`.
-fn valid_name(name: &str) -> bool {
+pub fn valid_name(name: &str) -> bool {
     name.len() <= MAX_NAME_CHARS
         && name.starts_with(|c: char| c.is_ascii_lowercase())
         && name

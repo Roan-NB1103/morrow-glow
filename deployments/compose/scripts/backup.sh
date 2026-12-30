@@ -1,6 +1,7 @@
 #!/bin/sh
 # Back up the Playground (ADR-0010 plan B): the secrets file, the Polaris
-# catalog and every RustFS object, in one archive encrypted to an age public key.
+# catalog, every RustFS object and what people saved in the model editor, in
+# one archive encrypted to an age public key.
 # Usage:
 #   scripts/backup.sh keygen IDENTITY_FILE [--recipient FILE]
 #       Create an age key pair. The private key (identity) is written to
@@ -106,6 +107,9 @@ rclone_conf "$work/rclone.conf"
 rclone_run "$work/rclone.conf" "$stage/objects" copy rustfs: /data --stats 0 ||
   die "rclone copy of the RustFS objects failed"
 rm -f "$work/rclone.conf"
+
+note "Backing up project $project: saved models and pipelines"
+models_save "$stage" || die "the saved models could not be copied"
 
 tools=$(printf '{"age": "%s", "pg_dump": "%s", "rclone": "%s"}' "$AGE_VERSION" \
   "$(docker exec "$pg" pg_dump --version | sed 's/^pg_dump (PostgreSQL) //')" \

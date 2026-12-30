@@ -2,9 +2,11 @@
 use (ADR-0024). In MODELS, the volume user-models:
 
     SCHEMA/NAME.sql           what the person wrote
+    SCHEMA/NAME.json          its key and what the last save found (bronze.py)
     previous/SCHEMA/NAME.sql  the text it replaced
     build/SCHEMA__NAME.sql    the dbt model made from it (model_sql.py)
     build/SCHEMA__NAME.yml    its columns, types and settings
+    pipelines/NAME.json       an own pipeline (pipelines.py)
 
 A model is identified by its table, "gold.orders"; dbt, whose model names are
 unique across schemas, knows it as gold__orders with the alias orders.
@@ -42,7 +44,7 @@ DBT_TIMEOUT_SECONDS = 5
 # The same when the pipeline starts: no request waits, and the machine is busy.
 INSTALL_TIMEOUT_SECONDS = 60
 # The calls that model_sql.py writes; nothing else in a dbt model looks like them.
-USES = re.compile(r"\{\{ ref\('(\w+)'\) \}\}")
+CALLS = re.compile(r"\{\{ (?:ref\(|source\('(?P<source>\w+)', )'(?P<name>\w+)'\) \}\}")
 # The macro that makes a Silver table of one row per key (macros/silver.sql).
 CURRENT_STATE = "macro.mg_retail.current_state"
 # No secret and a DuckDB that can reach nothing: a compile that asks the
@@ -122,7 +124,17 @@ def depends_on(table: str, tables: dict[str, list[str]]) -> list[str]:
         return f"{here[0]}.{ref}" if here else f"{schema}.{name}" if schema in LAYERS and name else ref
 
     path = build_file(table, "sql")
-    return sorted({named(ref) for ref in USES.findall(path.read_text(encoding="utf-8"))}) if path.is_file() else []
+    calls = CALLS.finditer(path.read_text(encoding="utf-8")) if path.is_file() else ()
+    return sorted({f"{call['source']}.{call['name']}" if call["source"] else named(call["name"]) for call in calls})
+
+
+def details(table: str) -> dict[str, object]:
+    """The key and the check of a saved model."""
+    try:
+        found = json.loads((MODELS / f"{table.replace('.', '/')}.json").read_text(encoding="utf-8"))
+        return {"key": found["key"], "check": found["check"]}
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return {"key": None, "check": None}
 
 
 def copy_project(target: Path, models: list[str]) -> Path:

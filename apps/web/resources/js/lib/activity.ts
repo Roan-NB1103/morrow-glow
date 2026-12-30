@@ -2,7 +2,7 @@
 // which the Control Plane reports. Leaving a page stops neither.
 import { useState, useSyncExternalStore } from 'react';
 
-import { ApiError, call, type ModelId, saveModel, startRun } from '@/lib/editor';
+import { ApiError, call, type ModelId, type RunTarget, saveModel, startRun } from '@/lib/editor';
 import { ACTIVE, type Run } from '@/lib/runs';
 import { fullName } from '@/lib/sqlText';
 
@@ -10,6 +10,8 @@ export interface Save {
     id: number;
     model: ModelId;
     sql: string;
+    /** The columns that identify one row; absent in a save of an older version of this app. */
+    key?: string[] | null;
     /** unknown: no answer came, for example as the page was loaded again. */
     status: 'saving' | 'saved' | 'failed' | 'unknown';
     /** Why it failed. */
@@ -90,7 +92,7 @@ export const useActivity = () =>
 
 let ids = Math.max(0, ...state.saves.map((s) => s.id));
 /** Saves a model. Every page shows the state of the save until `forgetSave`. */
-export function save(model: ModelId, sql: string) {
+export function save(model: ModelId, sql: string, key: string[] | null) {
     const id = ++ids;
     const set = (values: Partial<Save>) =>
         change({ saves: state.saves.map((s) => (s.id === id ? { ...s, ...values } : s)) });
@@ -98,8 +100,8 @@ export function save(model: ModelId, sql: string) {
     const others = state.saves.filter(
         (s) => fullName(s.model) !== fullName(model) || (s.status !== 'saved' && s.sql !== sql),
     );
-    change({ saves: [...others, { id, model, sql, status: 'saving', problem: null }] });
-    const done = saveModel(model, sql);
+    change({ saves: [...others, { id, model, sql, key, status: 'saving', problem: null }] });
+    const done = saveModel(model, sql, key);
     done.then(
         () => set({ status: 'saved' }),
         (e: unknown) =>
@@ -116,8 +118,8 @@ export const forgetSave = (id: number) => change({ saves: state.saves.filter((s)
 export const reopen = (save: Save | null) => change({ reopen: save });
 
 /** Starts a run; every page shows it from now on. */
-export async function start(key: string, model: string | null) {
-    const run = await startRun(key, model);
+export async function start(key: string, target: RunTarget) {
+    const run = await startRun(key, target);
     change({ runs: [run, ...state.runs.filter((r) => r.id !== run.id)] });
     return run;
 }
@@ -133,6 +135,13 @@ export async function readRuns(signal: AbortSignal) {
 }
 export const isActive = (run: Run) => run.status === null || ACTIVE.includes(run.status);
 
+/** Asks to stop a run; every page shows its new state. */
+export async function cancelRun(id: string) {
+    const run = await call<Run>('POST', `/activity/runs/${encodeURIComponent(id)}/cancel`, {});
+    change({ runs: state.runs.map((r) => (r.id === id ? run : r)) });
+    return run;
+}
+
 /** The Cancel button of a run: whether it was pressed, and why the run goes on. */
 export function useCancel(id: string, onAnswer?: (run: Run) => void) {
     const [asked, setAsked] = useState(false);
@@ -141,8 +150,7 @@ export function useCancel(id: string, onAnswer?: (run: Run) => void) {
         setAsked(true);
         setProblem(null);
         try {
-            const run = await call<Run>('POST', `/activity/runs/${encodeURIComponent(id)}/cancel`, {});
-            change({ runs: state.runs.map((r) => (r.id === id ? run : r)) });
+            const run = await cancelRun(id);
             onAnswer?.(run);
             if (isActive(run) && run.status !== 'canceling') setProblem('the run goes on. Try again.');
         } catch (e) {

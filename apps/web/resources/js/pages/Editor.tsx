@@ -9,6 +9,7 @@ import Modal from '@/components/Modal';
 import ModelRun, { type StartedRun } from '@/components/ModelRun';
 import ResultChart from '@/components/ResultChart';
 import ResultTable from '@/components/ResultTable';
+import RowsCheck from '@/components/RowsCheck';
 import SaveModel from '@/components/SaveModel';
 import SqlEditor, { type SqlEditorHandle } from '@/components/SqlEditor';
 import TableBrowser from '@/components/TableBrowser';
@@ -20,6 +21,7 @@ import AppLayout from '@/layouts/AppLayout';
 import {
     ApiError,
     deleteModel,
+    draftModel,
     elapsed,
     locate,
     type Model,
@@ -31,9 +33,22 @@ import {
     type Table,
     type Warning,
 } from '@/lib/editor';
-import { exampleTable, firstRows, fullName, namesBronze, starter, writtenTable } from '@/lib/sqlText';
+import {
+    createdTable,
+    differences,
+    exampleTable,
+    firstRows,
+    fullName,
+    namesBronze,
+    starter,
+    writtenTable,
+} from '@/lib/sqlText';
 import { forgetSave, reopen, reportNotStarted, save as sendSave, start as startRun, useActivity } from '@/lib/activity';
 import { cn } from '@/lib/utils';
+
+/** Refusals of a save that the dialog shows at its name, and at its key. */
+const NAME_CODES = ['model_name_taken', 'invalid_name', 'invalid_schema'];
+const KEY_CODES = ['invalid_key', 'key_not_unique'];
 
 interface Doc {
     id: number;
@@ -44,9 +59,13 @@ interface Doc {
     base: string;
     /** What the editor shows first, if that is not `base`: an SQL whose save failed. */
     draft?: string;
+    /** The columns that identify one row: as saved, or as proposed or last tried. */
+    key?: string[] | null;
+    /** The name that the draft proposes. */
+    suggestion?: string;
 }
 /** check: a run that a save needs first. */
-type Busy = 'query' | 'check' | 'save' | 'delete' | 'start' | null;
+type Busy = 'query' | 'check' | 'save' | 'delete' | 'start' | 'draft' | null;
 type Outcome =
     | { kind: 'result'; title: string | null; result: QueryResult; number: number }
     | { kind: 'problem'; title: string; text: string; line: number | null };
@@ -187,6 +206,7 @@ export default function EditorPage({
     const [checked, setChecked] = useState<{ sql: string; plan: SavePlan } | null>(null);
     const [naming, setNaming] = useState(false);
     const [nameProblem, setNameProblem] = useState<string | null>(null);
+    const [keyProblem, setKeyProblem] = useState<string | null>(null);
     const [deleting, setDeleting] = useState(false);
     const [deleteProblem, setDeleteProblem] = useState<string | null>(null);
     const [leaving, setLeaving] = useState<(() => void) | null>(null);
@@ -259,7 +279,7 @@ export default function EditorPage({
         };
     }, [dirty]);
 
-    const open = (next: Omit<Doc, 'id'>, then?: () => void) => {
+    const open = (next: Omit<Doc, 'id'>, then?: () => void, typed = false) => {
         const show = () => {
             setDoc({ ...next, id: doc.id + 1 });
             setText(next.draft ?? next.base);
@@ -270,7 +290,7 @@ export default function EditorPage({
             then?.();
         };
         if (next.draft === undefined && next.model !== null && fullName(next.model) === name) return then?.();
-        if (dirty) setLeaving(() => show);
+        if (dirty || typed) setLeaving(() => show);
         else show();
     };
     const openNew = () => open({ kind: 'new', model: null, base: starter(tables ?? []) });
@@ -279,6 +299,7 @@ export default function EditorPage({
             kind: model.custom ? 'own' : 'project',
             model: { schema: model.schema, name: model.name },
             base: model.sql,
+            key: model.key,
         });
     // A save that ended after its page was left, opened from the activity bar.
     const again = activity.reopen;
@@ -287,13 +308,13 @@ export default function EditorPage({
         reopen(null);
         // Until the SQL is shown the bar keeps it: the person may choose to go on with the text here.
         const shown = () => forgetSave(again.id);
-        const { model, sql } = again;
-        if (again.status === 'saved') return open({ kind: 'own', model, base: sql }, shown);
+        const { model, sql, key } = again;
+        if (again.status === 'saved') return open({ kind: 'own', model, base: sql, key }, shown);
         const kept = own.find((m) => fullName(m) === fullName(model));
         open(
             kept === undefined
-                ? { kind: 'new', model: null, base: '', draft: sql }
-                : { kind: 'own', model, base: kept.sql, draft: sql },
+                ? { kind: 'new', model: null, base: '', draft: sql, key }
+                : { kind: 'own', model, base: kept.sql, draft: sql, key },
             shown,
         );
     }, [again, busy]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each save
@@ -309,6 +330,30 @@ export default function EditorPage({
             void run(base);
         });
     };
+    /** SQL that makes a Silver table of a Bronze one, in a new query. */
+    const draft = async (table: Table) => {
+        if (busy !== null) return;
+        setBrowsing(false);
+        setBusy('draft');
+        const source = fullName(table);
+        const before = text;
+        try {
+            const made = await draftModel(source);
+            const same = made.project_table === null ? '' : ` The project already makes ${made.project_table} from it.`;
+            const cautions = made.warnings.map((w) => ` ${w.message}`).join('');
+            const draft = { kind: 'new' as const, model: null, base: made.sql, key: made.key, suggestion: made.name };
+            const told = () =>
+                setNotice(
+                    `A draft of silver.${made.name}: the newest version of each ${made.key.join(', ')}, ${rowsOf(made.rows)} from the ${made.bronze_rows.toLocaleString('en-US')} of ${source}.${same}${cautions} Run it, change what you need, then save it as a model.`,
+                );
+            // What was typed while the draft was made is not replaced without a question.
+            open(draft, told, latest.current !== before);
+        } catch (e) {
+            showProblem(`No draft from ${source}`, e, '');
+        } finally {
+            setBusy(null);
+        }
+    };
     const insert = (sql: string) => {
         editor.current?.insert(sql);
         inserted.current = true;
@@ -320,7 +365,10 @@ export default function EditorPage({
     const showProblem = (title: string, e: unknown, sql: string) => {
         setOutcome({ kind: 'problem', title, ...locate(messageOf(e), sql) });
     };
-    const showHints = (sent: string, warnings: Warning[]) => {
+    const showHints = (sent: string, all: Warning[]) => {
+        // A step from bronze to silver is there to read bronze: its rows are checked at the save.
+        const step = createdTable(sent)?.schema === 'silver';
+        const warnings = step ? all.filter((w) => w.code !== READS_BRONZE) : all;
         const numbered = warnings.map((w) => ({ ...w, id: ++hintIds.current }));
         const placed = editor.current?.mark(sent, numbered) ?? [];
         setHints(numbered.map((w) => ({ ...w, placed: placed.includes(w.id) })));
@@ -359,6 +407,7 @@ export default function EditorPage({
     };
     const askName = () => {
         setNameProblem(null);
+        setKeyProblem(null);
         setNaming(true);
     };
     // The dialog says what saving this text gives, so the text has to have run.
@@ -369,26 +418,29 @@ export default function EditorPage({
         void run(`select * from ${writtenTable({ schema, name: table })}`, `Table ${model}`);
     };
 
-    const save = async (model: ModelId) => {
+    const save = async (model: ModelId, key: string[] | null) => {
         const sql = text;
         setBusy('save');
         setNotice(null);
         setNameProblem(null);
-        const sent = sendSave(model, sql);
+        setKeyProblem(null);
+        const sent = sendSave(model, sql, key);
+        setDoc((now) => ({ ...now, key })); // the dialog proposes it again
         saving.current = sql;
         setSaveId(sent.id);
+        let askKey = false;
         try {
-            const { depends_on, ...result } = await sent.done;
+            const { depends_on, key: savedKey, check, ...result } = await sent.done;
             if (!here.current) return; // the activity bar of the next page says it
             const { schema, name: called } = model;
             const same = (m: ModelId) => m.schema === schema && m.name === called;
             setModels((old) =>
                 [
                     ...old.filter((m) => !same(m)),
-                    { schema, name: called, custom: true, sql, depends_on, problem: null },
+                    { schema, name: called, custom: true, sql, depends_on, problem: null, key: savedKey, check },
                 ].sort((a, b) => Number(a.custom) - Number(b.custom) || byName(a, b)),
             );
-            setDoc((now) => (now.id === doc.id ? { id: doc.id, kind: 'own', model, base: sql } : now));
+            setDoc((now) => (now.id === doc.id ? { id: doc.id, kind: 'own', model, base: sql, key } : now));
             setNaming(false);
             setNotice(
                 `Saved as ${fullName(model)}. A run of the pipeline builds this table. To see it now, run the model.`,
@@ -398,13 +450,11 @@ export default function EditorPage({
             refresh();
         } catch (e) {
             if (!here.current) return;
-            if (
-                naming &&
-                e instanceof ApiError &&
-                ['model_name_taken', 'invalid_name', 'invalid_schema'].includes(e.code ?? '')
-            ) {
-                setNameProblem(e.message);
+            if (naming && e instanceof ApiError && [...NAME_CODES, ...KEY_CODES].includes(e.code ?? '')) {
+                (KEY_CODES.includes(e.code ?? '') ? setKeyProblem : setNameProblem)(e.message);
                 setNaming(true); // it may have been closed meanwhile
+            } else if (e instanceof ApiError && e.code === 'key_required') {
+                askKey = true; // the saved model read no bronze table before this change
             } else {
                 setNaming(false);
                 const refused = e instanceof ApiError && e.status >= 400 && e.status < 500; // a client error: nothing was saved
@@ -429,6 +479,7 @@ export default function EditorPage({
                 setBusy(null);
             }
         }
+        if (askKey) void run(sql, null, true);
     };
 
     const remove = async (model: ModelId) => {
@@ -461,7 +512,7 @@ export default function EditorPage({
         if (pending.current?.target !== target) pending.current = { target, key: `ed-${crypto.randomUUID()}` };
         setBusy('start');
         try {
-            const answer = await startRun(pending.current.key, whole ? null : model);
+            const answer = await startRun(pending.current.key, whole ? {} : { model });
             pending.current = null;
             setNotice(null);
             setStarted({ run: answer, model, whole });
@@ -487,8 +538,24 @@ export default function EditorPage({
         </option>
     );
     const browser = (
-        <TableBrowser tables={tables} error={tables_error} busy={busy !== null} onInsert={insert} onQuery={query} />
+        <TableBrowser
+            tables={tables}
+            error={tables_error}
+            busy={busy !== null}
+            onInsert={insert}
+            onQuery={query}
+            onDraft={(table) => void draft(table)}
+        />
     );
+    // The project's own Silver table of the same Bronze table, to compare with.
+    const source = saved?.depends_on.find(namesBronze);
+    const other = project.find((m) => m.schema === 'silver' && source !== undefined && m.depends_on.includes(source));
+    const built = (model: ModelId | undefined) =>
+        model === undefined
+            ? undefined
+            : tables?.find((t) => t.schema === model.schema && t.name === model.name && t.columns !== null);
+    const [mine, theirs] = [built(saved), built(other)];
+    const comparison = mine === undefined || theirs === undefined ? null : differences(mine, theirs);
     const readable = exampleTable(tables ?? []);
     const example = readable === undefined ? 'schema.table' : writtenTable(readable);
     const running = busy === 'query' || busy === 'check';
@@ -597,7 +664,8 @@ export default function EditorPage({
                                     size="lg"
                                     disabled={busy !== null || text.trim() === '' || (doc.kind === 'own' && !dirty)}
                                     onClick={() => {
-                                        if (doc.kind === 'own' && doc.model !== null) void save(doc.model);
+                                        const key = doc.key ?? null;
+                                        if (doc.kind === 'own' && doc.model !== null) void save(doc.model, key);
                                         else saveAs();
                                     }}
                                 >
@@ -636,7 +704,7 @@ export default function EditorPage({
                         <p className="border-t px-3 py-2 text-xs text-muted-foreground">
                             {doc.kind === 'project' ? (
                                 saved?.depends_on.some(namesBronze) ? (
-                                    'A model of the project: read it or run it. It reads bronze, so a copy of it cannot be saved.'
+                                    'A model of the project: read it or run it. A copy of it cannot be saved. For your own table, open its bronze table in the list and choose New Silver table.'
                                 ) : (
                                     'A model of the project: run it, or save a changed copy under another name.'
                                 )
@@ -646,8 +714,9 @@ export default function EditorPage({
                                     <code className="inline-block max-w-full font-mono break-words text-foreground">
                                         {example}
                                     </code>
-                                    . Any single SELECT runs, and it only reads. A query on silver or gold can be saved
-                                    as a table that the pipeline builds.
+                                    . Any single SELECT runs, and it only reads. Saved, it becomes a table that the
+                                    pipeline builds: a query on one bronze table a silver one, a query on silver or gold
+                                    a gold one.
                                 </>
                             )}
                         </p>
@@ -678,6 +747,25 @@ export default function EditorPage({
                                 </>
                             )}
                         </p>
+                    )}
+                    {doc.kind === 'own' && saved?.check != null && source !== undefined && (
+                        <RowsCheck
+                            check={saved.check}
+                            keyColumns={saved.key ?? []}
+                            source={source}
+                            other={other === undefined ? null : fullName(other)}
+                            onKey={busy === null ? saveAs : null}
+                            onCompare={
+                                busy === null && comparison !== null
+                                    ? () => {
+                                          open({ kind: 'new', model: null, base: comparison }, () => {
+                                              setTab('table');
+                                              void run(comparison);
+                                          });
+                                      }
+                                    : null
+                            }
+                        />
                     )}
                     {doc.kind === 'own' && (
                         <div className="flex flex-wrap items-center gap-2">
@@ -811,10 +899,18 @@ export default function EditorPage({
                     models={models}
                     sql={checked.sql}
                     plan={checked.plan}
-                    suggestion={doc.kind === 'project' && doc.model !== null ? `${doc.model.name}_copy` : ''}
+                    suggestion={
+                        doc.kind === 'own' && doc.model !== null
+                            ? doc.model.name
+                            : doc.kind === 'project' && doc.model !== null
+                              ? `${doc.model.name}_copy`
+                              : (doc.suggestion ?? '')
+                    }
+                    chosenKey={doc.key ?? null}
                     saving={busy === 'save'}
                     problem={nameProblem}
-                    onSave={(model) => void save(model)}
+                    keyProblem={keyProblem}
+                    onSave={(model, key) => void save(model, key)}
                     onClose={() => setNaming(false)}
                 />
             )}

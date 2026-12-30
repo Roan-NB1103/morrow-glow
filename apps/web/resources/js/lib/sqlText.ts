@@ -119,7 +119,7 @@ export function matching(tables: Table[], path: string[], queries: string[] = []
     );
 }
 
-/** The schema of the loaded rows, which keep their history; a model never reads it (ADR-0024). */
+/** The schema of the loaded rows, which keep their history; a model that reads it names its key (ADR-0026). */
 const BRONZE = 'bronze';
 export const isBronze = (schema: string) => schema.toLowerCase() === BRONZE;
 /** Whether a written full name is a Bronze table's. */
@@ -213,3 +213,23 @@ const FIRST_ROWS_COUNT = 100;
 /** The first rows of a table. */
 export const firstRows = (table: { schema: string; name: string }) =>
     `select *\nfrom ${writtenTable(table)}\nlimit ${FIRST_ROWS_COUNT}\n`;
+
+/** Rows that only one of two tables has, over the columns that both have; null when they share none. */
+export function differences(mine: Table, theirs: Table): string | null {
+    const other = new Set(theirs.columns?.map((c) => c.name));
+    const shared = (mine.columns ?? []).filter((c) => other.has(c.name)).map((c) => written(c.name));
+    if (shared.length === 0) return null;
+    const columns = shared.join(', ');
+    const only = (one: Table, not: Table) =>
+        `select '${fullName(one)}' as only_in, * from (
+    select ${columns} from ${writtenTable(one)}
+    except all
+    select ${columns} from ${writtenTable(not)}
+)`;
+    return `-- Rows that only one of the two tables has. No row: the tables are equal.
+${only(mine, theirs)}
+union all
+${only(theirs, mine)}
+order by ${shared[0]}, only_in
+`;
+}

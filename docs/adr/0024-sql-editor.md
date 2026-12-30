@@ -39,7 +39,7 @@ Editing the project's own models in place (they open, run, and save under anothe
 
 ## Consequences
 
-- One more long-running container (about 30 MiB idle and up to 134 MiB during a query or a save, sampled on the demo on 2026-12-30) and one more volume, `user-models`. Backup does not cover the volume yet: the models must be added to the archive before v0.1.0 (ADR-0010 rule 1).
+- One more long-running container (about 30 MiB idle and up to 134 MiB during a query or a save, sampled on the demo on 2026-12-30) and one more volume, `user-models`. The backup holds what people wrote in it (ADR-0026).
 - Saving reloads the code location, which would end a run in progress; so a save is refused while a run is queued or running, and a model whose save is overtaken by a run stays unloaded until it is run or saved again. A run that a schedule, a retry or a command starts during the reload itself (about 6 s, at most 40 s) can still fail; its retry repeats it.
 - Each run of a saved model adds one data file and one delete file that nothing merges yet; table maintenance is a later step.
 
