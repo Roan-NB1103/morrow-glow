@@ -134,10 +134,13 @@ export default function PipelinesPage({
             )}
             <div className="grid gap-4 lg:grid-cols-2">
                 {(pipelines?.pipelines ?? []).map((pipeline) => {
-                    const last = list.find((run) => run.pipeline.name === pipeline.name);
+                    const last = list.find((run) => run.model === null && run.pipeline.name === pipeline.name);
                     const busy = list.some(
                         (run) =>
-                            run.pipeline.name === pipeline.name && run.status !== null && ACTIVE.includes(run.status),
+                            run.model === null &&
+                            run.pipeline.name === pipeline.name &&
+                            run.status !== null &&
+                            ACTIVE.includes(run.status),
                     );
                     return (
                         <Card key={pipeline.name} data-pipeline={pipeline.name}>

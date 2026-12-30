@@ -37,6 +37,10 @@ FILES = {
     "objects/warehouse/bronze/orders/metadata/00000-a.metadata.json": b'{"format-version": 2}',
     "objects/warehouse/bronze/orders/data/part 0.parquet": b"PAR1" + bytes(range(256)) * 9,
     "objects/warehouse/gold/naïve-ünïcode.json": b"{}",
+    "models/silver/my_orders.sql": b"select 1 as order_id",
+    "models/silver/my_orders.json": b'{"key": ["order_id"]}',
+    "models/previous/gold/total.sql": b"select 1 as one",
+    "models/pipelines/mine.json": b"{}",
 }
 
 
@@ -143,6 +147,10 @@ class PackTest(Case):
         (stage / "notes.txt").write_text("x")
         with self.assertRaisesRegex(archive.Invalid, "name not allowed"):
             self.pack(stage)
+
+    def test_only_what_people_wrote_is_a_model(self) -> None:
+        for name in ("build/silver__a.sql", "bronze/a.sql", "gold/A.sql", "gold/a.yml", "pipelines/a.sql", "gold/../a.sql", "a.sql"):
+            self.assertFalse(archive.valid_name(f"models/{name}"), name)
 
     def test_requires_catalog_and_secrets(self) -> None:
         files = {n: d for n, d in FILES.items() if n != "polaris.dump"}

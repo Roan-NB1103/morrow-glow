@@ -142,6 +142,7 @@ async fn an_own_pipeline_has_a_page_with_its_runs(app: Application) {
         .assert_ok()
         .assert_inertia()
         .component("Pipeline")
+        .equals("pipeline_name", "mine")
         .equals("pipeline", own_pipeline())
         .equals("runs", runs)
         .equals("tables", tables.clone())

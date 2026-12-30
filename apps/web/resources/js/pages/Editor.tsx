@@ -33,7 +33,16 @@ import {
     type Table,
     type Warning,
 } from '@/lib/editor';
-import { differences, exampleTable, firstRows, fullName, namesBronze, starter, writtenTable } from '@/lib/sqlText';
+import {
+    createdTable,
+    differences,
+    exampleTable,
+    firstRows,
+    fullName,
+    namesBronze,
+    starter,
+    writtenTable,
+} from '@/lib/sqlText';
 import { forgetSave, reopen, reportNotStarted, save as sendSave, start as startRun, useActivity } from '@/lib/activity';
 import { cn } from '@/lib/utils';
 
@@ -348,7 +357,10 @@ export default function EditorPage({
     const showProblem = (title: string, e: unknown, sql: string) => {
         setOutcome({ kind: 'problem', title, ...locate(messageOf(e), sql) });
     };
-    const showHints = (sent: string, warnings: Warning[]) => {
+    const showHints = (sent: string, all: Warning[]) => {
+        // A step from bronze to silver is there to read bronze: its rows are checked at the save.
+        const step = createdTable(sent)?.schema === 'silver';
+        const warnings = step ? all.filter((w) => w.code !== READS_BRONZE) : all;
         const numbered = warnings.map((w) => ({ ...w, id: ++hintIds.current }));
         const placed = editor.current?.mark(sent, numbered) ?? [];
         setHints(numbered.map((w) => ({ ...w, placed: placed.includes(w.id) })));

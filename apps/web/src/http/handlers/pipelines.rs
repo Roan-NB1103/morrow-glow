@@ -105,7 +105,7 @@ pub async fn detail(Params(name): Params<String>) -> laravel::Result<Page> {
     Ok(inertia::render(
         "Pipeline",
         props! {
-            name => name,
+            pipeline_name => name,
             pipeline => own,
             runs => runs,
             runs_shown => RUNS_SHOWN,

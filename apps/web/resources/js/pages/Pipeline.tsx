@@ -20,7 +20,7 @@ const RUNS = { only: ['runs', 'error'] };
 
 // One pipeline that a person made: what a run builds, its runs, and the form to change it.
 export default function PipelinePage({
-    name,
+    pipeline_name: name,
     pipeline,
     runs,
     runs_shown,
@@ -28,7 +28,7 @@ export default function PipelinePage({
     tables_error,
     error,
 }: {
-    name: string;
+    pipeline_name: string;
     /** null when the Control Plane could not say. */
     pipeline: OwnPipeline | null;
     runs: { runs: Run[] } | null;
