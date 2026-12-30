@@ -492,7 +492,7 @@ async fn runs_launch(
     }
     let model_name = model.as_ref().map(ToString::to_string);
     let _pipeline = state.pipeline.lock().await;
-    match runs::launch(&dagster, key.as_deref(), model.as_ref(), LOCAL_PRINCIPAL).await {
+    match runs::launch_loaded(&dagster, key.as_deref(), model.as_ref(), LOCAL_PRINCIPAL).await {
         Ok((run, started)) => {
             runs::audit(
                 "run.launch",
@@ -704,7 +704,7 @@ fn not_loaded(f: runs::Failure, model: &ModelId, saved: bool) -> runs::Failure {
         let reason = reason.trim_end();
         if saved {
             format!(
-                "{model} was saved, but the pipeline has not loaded it: {reason}. Save it again to load it."
+                "{model} was saved, but the pipeline has not loaded it: {reason}. Run it or save it again to load it."
             )
         } else {
             format!(

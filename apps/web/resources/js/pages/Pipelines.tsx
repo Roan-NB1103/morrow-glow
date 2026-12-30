@@ -212,7 +212,10 @@ export default function PipelinesPage({
                                                 href={`/pipelines/runs/${run.id}`}
                                                 className="font-medium underline-offset-2 hover:underline"
                                             >
-                                                {run.pipeline.title ?? run.pipeline.name ?? 'Unknown pipeline'}
+                                                {run.model ??
+                                                    run.pipeline.title ??
+                                                    run.pipeline.name ??
+                                                    'Unknown pipeline'}
                                             </Link>
                                             <div className="text-xs text-muted-foreground">
                                                 Run ID{' '}

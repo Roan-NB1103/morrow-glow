@@ -77,7 +77,7 @@ function xsrfToken(): string {
     return pair === undefined ? '' : decodeURIComponent(pair.slice(pair.indexOf('=') + 1));
 }
 
-async function call<T>(method: string, path: string, body?: object, signal?: AbortSignal): Promise<T> {
+export async function call<T>(method: string, path: string, body?: object, signal?: AbortSignal): Promise<T> {
     let response: Response;
     try {
         response = await fetch(path, {

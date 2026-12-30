@@ -213,6 +213,36 @@ async fn a_run_is_started_with_the_pages_key_and_watched(app: Application) {
 }
 
 #[laravel::test]
+async fn every_page_can_read_the_runs_and_cancel_one(app: Application) {
+    let run = json!({ "id": RUN, "status": "canceling" });
+    let http = client::fake()
+        .with(
+            &format!("*/api/v1/runs/{RUN}/cancel"),
+            client::response().status(202).json(run.clone()),
+        )
+        .with("*/api/v1/runs?limit=10", json!({ "runs": [run.clone()] }));
+    app.get("/activity")
+        .with_session(signed_in())
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({ "runs": [run.clone()] }));
+    app.post(format!("/activity/runs/{RUN}/cancel"))
+        .with_session(signed_in())
+        .json(json!({}))
+        .await
+        .assert_ok()
+        .assert_exact_json(run);
+    http.assert_sent_count(2);
+    app.post("/activity/runs/not-a-run/cancel")
+        .with_session(signed_in())
+        .json(json!({}))
+        .await
+        .assert_not_found();
+    app.get("/activity").await.assert_redirect_to("/sign-in");
+    http.assert_sent_count(2);
+}
+
+#[laravel::test]
 async fn malformed_requests_never_reach_the_control_plane(app: Application) {
     let http = client::fake();
     let limit = usize::try_from(morrow_glow_defaults::MODEL_SQL_MAX_BYTES).unwrap();

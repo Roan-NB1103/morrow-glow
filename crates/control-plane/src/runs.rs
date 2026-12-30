@@ -262,9 +262,28 @@ pub async fn load_models(dagster: &Dagster) -> Result<(), Failure> {
     .map(|_| ())
 }
 
+/// [`launch`], and for a saved model that the orchestrator does not know, once
+/// more after loading the models: the load after its save may have failed.
+/// The caller holds the pipeline lock, so no model changes meanwhile.
+pub async fn launch_loaded(
+    dagster: &Dagster,
+    key: Option<&str>,
+    model: Option<&ModelId>,
+    principal: &str,
+) -> Result<(Value, bool), Failure> {
+    match launch(dagster, key, model, principal).await {
+        // A load would end a run that is active.
+        Err(Failure::UnknownModel) if !any_active(dagster).await? => {
+            load_models(dagster).await?;
+            launch(dagster, key, model, principal).await
+        }
+        answer => answer,
+    }
+}
+
 /// Starts a run of the pipeline (JOB), or of `model` alone, or finds the run
 /// an earlier request with the same key started. `Ok((run, true))` when this call started it.
-pub async fn launch(
+async fn launch(
     dagster: &Dagster,
     key: Option<&str>,
     model: Option<&ModelId>,
@@ -316,17 +335,33 @@ pub async fn launch(
     Ok((run(&started["run"]), true))
 }
 
+/// Asks the orchestrator to stop a run. It interrupts a run that is queued or
+/// started, but refuses one that is `STARTING` (about 10 s, measured on
+/// 2026-12-30). Such a run is marked as canceled instead: its process reads
+/// that mark before the first step and ends.
 pub async fn cancel(dagster: &Dagster, id: &str) -> Result<Value, Failure> {
+    let asked = terminate(dagster, id, "SAFE_TERMINATE").await?;
+    if asked["status"] == "starting" {
+        return terminate(dagster, id, "MARK_AS_CANCELED_IMMEDIATELY").await;
+    }
+    Ok(asked)
+}
+
+/// `policy` is a value of Dagster's `TerminateRunPolicy`.
+async fn terminate(dagster: &Dagster, id: &str, policy: &str) -> Result<Value, Failure> {
     let query = format!(
-        "mutation Cancel($id: String!) {{ terminateRun(runId: $id) {{ __typename \
+        "mutation Cancel($id: String!, $policy: TerminateRunPolicy) {{ \
+         terminateRun(runId: $id, terminatePolicy: $policy) {{ __typename \
          ... on TerminateRunSuccess {{ run {{ {RUN_FIELDS} }} }} \
          ... on TerminateRunFailure {{ message run {{ {RUN_FIELDS} }} }} \
          ... on RunNotFoundError {{ message }} ... on PythonError {{ message }} }} }}"
     );
-    let data = dagster.graphql(&query, json!({"id": id})).await?;
+    let data = dagster
+        .graphql(&query, json!({"id": id, "policy": policy}))
+        .await?;
     let answer = &data["terminateRun"];
     if answer["__typename"] == "TerminateRunFailure" {
-        // A run that has already ended cannot be stopped: answer it as it is.
+        // Refused: the run has ended or is starting. Answer it as it is.
         return Ok(run(&answer["run"]));
     }
     Ok(run(&result(answer, "TerminateRunSuccess")?["run"]))

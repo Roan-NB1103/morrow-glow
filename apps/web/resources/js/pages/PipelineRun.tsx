@@ -6,6 +6,7 @@ import LogViewer, { type LogLine, MAX_LINES } from '@/components/LogViewer';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import AppLayout from '@/layouts/AppLayout';
+import { markSeen } from '@/lib/activity';
 import { plain } from '@/lib/ansi';
 import { ACTIVE, duration, type Run, shortId, type Status, StatusBadge, time, TRIGGER } from '@/lib/runs';
 import { cn } from '@/lib/utils';
@@ -82,6 +83,10 @@ export default function PipelineRunPage({
     const active = status !== null && ACTIVE.includes(status);
     const activeRef = useRef(active);
     activeRef.current = active;
+    // Whoever sees the end here needs no badge for it on the next page.
+    useEffect(() => {
+        if (status !== null && !ACTIVE.includes(status)) markSeen(id);
+    }, [id, status]);
 
     // Events: from the start, then after the last cursor, until the run is over.
     useEffect(() => {
@@ -192,11 +197,12 @@ export default function PipelineRunPage({
         [events],
     );
     const short = shortId(id);
-    const title = run?.pipeline.title ?? run?.pipeline.name ?? 'Run';
+    const title = run?.model ?? run?.pipeline.title ?? run?.pipeline.name ?? 'Run';
 
     return (
         <AppLayout
             title={`${title} · run ${short}`}
+            shownRun={id}
             actions={
                 <div className="flex gap-2">
                     {active && status !== 'canceling' && (

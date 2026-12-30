@@ -16,6 +16,8 @@ export type Trigger = 'manual' | 'command_line' | 'schedule' | 'retry' | 'other'
 export interface Run {
     id: string;
     pipeline: { name: string | null; title: string | null };
+    /** Full name of the saved model that ran alone, else null. */
+    model: string | null;
     trigger: Trigger;
     status: Status | null;
     created_at: string | null;

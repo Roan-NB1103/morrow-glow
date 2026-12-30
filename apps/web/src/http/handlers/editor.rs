@@ -30,8 +30,9 @@ const EDITOR_TIMEOUT: Duration = Duration::from_secs(50);
 /// editor service (40 s) and the orchestrator loading the models (40 s).
 const SAVE_TIMEOUT: Duration = Duration::from_secs(110);
 
-/// Starting a run: two exchanges of 15 s with the orchestrator.
-const START_TIMEOUT: Duration = Duration::from_secs(40);
+/// Starting a run: exchanges of 15 s with the orchestrator, and once 40 s when
+/// it has to load the models first.
+const START_TIMEOUT: Duration = Duration::from_secs(115);
 
 /// The refusals that the page explains to the person.
 const PASSED: [StatusCode; 4] = [
@@ -201,5 +202,16 @@ pub async fn run(Params(id): Params<String>) -> laravel::Result<Response> {
     control_plane::run_id(&id)?;
     Ok(answer(
         control_plane::send(&format!("/api/v1/runs/{id}"), client::get).await,
+    ))
+}
+
+/// Asks for the run to stop. The answer is the run as it is then.
+pub async fn cancel(Params(id): Params<String>) -> laravel::Result<Response> {
+    control_plane::run_id(&id)?;
+    Ok(answer(
+        control_plane::send(&format!("/api/v1/runs/{id}/cancel"), |url| {
+            client::post(url).json(json!({}))
+        })
+        .await,
     ))
 }

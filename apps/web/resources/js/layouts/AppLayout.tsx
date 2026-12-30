@@ -1,12 +1,16 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { type ReactNode, useEffect, useState } from 'react';
 
+import ActivityBar from '../components/ActivityBar';
 import { screens } from '../navigation';
 
 interface Props {
     title: string;
     actions?: ReactNode;
     children: ReactNode;
+    /** The run and the save that the page itself shows. */
+    shownRun?: string | null;
+    shownSave?: number | null;
 }
 
 function Navigation({ current, onNavigate }: { current: string; onNavigate?: () => void }) {
@@ -41,7 +45,7 @@ function Navigation({ current, onNavigate }: { current: string; onNavigate?: () 
 // Common frame of every page: navigation on the left from the md breakpoint,
 // a menu button with a drawer below it, and a header with the page's title and
 // actions. Plain Tailwind until the founder's design (ADR-0017).
-export default function AppLayout({ title, actions, children }: Props) {
+export default function AppLayout({ title, actions, children, shownRun = null, shownSave = null }: Props) {
     const { url, props } = usePage<{ name: string }>();
     const [menuOpen, setMenuOpen] = useState(false);
 
@@ -104,6 +108,7 @@ export default function AppLayout({ title, actions, children }: Props) {
                         </a>
                     </nav>
                 )}
+                <ActivityBar except={shownRun} exceptSave={shownSave} />
                 <main id="content" className="space-y-6 p-4 md:p-6">
                     {children}
                 </main>

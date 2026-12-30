@@ -48,6 +48,15 @@ fn answer(result: Result<serde_json::Value, (StatusCode, String)>) -> Response {
     }
 }
 
+/// Runs that the bar on every page looks through: far more than one person
+/// starts while away from a page (project choice).
+const ACTIVITY_RUNS: u32 = 10;
+
+/// The newest runs, for the bar that every page shows (ActivityBar.tsx).
+pub async fn activity() -> Response {
+    answer(control_plane::fetch(&format!("/api/v1/runs?limit={ACTIVITY_RUNS}")).await)
+}
+
 pub async fn events(
     Params(id): Params<String>,
     Query(query): Query<EventsQuery>,

@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { cancelRun, markSeen } from '@/lib/activity';
 import { ApiError, readRun } from '@/lib/editor';
 import { ACTIVE, duration, type Run, StatusBadge } from '@/lib/runs';
 
@@ -44,6 +45,7 @@ export default function ModelRun({
                 const next = await readRun(id, abort.signal);
                 setRun(next);
                 setProblem(null);
+                if (next.status !== null && !ACTIVE.includes(next.status)) markSeen(id);
                 if (next.status === 'success' && model !== null) done.current(model);
                 if (next.status === null || ACTIVE.includes(next.status)) timer = window.setTimeout(tick, POLL_MS);
             } catch (e) {
@@ -62,6 +64,19 @@ export default function ModelRun({
     }, [id, model]);
 
     const active = run.status === null || ACTIVE.includes(run.status);
+    const [asked, setAsked] = useState(false);
+    const [notCanceled, setNotCanceled] = useState<string | null>(null);
+    const cancel = async () => {
+        setAsked(true);
+        setNotCanceled(null);
+        try {
+            setRun(await cancelRun(id));
+        } catch (e) {
+            setNotCanceled((e as Error).message);
+        } finally {
+            setAsked(false);
+        }
+    };
     return (
         <section
             aria-label="Run"
@@ -74,6 +89,7 @@ export default function ModelRun({
             </span>
             <span className="text-muted-foreground tabular-nums">{duration(run)}</span>
             {problem !== null && <span className="text-muted-foreground">The state could not be read: {problem}</span>}
+            {notCanceled !== null && <span className="text-destructive">Not canceled: {notCanceled}</span>}
             {run.status === 'failure' && (
                 <span className="text-muted-foreground">The log says why the run failed.</span>
             )}
@@ -86,6 +102,11 @@ export default function ModelRun({
                 <Link className="underline underline-offset-2" href={`/pipelines/runs/${id}`}>
                     {active ? 'Watch the log' : 'Open the log'}
                 </Link>
+                {active && run.status !== 'canceling' && (
+                    <Button size="sm" variant="outline" disabled={asked} onClick={() => void cancel()}>
+                        Cancel
+                    </Button>
+                )}
                 {!active && (
                     <Button size="sm" variant="ghost" onClick={onDismiss} aria-label="Close the run's state">
                         Close

@@ -11,6 +11,8 @@ use std::time::Duration;
 
 const RUN_ID: &str = "0f8c3f1e-5b8a-4c1e-9a43-2a1b3c4d5e6f";
 
+const STARTING_ID: &str = "0f8c3f1e-5b8a-4c1e-9a43-000000000001";
+
 fn dagster_run(status: &str, key: Option<&str>) -> Value {
     let mut tags = vec![json!({"key": runs::TAG_LAUNCHED_BY, "value": "local"})];
     if let Some(key) = key {
@@ -82,6 +84,17 @@ fn answer(body: &Value, existing: bool) -> Value {
         }})
     } else if query.starts_with("query Output") {
         json!({"data": {"capturedLogs": {"stdout": "loaded 2026-04-05\r\n\u{1b}[32mok\u{1b}[0m\n", "stderr": "", "cursor": "38:0"}}})
+    } else if query.starts_with("query Active") {
+        json!({"data": {"runsOrError": {"__typename": "Runs", "results": []}}})
+    } else if query.starts_with("mutation Refresh") {
+        json!({"data": {"refreshComponentState": {"__typename": "RefreshComponentStateSuccess"}}})
+    } else if query.starts_with("mutation Cancel") && body["variables"]["id"] == STARTING_ID {
+        // As Dagster 1.13.33: a run that is starting is only marked, never interrupted.
+        let (kind, status) = match body["variables"]["policy"].as_str() {
+            Some("MARK_AS_CANCELED_IMMEDIATELY") => ("TerminateRunSuccess", "CANCELED"),
+            _ => ("TerminateRunFailure", "STARTING"),
+        };
+        json!({"data": {"terminateRun": {"__typename": kind, "message": "", "run": dagster_run(status, None)}}})
     } else if query.starts_with("mutation Cancel") {
         json!({"data": {"terminateRun": {"__typename": "TerminateRunSuccess", "run": dagster_run("CANCELING", None)}}})
     } else {
@@ -218,6 +231,23 @@ async fn a_run_of_one_model_selects_it_alone_and_names_it() {
         (404, Some("model_not_found")),
         "{problem}"
     );
+    let operations: Vec<String> = seen.lock().unwrap()[sent..]
+        .iter()
+        .map(|b| {
+            b["query"]
+                .as_str()
+                .unwrap()
+                .split(['(', ' '])
+                .nth(1)
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(
+        operations,
+        ["Launch", "Active", "Refresh", "Launch"],
+        "the models are loaded once, in case their last load failed"
+    );
 }
 
 #[tokio::test]
@@ -268,6 +298,15 @@ async fn runs_are_listed_read_and_canceled() {
     )
     .await;
     assert_eq!((status, run["status"].as_str()), (202, Some("canceling")));
+}
+
+#[tokio::test]
+async fn a_run_that_is_starting_is_canceled_too() {
+    let (url, seen) = fake_dagster(false).await;
+    let path = format!("/api/v1/runs/{STARTING_ID}/cancel");
+    let (status, run, _) = call(&config(Some(&url)), "POST", &path, None).await;
+    assert_eq!((status, run["status"].as_str()), (202, Some("canceled")));
+    assert_eq!(seen.lock().unwrap().len(), 2, "asked, then marked");
 }
 
 #[tokio::test]

@@ -142,8 +142,8 @@ export default function SaveModel({
                 )}
                 {saving && <Waiting reason="save" />}
                 <div className="flex justify-end gap-2">
-                    <Button type="button" variant="outline" size="lg" disabled={saving} onClick={onClose}>
-                        Cancel
+                    <Button type="button" variant="outline" size="lg" onClick={onClose}>
+                        {saving ? 'Close and keep saving' : 'Cancel'}
                     </Button>
                     <Button type="submit" size="lg" disabled={name === '' || wrong !== null || saving}>
                         {saving ? 'Checking and saving…' : existing === undefined ? 'Save' : 'Replace'}

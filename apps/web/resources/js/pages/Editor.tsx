@@ -28,12 +28,12 @@ import {
     READS_BRONZE,
     runQuery,
     type SavePlan,
-    saveModel,
     startRun,
     type Table,
     type Warning,
 } from '@/lib/editor';
 import { exampleTable, firstRows, fullName, namesBronze, starter, writtenTable } from '@/lib/sqlText';
+import { forgetSave, reopen, save as sendSave, useActivity } from '@/lib/activity';
 import { cn } from '@/lib/utils';
 
 interface Doc {
@@ -200,6 +200,17 @@ export default function EditorPage({
     latest.current = text;
     const hintIds = useRef(0);
     const inserted = useRef(false);
+    /** The save that this page waits for, and its text. */
+    const [saveId, setSaveId] = useState<number | null>(null);
+    const saving = useRef<string | null>(null);
+    const here = useRef(true);
+    useEffect(() => {
+        here.current = true;
+        return () => {
+            here.current = false;
+        };
+    }, []);
+    const activity = useActivity();
 
     // The lists are read again after a save, a delete or a run. While one
     // cannot be read, the last one stays.
@@ -233,6 +244,7 @@ export default function EditorPage({
         window.addEventListener('beforeunload', ask);
         const stop = router.on('before', (event) => {
             const { visit } = event.detail;
+            if (saving.current === latest.current) return; // the save goes on, and keeps the text if it fails
             if (letGo.current || visit.prefetch || visit.only.length > 0) return; // `only`: refresh()
             event.preventDefault();
             setLeaving(() => () => {
@@ -267,6 +279,18 @@ export default function EditorPage({
             model: { schema: model.schema, name: model.name },
             base: model.sql,
         });
+    // A save that ended after its page was left, opened from the activity bar.
+    const again = activity.reopen;
+    useEffect(() => {
+        if (again === null) return;
+        const kept = again.status === 'saved';
+        open({ kind: kept ? 'own' : 'new', model: kept ? again.model : null, base: again.sql });
+        reopen(null);
+    }, [again]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each save
+    const savedElsewhere = activity.saves.filter((s) => s.id !== saveId && s.status === 'saved').length;
+    useEffect(() => {
+        if (savedElsewhere > 0) refresh();
+    }, [savedElsewhere]); // eslint-disable-line react-hooks/exhaustive-deps -- when one more is saved
     const query = (table: Table) => {
         setBrowsing(false);
         const base = firstRows(table);
@@ -340,8 +364,12 @@ export default function EditorPage({
         setBusy('save');
         setNotice(null);
         setNameProblem(null);
+        const sent = sendSave(model, sql);
+        saving.current = sql;
+        setSaveId(sent.id);
         try {
-            const { depends_on, ...result } = await saveModel(model, sql);
+            const { depends_on, ...result } = await sent.done;
+            if (!here.current) return; // the activity bar of the next page says it
             const { schema, name: called } = model;
             const same = (m: ModelId) => m.schema === schema && m.name === called;
             setModels((old) =>
@@ -359,12 +387,14 @@ export default function EditorPage({
             showHints(sql, result.warnings);
             refresh();
         } catch (e) {
+            if (!here.current) return;
             if (
                 naming &&
                 e instanceof ApiError &&
                 ['model_name_taken', 'invalid_name', 'invalid_schema'].includes(e.code ?? '')
             ) {
                 setNameProblem(e.message);
+                setNaming(true); // it may have been closed meanwhile
             } else {
                 setNaming(false);
                 const refused = e instanceof ApiError && e.status >= 400 && e.status < 500; // a client error: nothing was saved
@@ -382,7 +412,12 @@ export default function EditorPage({
                 requestAnimationFrame(toResults);
             }
         } finally {
-            setBusy(null);
+            if (here.current) {
+                saving.current = null;
+                forgetSave(sent.id); // this page has said how it ended
+                setSaveId(null);
+                setBusy(null);
+            }
         }
     };
 
@@ -448,7 +483,7 @@ export default function EditorPage({
     const running = busy === 'query' || busy === 'check';
 
     return (
-        <AppLayout title="Model editor">
+        <AppLayout title="Model editor" shownRun={started?.run.id ?? null} shownSave={saveId}>
             {error !== null && <ControlPlaneError error={error} />}
             <div className="grid min-w-0 gap-4 lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[18rem_minmax(0,1fr)] lg:gap-6">
                 <div className="flex flex-wrap items-end gap-2 lg:hidden">
