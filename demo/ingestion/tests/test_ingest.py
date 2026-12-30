@@ -1828,7 +1828,7 @@ class RunReports(unittest.TestCase):
                 snapshots={"raw_stores": self.snapshots["raw_stores"]},
             )
         text = json.dumps(report)
-        for absent in ("/landing", "polaris:8181", "rustfs", "mg_writer", "secret", "s3://"):
+        for absent in ("/landing", "http://polaris", "rustfs", "mg_writer", "secret", "s3://"):
             self.assertNotIn(absent, text)
         naive = T0.replace(tzinfo=None)
         with self.assertRaises(ValueError):
