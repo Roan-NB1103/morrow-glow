@@ -2,4 +2,14 @@
 # dbt for dagster-dbt (src/mg_dagster/defs/dbt/defs.yaml, dbt_executable):
 # the packages are installed with --target, which leaves no usable console
 # script. Same invocation as demo/dbt/scripts/entry.sh.
+#
+# Before each `dbt parse`, with which dagster-dbt refreshes its state, the
+# models that the user saved in the web UI (the model editor's volume, mounted
+# read-only; ADR-0024) are copied into the project as models/custom: dbt does
+# not follow a symbolic link there (checked with dbt-oss 2.0.15).
+if [ "${1:-}" = parse ] && [ -d "${MG_USER_MODELS_DIR:-}" ]; then
+  custom="${MG_DBT_PROJECT_DIR:?}/models/custom"
+  rm -rf "$custom"
+  cp -R "$MG_USER_MODELS_DIR" "$custom"
+fi
 exec python3 -s -c 'import sys; sys.argv[0] = "dbt"; from dbt.cli.main import cli; cli()' "$@"

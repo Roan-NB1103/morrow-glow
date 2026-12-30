@@ -43,10 +43,20 @@ export DBT_PROFILES_DIR=/tmp/profile MG_DBT_PROJECT_DIR=/tmp/dagster/dbt
 export MG_DBT_RUNS_SCRIPT="$dagster_src/scripts/dbt_runs.py"
 export MG_DBT_EXECUTABLE="$dagster_src/scripts/dbt" PYTHONPATH="/tmp/dagster/src:$PYTHONPATH"
 cd /tmp/dagster
-python3 -s -c 'import sys; sys.argv[0] = "dg"; from dagster_dg_cli.cli import main; main()' \
-  utils refresh-defs-state >/tmp/refresh-defs-state.log 2>&1 || {
-  cat /tmp/refresh-defs-state.log >&2
-  exit 1
+refresh() {
+  python3 -s -c 'import sys; sys.argv[0] = "dg"; from dagster_dg_cli.cli import main; main()' \
+    utils refresh-defs-state >/tmp/refresh-defs-state.log 2>&1 || {
+    cat /tmp/refresh-defs-state.log >&2
+    return 1
+  }
+}
+refresh || {
+  # A saved model that no longer fits the project (after an upgrade) must not
+  # keep the whole pipeline down: start without the user's models.
+  [ -d /tmp/dagster/dbt/models/custom ] || exit 1
+  echo "warning: starting without the models saved in the web UI (error above)" >&2
+  rm -r /tmp/dagster/dbt/models/custom
+  (unset MG_USER_MODELS_DIR && refresh) || exit 1
 }
 # From here on, what the code location writes may be read by its group:
 # dbt's run directories in the dbt-runs volume, which the Control Plane reads
@@ -55,7 +65,9 @@ python3 -s -c 'import sys; sys.argv[0] = "dg"; from dagster_dg_cli.cli import ma
 # (the integration test searches the volume for every secret value).
 umask 027
 if [ "$#" -eq 0 ]; then
-  exec python3 -s -m dagster api grpc --host 0.0.0.0 --port "${MG_DAGSTER_CODE_CONTAINER_PORT:?}" --module-name mg_dagster.definitions \
+  # `code-server start`, not `api grpc`: it loads the definitions in a child
+  # process, which a reload replaces; that is how a saved model appears.
+  exec python3 -s -m dagster code-server start --host 0.0.0.0 --port "${MG_DAGSTER_CODE_CONTAINER_PORT:?}" --module-name mg_dagster.definitions \
     --working-directory /tmp/dagster --location-name demo
 fi
 exec "$@"
