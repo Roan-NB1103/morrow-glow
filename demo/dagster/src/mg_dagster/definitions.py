@@ -1,5 +1,5 @@
 """Entry point of the code location: the dbt project (defs/), the Bronze
-ingestion, the retail pipeline with its daily schedule, and the run history
+ingestion, the retail pipeline with its (stopped) schedule, and the run history
 maintenance."""
 
 import os
@@ -12,7 +12,7 @@ from mg_dagster.maintenance import run_history_maintenance, run_history_maintena
 
 # The pipeline: load the new landing batches into Bronze (dlt), build Silver
 # and Gold from Bronze (dbt), run every dbt test as an asset check. Started
-# by its daily schedule, by people through the Control Plane, or from the
+# by people through the Control Plane, or from the
 # command line (scripts/dagster.sh launch). A failed run is retried up to
 # twice from the assets that failed (instance/dagster.yaml).
 retail_daily = dg.define_asset_job(
@@ -22,12 +22,14 @@ retail_daily = dg.define_asset_job(
     tags={"dagster/retry_strategy": "FROM_ASSET_FAILURE"},
 )
 
+# Stopped until v1.0.0 (founder, 2026-12-30): until then the platform runs on a
+# person's own computer, and people start runs by hand.
 retail_daily_schedule = dg.ScheduleDefinition(
     name="retail_daily_schedule",
     job=retail_daily,
     cron_schedule=os.environ.get("MG_PIPELINE_SCHEDULE") or "0 6 * * *",
     execution_timezone=os.environ.get("MG_SCHEDULE_TIMEZONE") or "UTC",
-    default_status=dg.DefaultScheduleStatus.RUNNING,
+    default_status=dg.DefaultScheduleStatus.STOPPED,
     tags={"morrow-glow/trigger": "schedule"},
 )
 

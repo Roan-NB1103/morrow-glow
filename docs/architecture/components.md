@@ -171,7 +171,7 @@ demo/dbt             dbt-oss 2.0.15 project on DuckDB (ADR-0013)
 └── catalogs.yml     DuckDB attach name lake → Polaris warehouse playground
 demo/dagster         the code location mg_dagster
 ├── src/mg_dagster
-│   ├── definitions.py   retail_daily job and its schedule (06:00 UTC),
+│   ├── definitions.py   retail_daily job and its stopped schedule,
 │   │                    maintenance job and schedule (05:30 UTC)
 │   ├── bronze.py        bronze_ingestion: runs ingest.py sync, one
 │   │                    materialization per Bronze table
