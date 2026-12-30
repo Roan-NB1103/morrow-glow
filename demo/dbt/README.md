@@ -30,6 +30,7 @@ demo/dbt/scripts/dbt.sh --reader show --output json --limit 1000 --inline "$(pyt
 | `profiles.yml.in` | Profile template; `scripts/render_config.py`, run by `scripts/entry.sh`, fills in the secrets, ports and region when the container starts |
 | `macros/silver.sql` | The shared parts of the Silver models: each Bronze row's capture mode and record time, the order of a key's changes, the current state and the version keys (see "Capture modes") |
 | `macros/gold.sql` | `local_date`: the date of a UTC timestamp in an IANA time zone |
+| `macros/saved_models.sql` | How the models saved in the SQL editor refill their tables (see "Saved models") |
 | `macros/as_of.sql` | As-of reads: the versions' windows, the state at an instant, at the end of a period and as known at a record time (see "As-of queries") |
 | `macros/generate_schema_name.sql` | The configured schema is the Iceberg namespace (`silver`, `gold`), with the variable `mg_schema_suffix` appended for a rebuild (see "Rebuilding from Bronze") |
 | `models/silver/_bronze_sources.yml` | The seven Bronze tables and their columns, and the ingestion's commit records `mg_load_commits` |
@@ -40,11 +41,12 @@ demo/dbt/scripts/dbt.sh --reader show --output json --limit 1000 --inline "$(pyt
 | `models/gold/_gold_unit_tests.yml` | dbt unit tests: the SCD2 and time-zone edge cases with hand-written rows (see "Edge cases") |
 | `golden/` | The metric golden query `revenue_metrics.sql` and its recorded results `demo.json` (demo data), `small.json` (test data) and `small-cdc.json` (the test data with change logs) (see "Metric golden query") |
 | `data-tests/` | SQL tests of the SCD2 dimension (one current version, contiguous windows), of a deleted product's past sales (still in the facts), of the change sequence across the versions tables and of the commit records, and the rules of Silver's current state on hand-written changes (see "Capture modes"); `data-tests/generic/`: the tests applied to each Silver table in `models/silver/_silver_models.yml` (capture columns, soft deletes, and, on the Bronze table it reads, commit records, one capture mode per load and ties). A test is a Dagster asset check of the table it is attached to; the SQL tests that read several tables name theirs in `meta.dagster.ref` (dagster-dbt's rule) |
+| `editor/` | The SQL editor's service: `server.py` (HTTP), `query.py` (runs one query in a closed DuckDB session), `model_sql.py` (from a person's SQL to a dbt model), `saved_models.py` (the stored models, and which of them the pipeline can use) (see "Saved models") |
 | `packages.yml`, `vendor/` | Not present: the project uses no dbt package. Vendored packages would go here (see "Packages") |
 | `runtime/` | `requirements.txt` (dbt-oss with hashes), DuckDB library and extension checksums, ADBC driver manifest |
 | `compose.dbt.yaml` | The dbt client services `dbt` (mg_writer) and `dbt-reader` (mg_reader) |
 | `scripts/` | `install-runtime.sh`, `dbt.sh`, `docs.sh`, `rebuild.sh` with `compare_dumps.py` (see "Rebuilding from Bronze"), and the container entry point `entry.sh` |
-| `tests/` | `integration.sh` (end to end), `check_silver.py`, `check_gold.py`, `check_metrics.py` and `check_asof.py` (its comparisons with the landing files and the golden results), `capture_scenario.py` (hand-written batches that switch a table's capture mode, and their expected rows), `check_packages.py` (only vendored packages), `fixtures/mg_vendor_probe/` (a synthetic package for the vendoring test) |
+| `tests/` | `integration.sh` (end to end), `check_silver.py`, `check_gold.py`, `check_metrics.py` and `check_asof.py` (its comparisons with the landing files and the golden results), `capture_scenario.py` (hand-written batches that switch a table's capture mode, and their expected rows), `check_packages.py` (only vendored packages), `test_editor.py` (unit tests of `editor/`; those of the parser need DuckDB, so pre-commit skips them and [`../dagster/tests/integration.sh`](../dagster/tests/integration.sh) runs all of them in the pipeline image), `fixtures/mg_vendor_probe/` (a synthetic package for the vendoring test) |
 
 ## Silver
 
@@ -164,6 +166,18 @@ What they catch (measured 2026-12-12 by changing a model and running `dbt build`
 - measured 2026-12-20 ([progress file](../../docs/progress/2026-12-20-cdc-silver.md)): versions ordered by the version key's text instead of `_mg_seq` and `updated_at`: `scd2_versions_ordered_by_change_sequence` fails (its same-second keys `C900003#9` and `C900003#10` sort the other way as text).
 
 The same idea for Silver, as a SQL test, because the generator writes its changes in sequence order and its data alone would not show a wrong order: `data-tests/silver_current_state_rules.sql` runs the current-state rules (`current_state` in `macros/silver.sql`) on hand-written changes and returns every row that differs from the expected one. Measured 2026-12-20 by changing the macro: without `_mg_seq` in the order of changes, 1 row differs (the same-second case); with a delete's empty attributes taken as the last known ones, 2 rows differ (the two deleted customers). That measurement was made on the earlier order of changes (capture segments, then `_mg_seq`) and not repeated for the order of AUTO CDC. Its capture cases: a timestamp row followed by a change event with an earlier source time (the event is history; the timestamp row stays the current state), a change-log delete followed by a timestamp row with the insert's source time (still deleted), and a timestamp tie (the later arrival wins).
+
+## Saved models
+
+People can save a query of the web UI's SQL editor as a Gold model ([ADR-0024](../../docs/adr/0024-sql-editor.md)). They write ordinary SQL; `editor/` makes the dbt model from it.
+
+- **What a person writes:** one `SELECT`, or `create [or replace] table [if not exists] [gold.]NAME as select …` with the model's name. Tables are named as they are (`gold.fct_order_items`, `silver.stores`, `bronze.raw_orders`); without a schema, Gold is searched first, then Silver, then Bronze. `{{ ref('…') }}`, `{{ source('bronze', '…') }}` and `{{ local_date('…', '…') }}` also work, so a model of the project can be opened, changed and saved under another name.
+- **What dbt gets:** DuckDB's own parser reads the statement (`json_serialize_sql`). Each table name is replaced by `ref()` or `source()`, comments and everything else stay, and names of `with` queries are told apart from tables. These calls are the only templates in the model: the person's text never reaches dbt as a template. The SQL that dbt compiles must equal the SQL that the editor ran, or nothing is saved.
+- **What is refused,** with a message that says what to change: tables that the pipeline does not build; table functions other than `range`, `generate_series` and `unnest`; functions that read settings or variables, change something or run text as SQL; `DESCRIBE`, `SHOW` and `SUMMARIZE`; a model that reads its own table, directly or through others; columns without a plain name, named with a reserved word, or of a type that Iceberg cannot hold here. The parser gives these checks; in the pipeline the model's session also has local files closed (`mg_saved_model_setup`), which the other models of a run do not need.
+- **How its table is filled:** emptied and filled again on every run, in one transaction (`mg_refill`): readers see the old rows until the new ones are there, and a query that fails leaves them. A new column is added with its declared type. A column cannot be removed or change its type, because `mg_writer` may not drop a table: save under another name.
+- **What is stored** in the volume `user-models`: the text as it was written, the text before the last change (`previous/`), and the dbt model with its YAML (`build/`). Deleting a model leaves its table. A model that another saved model reads cannot be deleted.
+
+Each run adds one data file and one delete file to such a table; nothing merges them yet (after 7 runs: 8 data files and 7 delete files, measured 2026-12-30).
 
 ## As-of queries
 
@@ -291,6 +305,7 @@ In the Playground the dbt container has no route out, so a fetch would fail rath
 - **Telemetry off:** `DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false` and `DO_NOT_TRACK=1` (only the first works in 2.0.15, [telemetry inventory](../../docs/security/telemetry-inventory.md) F6). The test checks the writer's DNS lookups.
 - **Secrets from files:** `scripts/entry.sh` writes the profile from the Compose secret files into a directory only the container user can read; no secret passes through an environment variable or an argument list (ADR-0006). The test checks outputs, dbt's files and the stack's logs for secret values.
 - **Least privilege:** builds run as `mg_writer`, reads as `mg_reader`, which cannot write (checked). The container drops all capabilities and runs as uid 10020.
+- **Saved models** (see "Saved models") are not trusted as the project's own models are: they hold no template of the person's, and only tables and functions that the editor allows.
 - dbt SQL and Jinja are code: whoever changes a model can run SQL in the dbt container with the writer's rights (ADR-0012).
 
 ## Tests
