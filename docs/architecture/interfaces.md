@@ -110,11 +110,12 @@ Behaviour of the writer, read in the source at the pinned version (`dagster_aws/
 
 ## IF-S3: RustFS S3
 
-Path-style S3 REST with Signature V4, on the internal network only. The region is `MG_RUSTFS_REGION` in [`config/defaults.env`](../../config/defaults.env) (`us-east-1`); RustFS gets it as `RUSTFS_REGION`. Measured on RustFS 1.0.7 on 2026-12-30, not relied on by the code: GetBucketLocation reports that region (empty for `us-east-1`), and a signature for any region is accepted. Every caller today holds the root key (separate keys per environment are TM-E6, ledger ENV-05).
+Path-style S3 REST with Signature V4, on the internal network only. The region is `MG_RUSTFS_REGION` in [`config/defaults.env`](../../config/defaults.env) (`us-east-1`); RustFS gets it as `RUSTFS_REGION`. Measured on RustFS 1.0.7 on 2026-12-30, not relied on by the code: GetBucketLocation reports that region (empty for `us-east-1`), and a signature for any region is accepted. Every caller today holds the root key (separate keys per environment are TM-E6, ledger ENV-05); services that only query are to use the read-only user of IF-S3-6.
 
 | Caller | Calls |
 |---|---|
 | [`bootstrap.sh`](../../deployments/compose/lakehouse/bootstrap.sh) | `GET /{bucket}?list-type=2&max-keys=1`, then `PUT /{bucket}` if missing (curl `--aws-sigv4`, in the RustFS image) |
+| the same | the admin API, to create the read-only user of the bucket `warehouse` (IF-S3-6) |
 | CLI `doctor` ([`doctor.rs`](../../apps/cli/src/doctor.rs)) | `GET /` signed with RustFS's well-known default credential, inside the RustFS container; passes only when it is refused (`403`) |
 | Polaris, pipeline (PyIceberg, DuckDB) | table data and metadata in `warehouse-<env>` (credential vending off) |
 | Control Plane ([`objects.rs`](../../crates/control-plane/src/objects.rs), PR #150; not called by an endpoint yet) | `GET /{bucket}/{key}` with `Range: bytes={offset}-{last}`, a reader key per environment (policy: `s3:GetObject` on its own bucket) |
@@ -126,6 +127,7 @@ Path-style S3 REST with Signature V4, on the internal network only. The region i
 | IF-S3-3 | A ranged GET answers `206` with `Content-Range: bytes {first}-{last}/{size}`; a range at or past the end, and any range of an empty object, answers `416` with code `InvalidRange`. The reader takes `206` only when the range starts at the offset asked for, and `200` (a server that ignored the range) only at offset 0 and no longer than asked | [`objects/run.sh`](../../crates/control-plane/tests/objects/run.sh) (RustFS 1.0.7); the `200` and mismatch cases in `objects.rs` unit tests |
 | IF-S3-4 | A missing key in the reader's own bucket answers `404` with code `NoSuchKey`, also without `s3:ListBucket` (measured on RustFS 1.0.7; AWS S3 answers `403` there); a refusal answers `403` with its code, which the reader keeps: `AccessDenied` (another environment's bucket, present key or not), `SignatureDoesNotMatch` (wrong secret), `InvalidAccessKeyId` (unknown key). `RequestTimeTooSkewed` (clock skew) is not pinned | [`objects/run.sh`](../../crates/control-plane/tests/objects/run.sh) |
 | IF-S3-5 | RustFS listens for S3 on `RUSTFS_ADDRESS` (`:{port}`), and only there | `smoke-test.sh`, step 17 |
+| IF-S3-6 | RustFS's admin API (`PUT /rustfs/admin/v3/add-canned-policy`, `add-user`, `set-user-or-group-policy`), signed as S3, repeats without error; a user with `s3:GetObject` on one bucket is refused (`403`) a write, a delete, a list, another bucket and the admin API | `smoke-test.sh`, step 12 |
 
 ## IF-POLARIS: Polaris
 
