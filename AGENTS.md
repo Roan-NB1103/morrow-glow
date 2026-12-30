@@ -58,7 +58,7 @@ morrow-glow is a founder-led, best-effort, fully open-source data platform, curr
 ### 3.5 Pull requests
 
 - **One branch per deliverable**, `claude/<milestone>-<short-slug>` from the latest `origin/main`, opened as a **draft** PR to `main` that the founder can merge on its own, in any order. Stack on another unmerged branch only when the code needs it; then say so in the PR's first line and set the base to `main` before asking for review.
-- **Size:** one purpose; aim for about 100 changed lines, split above 400 (tests and docs counted, generated files and lockfiles not).
+- **Size:** as few PRs as possible (founder, 2026-12-30): one PR per feature that a person can try on the screen, with its service, API, screen, tests and docs together; small fixes go into the next feature's PR. No line limit. An independent review tries to refute each one before it opens (3.8), and the PR names its result.
 - **Description:** at most 1,000 characters, only "What and why" and "Evidence":
   - what and why in two or three lines;
   - "Related": related PRs (number and a few words), the main files, the progress file;

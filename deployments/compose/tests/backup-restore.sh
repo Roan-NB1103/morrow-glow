@@ -170,11 +170,15 @@ expect "backup 1: one archive, mode 0600, nothing else in the output directory" 
   "$(printf '%s\n' "$archive1" | grep -c .):$(stat -c %a "$archive1" 2>/dev/null):$(find "$work/out1" -mindepth 1 | wc -l | tr -d ' ')" 1:600:1
 expect "backup 1: no staging file left under TMPDIR" "$(find "$TMPDIR" -mindepth 1 | wc -l | tr -d ' ')" 0
 # Markers: every secret value, and strings that the catalog dump, Iceberg
-# metadata and Parquet files contain.
+# metadata and Parquet files contain. Long ones only: an encrypted archive is
+# random bytes, so Parquet's own 4-byte mark PAR1 turns up in about one of
+# 7,000 archives of this size (0.6 MB) and failed this test on 2026-12-30.
 sed -n 's/^[A-Z_]*=//p' "$MG_COMPOSE_SECRETS_DIR/compose.env" >"$work/markers"
-printf '%s\n' polaris_schema format-version PAR1 bronze >>"$work/markers"
+printf '%s\n' polaris_schema format-version 'parquet-cpp-arrow version' >>"$work/markers"
 age_decrypt "$identity" <"$archive1" >"$work/plain1.tar" 2>/dev/null
-expect "control: the decrypted archive holds the markers" "$(grep -caF -f "$work/markers" "$work/plain1.tar" | sed 's/^[1-9][0-9]*$/some/')" some
+expect "control: the decrypted archive holds every marker" "$(while IFS= read -r marker; do
+  grep -qaF -e "$marker" "$work/plain1.tar" || echo missing
+done <"$work/markers")" ""
 expect "backup 1: no marker in the encrypted archive" "$(grep -caF -f "$work/markers" "$archive1")" 0
 rm -f "$work/plain1.tar"
 
