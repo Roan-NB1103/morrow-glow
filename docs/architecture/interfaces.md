@@ -38,7 +38,7 @@ Contract: `openapi.json`, served at `GET /api/v1/openapi.json`. The router and t
 | `GET /api/v1/openapi.json` | the bundled contract | `lib.rs` |
 | `GET /api/v1/overview` | dbt and dlt run records (IF-ARTIFACTS) | `overview.rs` |
 | `GET /api/v1/catalog` | newest dbt manifest and run results, `catalogs.yml` | `catalog.rs` |
-| `GET /api/v1/metrics` | `demo/dbt/golden/demo.json` | `metrics.rs` |
+| `GET /api/v1/metrics`, `POST /api/v1/metrics/query`, `GET /api/v1/metrics/values` | the metrics in the dbt project (IF-EDITOR) | `editor.rs` |
 | `GET /api/v1/ontology` | `demo/ontology/retail.ttl`, `shapes.ttl`, dbt YAML (IF-ONTO) | `ontology.rs` |
 | `GET /api/v1/pipelines`, `GET`/`POST /api/v1/runs`, `GET /api/v1/runs/{id}`, `POST /api/v1/runs/{id}/cancel`, `GET /api/v1/runs/{id}/events`, `GET /api/v1/runs/{id}/output` | Dagster (IF-DAGSTER-GQL) | `runs.rs` |
 
@@ -73,16 +73,13 @@ Own Silver tables and own pipelines (ADR-0026). All of it was added; nothing of 
 
 `check` is null for SQL that does not read Bronze, else `{"rows", "bronze_rows", "row_column", "row_column_distinct", "not_compared", "warnings"}`: "5,740 rows for 5,740 `order_id`; Bronze has 16,462 rows". `not_compared` lists the columns that have no column of that name in Bronze. Its `warnings`, and those of a draft, are `{"code", "message", "count"}` with the codes `key_finer`, `key_coarser`, `not_newest`, `deleted_rows` (ADR-0026 decision 5), `no_version` and `full_load`. They never stop a save. A pipeline's name follows the rule of a model's name. `DELETE /api/v1/models/{schema}/{name}` answers `422` also when a pipeline names the table. A draft proposes as key the column with the most different values among the text and whole-number columns that are never empty, `id` and `*_id` first.
 
-Planned (ADR-0025), metrics. `GET /api/v1/metrics` changes incompatibly, once: the recorded golden result goes, the definitions come. The Control Plane checks the request and passes it to IF-EDITOR, with the same `503` answers as above. `openapi.json` changes in the PR that adds the routes, because a test compares the two.
+Metrics (ADR-0025). `GET /api/v1/metrics` changed incompatibly, once: the recorded golden result went, the definitions came. The Control Plane checks the request and passes it to IF-EDITOR, with the same `503` answers as above.
 
 | Route | Request | Answer |
 |---|---|---|
 | `GET /api/v1/metrics` | — | `200` `{"metrics": [definition]}`, ordered by category and label |
 | `POST /api/v1/metrics/query` | a query | `200` a metric result |
 | `GET /api/v1/metrics/values` | `?dimension=gold.dim_store.store_id` | `200` `{"values": [{"key", "label"}], "truncated"}`: the values to choose from, ordered by label, at most 1,000; `key` null is "no value" |
-| `GET /api/v1/metrics/sources` | — | `200` `{"tables": [source]}`: the built Gold tables that a metric can be defined on |
-| `PUT /api/v1/metrics/definitions/{name}` | a form | `200` the definition: saved, usable at once, no pipeline run needed. It replaces a definition of the same name; the one before is kept on the volume. The same request again changes nothing. `409` `metric_name_taken` (a metric of the project); `422` `invalid_definition` with the reason, `too_many_metrics` above 200 |
-| `DELETE /api/v1/metrics/definitions/{name}` | — | `200` `{"name"}`; `404` `metric_not_found`; `409` `metric_name_taken` for a metric of the project |
 
 Names: a metric's is `[a-z][a-z0-9_]*`, at most 63 characters. A table's is `schema.table`, a dimension's `schema.table.column`; callers take both from the lists and do not build them.
 
@@ -92,16 +89,14 @@ A **definition**:
 {"name": "total_revenue", "label": "Total revenue", "description": "…", "category": "Sales",
  "custom": false, "unit": {"kind": "currency"}, "table": "gold.fct_order_items",
  "date_column": "payment_completed_date_local",
- "calculation": "sum", "column": null,
  "grains": ["day", "week", "month"],
  "dimensions": [{"name": "gold.dim_store.store_id", "label": "Store"},
                 {"name": "gold.dim_store.store_type", "label": "Store type"}],
- "filters": [{"dimension": "gold.fct_order_items.order_status", "operator": "none_of", "values": ["cancelled"]}],
  "data": {"from": "2025-12-07", "through": "2026-01-05", "complete_from": "2025-12-09", "complete_through": "2026-01-03"},
- "form": null, "problem": null, "warnings": []}
+ "problem": null, "warnings": []}
 ```
 
-`custom` is true for a person's metric. `unit.kind` is `currency`, `count` or `number`. `column` is null when the calculation is not one plain column; `calculation` is `sum`, `count`, `count_distinct`, `min`, `max` or `formula`. `data` holds the first and last day in the table's date column, and the first and last day that is known to be complete (ADR-0025, "Which days are complete"; both null when no day is); `data` is null while the table is not built. `form` is the saved form of a person's metric, for editing it, else null. `problem` says why a metric cannot be queried, else null. `warnings` is a list of `{"code", "message"}` about numbers that may be old: `table_left_out` (the pipeline no longer builds the table, the message has the model's problem) and `table_behind` (the model was saved after the table was last built).
+`custom` is true for a person's metric. `unit.kind` is `currency`, `count` or `number`. `data` holds the first and last day in the table's date column, and the first and last day that is known to be complete (ADR-0025, "Which days are complete"; both null when no day is); `data` is null while the table is not built. `problem` says why a metric cannot be queried, else null. `warnings` is a list of `{"code", "message"}` about numbers that may be old, empty for the project's metrics; planned with people's own: `table_left_out` (the pipeline no longer builds the table, the message has the model's problem) and `table_behind` (the model was saved after the table was last built).
 
 A **query**, and its result:
 
@@ -135,7 +130,15 @@ A **query**, and its result:
 - **Values** are decimal numbers as text, or null for no data; the unit says what they are. `unit.code` is null when no row was found. More than one currency is `422` `mixed_currencies`, whose `detail` names them.
 - **Unknown fields:** callers ignore those in answers. A request with one is refused (`400` `invalid_body`), so that a misspelt filter never gives a wrong number.
 
-Errors are `{"code", "detail"}`; a code keeps its meaning, callers accept new ones. Besides those named: `unknown_metric`, `unknown_dimension` (the detail lists the possible ones), `invalid_filter`, `table_not_built`, `metric_unavailable` (it has a `problem`), `query_timeout`, all `422`.
+Errors are `{"code", "detail"}`; a code keeps its meaning, callers accept new ones. Besides those named: `unknown_metric`, `unknown_dimension` (the detail lists the possible ones), `invalid_filter`, `table_not_built`, `key_not_unique` (a table that the dimension or a filter is in has a key more than once, so rows would count twice), `query_timeout`, all `422`; and `503` `metrics_unavailable` when the definitions cannot be read.
+
+Planned (ADR-0025), a person's own metrics; the routes and fields are added, nothing above changes. A definition gains `calculation`, `column`, `filters`, `version`, `form` and, for averages and ratios, `stage: "in_development"`; the shapes below follow the decision record when the routes are built, with a table's meaning and saved charts as routes of their own:
+
+| Route | Request | Answer |
+|---|---|---|
+| `GET /api/v1/metrics/sources` | — | `200` `{"tables": [source]}`: the built Gold tables that a metric can be defined on |
+| `PUT /api/v1/metrics/definitions/{name}` | a form | `200` the definition: saved, usable at once, no pipeline run needed. It replaces a definition of the same name; the one before is kept on the volume. The same request again changes nothing. `409` `metric_name_taken` (a metric of the project); `422` `invalid_definition` with the reason, `too_many_metrics` above 200 |
+| `DELETE /api/v1/metrics/definitions/{name}` | — | `200` `{"name"}`; `404` `metric_not_found`; `409` `metric_name_taken` for a metric of the project |
 
 A **source** is `{"table", "description", "declared", "date_columns", "date_column", "columns", "dimensions", "links", "filters"}`. `description` is the project's text about the table's grain, or null. `columns` are `{"name", "type", "calculations"}` with the calculations that fit the type. `date_column` is the one to start with, or null. When `declared` is true, `dimensions` are given; else they are the columns that may be ticked. `links` are `{"column", "table", "label"}`, offered and never assumed. `filters` are the ones to start with.
 
@@ -162,9 +165,10 @@ The web app holds no data of its own; each page reads API-CP; the browser talks 
 | `GET /sign-in`, `POST /sign-in`, `POST /sign-out` | `session` | — (token compared locally) |
 | `GET /overview` | `overview::show` | `GET /api/v1/overview` |
 | `GET /catalog` · `GET /lineage` | `catalog::show` · `catalog::lineage` | `GET /api/v1/catalog` |
-| `GET /metrics` | `metrics::show` | `GET /api/v1/metrics` |
-| `GET /metrics` (planned change, ADR-0025: the catalog) · `GET /metrics/explore/{name}` · `GET /metrics/define` (planned) | `metrics` | `GET /api/v1/metrics`, `GET /api/v1/metrics/sources` |
-| `POST /metrics/query` · `GET /metrics/values` · `PUT`/`DELETE /metrics/definitions/{name}` (planned; JSON for the page's own script) | `metrics` | the same routes of API-CP |
+| `GET /metrics` · `GET /metrics/explore/{metric}` | `metrics::show` · `metrics::explore` | `GET /api/v1/metrics` |
+| `GET /metrics/define` (planned) | `metrics` | `GET /api/v1/metrics/sources` |
+| `POST /metrics/query` · `GET /metrics/values` (JSON for the page's own script) | `metrics` | the same routes of API-CP |
+| `PUT`/`DELETE /metrics/definitions/{name}` (planned; JSON for the page's own script) | `metrics` | the same routes of API-CP |
 | `GET /ontology` | `ontology::show` | `GET /api/v1/ontology` |
 | `GET /pipelines` · `POST /runs` · `POST /runs/{run}/cancel` | `pipelines` | `GET /api/v1/pipelines`, `GET /api/v1/runs`, `POST /api/v1/runs`, `POST /api/v1/runs/{id}/cancel` |
 | `GET /pipelines/runs/{run}` (+ `/events`, `/output`, `/cancel`) | `run_logs` | `GET /api/v1/runs/{id}`, `/events`, `/output`, `POST .../cancel` |
@@ -177,13 +181,13 @@ The web app holds no data of its own; each page reads API-CP; the browser talks 
 
 Tests: `apps/web/tests`.
 
-Planned (ADR-0025), the metrics pages:
+The metrics pages (ADR-0025):
 
-- **Catalog:** metrics by category with label, one line of description and "yours" for a person's own; the last complete day of data; a metric with a `problem` or a warning says why. "Define a metric" opens the form; the SQL editor offers the same for a saved model whose table is built.
+- **Catalog:** metrics by category with label, one line of description and "yours" for a person's own; the last complete day of data; a metric with a `problem` or a warning says why. Planned: "Define a metric" opens the form; the SQL editor offers the same for a saved model whose table is built.
 - **Explore:** the label (choosing another metric keeps the rest), the period's total, and the controls period (last 7, 30 or 90 days, a year, all, own dates, one step back or forward), grain, dimension, filters (is any of, is none of, from the list of values) and chart: line, bar, rank, table; rank needs a dimension. All choices are in the URL. It opens on the last 30 days, by day, as a line. "Last" counts back from `complete_through`, never from today or from a day that is cut off.
-- Points that are not `complete` are drawn differently, with a note ("The week of 29 December: the data is complete up to 3 January"). A metric's warnings are shown above the chart. A time without data is a gap, not a zero. Equal labels show their key ("Ulviwick store (S05)"). A note says when only the 6 largest are drawn; rank and table show up to 100.
-- "Open in SQL editor" passes `sql` on. A person's metric can be edited and deleted here.
-- **Form:** as ADR-0025 decision 4. When the name is one of the person's own metrics it says "You already have this metric. Saving replaces its definition." After saving it opens Explore.
+- Points that are not `complete` are drawn lighter (a bar) or as a ring (a line), with a note that names them and the complete days. A metric's warnings are shown above the chart. A time without data is a gap, not a zero. Equal labels show their key ("Ulviwick store (S05)"). A note says when only the 6 largest are drawn; rank and table show up to 100.
+- "Open in SQL editor" passes `sql` on. Planned: a person's metric can be edited and deleted here.
+- **Form** (planned): as ADR-0025 decision 4. When the name is one of the person's own metrics it says "You already have this metric. Saving replaces its definition." After saving it opens Explore.
 
 ## IF-EDITOR: model editor
 
@@ -208,18 +212,22 @@ Own Silver tables and own pipelines (ADR-0026):
 - In the dbt model a Bronze table is `source('bronze', 'raw_orders')`, and the person's SQL stands inside the check of ADR-0026 decision 4. The comparison of the compiled SQL is made with that whole text; `compiled_sql` in the answer is the person's SQL without the check.
 - The errors that start with `mg_key_null` and `mg_key_twice` become `key_not_unique`.
 
-Planned (ADR-0025), metrics, in the same service (`demo/dbt/editor/metrics.py`):
+Metrics (ADR-0025), in the same service (`demo/dbt/editor/metrics.py`):
 
 | Call | Answer |
 |---|---|
-| `GET /metrics`, `POST /metrics/query`, `GET /metrics/values`, `GET /metrics/sources`, `PUT`/`DELETE /metrics/definitions/{name}` | the bodies of the same routes of API-CP |
+| `GET /metrics`, `POST /metrics/query`, `GET /metrics/values` | the bodies of the same routes of API-CP |
+
+- The metrics, dimensions and units come from the dbt project (`models/gold/_gold_models.yml`): dbt's metrics format, and in `config.meta` what it has no field for (`category`, `unit`, the moment behind a date, which column names an entity). MetricFlow makes the SQL from `semantic_manifest.json` in memory; it gets no connection.
+- A query is one SQL statement with the parts `total`, `line`, `groups` and `points`, run by `metric_query.py` in its own process and the closed session of `query.py`, with bound parameters. `sql` in the answer has the values written in, for the SQL editor.
+- Relied on in MetricFlow 0.214.0 and pinned by `demo/dbt/tests/test_metrics.py`, which `demo/dagster/tests/integration.sh` runs in the real image: `MetricFlowEngine.explain` with a client that only renders; parameters in `where_constraints` pass through unchanged; a day filter on `metric_time` is applied before grouping; the current metrics format of dbt-oss 2.0.15 gives `semantic_manifest.json`.
+- Limits (points, groups, series, filters and their values, listed values) are named values in `metrics.py`; a test compares them with `openapi.json`.
+
+Planned (ADR-0025), a person's own metrics: `GET /metrics/sources`, `PUT`/`DELETE /metrics/definitions/{name}`.
 
 - State: `metrics/NAME.json` in the volume `user-models` (the form), `metrics/previous/NAME.json` (the one before), `metrics/left-out.json` (definitions that failed, by content); the MetricFlow engine in memory, made at start and after each change, replaced only when the new one is complete.
 - A save: the form is checked against the tables and columns; the dbt YAML is merged in a temporary copy of the project; `dbt parse` (its exit status counts, not its file); the engine; compile and `EXPLAIN` with each dimension. It is tried with the definitions known to be good only. The search for a bad one (ADR-0025 decision 6) runs beside the requests, one dbt at a time, on a copy of the files, and is repeated when they changed meanwhile. The metrics of a saved model that gains columns stay as they are. `DELETE /models/{schema}/{name}` answers `422` while a metric uses the model.
 - In the YAML a person's metric is `own_NAME`; the answers have NAME. `warnings` come from the reasons for which the pipeline leaves models out (`problems` in `saved_models.py`), and from comparing the time of the model's file, and of the saved models it reads, with the table's newest snapshot.
-- A query is one SQL statement with the parts `total`, `line`, `groups` and `points`, run by `query.py` with bound parameters (`$mg_…`). `sql` in the answer has the values written in, for the SQL editor.
-- Relied on in MetricFlow 0.214.0, to be pinned by a contract test in the real image: `MetricFlowEngine.explain` with a client that only renders; parameters in `where_constraints` pass through unchanged; a day filter on `metric_time` is applied before grouping; the current metrics format of dbt-oss 2.0.15 gives `semantic_manifest.json`.
-- Limits (periods, groups, series, filter values, listed values, metrics of people) are named values in `config/defaults.env`.
 
 ## IF-ARTIFACTS: dbt and dlt run records
 

@@ -56,10 +56,10 @@ apps/web
 │                                    runs for the bar on every page
 └── resources/js
     ├── pages        SignIn · Overview · Catalog · Lineage · Pipelines ·
-    │                PipelineRun · Editor · Ontology · Metrics · AgentAudit ·
-    │                Error
+    │                PipelineRun · Editor · Ontology · Metrics ·
+    │                MetricExplore · AgentAudit · Error
     └── components   OntologyGraph (d3-force on SVG) · DbtRunChart ·
-                     MetricChart · LogViewer · ControlPlaneError · SqlEditor
+                     MetricPlot · MetricTables · MetricFilter · LogViewer · ControlPlaneError · SqlEditor
                      (CodeMirror) · TableBrowser · FirstLoad · Hints · ResultTable ·
                      ResultChart · ModelRun · SaveModel · TableNames · Waiting ·
                      ActivityBar (saves and runs in progress or just ended) ·
@@ -88,7 +88,6 @@ crates/control-plane/src
 ├── overview.rs   GET /overview: counts and latest runs from the snapshot
 ├── catalog.rs    GET /catalog: dbt sources and models of the newest dbt run,
 │                 layer, columns, tests, table-level depends_on edges
-├── metrics.rs    GET /metrics: golden revenue result (until MetricFlow)
 ├── http1.rs      HTTP/1.1 client for the internal services on hyper's
 │                 client (the orchestrator, the object store)
 ├── objects.rs    reads from the object store (S3 API, byte ranges): run logs
@@ -176,7 +175,9 @@ demo/dbt             dbt-oss 2.0.15 project on DuckDB (ADR-0013)
 │                    fct_order_items, fct_payments
 ├── editor           the service model-editor (ADR-0024): server.py (HTTP, saves),
 │                    query.py (one process per query), model_sql.py (SQL → dbt
-│                    model), saved_models.py (the saved files, asked by both)
+│                    model), saved_models.py (the saved files, asked by both),
+│                    metrics.py (ADR-0025: definitions, MetricFlow, answers),
+│                    metric_query.py (one process per metric query)
 ├── tests, macros, golden/ (metric golden query and its recorded result)
 └── catalogs.yml     DuckDB attach name lake → Polaris warehouse playground
 demo/dagster         the code location mg_dagster

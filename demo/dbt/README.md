@@ -41,7 +41,7 @@ demo/dbt/scripts/dbt.sh --reader show --output json --limit 1000 --inline "$(pyt
 | `models/gold/_gold_unit_tests.yml` | dbt unit tests: the SCD2 and time-zone edge cases with hand-written rows (see "Edge cases") |
 | `golden/` | The metric golden query `revenue_metrics.sql` and its recorded results `demo.json` (demo data), `small.json` (test data) and `small-cdc.json` (the test data with change logs) (see "Metric golden query") |
 | `data-tests/` | SQL tests of the SCD2 dimension (one current version, contiguous windows), of a deleted product's past sales (still in the facts), of the change sequence across the versions tables and of the commit records, and the rules of Silver's current state on hand-written changes (see "Capture modes"); `data-tests/generic/`: the tests applied to each Silver table in `models/silver/_silver_models.yml` (capture columns, soft deletes, and, on the Bronze table it reads, commit records, one capture mode per load and ties). A test is a Dagster asset check of the table it is attached to; the SQL tests that read several tables name theirs in `meta.dagster.ref` (dagster-dbt's rule) |
-| `editor/` | The SQL editor's service: `server.py` (HTTP), `query.py` (runs one query in a closed DuckDB session), `model_sql.py` (from a person's SQL to a dbt model), `saved_models.py` (the stored models, and which of them the pipeline can use) (see "Saved models") |
+| `editor/` | The SQL editor's service: `server.py` (HTTP), `query.py` (runs one query in a closed DuckDB session), `model_sql.py` (from a person's SQL to a dbt model), `saved_models.py` (the stored models, and which of them the pipeline can use) (see "Saved models"), `metrics.py` (the metrics: definitions, MetricFlow, answers) and `metric_query.py` (runs a metric's SQL in a closed session) |
 | `packages.yml`, `vendor/` | Not present: the project uses no dbt package. Vendored packages would go here (see "Packages") |
 | `runtime/` | `requirements.txt` (dbt-oss with hashes), DuckDB library and extension checksums, ADBC driver manifest |
 | `compose.dbt.yaml` | The dbt client services `dbt` (mg_writer) and `dbt-reader` (mg_reader) |
@@ -226,7 +226,7 @@ Not covered yet: the state at a sequence number (ADR-0016, "At a sequence number
 
 ## Metric golden query
 
-`golden/revenue_metrics.sql` computes the revenue metrics from `gold.fct_order_items` with plain SQL, independent of any metric layer. Its result for a fixed configuration of the generator is recorded in `golden/`. The metric definitions in MetricFlow (planned, ADR-0025) and the UI must reproduce it: that is the project's "golden total" (GRAND_DESIGN.md §5, metric acceptance).
+`golden/revenue_metrics.sql` computes the revenue metrics from `gold.fct_order_items` with plain SQL, independent of any metric layer. Its result for a fixed configuration of the generator is recorded in `golden/`. The metric definitions (`models/gold/_gold_models.yml`, computed by MetricFlow, ADR-0025) reproduce it in the tests and through the API: that is the project's "golden total" (GRAND_DESIGN.md §5, metric acceptance).
 
 **Definitions** (founder, 2026-12-30; [ADR-0025](../../docs/adr/0025-metrics.md), decision 3):
 

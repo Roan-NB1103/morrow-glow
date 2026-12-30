@@ -376,8 +376,8 @@ project:ScreenOverview a project:Screen ; rdfs:label "Overview" ; project:state 
 project:ScreenCatalog a project:Screen ; rdfs:label "Catalog and Lineage" ; project:state "implemented" ;
     project:implementedBy "apps/web/src/http/handlers/catalog.rs" , "apps/web/resources/js/pages/Catalog.tsx" , "apps/web/resources/js/pages/Lineage.tsx" ;
     project:reads project:Silver , project:Gold ; project:testedBy project:TestWeb .
-project:ScreenMetrics a project:Screen ; rdfs:label "Metrics" ; project:state "partial" ;
-    project:implementedBy "apps/web/src/http/handlers/metrics.rs" , "apps/web/resources/js/pages/Metrics.tsx" ;
+project:ScreenMetrics a project:Screen ; rdfs:label "Metrics" ; project:state "implemented" ;
+    project:implementedBy "apps/web/src/http/handlers/metrics.rs" , "apps/web/resources/js/pages/Metrics.tsx" , "apps/web/resources/js/pages/MetricExplore.tsx" ;
     project:testedBy project:TestWeb ; project:decidedBy project:ADR-0025 .
 project:ScreenOntology a project:Screen ; rdfs:label "Ontology" ; project:state "partial" ;
     project:implementedBy "apps/web/src/http/handlers/ontology.rs" , "apps/web/resources/js/pages/Ontology.tsx" ;
@@ -407,5 +407,5 @@ project:Environments a project:Part ; rdfs:label "Environments dev, staging and 
     project:documentedIn "docs/adr/0021-environments-dev-staging-prod.md" ; project:decidedBy project:ADR-0021 .
 project:McpGateway a project:Service ; rdfs:label "Read-only MCP gateway for agents" ; project:state "planned" ;
     project:documentedIn "docs/architecture/overview.md" ; project:dependsOn project:ControlPlane .
-project:MetricFlow a project:Service ; rdfs:label "MetricFlow semantic metrics" ; project:state "planned" ;
-    project:documentedIn "docs/architecture/overview.md" ; project:reads project:Gold ; project:decidedBy project:ADR-0025 .
+project:MetricFlow a project:Service ; rdfs:label "MetricFlow semantic metrics" ; project:state "implemented" ;
+    project:implementedBy "demo/dbt/editor/metrics.py" , "demo/dbt/models/gold/_gold_models.yml" ; project:documentedIn "docs/architecture/interfaces.md" ; project:reads project:Gold ; project:decidedBy project:ADR-0025 .
