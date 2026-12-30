@@ -286,13 +286,14 @@ catalogs="$catalogs playground"
 # "warehouse", nothing else. Its policy, secret and only policy assignment are
 # set on every run, so a wider policy does not survive a start.
 storage_reader=$(secret rustfs_reader_access_key)
-r=$(secret rustfs_reader_secret_key)
+storage_reader_secret=$(secret rustfs_reader_secret_key)
 [ "$storage_reader" != "$s3_key" ] || fail "the storage reader has the root user's access key"
 s3 PUT "/rustfs/admin/v3/add-canned-policy?name=warehouse-read" \
   '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::warehouse/*"]}]}'
 expect "set the storage policy warehouse-read" "$HTTP_OK"
-s3 PUT "/rustfs/admin/v3/add-user?accessKey=$storage_reader" "{\"secretKey\":\"$r\",\"status\":\"enabled\"}"
+s3 PUT "/rustfs/admin/v3/add-user?accessKey=$storage_reader" "{\"secretKey\":\"$storage_reader_secret\",\"status\":\"enabled\"}"
 expect "set the storage reader" "$HTTP_OK"
+storage_reader_secret=
 s3 PUT "/rustfs/admin/v3/set-user-or-group-policy?policyName=warehouse-read&userOrGroup=$storage_reader&isGroup=false"
 expect "assign warehouse-read to the storage reader" "$HTTP_OK"
 echo "storage reader: policy warehouse-read"
