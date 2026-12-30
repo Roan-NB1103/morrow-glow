@@ -1,12 +1,14 @@
 //! The runs API against a fake orchestrator: a GraphQL endpoint on loopback
 //! that records each request and answers like Dagster's webserver does.
 
-use morrow_glow_control_plane::{Config, DEFAULT_HOSTS, Sources, Token, router, runs};
+mod common;
+
+use common::fake::{self, call};
+use morrow_glow_control_plane::{Config, runs};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use std::time::Duration;
 
-const TOKEN: &str = "test-token-0123456789-abcdefghijklmnopqrstuvwxyz";
 const RUN_ID: &str = "0f8c3f1e-5b8a-4c1e-9a43-2a1b3c4d5e6f";
 
 fn dagster_run(status: &str, key: Option<&str>) -> Value {
@@ -22,6 +24,13 @@ fn dagster_run(status: &str, key: Option<&str>) -> Value {
     })
 }
 
+/// The run as launched, with the tags of the request.
+fn launched(body: &Value) -> Value {
+    let mut run = dagster_run("QUEUED", None);
+    run["tags"] = body["variables"]["params"]["executionMetadata"]["tags"].clone();
+    run
+}
+
 /// Answers by the operation in the query; `existing` is the run that a
 /// tag filter finds.
 fn answer(body: &Value, existing: bool) -> Value {
@@ -33,8 +42,12 @@ fn answer(body: &Value, existing: bool) -> Value {
             vec![]
         };
         json!({"data": {"runsOrError": {"__typename": "Runs", "results": results}}})
+    } else if query.starts_with("mutation Launch")
+        && body["variables"]["params"]["selector"]["assetSelection"][0]["path"][1] == "unknown"
+    {
+        json!({"data": {"launchRun": {"__typename": "InvalidSubsetError", "message": "no AssetsDefinition"}}})
     } else if query.starts_with("mutation Launch") {
-        json!({"data": {"launchRun": {"__typename": "LaunchRunSuccess", "run": dagster_run("QUEUED", None)}}})
+        json!({"data": {"launchRun": {"__typename": "LaunchRunSuccess", "run": launched(body)}}})
     } else if query.starts_with("query Runs") {
         json!({"data": {"runsOrError": {"__typename": "Runs", "results": [dagster_run("SUCCESS", None)]}}})
     } else if query.starts_with("query Run(") {
@@ -78,106 +91,19 @@ fn answer(body: &Value, existing: bool) -> Value {
 
 /// A fake orchestrator; the bodies it received.
 async fn fake_dagster(existing: bool) -> (String, Arc<Mutex<Vec<Value>>>) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
     let seen = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&seen);
-    tokio::spawn(async move {
-        loop {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let mut raw = Vec::new();
-            let mut buf = [0u8; 8192];
-            let body = loop {
-                let n = stream.read(&mut buf).await.unwrap();
-                raw.extend_from_slice(&buf[..n]);
-                let text = String::from_utf8_lossy(&raw).to_string();
-                if let Some((head, body)) = text.split_once("\r\n\r\n") {
-                    let len: usize = head
-                        .lines()
-                        .find_map(|l| {
-                            l.to_ascii_lowercase()
-                                .strip_prefix("content-length:")
-                                .map(|v| v.trim().parse().unwrap())
-                        })
-                        .unwrap_or(0);
-                    if body.len() >= len {
-                        assert!(head.starts_with("POST /graphql HTTP/1.1"), "{head}");
-                        break serde_json::from_str::<Value>(body).unwrap();
-                    }
-                }
-                if n == 0 {
-                    return;
-                }
-            };
-            log.lock().unwrap().push(body.clone());
-            // Chunked, as uvicorn sends large answers.
-            let out = answer(&body, existing).to_string();
-            let (a, b) = out.split_at(out.len() / 2);
-            let reply = format!(
-                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ntransfer-encoding: chunked\r\n\r\n{:x}\r\n{a}\r\n{:x}\r\n{b}\r\n0\r\n\r\n",
-                a.len(),
-                b.len()
-            );
-            stream.write_all(reply.as_bytes()).await.unwrap();
-        }
-    });
+    let url = fake::serve(Duration::ZERO, move |request, body| {
+        assert_eq!(request, "POST /graphql");
+        log.lock().unwrap().push(body.clone());
+        (200, answer(body, existing))
+    })
+    .await;
     (url, seen)
 }
 
 fn config(dagster: Option<&str>) -> Config {
-    Config {
-        listen: "127.0.0.1:0".parse().unwrap(),
-        container: false,
-        allowed_hosts: DEFAULT_HOSTS.iter().map(|h| (*h).to_owned()).collect(),
-        sources: Sources {
-            dbt: None,
-            dlt_runs: None,
-            metrics: None,
-            ontology: None,
-            open_ontologies: None,
-            environment: "playground".to_owned(),
-        },
-        token: Some(Token::parse(TOKEN).unwrap()),
-        dagster: dagster.map(|u| runs::Dagster::parse(u).unwrap()),
-    }
-}
-
-async fn call(
-    config: &Config,
-    method: &str,
-    path: &str,
-    body: Option<(&str, &str)>,
-) -> (u16, Value, Option<String>) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let app = router(config);
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
-    let (content_type, text) = body.unwrap_or(("", ""));
-    let content_type = if content_type.is_empty() {
-        String::new()
-    } else {
-        format!("Content-Type: {content_type}\r\n")
-    };
-    let request = format!(
-        "{method} {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {TOKEN}\r\n{content_type}Content-Length: {}\r\nConnection: close\r\n\r\n{text}",
-        text.len()
-    );
-    stream.write_all(request.as_bytes()).await.unwrap();
-    let mut raw = String::new();
-    stream.read_to_string(&mut raw).await.unwrap();
-    let (head, body) = raw.split_once("\r\n\r\n").unwrap();
-    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
-    let location = head.lines().find_map(|l| {
-        l.to_ascii_lowercase()
-            .strip_prefix("location: ")
-            .map(str::to_owned)
-    });
-    (
-        status,
-        serde_json::from_str(body).unwrap_or(Value::Null),
-        location,
-    )
+    fake::config(dagster, None)
 }
 
 #[tokio::test]
@@ -202,6 +128,8 @@ async fn a_run_is_launched_with_its_tags_and_found_again_by_its_key() {
     assert_eq!(sent.len(), 1, "no key: no lookup");
     let params = &sent[0]["variables"]["params"];
     assert_eq!(params["selector"]["jobName"], runs::JOB);
+    assert_eq!(params["selector"].get("assetSelection"), None);
+    assert_eq!(run["model"], Value::Null);
     let tags = params["executionMetadata"]["tags"].to_string();
     assert!(
         tags.contains("FROM_ASSET_FAILURE") && tags.contains(r#""value":"local""#),
@@ -245,6 +173,33 @@ async fn a_run_is_launched_with_its_tags_and_found_again_by_its_key() {
     assert_eq!(status, 200, "the same key answers the run it started");
     assert_eq!(run["idempotency_key"], "k1");
     assert_eq!(seen.lock().unwrap().len(), 1, "no second launch");
+}
+
+#[tokio::test]
+async fn a_run_of_one_model_selects_it_alone_and_names_it() {
+    let (url, seen) = fake_dagster(false).await;
+    let config = config(Some(&url));
+    let body = r#"{"model":"store_sales","idempotency_key":"k1"}"#;
+    let body = Some(("application/json", body));
+    let (status, run, _) = call(&config, "POST", "/api/v1/runs", body).await;
+    assert_eq!(status, 201, "{run}");
+    assert_eq!(run["model"], "store_sales");
+    assert_eq!(run["idempotency_key"], "k1");
+    let selector = seen.lock().unwrap()[1]["variables"]["params"]["selector"].clone();
+    assert_eq!(selector["jobName"], runs::JOB);
+    assert_eq!(
+        selector["assetSelection"],
+        json!([{"path": ["gold", "store_sales"]}])
+    );
+    assert_eq!(selector["assetCheckSelection"], json!([]));
+
+    let body = Some(("application/json", r#"{"model":"unknown"}"#));
+    let (status, problem, _) = call(&config, "POST", "/api/v1/runs", body).await;
+    assert_eq!(
+        (status, problem["code"].as_str()),
+        (404, Some("model_not_found")),
+        "{problem}"
+    );
 }
 
 #[tokio::test]
@@ -317,6 +272,9 @@ async fn bad_requests_are_refused_before_the_orchestrator_is_asked() {
         ("application/json", r#"{"job":"other"}"#, 400),
         ("application/json", r#"{"idempotency_key":"a b"}"#, 400),
         ("application/json", r#"{"idempotency_key":7}"#, 400),
+        ("application/json", r#"{"model":7}"#, 400),
+        ("application/json", r#"{"model":""}"#, 400),
+        ("application/json", r#"{"model":"../a"}"#, 400),
     ] {
         let (status, problem, _) =
             call(&config, "POST", "/api/v1/runs", Some((content_type, body))).await;

@@ -204,14 +204,20 @@ fn only_loopback_addresses_are_accepted() {
         sources,
         token,
         dagster,
+        editor,
     } = *config;
-    assert!(dagster.is_none());
+    assert!(dagster.is_none() && editor.is_none());
     assert!(token.is_some_and(|t| t.matches(TOKEN)));
     assert!(!container);
     assert_eq!(listen.to_string(), "127.0.0.1:8090");
     assert_eq!(allowed_hosts, ["localhost", "127.0.0.1", "[::1]"]);
     assert!(sources.dbt.is_none() && sources.dlt_runs.is_none());
     assert!(cli(["--dbt-runs", "/x"]).is_err(), "needs --dbt-catalogs");
+    for flag in ["--dagster-url", "--model-editor-url"] {
+        assert!(cli([flag, "http://service:8091"]).is_ok(), "{flag}");
+        assert!(cli([flag, "https://service:8091"]).is_err(), "{flag}");
+        assert!(cli([flag]).is_err(), "{flag}");
+    }
     for bad in ["https://x.dev", "x.dev:443", "", "-x", "a b"] {
         assert!(
             cli(["--allowed-host".to_owned(), bad.to_owned()]).is_err(),
@@ -325,12 +331,14 @@ fn every_route_but_health_needs_the_token() {
             Some(&format!("bearer {TOKEN}")),
         );
         assert_ne!(ok.status, 401, "{path}: the scheme is case-insensitive");
-        // No orchestrator is configured here: its routes answer 503 (or 404
-        // and 405 for a run path with no run id and a POST-only path).
-        if *path == "/api/v1/pipelines" {
-            assert_eq!(ok.status, 503, "{path}");
-        } else if !path.starts_with("/api/v1/runs") {
-            assert_eq!(ok.status, 200, "{path}");
+        // No orchestrator and no model editor are configured here: their
+        // routes answer 503 (or 404 and 405 for a run path with no run id and
+        // a path without GET).
+        match *path {
+            "/api/v1/pipelines" | "/api/v1/models" => assert_eq!(ok.status, 503, "{path}"),
+            "/api/v1/query" | "/api/v1/models/{name}" => assert_eq!(ok.status, 405, "{path}"),
+            path if path.starts_with("/api/v1/runs") => {}
+            path => assert_eq!(ok.status, 200, "{path}"),
         }
     }
     let health = request_as(addr, "GET", "/api/v1/health", "localhost", None);

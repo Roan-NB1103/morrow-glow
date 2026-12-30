@@ -1,7 +1,7 @@
 //! The limits the code enforces are the ones the OpenAPI document publishes
 //! (ADR-0022: one name per value; the document is the API's contract).
 
-use morrow_glow_control_plane::{OPENAPI, runs};
+use morrow_glow_control_plane::{OPENAPI, editor, runs};
 use serde_json::Value;
 
 fn parameter<'a>(doc: &'a Value, path: &str, method: &str, name: &str) -> &'a Value {
@@ -31,6 +31,32 @@ fn page_sizes_and_lengths_match_the_document() {
         key,
         &format!("^[A-Za-z0-9_-]{{1,{}}}$", runs::MAX_KEY_CHARS)
     );
+}
+
+#[test]
+fn the_editors_limits_match_the_document() {
+    let doc: Value = serde_json::from_str(OPENAPI).unwrap();
+    let schemas = &doc["components"]["schemas"];
+    let sql = &schemas["Sql"]["properties"]["sql"];
+    assert_eq!(sql["maxLength"], editor::MAX_SQL_BYTES);
+    let bytes = format!("at most {} bytes", editor::MAX_SQL_BYTES);
+    assert!(sql["description"].as_str().unwrap().contains(&bytes));
+    assert_eq!(
+        schemas["QueryResult"]["properties"]["rows"]["maxItems"],
+        morrow_glow_defaults::MODEL_PREVIEW_MAX_COUNT
+    );
+    let name = format!("^[a-z][a-z0-9_]{{0,{}}}$", editor::MAX_NAME_CHARS - 1);
+    for method in ["put", "delete"] {
+        let parameter = parameter(&doc, "/api/v1/models/{name}", method, "name");
+        assert_eq!(parameter["pattern"], name);
+    }
+    let run = &doc["paths"]["/api/v1/runs"]["post"]["requestBody"]["content"]["application/json"]["schema"];
+    assert_eq!(run["properties"]["model"]["pattern"], name);
+    assert!(editor::valid_name(&"a".repeat(editor::MAX_NAME_CHARS)));
+    for bad in ["", "1a", "_a", "A", "a-b", "a/b", "a.b", "é"] {
+        assert!(!editor::valid_name(bad), "{bad}");
+    }
+    assert!(!editor::valid_name(&"a".repeat(editor::MAX_NAME_CHARS + 1)));
 }
 
 #[test]
