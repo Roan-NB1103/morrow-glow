@@ -1,14 +1,33 @@
 import { PostgreSQL, sql } from '@codemirror/lang-sql';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
-import { Compartment, EditorState, Prec, StateEffect, StateField } from '@codemirror/state';
+import { EditorState, Prec, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, keymap, tooltips } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { basicSetup } from 'codemirror';
 import { type Ref, useEffect, useImperativeHandle, useRef } from 'react';
 
+import { complete } from '@/lib/completion';
+import type { Table, Warning } from '@/lib/editor';
+import { placeOf, standsAlone } from '@/lib/sqlText';
+
 export interface SqlEditorHandle {
     /** Selects a line and moves the cursor there. */
     goTo: (line: number) => void;
+    /** Writes a name at the cursor, apart from the words beside it, and goes on typing after it. */
+    insert: (name: string) => void;
+    /**
+     * Marks the places that the warnings about `sent` are about, and forgets
+     * earlier marks. Returns the ids that have a place: a name is marked only
+     * where the text up to it is still the one that was sent.
+     */
+    mark: (sent: string, warnings: (Warning & { id: number })[]) => number[];
+    /** Writes another text at marked places, as one step to undo. */
+    replace: (texts: Map<number, string>) => void;
+    /** Moves the cursor to a marked place. */
+    goToMark: (id: number) => void;
+    focus: () => void;
+    /** The element that takes the text. */
+    element: () => HTMLElement | null;
 }
 
 // Colours come from the page's theme (app.css), so light and dark need no second editor theme.
@@ -26,6 +45,13 @@ const theme = EditorView.theme({
         backgroundColor: 'color-mix(in oklch, var(--series-1) 25%, transparent)',
     },
     '.cm-line.cm-problem': { backgroundColor: 'color-mix(in oklch, var(--destructive) 14%, transparent)' },
+    '.cm-hint': {
+        textDecoration: 'underline wavy var(--warning)',
+        textDecorationSkipInk: 'none',
+        textUnderlineOffset: '0.25em',
+        backgroundColor: 'color-mix(in oklch, var(--warning) 14%, transparent)',
+        borderRadius: '2px',
+    },
     '.cm-panels, .cm-tooltip': {
         backgroundColor: 'var(--popover)',
         color: 'var(--popover-foreground)',
@@ -62,6 +88,28 @@ const problem = StateField.define<DecorationSet>({
     provide: (field) => EditorView.decorations.from(field),
 });
 
+const setHints = StateEffect.define<DecorationSet>();
+// The marked names. One goes when its text changes or a schema is written before it.
+const hints = StateField.define<DecorationSet>({
+    create: () => Decoration.none,
+    update(value, transaction) {
+        for (const effect of transaction.effects) if (effect.is(setHints)) return effect.value;
+        if (!transaction.docChanged || value.size === 0) return value;
+        const doc = transaction.newDoc;
+        return value.map(transaction.changes).update({
+            filter: (from, to, { spec }) =>
+                doc.sliceString(from, to) === spec.name &&
+                standsAlone(doc.sliceString(from - 1, from), doc.sliceString(to, to + 1)),
+        });
+    },
+    provide: (field) => EditorView.decorations.from(field),
+});
+function hinted(state: EditorState): Map<number, { from: number; to: number }> {
+    const found = new Map<number, { from: number; to: number }>();
+    state.field(hints).between(0, state.doc.length, (from, to, { spec }) => void found.set(spec.id, { from, to }));
+    return found;
+}
+
 // A SQL editor (CodeMirror 6). `documentId` names the text being edited: a new
 // one starts from `initial` with an empty undo history.
 export default function SqlEditor({
@@ -70,34 +118,31 @@ export default function SqlEditor({
     tables,
     problemLine,
     onChange,
+    onHints,
     onRun,
     ref,
 }: {
     documentId: number;
     initial: string;
-    /** Names of the Gold tables, offered while typing. */
-    tables: string[];
+    /** The declared tables, offered while typing. */
+    tables: Table[];
     problemLine: number | null;
     onChange: (text: string) => void;
+    /** The ids that are still marked, after some of them went. */
+    onHints: (ids: number[]) => void;
     onRun: () => void;
     ref?: Ref<SqlEditorHandle>;
 }) {
     const host = useRef<HTMLDivElement>(null);
     const view = useRef<EditorView | null>(null);
-    const language = useRef(new Compartment());
-    const latest = useRef({ onChange, onRun });
-    latest.current = { onChange, onRun };
-    const names = tables.join(' ');
-
-    const support = (list: string) =>
-        sql({
-            dialect: PostgreSQL,
-            schema: { gold: Object.fromEntries(list.split(' ').map((name) => [name, []])), silver: [], bronze: [] },
-        });
+    const latest = useRef({ onChange, onHints, onRun, tables });
+    latest.current = { onChange, onHints, onRun, tables };
 
     useEffect(() => {
         const state = EditorState.create({
             doc: initial,
+            // At the end: a table chosen before the first click is written there, not before the text.
+            selection: { anchor: initial.length },
             extensions: [
                 // Before basicSetup, whose keymap also binds Mod-Enter.
                 Prec.highest(
@@ -114,26 +159,29 @@ export default function SqlEditor({
                     ]),
                 ),
                 basicSetup,
-                language.current.of(support(names)),
+                sql({ dialect: PostgreSQL }),
+                PostgreSQL.language.data.of({
+                    autocomplete: (context: Parameters<typeof complete>[0]) => complete(context, latest.current.tables),
+                }),
                 syntaxHighlighting(colours),
                 theme,
                 problem,
+                hints,
                 // Over the page, not cut off at the editor's edge.
                 tooltips({ parent: document.body }),
                 EditorView.lineWrapping,
                 EditorView.contentAttributes.of({ 'aria-label': 'SQL' }),
                 EditorView.updateListener.of((update) => {
                     if (update.docChanged) latest.current.onChange(update.state.doc.toString());
+                    if (update.startState.field(hints) !== update.state.field(hints)) {
+                        latest.current.onHints([...hinted(update.state).keys()]);
+                    }
                 }),
             ],
         });
         view.current = new EditorView({ state, parent: host.current as HTMLDivElement });
         return () => view.current?.destroy();
     }, [documentId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-    useEffect(() => {
-        view.current?.dispatch({ effects: language.current.reconfigure(support(names)) });
-    }, [names]);
 
     useEffect(() => {
         view.current?.dispatch({ effects: markProblem.of(problemLine) });
@@ -147,6 +195,54 @@ export default function SqlEditor({
             editor.dispatch({ selection: { anchor: line.from, head: line.to }, scrollIntoView: true });
             editor.focus();
         },
+        insert(name) {
+            const editor = view.current;
+            if (editor === null) return;
+            const { from, to } = editor.state.selection.main;
+            const { doc } = editor.state;
+            const before = /[\p{L}\p{N}_$",]/u.test(doc.sliceString(from - 1, from)) ? ' ' : '';
+            const after = /^[\p{L}\p{N}_$"]/u.test(doc.sliceString(to, to + 1)) ? ' ' : '';
+            const insert = before + name + after;
+            editor.dispatch({
+                changes: { from, to, insert },
+                selection: { anchor: from + insert.length },
+                scrollIntoView: true,
+                userEvent: 'input.complete',
+            });
+            editor.focus();
+        },
+        mark(sent, warnings) {
+            const editor = view.current;
+            if (editor === null) return [];
+            const text = editor.state.doc.toString();
+            const ranges = warnings.flatMap(({ id, name, message, ...at }) => {
+                const place = placeOf(sent, { ...at, name });
+                if (place === null || text.slice(0, place.to) !== sent.slice(0, place.to)) return [];
+                const { from, to } = place;
+                if (!standsAlone(text.slice(from - 1, from), text.slice(to, to + 1))) return [];
+                return Decoration.mark({ class: 'cm-hint', attributes: { title: message }, id, name }).range(from, to);
+            });
+            editor.dispatch({ effects: setHints.of(Decoration.set(ranges, true)) });
+            return [...hinted(editor.state).keys()];
+        },
+        replace(texts) {
+            const editor = view.current;
+            if (editor === null) return;
+            const changes = [...hinted(editor.state)].flatMap(([id, place]) => {
+                const insert = texts.get(id);
+                return insert === undefined ? [] : { ...place, insert };
+            });
+            editor.dispatch({ changes, userEvent: 'input.complete' });
+        },
+        goToMark(id) {
+            const editor = view.current;
+            const place = editor === null ? undefined : hinted(editor.state).get(id);
+            if (editor === null || place === undefined) return;
+            editor.dispatch({ selection: { anchor: place.from, head: place.to }, scrollIntoView: true });
+            editor.focus();
+        },
+        focus: () => view.current?.focus(),
+        element: () => view.current?.contentDOM ?? null,
     }));
 
     // 16 px on phones: iOS zooms into a smaller text field.

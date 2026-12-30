@@ -7,7 +7,7 @@ import { ACTIVE, duration, type Run, StatusBadge } from '@/lib/runs';
 
 export interface StartedRun {
     run: Run;
-    /** The model whose table is shown afterwards; null for a pipeline run without one. */
+    /** Full name of the model whose table is shown afterwards; null for a pipeline run without one. */
     model: string | null;
     whole: boolean;
 }
@@ -80,7 +80,7 @@ export default function ModelRun({
             <span className="ml-auto flex flex-wrap items-center gap-2">
                 {run.status === 'success' && model !== null && (
                     <Button size="sm" variant="outline" onClick={() => onShow(model)}>
-                        Show gold.{model}
+                        Show {model}
                     </Button>
                 )}
                 <Link className="underline underline-offset-2" href={`/pipelines/runs/${id}`}>

@@ -37,6 +37,7 @@
     --color-input: var(--input);
     --color-border: var(--border);
     --color-destructive: var(--destructive);
+    --color-warning: var(--warning);
     --color-accent-foreground: var(--accent-foreground);
     --color-accent: var(--accent);
     --color-muted-foreground: var(--muted-foreground);
@@ -93,6 +94,8 @@
     --series-4: #f2a600;
     --series-5: #ee7fac;
     --series-6: #008a17;
+    /* A hint that does not stop anything. */
+    --warning: #b86e00;
     --code-keyword: #1757ac;
     --code-string: #006c10;
     --code-number: #a34100;
@@ -139,6 +142,7 @@
         --series-4: #d28e05;
         --series-5: #e24d8b;
         --series-6: #0aac23;
+        --warning: #e3a13a;
         --code-keyword: #6aabf1;
         --code-string: #53c556;
         --code-number: #f18a59;
@@ -163,5 +167,12 @@
     }
     html {
         @apply font-sans;
+    }
+}
+
+/* The editor's completions stand in the page's body; a finger needs taller rows. */
+@media (pointer: coarse) {
+    .cm-tooltip-autocomplete > ul > li {
+        padding-block: 0.5rem !important;
     }
 }

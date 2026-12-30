@@ -2,14 +2,38 @@
 // the Control Plane's answers on (docs/architecture/interfaces.md, IF-WEB).
 import type { Run } from '@/lib/runs';
 
-export interface Model {
+/** A schema and a name together identify a model or a table: the name alone does not. */
+export interface ModelId {
+    schema: string;
     name: string;
+}
+export interface Model extends ModelId {
     custom: boolean;
     sql: string;
+    /** Full names of the tables it reads. */
+    depends_on: string[];
+    /** Why the pipeline leaves a saved model out. */
+    problem: string | null;
+}
+export interface Table extends ModelId {
+    kind: 'model' | 'source' | 'saved';
+    /** null while the table is not built. */
+    columns: Column[] | null;
 }
 export interface Column {
     name: string;
     type: string;
+}
+/** A hint about the SQL that was sent; it never stops a run or a save. */
+export interface Warning {
+    code: string;
+    message: string;
+    /** From 1; the column counts characters. */
+    line: number;
+    column: number;
+    /** The text found there, and the full name to write instead. */
+    name: string;
+    replacement: string;
 }
 export type Cell = string | number | boolean | null;
 export interface QueryResult {
@@ -18,6 +42,7 @@ export interface QueryResult {
     truncated: boolean;
     compiled_sql: string;
     elapsed_ms: number;
+    warnings: Warning[];
 }
 
 /** A refused or failed call; `status` is 0 without an answer from this app. */
@@ -70,10 +95,12 @@ async function call<T>(method: string, path: string, body?: object, signal?: Abo
 }
 
 export const runQuery = (sql: string) => call<QueryResult>('POST', '/editor/query', { sql });
-export const saveModel = (name: string, sql: string) =>
-    call<QueryResult & { name: string }>('PUT', `/editor/models/${encodeURIComponent(name)}`, { sql });
-export const deleteModel = (name: string) =>
-    call<{ name: string }>('DELETE', `/editor/models/${encodeURIComponent(name)}`);
+const modelPath = ({ schema, name }: ModelId) =>
+    `/editor/models/${encodeURIComponent(schema)}/${encodeURIComponent(name)}`;
+export const saveModel = (model: ModelId, sql: string) =>
+    call<QueryResult & ModelId & { depends_on: string[] }>('PUT', modelPath(model), { sql });
+export const deleteModel = (model: ModelId) => call<ModelId>('DELETE', modelPath(model));
+/** `model` is a full name, for example gold.orders; null runs the whole pipeline. */
 export const startRun = (idempotency_key: string, model: string | null) =>
     call<Run>('POST', '/editor/runs', model === null ? { idempotency_key } : { idempotency_key, model });
 export const readRun = (id: string, signal: AbortSignal) => call<Run>('GET', `/editor/runs/${id}`, undefined, signal);
@@ -109,14 +136,3 @@ const SECOND_MS = 1000;
 export function elapsed(ms: number): string {
     return ms < SECOND_MS ? `${ms} ms` : `${(ms / SECOND_MS).toFixed(1)} s`;
 }
-
-/** A new query's text: it runs as it is and has a date and a number to chart. */
-export const EXAMPLE = `-- Revenue per day: run it, then open the Chart tab.
-select
-    order_date_local,
-    sum(line_amount) as revenue,
-    cast(sum(quantity) as bigint) as items
-from gold.fct_order_items
-group by order_date_local
-order by order_date_local
-`;
