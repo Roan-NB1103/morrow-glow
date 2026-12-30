@@ -21,7 +21,7 @@ Offline (no network; also a pre-commit hook):
 
 npm packages (`tools/npm_lockfile.py check`, offline; also a pre-commit hook when a web lockfile changes): every package in `apps/web/package-lock.json` comes from `registry.npmjs.org` with a sha512 integrity hash; a package shipped in the web build carries MIT or Apache-2.0, a build or test tool one of a wider list (the script names both lists and why); no install script runs (`ignore-scripts=true` in `apps/web/.npmrc`, and a package with one is listed by name). A new license or install script is a founder decision.
 
-Online (license watch): for each entry the check asks the source named in `watch` for the license of the recorded version and compares it with `license`.
+Online (license watch): for each entry the check asks the source named in `watch` for the license of the recorded version and compares it with `license`, or with `upstream_license` when the entry has one: the source's exact words, for a package whose metadata is not an SPDX expression (`license_source` then says how `license` was read). Other words from the source still fail.
 
 | `watch.method` | Source | Notes |
 |---|---|---|
