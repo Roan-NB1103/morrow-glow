@@ -273,7 +273,7 @@ for late in 4 5 6; do # seconds after `starting`
   done
   sleep 10 # a run that was only marked would write its table by now
   end=$(json "runs/$run_id" 'd["status"], d["materializations"]' 2>&1)
-  [ "$answer" = canceling ] && [ "$end" = "('canceled', 0)" ] &&
+  [ "$answer" = canceling ] && [ "$end" = "canceled 0" ] &&
     ok "a run canceled $late s into its start stays canceled and writes nothing" ||
     not_ok "a run canceled $late s into its start (launch $code, answer ${answer:-none}, end $end)"
 done

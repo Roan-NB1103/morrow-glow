@@ -8,7 +8,9 @@
 
 ## Evidence (2026-12-30)
 
-- `demo/dagster/tests/integration.sh`: 302 checks, on the service's code before the last merge of `main`.
+- `demo/dagster/tests/integration.sh`: 302 checks, and `deployments/compose/tests/control-plane.sh`: 40 checks, both with the review's fixes.
+- Unit and route tests: 201 in the root workspace, 49 in `apps/web`; 36 of the editor's SQL rules with the image's DuckDB.
+- Not run here: the smoke test and `one-command.sh`.
 - A browser on the real stack: query, chart, warnings, refusals, `CREATE TABLE … AS`, save, a run alone twice (115 rows and 842,428.28 both times, equal to the typed SQL), the whole pipeline, catalog, lineage; the same pages in the dark display.
 - Leaving, on the real stack: during a save (9 s; the next page opens at once), during a run, a page load during a run, a save that fails after its page was left, *Cancel* while a run is queued, starting and running, delete.
 - Interrupted builds on a table of 3.47 million rows: readers saw all the old rows or all the new ones, never none.
