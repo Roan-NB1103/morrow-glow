@@ -45,18 +45,22 @@ apps/web
 │       │   │                        session required (ADR-0011 Local mode)
 │       │   └── handle_inertia_requests.rs   shared page props
 │       └── handlers
-│           ├── control_plane.rs     GET/POST to the Control Plane with the bearer
+│           ├── control_plane.rs     requests to the Control Plane with the bearer
 │           │                        token; failures become the page's error state
 │           ├── session.rs           sign-in form, token check, sign-out
 │           ├── overview.rs · catalog.rs (catalog + lineage) · metrics.rs
 │           ├── ontology.rs · agent_audit.rs
 │           ├── pipelines.rs         list, Run now, cancel
+│           ├── editor.rs            SQL editor: query, save, delete, run a model
 │           └── run_logs.rs          one run: events, raw output, cancel
 └── resources/js
     ├── pages        SignIn · Overview · Catalog · Lineage · Pipelines ·
-    │                PipelineRun · Ontology · Metrics · AgentAudit · Error
+    │                PipelineRun · Editor · Ontology · Metrics · AgentAudit ·
+    │                Error
     └── components   OntologyGraph (d3-force on SVG) · DbtRunChart ·
-                     MetricChart · LogViewer · ControlPlaneError · ui/ (shadcn)
+                     MetricChart · LogViewer · ControlPlaneError · SqlEditor
+                     (CodeMirror) · ResultTable · ResultChart · ModelRun ·
+                     SaveModel · Modal · ui/ (shadcn)
 ```
 
 Pages and the Control Plane call behind each: [`interfaces.md`, IF-WEB](interfaces.md#if-web-web-app-pages).

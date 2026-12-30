@@ -381,6 +381,9 @@ project:ScreenPipelines a project:Screen ; rdfs:label "Pipelines, runs and run l
     project:implementedBy "apps/web/src/http/handlers/pipelines.rs" , "apps/web/src/http/handlers/run_logs.rs" ,
         "apps/web/resources/js/pages/Pipelines.tsx" , "apps/web/resources/js/pages/PipelineRun.tsx" ;
     project:dependsOn project:ControlPlane ; project:testedBy project:TestWeb ; project:decidedBy project:ADR-0018 .
+project:ScreenEditor a project:Screen ; rdfs:label "SQL editor" ; project:state "partial" ;
+    project:implementedBy "apps/web/src/http/handlers/editor.rs" , "apps/web/resources/js/pages/Editor.tsx" ;
+    project:dependsOn project:ControlPlane ; project:testedBy project:TestWeb .
 project:ScreenAgentAudit a project:Screen ; rdfs:label "Agent audit (sample data)" ; project:state "partial" ;
     project:implementedBy "apps/web/src/http/handlers/agent_audit.rs" , "apps/web/resources/js/pages/AgentAudit.tsx" ;
     project:testedBy project:TestWeb .

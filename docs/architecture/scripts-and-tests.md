@@ -77,7 +77,7 @@
 | `apps/cli/tests/doctor_docker.rs` | 7 | doctor against real containers (loopback ports, privileged, health) | same (needs Docker) |
 | `apps/cli/tests/extract.rs`, `extract_dlt.rs` | 5 + 5 | `extract` on the committed demo fixtures; sorted, stable output | same |
 | `apps/web` (unit) | 6 | `served_hosts`, token file handling | `cargo test` in `apps/web` |
-| `apps/web/tests/*` | 33 | each page passes the Control Plane's answer to its page and shows the error state when it fails (faked Control Plane); routes need a session; Host check | same |
+| `apps/web/tests/*` | 42 | each page passes the Control Plane's answer to its page and shows the error state when it fails (faked Control Plane); routes need a session; Host check; the SQL editor's routes keep a refusal's status and reason and refuse other sites | same |
 | `crates/control-plane` (unit) | 5 | configuration parsing, loopback refusal | `cargo test -p morrow-glow-control-plane` |
 | `crates/control-plane/tests/*` | 38 | HTTP: token and Host guards, error shapes, pagination (`http.rs` 9); overview 3, catalog 2, metrics 3, ontology 7 (real Open Ontologies binary when present), runs 9 (faked Dagster GraphQL), store 3; the page sizes and lengths in the code equal `openapi.json` (`openapi_limits.rs` 2) | same |
 | `crates/connector-sdk` | 12 | bounded strict reading, record sorting, SHA-256 vectors, time format | `cargo test -p morrow-glow-connector-sdk` |
