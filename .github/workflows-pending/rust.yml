@@ -80,6 +80,11 @@ jobs:
           cargo test --manifest-path apps/web/Cargo.toml --locked
 
       # End-to-end tests of `doctor`: start the pinned RustFS and PostgreSQL
-      # images (pulled by digest) on the runner's Docker daemon.
-      - name: Docker end-to-end tests
-        run: cargo test --workspace --locked -- --ignored
+      # images (pulled by digest) on the runner's Docker daemon. Named one by
+      # one: `--workspace -- --ignored` would also start the object store tests,
+      # which fail without the RustFS that their own script sets up (next step).
+      - name: Docker end-to-end tests (doctor)
+        run: cargo test -p morrow-glow-cli --test doctor_docker --locked -- --ignored
+
+      - name: Docker end-to-end tests (Control Plane object store reader)
+        run: sh crates/control-plane/tests/objects/run.sh
