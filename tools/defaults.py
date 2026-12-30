@@ -40,7 +40,8 @@ PER_MILLE_MAX = 1000
 EXIT_USAGE = 2
 
 # Unit or kind (last word of a key) -> Rust type and the largest value it holds;
-# None means a text value. Kept equal to UNITS in crates/defaults/build.rs.
+# None means a text value. Kept equal to UNITS in crates/defaults/build.rs;
+# the text units also to TEXT_UNITS in apps/web/scripts/defaults.ts (tests/test_defaults.py).
 UNITS: dict[str, tuple[str, int | None]] = {
     "PORT": ("u16", U16_MAX),
     "UID": ("u32", U32_MAX),
@@ -53,11 +54,15 @@ UNITS: dict[str, tuple[str, int | None]] = {
     "CHARS": ("usize", U32_MAX),  # usize is at least 32 bits on the targets we build
     "IMAGE": ("&str", None),
     "NAMES": ("&str", None),  # a comma-separated list of names, no spaces (shell sources the file)
+    "REGION": ("&str", None),  # an S3 region name
 }
 SECRET_WORDS = ("PASSWORD", "SECRET", "TOKEN", "CREDENTIAL", "PRIVATE")
 KEY = re.compile(r"^MG_[A-Z0-9_]+$")
 # A NAMES value: lowercase names, comma-separated, no spaces (shell sources the file unquoted).
 NAME_LIST = re.compile(r"[a-z][a-z0-9_]*(,[a-z][a-z0-9_]*)*")
+# A REGION value: what the Control Plane's object store client accepts, with the length limit of
+# the Bronze ingestion's region field (demo/ingestion/ingest.py).
+REGION_NAME = re.compile(r"[a-z0-9-]{1,32}")
 
 
 @dataclass(frozen=True)
@@ -116,6 +121,8 @@ def parse(text: str) -> tuple[list[Value], list[str]]:
                 problems.append(f"{where}: {key}={value} is not a whole number up to {UNITS[unit][1]}")
         elif unit == "NAMES" and not NAME_LIST.fullmatch(value):
             problems.append(f"{where}: {key}={value} is not a comma-separated list of lowercase names")
+        elif unit == "REGION" and not REGION_NAME.fullmatch(value):
+            problems.append(f"{where}: {key}={value} is not a region name (1 to 32 lowercase letters, digits, '-')")
         if not any(c.startswith("Source:") for c in comment):
             problems.append(f"{where}: {key} has no comment line starting 'Source:'")
         if not any(not c.startswith("Source:") for c in comment):

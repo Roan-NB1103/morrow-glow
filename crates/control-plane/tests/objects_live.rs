@@ -11,8 +11,6 @@ use morrow_glow_control_plane::objects::{Credentials, Failure, Object, ObjectSto
 const LOG: &str = "dagster/storage/run-1/compute_logs/step a.out";
 const EMPTY: &str = "dagster/storage/run-1/compute_logs/step a.err";
 const MISSING: &str = "dagster/storage/run-1/compute_logs/none.out";
-const REGION: &str = "us-east-1"; // RustFS's default region (IF-S3)
-
 fn var(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} is set by tests/objects/run.sh"))
 }
@@ -20,7 +18,7 @@ fn var(name: &str) -> String {
 fn store(key: &str, secret: &str) -> ObjectStore {
     ObjectStore::new(
         &var("MG_TEST_S3_URL"),
-        REGION,
+        morrow_glow_defaults::RUSTFS_REGION,
         Credentials::new(key, secret).unwrap(),
     )
     .unwrap()

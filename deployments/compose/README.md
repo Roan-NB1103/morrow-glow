@@ -49,7 +49,7 @@ On every start `lakehouse-bootstrap` creates what is missing, and leaves what ex
 | Object | Definition |
 |---|---|
 | RustFS bucket | `warehouse` |
-| Polaris catalog | `playground`, internal, base location `s3://warehouse/playground`, S3 endpoint `http://rustfs:9000` (path-style, region `us-east-1`), **credential vending off** (`stsUnavailable: true`) |
+| Polaris catalog | `playground`, internal, base location `s3://warehouse/playground`, S3 endpoint `http://rustfs:9000` (path-style, region `MG_RUSTFS_REGION` of `config/defaults.env`), **credential vending off** (`stsUnavailable: true`) |
 | Catalog role and principal role `writer` | Catalog-level grants `NAMESPACE_CREATE`, `NAMESPACE_LIST`, `NAMESPACE_READ_PROPERTIES`, `TABLE_CREATE`, `TABLE_LIST`, `TABLE_READ_PROPERTIES`, `TABLE_WRITE_PROPERTIES`, `TABLE_READ_DATA`, `TABLE_WRITE_DATA` |
 | Catalog role and principal role `reader` | Catalog-level grants `NAMESPACE_LIST`, `NAMESPACE_READ_PROPERTIES`, `TABLE_LIST`, `TABLE_READ_PROPERTIES`, `TABLE_READ_DATA` |
 | Principals `mg_writer`, `mg_reader` | One principal role each (`writer`, `reader`). Client ID = principal name; the client secret is set from `MG_POLARIS_WRITER_SECRET` / `MG_POLARIS_READER_SECRET` on every run, so a new value takes effect at the next `up` |

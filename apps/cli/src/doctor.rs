@@ -656,6 +656,7 @@ fn check_rustfs(
     }
 
     if c.state == "running" {
+        let scope = format!("aws:amz:{}:s3", morrow_glow_defaults::RUSTFS_REGION);
         let probe = docker.run(&[
             "exec",
             &c.id,
@@ -668,7 +669,7 @@ fn check_rustfs(
             "-w",
             "%{http_code}",
             "--aws-sigv4",
-            "aws:amz:us-east-1:s3",
+            &scope,
             "--user",
             RUSTFS_DEFAULT_CREDENTIAL,
             "http://127.0.0.1:9000/",

@@ -17,7 +17,7 @@ export const DEFAULTS_FILE = resolve(here, '../../../config/defaults.env');
 export const GENERATED_FILE = resolve(here, '../resources/js/generated/defaults.ts');
 
 /** Last words of a key whose value is text; every other key holds a whole number. */
-const TEXT_UNITS = ['_IMAGE', '_NAMES'];
+const TEXT_UNITS = ['_IMAGE', '_NAMES', '_REGION'];
 
 /** The TypeScript module for the contents of config/defaults.env. */
 export function render(text: string): string {

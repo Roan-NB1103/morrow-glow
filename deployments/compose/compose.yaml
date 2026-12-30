@@ -52,6 +52,8 @@ services:
       RUSTFS_CONSOLE_ENABLE: "false"
       # On by default: queries version.rustfs.com at start-up (observed 2026-12-10).
       RUSTFS_CHECK_UPDATE: "false"
+      # The region the store reports for its buckets (GetBucketLocation).
+      RUSTFS_REGION: ${MG_RUSTFS_REGION:?}
     secrets:
       - source: rustfs_access_key
         uid: "${MG_RUSTFS_UID:?}"
@@ -158,7 +160,7 @@ services:
       # Only S3 storage (RustFS): GCS and Azure would use their default
       # credential chains, which look for a cloud metadata server.
       POLARIS_FEATURES__SUPPORTED_CATALOG_STORAGE_TYPES_: '["S3"]'
-      AWS_REGION: us-east-1
+      AWS_REGION: ${MG_RUSTFS_REGION:?}
       # No lookups of the EC2 instance metadata service for credentials.
       AWS_EC2_METADATA_DISABLED: "true"
       # On by default even with the OpenTelemetry SDK disabled: the GCP resource
@@ -215,6 +217,7 @@ services:
     environment:
       MG_POLARIS_CATALOG_CONTAINER_PORT: ${MG_POLARIS_CATALOG_CONTAINER_PORT:?}
       MG_RUSTFS_S3_CONTAINER_PORT: ${MG_RUSTFS_S3_CONTAINER_PORT:?}
+      MG_RUSTFS_REGION: ${MG_RUSTFS_REGION:?}
       # The environments; the six polaris_<env>_* secrets below follow this list.
       MG_ENVIRONMENT_NAMES: ${MG_ENVIRONMENT_NAMES:?}
     labels:
