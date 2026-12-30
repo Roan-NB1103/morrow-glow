@@ -135,7 +135,7 @@ Limitations:
 This record had the tool write `config/generated/domains.json` and one `.env` file per environment, and committed them. ADR-0022, accepted later, decides the opposite for shared values: code reads the source file when it is built or run, and nothing generated is committed. The founder decided on 2026-12-30 that ADR-0022 is right where the two differ.
 
 - `config/generated/` is removed. No code read it (checked on `main` at `5296fde`).
-- Code that needs a domain or an identifier reads `config/domains.toml` itself, in the way ADR-0022 decision 3 describes for its language.
+- Code that needs a domain or an identifier reads `config/domains.toml` itself, in the way ADR-0022 decision 3 describes for its language. Compose and shell cannot read TOML; the first such consumer decides how the value is rendered at build or start time, without committing the result.
 - Everything else stands: `config/domains.toml` as the one source, the rules for its values, the scan for hard-coded copies, and managed blocks. A managed block is a line in a hand-written document, which has no other way to take a value; `check` keeps it equal to the source.
 - Where the sections above name the generated files, this amendment applies.
 
@@ -143,7 +143,7 @@ This record had the tool write `config/generated/domains.json` and one `.env` fi
 
 State on acceptance (2026-12-11): the first three items passed (#25); the CI step waits on the founder moving `ci.yml`. These checks must keep passing for the ADR to stay Accepted:
 
-- `python3 tools/domains.py selftest` passes (15 checks).
+- `python3 tools/domains.py selftest` passes (14 checks since the amendment of 2026-12-30).
 - The scenarios in `docs/progress/2026-12-11-domain-config.md` behave as recorded:
   - a config-only change is caught, and `write` propagates it;
   - final status with placeholders is refused, and final status with real values passes;
