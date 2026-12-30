@@ -95,6 +95,25 @@ class Configuration(unittest.TestCase):
         self.assertRegex("a" * 63, ing.NAME)
         self.assertNotRegex("a" * 64, ing.NAME)
 
+    def test_connection_comes_from_the_defaults_file_unless_the_config_names_it(self) -> None:
+        shared = dict(
+            line.split("=", 1)
+            for line in (REPO / "config" / "defaults.env").read_text(encoding="utf-8").splitlines()
+            if line.startswith("MG_")
+        )
+        for path in (SHIPPED, CONFIG):
+            config = ing.load_config(path)
+            port = shared["MG_POLARIS_CATALOG_CONTAINER_PORT"]
+            self.assertEqual(config["catalog"]["uri"], f"http://polaris:{port}/api/catalog")
+            self.assertEqual(config["storage"]["endpoint"], f"http://rustfs:{shared['MG_RUSTFS_S3_CONTAINER_PORT']}")
+            self.assertEqual(config["storage"]["region"], shared["MG_RUSTFS_REGION"])
+        named = raw_config()
+        named["catalog"]["uri"] = "https://catalog.example/api"
+        named["storage"].update(endpoint="https://s3.example", region="eu-west-1")
+        config = ing.parse_config(named)
+        self.assertEqual(config["catalog"]["uri"], "https://catalog.example/api")
+        self.assertEqual((config["storage"]["endpoint"], config["storage"]["region"]), ("https://s3.example", "eu-west-1"))
+
     def test_timestamp_config_differs_only_in_the_change_log_tables(self) -> None:
         timestamp_only, cdc = ing.load_config(CONFIG), ing.load_config(CONFIG_CDC)
         self.assertEqual({t: c.mode for t, c in timestamp_only["capture"].items()}, {t: ing.TIMESTAMP for t in ing.SOURCE_TABLES})
@@ -213,8 +232,8 @@ class Packaging(unittest.TestCase):
                 self.assertIn("networks: [internal]", text)
                 # A non-root user and group from config/defaults.env (ADR-0022).
                 self.assertIn('user: "${MG_INGEST_UID:?}:${MG_INGEST_GID:?}"', text)
-                self.assertGreater(ing._shared_default("MG_INGEST_UID"), 0)
-                self.assertGreater(ing._shared_default("MG_INGEST_GID"), 0)
+                self.assertGreater(int(ing._shared_default("MG_INGEST_UID")), 0)
+                self.assertGreater(int(ing._shared_default("MG_INGEST_GID")), 0)
                 if path.name == "compose.ingest.yaml":
                     self.assertIn("DLT_USE_JSON: simplejson", text)
                     self.assertIn('RUNTIME__DLTHUB_TELEMETRY: "false"', text)

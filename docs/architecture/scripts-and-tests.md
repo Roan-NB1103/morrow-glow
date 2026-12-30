@@ -43,7 +43,8 @@
 | `dbt/scripts/dbt.sh ARGS` | developers | dbt in a container as `mg_writer` (or `--reader`) | stack with Bronze | dbt output | `dbt/tests/integration.sh` |
 | `dbt/scripts/rebuild.sh SUFFIX` | developers | rebuild Silver and Gold from Bronze into new namespaces and compare | Bronze | comparison report; non-zero on difference | `dbt/tests/integration.sh` |
 | `dbt/scripts/docs.sh OUT` | developers | dbt docs site as `mg_reader` | stack | static site | no test |
-| `dbt/scripts/entry.sh`, `install-runtime.sh` | container, image build | profile from secret files; dbt-oss, DuckDB library and extensions with checksums | secret files, `runtime/*.sha256` | runtime dir | image build, `dbt/tests/integration.sh` |
+| `dbt/scripts/render_config.py` | `entry.sh` here and in `dagster/scripts` | fill `profiles.yml.in` and `catalogs.yml` with secrets, ports and region | secret files, `config/defaults.env` | `profiles.yml`, `catalogs.yml` | `dbt/tests/test_render_config.py` (3) |
+| `dbt/scripts/entry.sh`, `install-runtime.sh` | container, image build | dbt with the rendered profile; dbt-oss, DuckDB library and extensions with checksums | secret files, `runtime/*.sha256` | runtime dir | image build, `dbt/tests/integration.sh` |
 | `dagster/scripts/entry.sh` | container | code location start: dbt profile, project copy, environment | secret files | gRPC server on 4000 | `dagster/tests/integration.sh` |
 | `dagster/scripts/with-db-password.sh` | container | starts a Dagster process with the instance storage password (Dagster reads only variables) | secret file | the process | `dagster/tests/integration.sh` |
 | `dagster/scripts/dagster.sh up\|launch\|maintain\|stop\|export-runs\|prune-runs` | developers | Dagster on the stack; queue runs from the command line | stack | run ID | `dagster/tests/integration.sh` |
@@ -86,7 +87,8 @@
 | `connectors/dbt` | 4 + 18 | demo fixtures give the expected records (6); malformed or unsupported input is refused with a stable code (12) | `cargo test -p morrow-glow-connector-dbt` |
 | `connectors/dlt` | 14 | demo fixtures (5); refusals (9) | `cargo test -p morrow-glow-connector-dlt` |
 | `demo/generator/tests/test_generate.py` | 81 | identical output for a seed on Python 3.11–3.14 (golden files), manifests, SCD2 and CDC cases, lifecycle | `python3 -m unittest` in `demo/generator` |
-| `demo/ingestion/tests/test_ingest.py` | 111 | configuration, batch checks, capture modes, mode switch, commit records, refusals | in `demo/ingestion` |
+| `demo/ingestion/tests/test_ingest.py` | 112 | configuration, batch checks, capture modes, mode switch, commit records, refusals | in `demo/ingestion` |
+| `demo/dbt/tests/test_render_config.py` | 3 | ports, region and secrets reach dbt's profile; no secret reaches `catalogs.yml` | in `demo/dbt` |
 | `demo/dagster/tests/test_dbt_runs.py` | 11 | listing and pruning of dbt run directories | in `demo/dagster` |
 | `.devcontainer/tests/test_watchdog.py` | 6 | the Codespaces watchdog workflow's stop logic (stub) | `python3 -m unittest` |
 | dbt tests (in the dbt project) | ~200 | unique, not-null, accepted values, relationships, SCD2 windows, CDC rules, deleted products keep sales; each one a Dagster asset check | every `retail_daily` run; `dbt build` |

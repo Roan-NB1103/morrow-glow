@@ -124,7 +124,7 @@ failures=$((failures + $(grep -c '^not ok' "$work/packages.check")))
 vp="$work/vendor-probe"
 mkdir -p "$vp/vendor" "$vp/models/probe" "$vp/scripts" "$work/dummy-secrets"
 cp -R "$dir/dbt_project.yml" "$dir/catalogs.yml" "$dir/profiles.yml.in" "$dir/macros" "$dir/models" "$dir/data-tests" "$vp/"
-cp "$dir/scripts/entry.sh" "$vp/scripts/"
+cp "$dir/scripts/entry.sh" "$dir/scripts/render_config.py" "$vp/scripts/"
 cp -R "$dir/tests/fixtures/mg_vendor_probe" "$vp/vendor/"
 printf 'packages:\n  - local: vendor/mg_vendor_probe\n' >"$vp/packages.yml"
 echo 'select {{ mg_vendor_probe.mg_vendor_probe_answer() }} as answer' >"$vp/models/probe/vendor_probe.sql"

@@ -112,6 +112,13 @@ repos:
         pass_filenames: false
         files: ^demo/dagster/
 
+      - id: demo-dbt-config-tests
+        name: demo dbt profile and catalog rendering (unit tests)
+        language: python
+        entry: python -m unittest discover -s demo/dbt/tests
+        pass_filenames: false
+        files: ^(demo/dbt/|config/defaults\.env$)
+
       - id: dbt-packages
         name: dbt packages (vendored local packages only)
         language: python

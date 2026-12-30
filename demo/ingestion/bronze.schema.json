@@ -87,7 +87,6 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "uri",
         "warehouse",
         "principal",
         "secret_ref"
@@ -96,7 +95,7 @@
         "uri": {
           "type": "string",
           "pattern": "^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*/?$",
-          "description": "Iceberg REST catalog endpoint."
+          "description": "Iceberg REST catalog endpoint. Left out: the Playground's Polaris."
         },
         "warehouse": {
           "type": "string",
@@ -120,8 +119,6 @@
       "additionalProperties": false,
       "required": [
         "bucket_url",
-        "endpoint",
-        "region",
         "access_key_ref",
         "secret_key_ref"
       ],
@@ -134,12 +131,12 @@
         "endpoint": {
           "type": "string",
           "pattern": "^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*/?$",
-          "description": "S3 endpoint of the object store."
+          "description": "S3 endpoint of the object store. Left out: the Playground's RustFS."
         },
         "region": {
           "type": "string",
           "pattern": "^[a-z0-9-]{1,32}$",
-          "description": "S3 region name."
+          "description": "S3 region name. Left out: the Playground's (MG_RUSTFS_REGION in config/defaults.env)."
         },
         "access_key_ref": {
           "type": "string",

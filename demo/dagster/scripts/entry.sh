@@ -3,7 +3,8 @@
 # dagster-code).
 #
 # 1. Writes profiles.yml from demo/dbt/profiles.yml.in with the Compose secret
-#    files, into /tmp/profile, which only the container user can read (as
+#    files and the shared ports and region (demo/dbt/scripts/render_config.py,
+#    which also fills in catalogs.yml), into /tmp/profile, which only the container user can read (as
 #    demo/dbt/scripts/entry.sh: secrets never pass through environment
 #    variables or the command line, ADR-0006). It is outside the dbt project,
 #    so the copy of the project that dagster-dbt keeps as its state holds no
@@ -29,41 +30,12 @@ mkdir -m 700 /tmp/profile /tmp/dagster
 # memory); they are the checked files of the image, read-only.
 mkdir -p -m 700 /tmp/.duckdb
 ln -sfn /opt/morrow-glow/duckdb-extensions /tmp/.duckdb/extensions
-# Python reads the secret files itself, so no value appears in an argument list.
-python3 -I - "$dbt_src/profiles.yml.in" <<'PY'
-import os
-import re
-import sys
-
-
-def secret(name):
-    with open(f"/run/secrets/{name}", encoding="utf-8") as handle:
-        value = handle.read().rstrip("\n")
-    if not re.fullmatch(r"[A-Za-z0-9]+", value):
-        sys.exit(f"error: secret {name} is not alphanumeric")
-    return value
-
-
-values = {
-    "MG_POLARIS_CLIENT_ID": "mg_writer",
-    "MG_POLARIS_CLIENT_SECRET": secret("polaris_writer_secret"),
-    "MG_RUSTFS_ACCESS_KEY": secret("rustfs_access_key"),
-    "MG_RUSTFS_SECRET_KEY": secret("rustfs_secret_key"),
-}
-with open(sys.argv[1], encoding="utf-8") as handle:
-    text = handle.read()
-for name, value in values.items():
-    text = text.replace(f"@{name}@", value)
-if "@MG_" in text:
-    sys.exit("error: profiles.yml.in has an unknown placeholder")
-fd = os.open("/tmp/profile/profiles.yml", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-with os.fdopen(fd, "w", encoding="utf-8") as handle:
-    handle.write(text)
-PY
-cp -R "$dagster_src/pyproject.toml" "$dagster_src/src" /tmp/dagster/
 mkdir /tmp/dagster/dbt
+# Python reads the secret files itself, so no value appears in an argument list.
+python3 -I "$dbt_src/scripts/render_config.py" mg_writer polaris_writer_secret /tmp/profile/profiles.yml /tmp/dagster/dbt/catalogs.yml
+cp -R "$dagster_src/pyproject.toml" "$dagster_src/src" /tmp/dagster/
 # Only the dbt project itself: not the runtime, scripts or tests.
-cp -R "$dbt_src/dbt_project.yml" "$dbt_src/catalogs.yml" "$dbt_src/macros" "$dbt_src/models" \
+cp -R "$dbt_src/dbt_project.yml" "$dbt_src/macros" "$dbt_src/models" \
   "$dbt_src/data-tests" /tmp/dagster/dbt/
 export DBT_PROFILES_DIR=/tmp/profile MG_DBT_PROJECT_DIR=/tmp/dagster/dbt
 # The run directories' retention (src/mg_dagster/components.py) runs the

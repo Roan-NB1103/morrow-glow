@@ -1,6 +1,7 @@
-# Template: scripts/entry.sh writes profiles.yml from it when the container
-# starts, in a directory only the container user can read, with the @NAME@
-# placeholders replaced by the Compose secret files. Secrets never pass through
+# Template: scripts/render_config.py writes profiles.yml from it when the
+# container starts, in a directory only the container user can read, with the
+# @NAME@ placeholders replaced by the Compose secret files and by the ports and
+# region of config/defaults.env (ADR-0022). Secrets never pass through
 # environment variables or the command line (ADR-0006).
 mg_retail:
   target: playground
@@ -24,14 +25,14 @@ mg_retail:
           name: rustfs
           key_id: "@MG_RUSTFS_ACCESS_KEY@"
           secret: "@MG_RUSTFS_SECRET_KEY@"
-          endpoint: rustfs:9000
+          endpoint: rustfs:@MG_RUSTFS_S3_CONTAINER_PORT@
           url_style: path
           use_ssl: false
-          region: us-east-1
+          region: "@MG_RUSTFS_REGION@"
           scope: s3://warehouse/playground/
         - type: iceberg
           name: polaris
           client_id: "@MG_POLARIS_CLIENT_ID@"
           client_secret: "@MG_POLARIS_CLIENT_SECRET@"
-          oauth2_server_uri: http://polaris:8181/api/catalog/v1/oauth/tokens
+          oauth2_server_uri: http://polaris:@MG_POLARIS_CATALOG_CONTAINER_PORT@/api/catalog/v1/oauth/tokens
           oauth2_scope: PRINCIPAL_ROLE:ALL
