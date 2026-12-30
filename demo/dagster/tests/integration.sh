@@ -47,7 +47,7 @@
 #
 # Usage: integration.sh [editor]
 #   editor   only what the SQL editor needs: the image, the stack, the first
-#            run and step 13 (about 5 minutes instead of 15; measured 2026-12-30)
+#            run and step 13 (6 minutes instead of 13, measured 2026-12-30)
 #
 # Needs on the host: docker with compose, python3 3.11+, curl,
 # gzip and sha256sum. With root, tcpdump and nsenter it also captures the

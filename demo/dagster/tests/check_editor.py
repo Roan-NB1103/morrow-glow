@@ -34,7 +34,7 @@ ENDED = ("SUCCESS", "FAILURE", "CANCELED")
 
 # Names of this run: the tables of an earlier one stay.
 PREFIX = f"mg_e2e_{int(time.time())}"
-SALES, TOP, LATE, BROKEN = (f"{PREFIX}_{name}" for name in ("sales", "top", "late", "broken"))
+SALES, TOP, LATE, BROKEN, FILE = (f"{PREFIX}_{name}" for name in ("sales", "top", "late", "broken", "file"))
 WRITTEN = f"""-- Revenue per store, as a person writes it: gold.fct_order_items
 create or replace table gold.{SALES} as
 with sales as (
@@ -229,6 +229,26 @@ def failing_build() -> None:
     call("DELETE", f"/models/{LATE}")
 
 
+def plant(name: str, model: str) -> None:
+    """Saves a model, then puts a dbt model in its place that the editor would not write."""
+    status, answer = call("PUT", f"/models/{name}", "select 1 as a")
+    assert status == 200, answer  # HTTP OK
+    (MODELS / "build" / f"{name}.sql").write_text(model, encoding="utf-8")
+
+
+def closed_session() -> None:
+    plant(FILE, "select cast(length(content) as integer) as a from read_text('/etc/hostname')")
+    refresh()
+    status = build(FILE)
+    check(status == "FAILURE", "the pipeline builds saved models without access to local files", status)
+    call("DELETE", f"/models/{FILE}")
+    plant(FILE, "select 1 as a")
+    refresh()
+    status = build(FILE)
+    check(status == "SUCCESS", "the same model without the file is built", status)
+    call("DELETE", f"/models/{FILE}")
+
+
 def models_together() -> None:
     top = f"select store_name, revenue from {SALES} order by revenue desc limit 3"
     status, answer = call("PUT", f"/models/{TOP}", top)
@@ -236,12 +256,7 @@ def models_together() -> None:
     refused("DELETE", f"/models/{SALES}", None, 409, "model_in_use", TOP)
     refused("PUT", f"/models/{SALES}", f"select * from gold.{TOP}", 422, "invalid_sql", "circle")
     # As after an upgrade that removed a model of the project.
-    for path, text in (
-        (MODELS / f"{BROKEN}.sql", "select * from gold.removed"),
-        (MODELS / "build" / f"{BROKEN}.sql", "select * from {{ ref('removed') }}"),
-        (MODELS / "build" / f"{BROKEN}.yml", json.dumps({"version": 2, "models": [{"name": BROKEN}]})),  # dbt's format
-    ):
-        path.write_text(text, encoding="utf-8")
+    plant(BROKEN, "select * from {{ ref('removed') }}")
     status, answer = call("PUT", f"/models/{TOP}", top + " -- saved beside a broken model")
     check(status == 200, "a broken saved model does not stop another one's save", answer)
     check("gold.removed" in (saved(BROKEN).get("problem") or ""), "the list says why it is left out", saved(BROKEN))
@@ -263,7 +278,7 @@ def deletes() -> None:
     check(bool(rows(f"select * from gold.{SALES}")), "their tables stay")
 
 
-for part in (queries, save_refusals, path_of_a_model, failing_build, models_together, deletes):
+for part in (queries, save_refusals, path_of_a_model, failing_build, closed_session, models_together, deletes):
     try:
         part()
     except Exception:  # noqa: BLE001 - the next part still says something
