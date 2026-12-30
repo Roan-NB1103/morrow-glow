@@ -238,14 +238,16 @@ name = "DuckDB"
 concern = "Query"
 tier = "Core"
 kind = "python-package"
-status = "candidate"
+status = "pinned"
 version = "2.0.1"
+pin = "duckdb==2.0.1"
+pinned_in = ["demo/dagster/requirements.txt"]
 license = "MIT"
 license_checked = 2026-12-10
 license_source = "PyPI classifier 'MIT License'"
 watch = { method = "pypi", package = "duckdb" }
 redistribution = "not-distributed"
-notes = "Not a security boundary (GRAND_DESIGN.md §4). The Rust binding (crate duckdb 1.20001.0, MIT) is an alternative for the control plane. Extensions are separate, signed artifacts: iceberg, httpfs and avro v2.0.1 linux_amd64 are checksummed in spikes/w3-iceberg-writer/duckdb-extensions.sha256 and the same values in spikes/w4-duckdb-sandbox/ (source repositories MIT; bundled third-party code not inventoried yet, W4). ADR-0006 (Proposed): query engine and transformation writer. Sandbox settings measured in the W4 spike (TM-D1). The W6 dbt spike uses the DuckDB 2.0.1 shared library (libduckdb.so, MIT, from the GitHub release; checksums in spikes/w6-dbt-version/libduckdb.sha256) as dbt's ADBC driver, and the same extensions for linux_amd64 and linux_arm64 (ADR-0013 proposed); the demo's dbt project (demo/dbt/runtime/) uses the same checksums. The W7 column-lineage spike pins duckdb==2.0.1 with hashes (spikes/w7-column-lineage/requirements.txt) and proposes lineage on DuckDB's own parser (json_serialize_sql), whose JSON output changed between 1.5.6 and 2.0.1: its labelled fixtures are the proposed upgrade gate."
+notes = "Not a security boundary (GRAND_DESIGN.md §4). The model editor (demo/dbt/editor/query.py, ADR-0024) runs people's SELECTs with the Python package, in the pipeline image. The Rust binding (crate duckdb 1.20001.0, MIT) is an alternative for the control plane. Extensions are separate, signed artifacts: iceberg, httpfs and avro v2.0.1 linux_amd64 are checksummed in spikes/w3-iceberg-writer/duckdb-extensions.sha256 and the same values in spikes/w4-duckdb-sandbox/ (source repositories MIT; bundled third-party code not inventoried yet, W4). ADR-0006 (Proposed): query engine and transformation writer. Sandbox settings measured in the W4 spike (TM-D1). The W6 dbt spike uses the DuckDB 2.0.1 shared library (libduckdb.so, MIT, from the GitHub release; checksums in spikes/w6-dbt-version/libduckdb.sha256) as dbt's ADBC driver, and the same extensions for linux_amd64 and linux_arm64 (ADR-0013 proposed); the demo's dbt project (demo/dbt/runtime/) uses the same checksums. The W7 column-lineage spike pins duckdb==2.0.1 with hashes (spikes/w7-column-lineage/requirements.txt) and proposes lineage on DuckDB's own parser (json_serialize_sql), whose JSON output changed between 1.5.6 and 2.0.1: its labelled fixtures are the proposed upgrade gate."
 
 [[component]]
 name = "Open Ontologies"

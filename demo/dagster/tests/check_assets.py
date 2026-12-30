@@ -143,7 +143,7 @@ def expected_from_manifest(manifest):
         keys[unique_id] = key([source["source_name"], source["name"]])
     for unique_id, node in manifest["nodes"].items():
         if node["resource_type"] == "model":
-            keys[unique_id] = key([node["config"].get("schema") or node["schema"], node["name"]])
+            keys[unique_id] = key([node["config"].get("schema") or node["schema"], node["alias"]])
     assets = {}
     for unique_id, asset in keys.items():
         node = manifest["nodes"].get(unique_id)

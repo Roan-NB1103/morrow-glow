@@ -43,11 +43,14 @@ export DBT_PROFILES_DIR=/tmp/profile MG_DBT_PROJECT_DIR=/tmp/dagster/dbt
 export MG_DBT_RUNS_SCRIPT="$dagster_src/scripts/dbt_runs.py"
 export MG_DBT_EXECUTABLE="$dagster_src/scripts/dbt" PYTHONPATH="/tmp/dagster/src:$PYTHONPATH"
 cd /tmp/dagster
+# The saved models that no longer fit the project are left out one by one
+# (scripts/dbt), so they cannot keep the pipeline down.
 python3 -s -c 'import sys; sys.argv[0] = "dg"; from dagster_dg_cli.cli import main; main()' \
   utils refresh-defs-state >/tmp/refresh-defs-state.log 2>&1 || {
   cat /tmp/refresh-defs-state.log >&2
   exit 1
 }
+grep -F 'warning: ' /tmp/refresh-defs-state.log >&2 || true
 # From here on, what the code location writes may be read by its group:
 # dbt's run directories in the dbt-runs volume, which the Control Plane reads
 # through that group (deployments/compose/compose.control-plane.yaml). The
@@ -55,7 +58,9 @@ python3 -s -c 'import sys; sys.argv[0] = "dg"; from dagster_dg_cli.cli import ma
 # (the integration test searches the volume for every secret value).
 umask 027
 if [ "$#" -eq 0 ]; then
-  exec python3 -s -m dagster api grpc --host 0.0.0.0 --port "${MG_DAGSTER_CODE_CONTAINER_PORT:?}" --module-name mg_dagster.definitions \
+  # `code-server start`, not `api grpc`: it loads the definitions in a child
+  # process, which a reload replaces; that is how a saved model appears.
+  exec python3 -s -m dagster code-server start --host 0.0.0.0 --port "${MG_DAGSTER_CODE_CONTAINER_PORT:?}" --module-name mg_dagster.definitions \
     --working-directory /tmp/dagster --location-name demo
 fi
 exec "$@"
