@@ -58,7 +58,7 @@
 | `license_watch.py` | inventory licenses vs recorded ones; a change fails | CI (staged workflow) |
 | `cargo-deny.sh` | Rust licenses, bans, sources (offline), advisories | pre-commit / CI |
 | `npm_lockfile.py` | web lockfile: registry, integrity, license allow lists | pre-commit |
-| `web-check.sh` | web formatting, lint, type check | pre-commit; CI (staged workflow) |
+| `web-check.sh` | web formatting, lint, type check | pre-commit; CI (`web.yml`) |
 | `defaults.py` | check `config/defaults.env` against its rules: units, sources, ranges, no secrets (ADR-0022) | `tests/test_defaults.py` (10) |
 | `magic_numbers.py` | report bare numbers in code, and fail pre-commit on one (`check`); exceptions with reasons in `magic_numbers_allow.toml` (ADR-0022) | `tests/test_magic_numbers.py` (29) |
 | `observe-egress.sh`, `observe-egress-test.sh` | observe a container's outbound traffic; self-test | `observe-egress-test.sh` |
@@ -111,4 +111,4 @@
 - `.devcontainer/preview.sh`: no automated test (the `setup` → `start` order was checked by hand on 2026-12-26).
 - `demo/ingestion/scripts/export-runs.sh`, `demo/dbt/scripts/docs.sh`: no test.
 - The web UI's React pages: type check and lint only; no component or accessibility tests yet (`AGENTS.md` asks for them for TypeScript).
-- GitHub CI runs only the repository-hygiene checks; the Rust, web, license and integration workflows are staged in `.github/workflows-pending/` for the founder to move.
+- GitHub CI runs the repository-hygiene checks (`ci.yml`), the Rust checks (`rust.yml`), the web checks (`web.yml`) and, when their files change, the backup and restore test (`backup-restore.yml`). The integration, demo, license-watch and Codespaces watchdog workflows are staged in `.github/workflows-pending/` for the founder to move.
