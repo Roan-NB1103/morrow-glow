@@ -14,7 +14,7 @@ State: `implemented` (a test holds it on `main`), `partial` (said what is missin
 |---|---|---|---|
 | [API-CP](#api-cp-control-plane-api) | web app, CLI, tests → Control Plane | HTTP/JSON, OpenAPI 3.1, `/api/v1` | implemented |
 | [IF-WEB](#if-web-web-app-pages) | browser → web app | HTTP, server-rendered pages | implemented |
-| [IF-EDITOR](#if-editor-model-editor) | Control Plane → `model-editor` | HTTP/JSON | planned (ADR-0024, in work) |
+| [IF-EDITOR](#if-editor-model-editor) | Control Plane → `model-editor` | HTTP/JSON | planned (ADR-0024, in work; ADR-0026) |
 | [IF-ARTIFACTS](#if-artifacts-dbt-and-dlt-run-records) | dbt, dlt → Control Plane | files on shared volumes | implemented; moves to S3 (planned, E2b part 2) |
 | [IF-DAGSTER-GQL](#if-dagster-gql-dagster-graphql) | Control Plane → `dagster-webserver-ops` | Dagster GraphQL over HTTP/1.1 | implemented |
 | [IF-DAGSTER-CODE](#if-dagster-code-code-server) | Dagster webservers, daemon → `dagster-code` | Dagster gRPC code server | implemented |
@@ -57,6 +57,22 @@ Planned (ADR-0024, in work), the SQL editor. The Control Plane checks the reques
 
 `warnings` is a list, empty when there is nothing to say, of `{"code", "message", "line", "column", "name", "replacement"}`. The codes are `reads_bronze`, a run reads a Bronze table, which holds every version of its rows (`replacement` is the Silver table made from it, or null); `schema_missing`, a table is named without its schema; and `schema_ambiguous`, such a name matches more than one table (only when running; the message says which one was read, `replacement` is that one). `line` and `column` count from 1, in characters of the SQL that was sent; `name` is the text found there and `replacement` the full name, for example `gold.fct_order_items`. A warning never stops a run or a save. A save whose name matches more than one table is an error instead (`422` `invalid_sql`, with the matches).
 
+Planned (ADR-0026), own Silver tables and own pipelines. All of it is added; nothing of the above or of today's routes changes its meaning, except that SQL which reads Bronze can now be saved.
+
+| Route | Request | Answer |
+|---|---|---|
+| `POST /api/v1/models/draft` | `{"table", "name"?, "key"?, "version"?}`, for example `{"table": "bronze.raw_orders"}` | `200` a draft: `name`, `key`, `version`, `columns` (`name`, `type`, `distinct`), `bronze_rows`, `rows`, `project_table` (the project's Silver table of it, or null), `sql` and `warnings`. What the request leaves out is proposed. Nothing is stored. `422` `invalid_draft` for an unknown table or column |
+| `POST /api/v1/query` | as above | `model` gains `key_required`, true for SQL that reads Bronze; its `schema` is then `silver`. A `problem` says which rule of ADR-0026 decision 2 the SQL breaks |
+| `PUT /api/v1/models/{schema}/{name}` | adds the optional `key`, a list of column names | the result gains `key` and `check`. `422` `key_required` when it reads Bronze and no key was sent; `invalid_key` for a column that is not one of the Bronze table under its own name, or whose values are not the table's; `key_not_unique` when a key has more than one row or is empty, with an example and both counts in `detail`. For SQL that does not read Bronze a key may be left out |
+| `GET /api/v1/models` | — | each model gains `key` (null without one) and `check` of its last save |
+| `GET /api/v1/pipelines` | — | each gains `custom`, `tables`, `include_upstream`, `load_new_data`, `builds` (every table that a run builds, in order) and `problem`; for the project's pipelines `custom` is false and the others are null. An own one has its name as `title` and `schedule` null. The answer gains `warning`: when the model editor does not answer, the project's pipelines are still listed and it says so, else null |
+| `PUT /api/v1/pipelines/{name}` | `{"tables": ["gold.store_sales"], "include_upstream": true, "load_new_data": false}` | `200` the pipeline, usable at once, also saved while a run is active. The same request again changes nothing. `409` `pipeline_name_taken` for one of the project; `422` `invalid_pipeline` with the reason (no table, a table that is not a declared Silver or Gold one) |
+| `DELETE /api/v1/pipelines/{name}` | — | `200` `{"name"}`; `404` `pipeline_not_found`; `409` `pipeline_name_taken` for one of the project. Its tables and past runs stay |
+| `POST /api/v1/runs` | adds the optional `pipeline`, by default `retail_daily`; not together with `model` (`400` `invalid_body`) | `404` `pipeline_not_found`; `422` `pipeline_problem` when it has a `problem`. In every answer about a run, `pipeline` (`name`, `title`) is the own pipeline that was started |
+| `GET /api/v1/runs` | adds `?pipeline=NAME`, an own pipeline | its runs only, also after it was deleted; a project's name is `400` |
+
+`check` is null for SQL that does not read Bronze, else `{"rows", "bronze_rows", "row_column", "row_column_distinct", "not_compared", "warnings"}`: "5,740 rows for 5,740 `order_id`; Bronze has 16,462 rows". `not_compared` lists the columns that have no column of that name in Bronze. Its `warnings`, and those of a draft, are `{"code", "message", "count"}` with the codes `key_finer`, `key_coarser`, `not_newest`, `deleted_rows` (ADR-0026 decision 5) and `full_load`. They never stop a save. A pipeline's name follows the rule of a model's name. `DELETE /api/v1/models/{schema}/{name}` answers `422` also when a pipeline names the table.
+
 Planned (ADR-0021 decision 8): the environment becomes part of every path, `/api/v1/environments/{env}/...`, and a request for another environment's data is refused (ledger RUN-07). The names of today's routes stand and planned ones follow them (`GRAND_DESIGN.md` section 6; founder, 2026-12-30: ADR-0021 is right where the two differed). `GET /api/v1/health` and `GET /api/v1/openapi.json` describe the process, not an environment, and keep their paths.
 
 ## IF-WEB: web app pages
@@ -74,6 +90,8 @@ The web app holds no data of its own; each page reads API-CP; the browser talks 
 | `GET /pipelines/runs/{run}` (+ `/events`, `/output`, `/cancel`) | `run_logs` | `GET /api/v1/runs/{id}`, `/events`, `/output`, `POST .../cancel` |
 | `GET /editor` (planned, ADR-0024) | `editor::show` | `GET /api/v1/models`, `GET /api/v1/tables` |
 | `POST /editor/query` · `PUT`/`DELETE /editor/models/{schema}/{name}` · `POST /editor/runs` · `GET /editor/runs/{run}` (planned; JSON for the page's own script) | `editor` | `POST /api/v1/query`, `PUT`/`DELETE /api/v1/models/{schema}/{name}`, `POST /api/v1/runs`, `GET /api/v1/runs/{id}` |
+| `POST /editor/draft` (planned, ADR-0026; JSON for the page's own script) | `editor` | `POST /api/v1/models/draft` |
+| `GET /pipelines/new` · `GET /pipelines/{name}` (planned, ADR-0026: the form; the pipeline with its tables and runs) · `PUT`/`DELETE /pipelines/{name}` | `pipelines` | `GET`, `PUT`, `DELETE /api/v1/pipelines`, `GET /api/v1/tables`, `GET /api/v1/runs?pipeline=` |
 | `GET /agent-audit` | `agent_audit::show` | — (labelled sample data) |
 
 Tests: `apps/web/tests`.
@@ -88,6 +106,18 @@ Planned (ADR-0024, in work). `model-editor` (`demo/dbt/editor/server.py`, on the
 | `GET /tables`, `GET /models`, `POST /query`, `PUT`/`DELETE /models/{schema}/{name}` | the bodies of the same routes of API-CP; an error is `{"code", "detail"}` with its status |
 
 One request at a time; a query is answered within 13 s (dbt 5 s, query 8 s) and a save within 18 s, plus the wait for another request; the Control Plane waits 40 s.
+
+Planned (ADR-0026):
+
+| Call | Answer |
+|---|---|
+| `POST /models/draft`, `PUT /models/{schema}/{name}` with `key` | the bodies of the same routes of API-CP |
+| `GET /pipelines` | `{"pipelines": [...]}`, the own ones only, with `builds` and `problem`; `builds` includes every declared Bronze table when `load_new_data` is on. The Control Plane starts exactly these tables |
+| `PUT`/`DELETE /pipelines/{name}` | the entry; the name. The Control Plane refuses the project's names |
+
+- State in the volume `user-models`: `SCHEMA/NAME.json` (key and `check`, beside the SQL) and `pipelines/NAME.json`.
+- In the dbt model a Bronze table is `source('bronze', 'raw_orders')`, and the person's SQL stands inside the check of ADR-0026 decision 4. The comparison of the compiled SQL is made with that whole text; `compiled_sql` in the answer is the person's SQL without the check.
+- The errors that start with `mg_key_null` and `mg_key_twice` become `key_not_unique`.
 
 ## IF-ARTIFACTS: dbt and dlt run records
 
@@ -113,6 +143,7 @@ The Control Plane calls the second, internal webserver `dagster-webserver-ops` (
 | `launchRun(executionParams)` | start a run | `LaunchRunSuccess` carries the run id |
 | `terminateRun(runId)` | cancel | — |
 | `launchRun` with `selector.assetSelection` (planned, ADR-0024) | run one saved model | only the assets named are built |
+| `launchRun` with `assetSelection` and without `assetCheckSelection` (planned, ADR-0026) | run an own pipeline: a run of `retail_daily` limited to its `builds`, with the tag `morrow-glow/pipeline` | the tests of the chosen assets run too; an unknown asset, or only some of the Bronze tables, is `InvalidSubsetError` for this run only (both tried on Dagster 1.13.33's job, 2026-12-30; not yet through GraphQL) |
 | `runsOrError(filter: {statuses})` (planned, ADR-0024) | refuse a save while a run is queued or running | — |
 | `refreshComponentState(locationName, defsStateKey)` (planned, ADR-0024) | load saved models | runs `dbt parse` in the code location and reloads it before it answers; about 6 s (measured 2026-12-30). Needs `dagster code-server start` |
 | `logsForRun(runId, afterCursor, limit)` | a page of events | `EventConnection` with a cursor to resume from |
