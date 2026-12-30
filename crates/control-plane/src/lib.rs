@@ -40,7 +40,7 @@ use std::sync::Arc;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Every route; `openapi.json` describes exactly these paths.
-pub const ROUTES: [&str; 15] = [
+pub const ROUTES: [&str; 16] = [
     "/api/v1/catalog",
     "/api/v1/health",
     "/api/v1/metrics",
@@ -56,6 +56,7 @@ pub const ROUTES: [&str; 15] = [
     "/api/v1/runs/{id}/cancel",
     "/api/v1/runs/{id}/events",
     "/api/v1/runs/{id}/output",
+    "/api/v1/tables",
 ];
 /// The only principal of the local mode: whoever holds the install's token.
 pub const LOCAL_PRINCIPAL: &str = "local";
@@ -118,6 +119,7 @@ pub fn router(config: &Config) -> Router {
         .route(ROUTES[12], post(runs_cancel))
         .route(ROUTES[13], get(runs_events))
         .route(ROUTES[14], get(runs_output))
+        .route(ROUTES[15], get(tables))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -573,6 +575,13 @@ async fn query(
     };
     match sql(&headers, body) {
         Ok(sql) => editor_answer(editor.query(&sql).await),
+        Err(r) => r,
+    }
+}
+
+async fn tables(State(state): State<AppState>) -> Response {
+    match editor(&state) {
+        Ok(editor) => editor_answer(editor.tables().await),
         Err(r) => r,
     }
 }

@@ -112,7 +112,7 @@
       "get": {
         "operationId": "listModels",
         "summary": "The Gold models and their SQL",
-        "description": "The project's models, then the saved ones (custom).",
+        "description": "The project's models, then the saved ones (custom). A saved model with a problem is not part of the pipeline.",
         "responses": {
           "200": {"description": "The models.", "content": {"application/json": {"schema": {"type": "object", "required": ["models"], "properties": {"models": {"type": "array", "items": {"$ref": "#/components/schemas/Model"}}}}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -124,14 +124,14 @@
       "put": {
         "operationId": "saveModel",
         "summary": "Save a query as a Gold model of the pipeline",
-        "description": "Runs the SQL as a query, stores it and has the orchestrator load it. Tables are named by ref() or source(). 502 or 503 with an orchestrator_ code means that it was saved but not loaded, if the detail says so: repeat the request. May take a minute. Written to the audit log, without the SQL.",
+        "description": "Runs the SQL as a query, stores it and has the orchestrator load it. The SQL is a SELECT, or CREATE TABLE name AS SELECT. Every table must be one of GET /api/v1/tables. A table named without its schema is found when exactly one matches, with a warning; several matches are an error (invalid_sql). 502 or 503 with an orchestrator_ code means that it was saved but not loaded, if the detail says so: repeat the request. May take a minute. Written to the audit log, without the SQL.",
         "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"}}],
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Sql"}}}
         },
         "responses": {
-          "200": {"description": "Saved and loaded; the rows that the SQL gives.", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/QueryResult"}, {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}}]}}}},
+          "200": {"description": "Saved and loaded; the rows that the SQL gives.", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/QueryResult"}, {"type": "object", "required": ["name", "depends_on"], "properties": {"name": {"type": "string"}, "depends_on": {"$ref": "#/components/schemas/DependsOn"}}}]}}}},
           "409": {"description": "The name is a model of the project (model_name_taken), or a run is queued or in progress (run_active).", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
           "422": {"description": "The SQL cannot be saved (invalid_sql); the detail says what to change.", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -157,7 +157,7 @@
       "post": {
         "operationId": "runQuery",
         "summary": "Run one SELECT and answer its first rows",
-        "description": "Reads only, and stores nothing. Tables are named as they are (gold.fct_order_items) or by dbt's ref() and source().",
+        "description": "Reads only, and stores nothing. Tables are named as they are (gold.fct_order_items) or by dbt's ref() and source(). A table named without its schema is looked for in gold, silver and bronze, in this order, and gives a warning.",
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Sql"}}}
@@ -260,6 +260,18 @@
           "default": {"$ref": "#/components/responses/Problem"}
         }
       }
+    },
+    "/api/v1/tables": {
+      "get": {
+        "operationId": "listTables",
+        "summary": "The tables that a saved model may read",
+        "description": "Every table that the dbt project declares, with its columns: gold, silver, bronze, then by name.",
+        "responses": {
+          "200": {"description": "The tables.", "content": {"application/json": {"schema": {"type": "object", "required": ["tables"], "properties": {"tables": {"type": "array", "items": {"$ref": "#/components/schemas/Table"}}}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
     }
   },
   "components": {
@@ -342,27 +354,65 @@
         "additionalProperties": false,
         "required": ["sql"],
         "properties": {
-          "sql": {"type": "string", "maxLength": 65536, "description": "One SELECT, at most 65536 bytes in UTF-8."}
+          "sql": {"type": "string", "maxLength": 65536, "description": "One statement, at most 65536 bytes in UTF-8."}
         }
       },
       "QueryResult": {
         "type": "object",
-        "required": ["columns", "rows", "truncated", "compiled_sql", "elapsed_ms"],
+        "required": ["columns", "rows", "truncated", "compiled_sql", "elapsed_ms", "warnings"],
         "properties": {
-          "columns": {"type": "array", "items": {"type": "object", "required": ["name", "type"], "properties": {"name": {"type": "string"}, "type": {"type": "string", "description": "DuckDB's name of the type, e.g. BIGINT or DECIMAL(18,2)."}}}},
+          "columns": {"type": "array", "items": {"$ref": "#/components/schemas/Column"}},
           "rows": {"type": "array", "maxItems": 500, "description": "One array per row, in the order of columns. Decimals, dates and integers above 2^53 - 1 are text.", "items": {"type": "array", "items": {"type": ["string", "number", "boolean", "null"]}}},
           "truncated": {"type": "boolean", "description": "There are more rows."},
           "compiled_sql": {"type": "string", "description": "The SQL that ran, with its templates replaced."},
-          "elapsed_ms": {"type": "integer"}
+          "elapsed_ms": {"type": "integer"},
+          "warnings": {"type": "array", "description": "Empty when there is nothing to say. A warning never stops a run or a save.", "items": {"$ref": "#/components/schemas/SqlWarning"}}
+        }
+      },
+      "SqlWarning": {
+        "type": "object",
+        "required": ["code", "message", "line", "column", "name", "replacement"],
+        "properties": {
+          "code": {"type": "string", "enum": ["schema_missing"], "description": "schema_missing: a table is named without its schema."},
+          "message": {"type": "string"},
+          "line": {"type": "integer", "minimum": 1, "description": "The place in the SQL that was sent, counted from 1."},
+          "column": {"type": "integer", "minimum": 1, "description": "Counted from 1, in characters."},
+          "name": {"type": "string", "description": "The text found there."},
+          "replacement": {"type": "string", "description": "The full name, e.g. gold.fct_order_items."}
+        }
+      },
+      "Column": {
+        "type": "object",
+        "required": ["name", "type"],
+        "properties": {
+          "name": {"type": "string"},
+          "type": {"type": "string", "description": "DuckDB's name of the type, e.g. BIGINT or DECIMAL(18,2)."}
+        }
+      },
+      "DependsOn": {
+        "type": "array",
+        "description": "The full names of the tables that the model reads, e.g. gold.fct_order_items.",
+        "items": {"type": "string"}
+      },
+      "Table": {
+        "type": "object",
+        "required": ["schema", "name", "kind", "columns"],
+        "properties": {
+          "schema": {"type": "string", "enum": ["gold", "silver", "bronze"]},
+          "name": {"type": "string"},
+          "kind": {"type": "string", "enum": ["model", "source", "saved"], "description": "A model of the project, a source, or a model saved through this API."},
+          "columns": {"type": ["array", "null"], "description": "Null while the table is not built.", "items": {"$ref": "#/components/schemas/Column"}}
         }
       },
       "Model": {
         "type": "object",
-        "required": ["name", "custom", "sql"],
+        "required": ["name", "custom", "sql", "depends_on", "problem"],
         "properties": {
           "name": {"type": "string"},
           "custom": {"type": "boolean", "description": "Saved through this API; false for a model of the project."},
-          "sql": {"type": "string"}
+          "sql": {"type": "string"},
+          "depends_on": {"$ref": "#/components/schemas/DependsOn"},
+          "problem": {"type": ["string", "null"], "description": "Why the pipeline leaves a saved model out, else null."}
         }
       },
       "Ontology": {

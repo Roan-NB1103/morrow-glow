@@ -42,6 +42,11 @@ impl Editor {
         http1::Address::parse(url, "model editor").map(Self)
     }
 
+    /// The tables that a saved model may read, with their columns.
+    pub async fn tables(&self) -> Result<Bytes, Failure> {
+        self.send(Method::GET, "/tables", String::new()).await
+    }
+
     pub async fn models(&self) -> Result<Bytes, Failure> {
         self.send(Method::GET, "/models", String::new()).await
     }

@@ -335,7 +335,9 @@ fn every_route_but_health_needs_the_token() {
         // routes answer 503 (or 404 and 405 for a run path with no run id and
         // a path without GET).
         match *path {
-            "/api/v1/pipelines" | "/api/v1/models" => assert_eq!(ok.status, 503, "{path}"),
+            "/api/v1/pipelines" | "/api/v1/models" | "/api/v1/tables" => {
+                assert_eq!(ok.status, 503, "{path}")
+            }
             "/api/v1/query" | "/api/v1/models/{name}" => assert_eq!(ok.status, 405, "{path}"),
             path if path.starts_with("/api/v1/runs") => {}
             path => assert_eq!(ok.status, 200, "{path}"),

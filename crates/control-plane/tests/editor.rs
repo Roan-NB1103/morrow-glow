@@ -4,7 +4,7 @@
 mod common;
 
 use common::fake::{self, call, call_at, closed_url, config, start};
-use morrow_glow_control_plane::editor;
+use morrow_glow_control_plane::{OPENAPI, editor};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -14,6 +14,36 @@ const SQL: &str = r#"{"sql":"select 1 as a"}"#;
 const MODEL: &str = "/api/v1/models/store_sales";
 
 type Log = Arc<Mutex<Vec<String>>>;
+
+fn tables() -> Value {
+    json!({"tables": [
+        {"schema": "gold", "name": "dim_date", "kind": "model", "columns": [{"name": "date_day", "type": "DATE"}]},
+        {"schema": "gold", "name": "store_sales", "kind": "saved", "columns": null},
+        {"schema": "bronze", "name": "orders", "kind": "source", "columns": []},
+    ]})
+}
+
+fn models() -> Value {
+    json!({"models": [
+        {"name": "dim_date", "custom": false, "sql": "select 1", "depends_on": [], "problem": null},
+        {"name": "store_sales", "custom": true, "sql": "select * from gone", "depends_on": ["gold.gone"], "problem": "gold.gone is not declared."},
+    ]})
+}
+
+fn result() -> Value {
+    json!({
+        "columns": [{"name": "a", "type": "INTEGER"}], "rows": [[1]], "truncated": false,
+        "compiled_sql": "select 1 as a", "elapsed_ms": 3,
+        "warnings": [{"code": "schema_missing", "message": "Write the schema.", "line": 1, "column": 15, "name": "dim_date", "replacement": "gold.dim_date"}],
+    })
+}
+
+fn saved() -> Value {
+    let mut saved = result();
+    saved["name"] = json!("store_sales");
+    saved["depends_on"] = json!(["gold.dim_date"]);
+    saved
+}
 
 /// What the orchestrator does.
 #[derive(Clone, Copy, PartialEq)]
@@ -66,14 +96,19 @@ async fn services(dagster: Dagster, editor_delay: Duration) -> (String, String, 
         seen.lock().unwrap().push(request.to_owned());
         let refused = |status, code, detail| (status, json!({"code": code, "detail": detail}));
         match (request, body["sql"].as_str()) {
-            ("GET /models", None) => (200, json!({"models": [{"name": "dim_date", "custom": false, "sql": "select 1"}]})),
+            ("GET /models", None) => (200, models()),
+            ("GET /tables", None) => (200, tables()),
             (_, Some("bad")) => refused(422, "invalid_sql", "Line 1: \u{1b}[2Jnot a SELECT."),
             (_, Some("crash")) => refused(502, "query_failed", "The query process failed."),
             (_, Some("html")) => (500, json!("not the service's error")),
-            ("POST /query", Some(_)) => (200, json!({"columns": [{"name": "a", "type": "INTEGER"}], "rows": [[1]], "truncated": false, "compiled_sql": "select 1 as a", "elapsed_ms": 3})),
-            ("PUT /models/dim_date", _) => refused(409, "model_name_taken", "A model of the project."),
-            ("DELETE /models/unknown", None) => refused(404, "model_not_found", "No model of yours."),
-            ("PUT /models/store_sales", Some(_)) => (200, json!({"name": "store_sales", "rows": [[1]]})),
+            ("POST /query", Some(_)) => (200, result()),
+            ("PUT /models/dim_date", _) => {
+                refused(409, "model_name_taken", "A model of the project.")
+            }
+            ("DELETE /models/unknown", None) => {
+                refused(404, "model_not_found", "No model of yours.")
+            }
+            ("PUT /models/store_sales", Some(_)) => (200, saved()),
             ("DELETE /models/store_sales", None) => (200, json!({"name": "store_sales"})),
             _ => panic!("{request} {body}"),
         }
@@ -87,18 +122,49 @@ fn code(body: &Value) -> &str {
 }
 
 #[tokio::test]
-async fn queries_and_the_list_are_passed_on() {
+async fn queries_and_the_lists_are_passed_on() {
     let (_, editor, log) = services(Dagster::Idle, Duration::ZERO).await;
     // Neither needs the orchestrator.
     let config = config(None, Some(&editor));
     let (status, body, _) = call(&config, "GET", "/api/v1/models", None).await;
-    assert_eq!(
-        (status, &body["models"][0]["name"]),
-        (200, &json!("dim_date"))
-    );
+    assert_eq!((status, body), (200, models()));
+    let (status, body, _) = call(&config, "GET", "/api/v1/tables", None).await;
+    assert_eq!((status, body), (200, tables()));
     let (status, body, _) = call(&config, "POST", "/api/v1/query", Some((JSON, SQL))).await;
-    assert_eq!((status, &body["rows"]), (200, &json!([[1]])));
-    assert_eq!(*log.lock().unwrap(), ["GET /models", "POST /query"]);
+    assert_eq!((status, body), (200, result()));
+    assert_eq!(
+        *log.lock().unwrap(),
+        ["GET /models", "GET /tables", "POST /query"]
+    );
+}
+
+/// The fake's answers have exactly the fields that the API's document requires.
+#[test]
+fn the_answers_have_the_documents_fields() {
+    let doc: Value = serde_json::from_str(OPENAPI).unwrap();
+    let schemas = &doc["components"]["schemas"];
+    let has_fields = |value: &Value, required: &[&Value]| {
+        let mut required: Vec<&str> = required
+            .iter()
+            .flat_map(|r| r.as_array().unwrap())
+            .map(|f| f.as_str().unwrap())
+            .collect();
+        required.sort_unstable();
+        let mut fields: Vec<&str> = value.as_object().unwrap().keys().map(|k| &**k).collect();
+        fields.sort_unstable();
+        assert_eq!(fields, required);
+    };
+    let query = &schemas["QueryResult"]["required"];
+    has_fields(&tables()["tables"][0], &[&schemas["Table"]["required"]]);
+    has_fields(&models()["models"][0], &[&schemas["Model"]["required"]]);
+    has_fields(&result(), &[query]);
+    has_fields(
+        &result()["warnings"][0],
+        &[&schemas["SqlWarning"]["required"]],
+    );
+    let save = &doc["paths"]["/api/v1/models/{name}"]["put"]["responses"]["200"]["content"]["application/json"]
+        ["schema"]["allOf"][1]["required"];
+    has_fields(&saved(), &[query, save]);
 }
 
 #[tokio::test]
@@ -106,11 +172,7 @@ async fn a_change_is_made_between_the_run_check_and_the_load() {
     let (dagster, editor, log) = services(Dagster::Idle, Duration::ZERO).await;
     let config = config(Some(&dagster), Some(&editor));
     let (status, body, _) = call(&config, "PUT", MODEL, Some((JSON, SQL))).await;
-    assert_eq!(
-        (status, &body["name"]),
-        (200, &json!("store_sales")),
-        "{body}"
-    );
+    assert_eq!((status, body), (200, saved()));
     let (status, body, _) = call(&config, "DELETE", MODEL, None).await;
     assert_eq!((status, body), (200, json!({"name": "store_sales"})));
     assert_eq!(
@@ -282,6 +344,7 @@ async fn a_missing_service_is_reported() {
         if expected.starts_with("editor") {
             for (method, path, body) in [
                 ("GET", "/api/v1/models", None),
+                ("GET", "/api/v1/tables", None),
                 ("POST", "/api/v1/query", Some((JSON, SQL))),
             ] {
                 let (status, body, _) = call(&config, method, path, body).await;
