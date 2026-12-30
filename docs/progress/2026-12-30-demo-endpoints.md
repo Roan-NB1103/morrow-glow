@@ -1,6 +1,6 @@
 # 2026-12-30: the demo takes ports and region from config/defaults.env
 
-- PR: (added after opening)
+- PR: https://github.com/Roan-NB1103/morrow-glow/pull/179
 - Summary: the demo's files wrote `rustfs:9000`, `polaris:8181` and `us-east-1` by hand, so a change in `config/defaults.env` (ADR-0022) moved the services but not the demo.
   - `bronze.toml`: `catalog.uri`, `storage.endpoint` and `storage.region` may be left out; `ingest.py` then takes the Playground's. A file that names them keeps working, so `schema_version` stays 2.
   - `profiles.yml.in` and `catalogs.yml`: placeholders, filled in when a container starts by `demo/dbt/scripts/render_config.py`. It replaces the same Python block in two entry scripts.
