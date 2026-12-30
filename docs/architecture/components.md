@@ -59,8 +59,9 @@ apps/web
     │                Error
     └── components   OntologyGraph (d3-force on SVG) · DbtRunChart ·
                      MetricChart · LogViewer · ControlPlaneError · SqlEditor
-                     (CodeMirror) · ResultTable · ResultChart · ModelRun ·
-                     SaveModel · Modal · ui/ (shadcn)
+                     (CodeMirror) · TableBrowser · Hints · ResultTable ·
+                     ResultChart · ModelRun · SaveModel · Waiting · Tabs ·
+                     Drawer · Modal · ui/ (shadcn)
 ```
 
 Pages and the Control Plane call behind each: [`interfaces.md`, IF-WEB](interfaces.md#if-web-web-app-pages).
