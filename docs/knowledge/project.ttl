@@ -242,6 +242,7 @@ project:ADR-0021 a project:Decision ; rdfs:label "ADR-0021 Environments dev, sta
 project:ADR-0022 a project:Decision ; rdfs:label "ADR-0022 Named values and shared defaults" ; project:path "docs/adr/0022-named-values-and-shared-defaults.md" .
 project:ADR-0023 a project:Decision ; rdfs:label "ADR-0023 Light and Full profiles; v1.0 is the Light playground" ; project:path "docs/adr/0023-light-and-full-profiles.md" .
 project:ADR-0024 a project:Decision ; rdfs:label "ADR-0024 SQL editor: run any query, save a model" ; project:path "docs/adr/0024-sql-editor.md" .
+project:ADR-0026 a project:Decision ; rdfs:label "ADR-0026 Data modelling on the screen: own Silver tables and pipelines" ; project:path "docs/adr/0026-data-modelling-on-the-screen.md" .
 
 # ------------------------------------------------------------------ tests
 
@@ -383,7 +384,7 @@ project:ScreenOntology a project:Screen ; rdfs:label "Ontology" ; project:state 
 project:ScreenPipelines a project:Screen ; rdfs:label "Pipelines, runs and run logs" ; project:state "implemented" ;
     project:implementedBy "apps/web/src/http/handlers/pipelines.rs" , "apps/web/src/http/handlers/run_logs.rs" ,
         "apps/web/resources/js/pages/Pipelines.tsx" , "apps/web/resources/js/pages/PipelineRun.tsx" ;
-    project:dependsOn project:ControlPlane ; project:testedBy project:TestWeb ; project:decidedBy project:ADR-0018 .
+    project:dependsOn project:ControlPlane ; project:testedBy project:TestWeb ; project:decidedBy project:ADR-0018 , project:ADR-0026 .
 project:ScreenEditor a project:Screen ; rdfs:label "Model editor" ; project:state "partial" ;
     project:implementedBy "apps/web/src/http/handlers/editor.rs" , "apps/web/resources/js/pages/Editor.tsx" ;
     project:dependsOn project:ControlPlane ; project:testedBy project:TestWeb .
