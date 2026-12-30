@@ -7,7 +7,12 @@
 
 ## Evidence (2026-12-30)
 
-EVIDENCE
+- `control-plane.sh` on the real stack: 46 checks. New: a drafted Silver table is saved with its key, a repeated key is refused, an own pipeline builds 1 table, and 9 when it loads new data, the rows equal the project's, and a table that a pipeline names cannot be deleted.
+- `backup-restore.sh`: 34 checks, with the saved models in the archive and with an empty volume.
+- `demo/dagster/tests/integration.sh`: 302 checks. 3 failed in the whole run because they expected the answers without the new fields; the editor's part passed after they were corrected, the rest did not run again.
+- Unit and route tests: 206 in the root workspace, 52 in `apps/web`; 47 of the editor, 39 of the archive.
+- A browser on the running demo, light and dark: draft, wrong key, save, build, compare with `silver.orders` (0 rows differ), a Gold table on it, a pipeline without and with loading (2 and 10 tables), *Cancel* on its page, a used name, a computed key, typing while a draft is made, a start that fails after the page was left.
+- Not run by hand: the smoke test and `one-command.sh` (CI runs the smoke test).
 
 ## Found on the running demo, and fixed
 
@@ -27,7 +32,7 @@ Support for the claims as the reviewer rated them, before the fixes: the SQL can
 
 ## Known limits
 
-See "Limits" in the ADR: full loads, a computed key inside a `union`, and the pipeline form, which does not ask before it is left.
+Of the 12 findings 9 are fixed and 3 in part. What is left: the pipeline form does not ask before it is left; a delete without a time in a change log is not seen (the ingestion refuses one today); a crafted backup can hold a pipeline named like one of the project, which is listed twice and cannot be deleted on the page. The others are in "Limits" of the ADR.
 
 ## Waits on the founder
 
