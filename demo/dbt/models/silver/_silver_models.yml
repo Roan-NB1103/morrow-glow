@@ -32,8 +32,10 @@ models:
                 bronze: raw_stores
       - name: store_name
         data_type: varchar
+        description: Name shown to people; two stores can have the same one.
       - name: store_type
         data_type: varchar
+        description: online or physical.
         data_tests:
           - not_null
           - accepted_values:
@@ -46,6 +48,7 @@ models:
           - not_null
       - name: opened_on
         data_type: date
+        description: Day on which the store opened.
       - name: updated_at
         data_type: timestamptz
         description: Time of this version at the source (UTC).
@@ -124,8 +127,10 @@ models:
                 bronze: raw_products
       - name: product_name
         data_type: varchar
+        description: Name shown to people.
       - name: category
         data_type: varchar
+        description: Product category.
         data_tests:
           - accepted_values:
               arguments:
@@ -137,6 +142,7 @@ models:
           - not_null
       - name: currency
         data_type: varchar
+        description: Currency of unit_price (ISO 4217).
       - name: updated_at
         data_type: timestamptz
         description: Source time of the latest change (UTC); for a deleted row, the delete.
@@ -223,6 +229,7 @@ models:
         description: Synthetic address at example.com (RFC 2606).
       - name: segment
         data_type: varchar
+        description: Customer segment; changes over time.
         data_tests:
           - not_null
           - accepted_values:
@@ -230,10 +237,13 @@ models:
                 values: [standard, plus, gold]
       - name: city
         data_type: varchar
+        description: City; changes over time.
       - name: signup_date
         data_type: date
+        description: Day on which the customer signed up.
       - name: created_at
         data_type: timestamptz
+        description: Time at which the customer was created at the source (UTC).
       - name: updated_at
         data_type: timestamptz
         description: Source time of the latest change (UTC); for a deleted row, the delete.
@@ -308,6 +318,7 @@ models:
                 bronze: raw_orders
       - name: customer_id
         data_type: varchar
+        description: Customer who placed the order.
         data_tests:
           - not_null
           - relationships:
@@ -316,6 +327,7 @@ models:
                 field: customer_id
       - name: store_id
         data_type: varchar
+        description: Store in which the order was placed.
         data_tests:
           - not_null
           - relationships:
@@ -342,6 +354,7 @@ models:
           - not_null
       - name: currency
         data_type: varchar
+        description: Currency of order_total (ISO 4217).
       - name: updated_at
         data_type: timestamptz
         description: Time of this version at the source (UTC).
@@ -417,6 +430,7 @@ models:
                 bronze: raw_order_items
       - name: order_id
         data_type: varchar
+        description: Order of the line.
         data_tests:
           - not_null
           - relationships:
@@ -425,8 +439,10 @@ models:
                 field: order_id
       - name: line_number
         data_type: bigint
+        description: Number of the line in its order.
       - name: product_id
         data_type: varchar
+        description: Product sold.
         data_tests:
           - not_null
           - relationships:
@@ -435,13 +451,16 @@ models:
                 field: product_id
       - name: quantity
         data_type: bigint
+        description: Units sold.
       - name: unit_price
         data_type: decimal(18,2)
         description: Unit price at order time in USD.
       - name: line_amount
         data_type: decimal(18,2)
+        description: quantity times unit_price, before returns.
       - name: updated_at
         data_type: timestamptz
+        description: Time of this version at the source (UTC).
         data_tests:
           - not_null
       - name: _mg_batch_date
@@ -514,6 +533,7 @@ models:
                 bronze: raw_payments
       - name: order_id
         data_type: varchar
+        description: Order that was paid or refunded.
         data_tests:
           - not_null
           - relationships:
@@ -522,6 +542,7 @@ models:
                 field: order_id
       - name: payment_type
         data_type: varchar
+        description: payment at checkout, or refund after a cancellation or a return.
         data_tests:
           - not_null
           - accepted_values:
@@ -529,6 +550,7 @@ models:
                 values: [payment, refund]
       - name: method
         data_type: varchar
+        description: Means of payment; one order can be paid with two.
         data_tests:
           - accepted_values:
               arguments:
@@ -540,10 +562,13 @@ models:
           - not_null
       - name: currency
         data_type: varchar
+        description: Currency of amount (ISO 4217).
       - name: paid_at
         data_type: timestamptz
+        description: Time of the payment or refund (UTC).
       - name: updated_at
         data_type: timestamptz
+        description: Time of this version at the source (UTC).
         data_tests:
           - not_null
       - name: _mg_batch_date
@@ -616,6 +641,7 @@ models:
                 bronze: raw_returns
       - name: order_item_id
         data_type: varchar
+        description: Order line that was returned.
         data_tests:
           - not_null
           - relationships:
@@ -624,20 +650,26 @@ models:
                 field: order_item_id
       - name: order_id
         data_type: varchar
+        description: Order of that line.
       - name: quantity
         data_type: bigint
+        description: Units returned.
       - name: reason
         data_type: varchar
+        description: Reason that was given for the return.
         data_tests:
           - accepted_values:
               arguments:
                 values: [damaged, wrong_size, not_as_described, changed_mind]
       - name: refund_amount
         data_type: decimal(18,2)
+        description: Amount to refund for the returned units, in the currency of the order.
       - name: returned_at
         data_type: timestamptz
+        description: Time of the return (UTC).
       - name: updated_at
         data_type: timestamptz
+        description: Time of this version at the source (UTC).
         data_tests:
           - not_null
       - name: _mg_batch_date
@@ -714,6 +746,7 @@ models:
           - not_null
       - name: customer_id
         data_type: varchar
+        description: Customer key; one customer has several versions.
         data_tests:
           - not_null
       - name: segment
@@ -728,10 +761,13 @@ models:
                 values: [standard, plus, gold]
       - name: city
         data_type: varchar
+        description: City in this version; empty in a tombstone.
       - name: signup_date
         data_type: date
+        description: Day on which the customer signed up; empty in a tombstone.
       - name: created_at
         data_type: timestamptz
+        description: Time at which the customer was created at the source (UTC); empty in a tombstone.
       - name: updated_at
         data_type: timestamptz
         description: Time of this version at the source (UTC).
@@ -808,10 +844,12 @@ models:
           - not_null
       - name: product_id
         data_type: varchar
+        description: Product key; one product has several versions.
         data_tests:
           - not_null
       - name: product_name
         data_type: varchar
+        description: Name in this version; empty in a tombstone.
       - name: category
         data_type: varchar
         description: Empty in a tombstone, like the other attributes.
@@ -828,6 +866,7 @@ models:
                 where: "_mg_op is distinct from 'delete'"
       - name: currency
         data_type: varchar
+        description: Currency of unit_price (ISO 4217); empty in a tombstone.
       - name: updated_at
         data_type: timestamptz
         description: Source time of the change (UTC).

@@ -331,7 +331,8 @@ unchanged() {
 #     the first run, and only this step uses it.
 if docker run --rm --network none --tmpfs /tmp -v "$repo/demo/dbt:/w/demo/dbt:ro" -v "$repo/config:/w/config:ro" \
   -e PYTHONPATH=/opt/morrow-glow/site -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python3 "$image" \
-  -s -m unittest /w/demo/dbt/tests/test_editor.py /w/demo/dbt/tests/test_metrics.py >"$work/editor-unit.log" 2>&1 && ! grep -q skipped "$work/editor-unit.log"; then
+  -s -m unittest /w/demo/dbt/tests/test_editor.py /w/demo/dbt/tests/test_metrics.py \
+  /w/demo/dbt/tests/test_own_metrics.py >"$work/editor-unit.log" 2>&1 && ! grep -q skipped "$work/editor-unit.log"; then
   ok "the editor's unit tests pass with the image's dbt, MetricFlow and DuckDB ($(sed -n 's/^Ran \([0-9]* tests\).*/\1/p' "$work/editor-unit.log"))"
 else
   not_ok "the editor's unit tests pass with the image's dbt, MetricFlow and DuckDB, none skipped"

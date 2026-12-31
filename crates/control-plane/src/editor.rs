@@ -80,6 +80,26 @@ impl Editor {
         self.send(Method::GET, "/metrics", String::new()).await
     }
 
+    /// The saved charts, the tables with their meaning, or a proposal for one table.
+    pub async fn read_metrics(&self, path: &MetricPath) -> Result<Bytes, Failure> {
+        self.send(Method::GET, &path.to_string(), String::new())
+            .await
+    }
+
+    pub async fn save_metrics(&self, path: &MetricPath, asked: &Value) -> Result<Bytes, Failure> {
+        let method = match path {
+            MetricPath::Charts => Method::POST,
+            _ => Method::PUT,
+        };
+        self.send(method, &path.to_string(), asked.to_string())
+            .await
+    }
+
+    pub async fn delete_metrics(&self, path: &MetricPath) -> Result<Bytes, Failure> {
+        self.send(Method::DELETE, &path.to_string(), String::new())
+            .await
+    }
+
     pub async fn metric_query(&self, asked: &Value) -> Result<Bytes, Failure> {
         self.send(Method::POST, "/metrics/query", asked.to_string())
             .await
@@ -191,4 +211,51 @@ pub fn valid_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// The hexadecimal digits of a chart's ID, as the model editor makes it.
+const CHART_ID_CHARS: usize = 12;
+
+/// What people save beside the project's metrics (ADR-0025), by its path in the service.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MetricPath {
+    Tables,
+    Table(ModelId),
+    Definition(String),
+    Charts,
+    Chart(String),
+}
+
+impl MetricPath {
+    pub fn definition(name: String) -> Option<Self> {
+        valid_name(&name).then_some(Self::Definition(name))
+    }
+
+    pub fn chart(id: String) -> Option<Self> {
+        let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+        (id.len() == CHART_ID_CHARS && id.bytes().all(hex)).then_some(Self::Chart(id))
+    }
+
+    /// The kind and the name for the audit log.
+    pub fn subject(&self) -> (&'static str, String) {
+        match self {
+            Self::Tables => ("meaning", String::new()),
+            Self::Table(table) => ("meaning", table.to_string()),
+            Self::Definition(name) => ("metric", name.clone()),
+            Self::Charts => ("chart", "new".to_owned()),
+            Self::Chart(id) => ("chart", id.clone()),
+        }
+    }
+}
+
+impl std::fmt::Display for MetricPath {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Tables => write!(f, "/metrics/tables"),
+            Self::Table(ModelId { schema, name }) => write!(f, "/metrics/tables/{schema}/{name}"),
+            Self::Definition(name) => write!(f, "/metrics/definitions/{name}"),
+            Self::Charts => write!(f, "/metrics/charts"),
+            Self::Chart(id) => write!(f, "/metrics/charts/{id}"),
+        }
+    }
 }

@@ -146,14 +146,14 @@ models_tool() {
     --user "$MG_DAGSTER_UID:$MG_DAGSTER_GID" -v "${project}_$MODELS_VOLUME:/models:$access" -w /models \
     --entrypoint /bin/sh "$RCLONE_IMAGE" -c "$@"
 }
-# models_save DIR: the SQL, keys and pipelines that people saved, into DIR/models;
-# nothing without the volume. Not build/ (archive.py, MODEL).
+# models_save DIR: all that people saved (SQL, keys, pipelines, what tables mean,
+# metrics, charts), into DIR/models; nothing without the volume. Every folder but
+# build/, which is made from the others: a kind of file that archive.py (MODEL)
+# does not know stops the backup, instead of missing in it.
 models_save() {
   docker volume inspect "${project}_$MODELS_VOLUME" >/dev/null 2>&1 || return 0
   mkdir "$1/models"
-  models_tool ro 'for d in silver gold previous/silver previous/gold pipelines; do
-      for f in "$d"/*.sql "$d"/*.json; do [ -f "$f" ] && printf "%s\n" "$f"; done
-    done >/dev/shm/names
+  models_tool ro 'find . -path ./build -prune -o -type f \( -name "*.sql" -o -name "*.json" \) -print | sort >/dev/shm/names
     [ ! -s /dev/shm/names ] || tar -cf - -T /dev/shm/names' >"$work/models.tar" || return 1
   # Nothing saved yet: tar makes no empty archive.
   [ -s "$work/models.tar" ] || { rm -f "$work/models.tar"; return 0; }

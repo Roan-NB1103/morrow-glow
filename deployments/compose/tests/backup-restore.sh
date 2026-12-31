@@ -149,11 +149,15 @@ bronze_state "$work/bronze1.json"
 echo "# original: $(wc -l <"$work/catalog1.txt" | tr -d ' ') tables"
 
 # What people save in the model editor; build/ is made from it.
-mkdir -p "$work/saved/models/silver" "$work/saved/models/previous/gold" "$work/saved/models/pipelines"
+mkdir -p "$work/saved/models/silver" "$work/saved/models/previous/gold" "$work/saved/models/pipelines" \
+  "$work/saved/models/meanings/silver" "$work/saved/models/metrics" "$work/saved/models/previous/metrics" "$work/saved/models/charts"
 echo 'select 1 as order_id' >"$work/saved/models/silver/my_orders.sql"
 echo '{"key": ["order_id"], "check": null}' >"$work/saved/models/silver/my_orders.json"
 echo 'select 1 as one' >"$work/saved/models/previous/gold/total.sql"
 echo '{"tables": ["silver.my_orders"]}' >"$work/saved/models/pipelines/mine.json"
+echo '{"key": ["order_id"], "date_column": null, "group_by": [], "links": []}' >"$work/saved/models/meanings/silver/my_orders.json"
+echo '{"label": "Mine"}' | tee "$work/saved/models/metrics/mine.json" >"$work/saved/models/previous/metrics/mine.json"
+echo '{"name": "My chart"}' >"$work/saved/models/charts/0123456789ab.json"
 models_state() { (cd "$1/models" && find . -type f -exec sha256sum {} + | sort); }
 models_state "$work/saved" >"$work/models1.txt"
 mkdir "$work/saved/models/build"
@@ -259,7 +263,7 @@ expect "restored: the principals of every catalog sign in with the restored secr
   "mg_writer mg_reader dev_writer dev_reader staging_writer staging_reader prod_writer prod_reader "
 mkdir "$work/restored" && models_save "$work/restored"
 models_state "$work/restored" >"$work/models-restored.txt"
-same "restored: the saved models, their keys and the pipelines ($(wc -l <"$work/models1.txt" | tr -d ' ') files)" \
+same "restored: the saved models, their keys, the pipelines, the metrics and the charts ($(wc -l <"$work/models1.txt" | tr -d ' ') files)" \
   "$work/models1.txt" "$work/models-restored.txt"
 expect "restored: no dbt model from the archive, and the containers' user owns the volume" \
   "$(models_tool ro 'ls build 2>/dev/null; stat -c %u:%g:%a .')" "$MG_DAGSTER_UID:$MG_DAGSTER_GID:700"

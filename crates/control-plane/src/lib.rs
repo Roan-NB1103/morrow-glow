@@ -33,7 +33,7 @@ use axum::http::{HeaderValue, Request, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
-use editor::ModelId;
+use editor::{MetricPath, ModelId};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::future::Future;
@@ -41,11 +41,16 @@ use std::sync::Arc;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Every route; `openapi.json` describes exactly these paths.
-pub const ROUTES: [&str; 20] = [
+pub const ROUTES: [&str; 25] = [
     "/api/v1/catalog",
     "/api/v1/health",
     "/api/v1/metrics",
+    "/api/v1/metrics/charts",
+    "/api/v1/metrics/charts/{id}",
+    "/api/v1/metrics/definitions/{name}",
     "/api/v1/metrics/query",
+    "/api/v1/metrics/tables",
+    "/api/v1/metrics/tables/{schema}/{name}",
     "/api/v1/metrics/values",
     "/api/v1/models",
     "/api/v1/models/draft",
@@ -143,23 +148,33 @@ pub fn router(config: &Config) -> Router {
         .route(ROUTES[0], get(catalog))
         .route(ROUTES[1], get(health))
         .route(ROUTES[2], get(metrics))
-        .route(ROUTES[3], post(metrics_query))
-        .route(ROUTES[4], get(metrics_values))
-        .route(ROUTES[5], get(models_list))
-        .route(ROUTES[6], post(models_draft))
-        .route(ROUTES[7], put(models_save).delete(models_delete))
-        .route(ROUTES[8], get(ontology))
-        .route(ROUTES[9], get(openapi))
-        .route(ROUTES[10], get(overview))
-        .route(ROUTES[11], get(pipelines))
-        .route(ROUTES[12], put(pipelines_save).delete(pipelines_delete))
-        .route(ROUTES[13], post(query))
-        .route(ROUTES[14], get(runs_list).post(runs_launch))
-        .route(ROUTES[15], get(runs_get))
-        .route(ROUTES[16], post(runs_cancel))
-        .route(ROUTES[17], get(runs_events))
-        .route(ROUTES[18], get(runs_output))
-        .route(ROUTES[19], get(tables))
+        .route(ROUTES[3], get(charts).post(charts_create))
+        .route(ROUTES[4], put(charts_save).delete(charts_delete))
+        .route(ROUTES[5], put(definitions_save).delete(definitions_delete))
+        .route(ROUTES[6], post(metrics_query))
+        .route(ROUTES[7], get(metric_tables))
+        .route(
+            ROUTES[8],
+            get(meanings_propose)
+                .put(meanings_save)
+                .delete(meanings_delete),
+        )
+        .route(ROUTES[9], get(metrics_values))
+        .route(ROUTES[10], get(models_list))
+        .route(ROUTES[11], post(models_draft))
+        .route(ROUTES[12], put(models_save).delete(models_delete))
+        .route(ROUTES[13], get(ontology))
+        .route(ROUTES[14], get(openapi))
+        .route(ROUTES[15], get(overview))
+        .route(ROUTES[16], get(pipelines))
+        .route(ROUTES[17], put(pipelines_save).delete(pipelines_delete))
+        .route(ROUTES[18], post(query))
+        .route(ROUTES[19], get(runs_list).post(runs_launch))
+        .route(ROUTES[20], get(runs_get))
+        .route(ROUTES[21], post(runs_cancel))
+        .route(ROUTES[22], get(runs_events))
+        .route(ROUTES[23], get(runs_output))
+        .route(ROUTES[24], get(tables))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -766,6 +781,158 @@ async fn metrics_values(
         }
         _ => bad_parameter("Ask for one dimension of a metric: ?dimension=schema.table.column."),
     }
+}
+
+async fn metrics_list(state: &AppState, path: MetricPath) -> Response {
+    match editor(state) {
+        Ok(editor) => editor_answer(editor.read_metrics(&path).await),
+        Err(r) => r,
+    }
+}
+
+async fn charts(State(state): State<AppState>) -> Response {
+    metrics_list(&state, MetricPath::Charts).await
+}
+
+async fn metric_tables(State(state): State<AppState>) -> Response {
+    metrics_list(&state, MetricPath::Tables).await
+}
+
+async fn meanings_propose(
+    State(state): State<AppState>,
+    Path((schema, name)): Path<(String, String)>,
+) -> Response {
+    match ModelId::new(&schema, &name) {
+        Some(table) => metrics_list(&state, MetricPath::Table(table)).await,
+        None => bad_parameter(&model_rule()),
+    }
+}
+
+async fn meanings_save(
+    State(state): State<AppState>,
+    Path((schema, name)): Path<(String, String)>,
+    headers: axum::http::HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    match ModelId::new(&schema, &name) {
+        Some(table) => save_metrics(state, MetricPath::Table(table), &headers, body).await,
+        None => bad_parameter(&model_rule()),
+    }
+}
+
+async fn meanings_delete(
+    State(state): State<AppState>,
+    Path((schema, name)): Path<(String, String)>,
+) -> Response {
+    match ModelId::new(&schema, &name) {
+        Some(table) => change_metrics(state, MetricPath::Table(table), None).await,
+        None => bad_parameter(&model_rule()),
+    }
+}
+
+async fn definitions_save(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    headers: axum::http::HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    match MetricPath::definition(name) {
+        Some(path) => save_metrics(state, path, &headers, body).await,
+        None => bad_parameter(&metric_rule()),
+    }
+}
+
+async fn definitions_delete(State(state): State<AppState>, Path(name): Path<String>) -> Response {
+    match MetricPath::definition(name) {
+        Some(path) => change_metrics(state, path, None).await,
+        None => bad_parameter(&metric_rule()),
+    }
+}
+
+async fn charts_create(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    save_metrics(state, MetricPath::Charts, &headers, body).await
+}
+
+async fn charts_save(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: axum::http::HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    match MetricPath::chart(id) {
+        Some(path) => save_metrics(state, path, &headers, body).await,
+        None => no_chart(),
+    }
+}
+
+async fn charts_delete(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    match MetricPath::chart(id) {
+        Some(path) => change_metrics(state, path, None).await,
+        None => no_chart(),
+    }
+}
+
+fn no_chart() -> Response {
+    problem(
+        StatusCode::NOT_FOUND,
+        "chart_not_found",
+        "No chart has this id.",
+    )
+}
+
+fn metric_rule() -> String {
+    format!(
+        "A metric's name has 1 to {} characters: a lower-case letter, then a-z 0-9 _.",
+        editor::MAX_NAME_CHARS
+    )
+}
+
+async fn save_metrics(
+    state: AppState,
+    path: MetricPath,
+    headers: &axum::http::HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    // The model editor checks the fields.
+    match json_object(headers, body, editor::MAX_BODY_BYTES) {
+        Ok(fields) => change_metrics(state, path, Some(Value::Object(fields))).await,
+        Err(r) => r,
+    }
+}
+
+/// Stores a table's meaning, a metric or a chart, or deletes it without `asked`.
+/// The pipeline never sees these, so a run does not matter.
+async fn change_metrics(state: AppState, path: MetricPath, asked: Option<Value>) -> Response {
+    let editor = match editor(&state) {
+        Ok(e) => e,
+        Err(r) => return r,
+    };
+    detached(async move {
+        let answer = match &asked {
+            Some(asked) => editor.save_metrics(&path, asked).await,
+            None => editor.delete_metrics(&path).await,
+        };
+        let outcome = match (&answer, &asked) {
+            (Ok(_), Some(_)) => "saved",
+            (Ok(_), None) => "deleted",
+            (Err(editor::Failure::Refused { .. }), _) => "refused",
+            (Err(_), _) => "unknown",
+        };
+        let (kind, name) = path.subject();
+        let done = if asked.is_some() { "save" } else { "delete" };
+        runs::audit(
+            &format!("{kind}.{done}"),
+            LOCAL_PRINCIPAL,
+            &json!({kind: name}),
+            outcome,
+        );
+        editor_answer(answer)
+    })
+    .await
 }
 
 async fn tables(State(state): State<AppState>) -> Response {

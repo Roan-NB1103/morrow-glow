@@ -7,6 +7,7 @@ use (ADR-0024). In MODELS, the volume user-models:
     build/SCHEMA__NAME.sql    the dbt model made from it (model_sql.py)
     build/SCHEMA__NAME.yml    its columns, types and settings
     pipelines/NAME.json       an own pipeline (pipelines.py)
+    meanings/, metrics/ and charts/  what own_metrics.py stores
 
 A model is identified by its table, "gold.orders"; dbt, whose model names are
 unique across schemas, knows it as gold__orders with the alias orders.
@@ -70,6 +71,19 @@ class DbtTimeout(DbtError):
     pass
 
 
+def shared(key: str) -> int:
+    """A whole-number value of config/defaults.env (ADR-0022)."""
+    for parent in PROJECT.parents:
+        path = parent / "config" / "defaults.env"
+        if path.is_file():
+            for line in path.read_text(encoding="utf-8").splitlines():
+                name, sep, value = line.partition("=")
+                if sep and name == key:
+                    return int(value)
+            raise LookupError(f"{path}: no {key}")
+    raise FileNotFoundError(f"no config/defaults.env above {__file__}")
+
+
 def project_tables() -> dict[str, list[str]]:
     """The tables that the project itself builds or loads, by schema."""
     import yaml  # in the pipeline image; unit tests without it pass their own tables
@@ -128,6 +142,25 @@ def depends_on(table: str, tables: dict[str, list[str]]) -> list[str]:
     path = build_file(table, "sql")
     calls = CALLS.finditer(path.read_text(encoding="utf-8")) if path.is_file() else ()
     return sorted({f"{call['source']}.{call['name']}" if call["source"] else named(call["name"]) for call in calls})
+
+
+def declared_columns(table: str) -> list[str]:
+    """The columns that a saved model has, from its YAML."""
+    try:
+        return [c["name"] for c in json.loads(build_file(table, "yml").read_text(encoding="utf-8"))["models"][0]["columns"]]
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return []
+
+
+def replace(path: Path, text: str) -> None:
+    """Writes a file in one step. The same text again leaves it as it is, with its time:
+    a table is behind its model only when the model has changed (own_metrics.py)."""
+    if path.is_file() and path.read_text(encoding="utf-8", errors="replace") == text:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = path.with_name(f".{path.name}.new")
+    new.write_text(text, encoding="utf-8")
+    new.replace(path)
 
 
 def details(table: str) -> dict[str, object]:

@@ -162,7 +162,7 @@ if [ -s "$work/lists/unreferenced.txt" ]; then
   note "Not restored, as no table of the restored catalog references them: $(cat "$work/unreferenced.out")"
 fi
 rm -f "$work/rclone.conf"
-note "Restoring project $project: saved models and pipelines"
+note "Restoring project $project: saved models, pipelines and metrics"
 # Only their text: the model editor makes the dbt models again when it starts.
 models_restore "$work/stage" || die "the saved models could not be restored"
 note "Restoring project $project: starting the stack"

@@ -36,9 +36,10 @@ ENDED = ("SUCCESS", "FAILURE", "CANCELED")
 
 # Names of this run: the tables of an earlier one stay.
 PREFIX = f"mg_e2e_{int(time.time())}"
-SALES, TOP, LATE, BROKEN, FILE, BIG, TWIN = (
-    f"{PREFIX}_{name}" for name in ("sales", "top", "late", "broken", "file", "big", "twin")
+SALES, TOP, LATE, BROKEN, FILE, BIG, TWIN, LINES = (
+    f"{PREFIX}_{name}" for name in ("sales", "top", "late", "broken", "file", "big", "twin", "lines")
 )
+SOLD, EACH = f"{PREFIX}_sold", f"{PREFIX}_each"  # metrics
 WRITTEN = f"""-- Revenue per store, as a person writes it: gold.fct_order_items
 create or replace table gold.{SALES} as
 with sales as (
@@ -473,10 +474,10 @@ def twins() -> None:
     check([a[0] for a in answers] == [200, 200], "both are deleted", answers)
 
 
-def ask(path: str, body: dict | None = None) -> tuple[int, dict]:
+def ask(path: str, body: dict | None = None, method: str | None = None) -> tuple[int, dict]:
     data = None if body is None else json.dumps(body).encode()
     try:
-        with urllib.request.urlopen(urllib.request.Request(EDITOR + path, data), timeout=REQUEST_SECONDS) as answer:
+        with urllib.request.urlopen(urllib.request.Request(EDITOR + path, data, method=method), timeout=REQUEST_SECONDS) as answer:
             return answer.status, json.load(answer)
     except urllib.error.HTTPError as error:
         return error.code, json.load(error)
@@ -486,7 +487,9 @@ def metrics() -> None:
     """ADR-0025: the metrics on the real tables give what the golden query gives, which knows no metric layer."""
     listed = {m["name"]: m for m in ask("/metrics")[1]["metrics"]}
     data = listed["total_revenue"]["data"]
-    check(len(listed) == 5 and data["from"] < data["complete_from"], "the project's five metrics, with the days of their data", data)
+    check(
+        len(listed) == 5 and data["from"] < data["complete_from"], "the project's five metrics, with the days of their data", data
+    )
     text = Path("/opt/morrow-glow/dbt/golden/revenue_metrics.sql").read_text(encoding="utf-8")
     status, golden = call("POST", "/query", text)
     names = [c["name"] for c in golden["columns"]]
@@ -512,17 +515,104 @@ def metrics() -> None:
     check((status, answer["code"]) == (422, "unknown_metric"), "an unknown metric is refused", answer)
 
 
+def own_metrics() -> None:
+    """ADR-0025, decisions 4 to 10: a person's own table, from its meaning to a metric, a ratio and a chart."""
+    table = f"gold.{LINES}"
+    text = (
+        "select order_item_id, payment_completed_date_local as day, store_id, order_status, line_amount, currency "
+        "from gold.fct_order_items"
+    )
+    status, answer = call("PUT", f"/models/gold/{LINES}", text)
+    assert status == 200, answer  # HTTP OK
+    refresh()
+    check(build(table) == "SUCCESS", "a table to measure is built")
+    status, found = ask(f"/metrics/tables/gold/{LINES}")
+    store = {"column": "store_id", "table": "gold.dim_store"}
+    check(
+        status == 200
+        and "order_item_id" in found["keys"]
+        and found["dates"] == ["day"]
+        and {**store, "unmatched": 0} in found["links"],
+        "its data suggests a key, a date and the link to the stores",
+        found,
+    )
+    meaning = {"key": ["order_item_id"], "date_column": "day", "group_by": ["order_status"], "links": [store]}
+    status, answer = ask(f"/metrics/tables/gold/{LINES}", meaning, "PUT")
+    check(status == 200 and answer["meaning"] == meaning, "a person says what it means", answer)
+    sold = {
+        "label": "売上 {{ 7 * 7 }}",
+        "table": table,
+        "calculation": "sum",
+        "column": "line_amount",
+        "unit": {"kind": "currency", "column": "currency"},
+        "filters": [{"dimension": f"{table}.order_status", "operator": "none_of", "values": ["cancelled"]}],
+    }
+    status, answer = ask(f"/metrics/definitions/{SOLD}", sold, "PUT")
+    check(
+        status == 200 and answer["label"] == sold["label"] and answer["data"] is not None,
+        "and defines a metric without a run",
+        answer,
+    )
+    each = {"label": "Per order", "calculation": "ratio", "parts": [SOLD, "order_count"]}
+    status, answer = ask(f"/metrics/definitions/{EACH}", each, "PUT")
+    check(status == 200 and answer["stage"] == "in_development", "a ratio with a metric of the project is in development", answer)
+    data = {m["name"]: m for m in ask("/metrics")[1]["metrics"]}["gross_revenue"]["data"]
+    period = {"start": data["from"], "end": data["through"]}
+    by = {"grain": "week", "period": period, "dimensions": ["gold.dim_store.store_id"]}
+    mine, project = (ask("/metrics/query", {**by, "metrics": [name]})[1] for name in (SOLD, "gross_revenue"))
+    parts = ("total", "groups", "points")
+    check(
+        all(mine[k] == project[k] for k in parts) and mine["metrics"][0]["unit"]["code"] == "USD",
+        "its numbers are those of the project's metric of the same meaning",
+        (mine["total"], project["total"]),
+    )
+    status, answer = ask("/metrics/query", {**by, "metrics": [EACH]})
+    exact = rows(
+        "select round(sum(line_amount) / count(distinct order_id), 6)::decimal(18, 6)::varchar from gold.fct_order_items "
+        "where order_status <> 'cancelled' and payment_completed_date_local is not null"
+    )
+    check(status == 200 and answer["total"] == exact[0], "the ratio is what SQL gives", (answer.get("total"), exact))
+    chart = {"name": SOLD, "metric": SOLD, "grain": "day", "period": {"kind": "last", "days": 30}, "chart": "line"}
+    status, saved = ask("/metrics/charts", chart, "POST")
+    check(status == 200 and saved["problem"] is None, "a chart of it is saved", saved)
+    refused("DELETE", f"/models/gold/{LINES}", None, 422, "in_use", SOLD)
+    status, answer = call("PUT", f"/models/gold/{LINES}", text.replace("currency", "currency, 1::bigint as one"))
+    warnings = ask("/metrics/query", {**by, "metrics": [SOLD]})[1]["metrics"][0]["warnings"]
+    check([w["code"] for w in warnings] == ["table_behind"], "a table older than its SQL is said", (status, warnings))
+    refresh()
+    check(build(table) == "SUCCESS", "it is built again")
+    warnings = ask("/metrics/query", {**by, "metrics": [SOLD]})[1]["metrics"][0]["warnings"]
+    check(warnings == [], "and the warning goes", warnings)
+    paths = (f"/metrics/definitions/{EACH}", f"/metrics/definitions/{SOLD}", f"/metrics/charts/{saved['id']}")
+    answers = [ask(path, None, "DELETE") for path in paths]
+    left = [m["name"] for m in ask("/metrics")[1]["metrics"] if m["custom"]]
+    check([status for status, _ in answers] == [200] * len(paths) and not left, "all three are deleted", (answers, left))
+
+
 def deletes() -> None:
-    answers = [call("DELETE", f"/models/gold/{name}") for name in (BROKEN, TOP, SALES)]
+    answers = [call("DELETE", f"/models/gold/{name}") for name in (BROKEN, TOP, SALES, LINES)]
     check([status for status, _ in answers] == [200] * len(answers), "the models are deleted", answers)
     refused("DELETE", f"/models/gold/{SALES}", None, 404, "model_not_found")
     assets = refresh()
     left = [table for table in assets if PREFIX in table]
-    check(not left and not list(MODELS.rglob("*.sql")), "neither Dagster nor the volume has them any more", left)
+    kept = [*MODELS.rglob("*.sql"), *MODELS.glob("m*/**/*.json")]
+    check(not left and not kept, "neither Dagster nor the volume has them any more", (left, kept))
     check(bool(rows(f"select * from gold.{SALES}")), "their tables stay")
 
 
-PARTS = (queries, save_refusals, path_of_a_model, failing_build, closed_session, memory, twins, models_together, metrics, deletes)
+PARTS = (
+    queries,
+    save_refusals,
+    path_of_a_model,
+    failing_build,
+    closed_session,
+    memory,
+    twins,
+    models_together,
+    metrics,
+    own_metrics,
+    deletes,
+)
 for part in (writes,) if sys.argv[1:] == ["writes"] else PARTS:
     try:
         part()

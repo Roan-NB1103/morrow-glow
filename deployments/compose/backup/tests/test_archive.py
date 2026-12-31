@@ -41,6 +41,10 @@ FILES = {
     "models/silver/my_orders.json": b'{"key": ["order_id"]}',
     "models/previous/gold/total.sql": b"select 1 as one",
     "models/pipelines/mine.json": b"{}",
+    "models/meanings/silver/my_orders.json": b"{}",
+    "models/metrics/sold.json": b"{}",
+    "models/previous/metrics/sold.json": b"{}",
+    "models/charts/0123456789ab.json": b"{}",
 }
 
 
@@ -164,7 +168,7 @@ class PackTest(Case):
             self.pack(stage)
 
     def test_only_what_people_wrote_is_a_model(self) -> None:
-        for name in ("build/silver__a.sql", "bronze/a.sql", "gold/A.sql", "gold/a.yml", "pipelines/a.sql", "gold/../a.sql", "a.sql", f"gold/{'a' * 64}.sql"):
+        for name in ("build/silver__a.sql", "metrics/a.sql", "meanings/a.json", "charts/a.json", "charts/../a.json", "bronze/a.sql", "gold/A.sql", "gold/a.yml", "pipelines/a.sql", "gold/../a.sql", "a.sql", f"gold/{'a' * 64}.sql"):
             self.assertFalse(archive.valid_name(f"models/{name}"), name)
 
     def test_requires_catalog_and_secrets(self) -> None:

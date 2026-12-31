@@ -108,7 +108,7 @@ rclone_run "$work/rclone.conf" "$stage/objects" copy rustfs: /data --stats 0 ||
   die "rclone copy of the RustFS objects failed"
 rm -f "$work/rclone.conf"
 
-note "Backing up project $project: saved models and pipelines"
+note "Backing up project $project: saved models, pipelines and metrics"
 models_save "$stage" || die "the saved models could not be copied"
 
 tools=$(printf '{"age": "%s", "pg_dump": "%s", "rclone": "%s"}' "$AGE_VERSION" \

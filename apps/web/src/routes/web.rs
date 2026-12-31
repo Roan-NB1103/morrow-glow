@@ -36,6 +36,18 @@ pub fn routes(route: &mut Router) {
                 route.post("/editor/runs", editor::start);
                 route.get("/metrics", metrics::show);
                 route.get("/metrics/explore/{metric}", metrics::explore);
+                route.get("/metrics/define", metrics::create);
+                route.get("/metrics/define/{metric}", metrics::edit);
+                route.put("/metrics/definitions/{metric}", metrics::save_metric);
+                route.delete("/metrics/definitions/{metric}", metrics::delete_metric);
+                route.get("/metrics/tables", metrics::tables);
+                route.get("/metrics/tables/{schema}/{name}", metrics::table);
+                route.put("/metrics/tables/{schema}/{name}", metrics::save_table);
+                route.delete("/metrics/tables/{schema}/{name}", metrics::delete_table);
+                route.post("/metrics/charts", metrics::create_chart);
+                route.get("/metrics/charts/{id}", metrics::chart);
+                route.put("/metrics/charts/{id}", metrics::save_chart);
+                route.delete("/metrics/charts/{id}", metrics::delete_chart);
                 route.post("/metrics/query", metrics::query);
                 route.get("/metrics/values", metrics::values);
                 route.get("/pipelines", pipelines::show);

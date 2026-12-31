@@ -17,6 +17,8 @@ sources:
     schema: bronze
     tables:
       - name: raw_stores
+        description: >
+          Stores as the source sent them. One row per landing line; the key is store_id.
         columns:
           - name: store_id
             data_type: varchar
@@ -43,6 +45,8 @@ sources:
           - name: _dlt_id
             data_type: varchar
       - name: raw_products
+        description: >
+          Products with their list price as the source sent them. One row per landing line, so a product with a changed price has several; the key is product_id.
         columns:
           - name: product_id
             data_type: varchar
@@ -77,6 +81,8 @@ sources:
           - name: _mg_tx_id
             data_type: varchar
       - name: raw_customers
+        description: >
+          Customers as the source sent them, with name and e-mail address (personal data; synthetic here). One row per landing line, so a changed customer has several; the key is customer_id.
         columns:
           - name: customer_id
             data_type: varchar
@@ -117,6 +123,8 @@ sources:
           - name: _mg_tx_id
             data_type: varchar
       - name: raw_orders
+        description: >
+          Orders as the source sent them. One row per landing line, a new one for each change of status, so counting rows does not count orders; the key is order_id.
         columns:
           - name: order_id
             data_type: varchar
@@ -147,6 +155,8 @@ sources:
           - name: _dlt_id
             data_type: varchar
       - name: raw_order_items
+        description: >
+          Order lines with the unit price at order time, as the source sent them. One row per landing line, some of them twice; the key is order_item_id.
         columns:
           - name: order_item_id
             data_type: varchar
@@ -177,6 +187,8 @@ sources:
           - name: _dlt_id
             data_type: varchar
       - name: raw_payments
+        description: >
+          Payment events, payments and refunds, as the source sent them. One row per landing line, some of them twice; the key is payment_id.
         columns:
           - name: payment_id
             data_type: varchar
@@ -207,6 +219,8 @@ sources:
           - name: _dlt_id
             data_type: varchar
       - name: raw_returns
+        description: >
+          Returned order lines as the source sent them. One row per landing line; the key is return_id.
         columns:
           - name: return_id
             data_type: varchar

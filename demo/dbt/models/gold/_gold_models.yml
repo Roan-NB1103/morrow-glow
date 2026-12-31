@@ -21,21 +21,28 @@ models:
         granularity: day
       - name: year
         data_type: bigint
+        description: Calendar year.
       - name: quarter
         data_type: bigint
+        description: Quarter of the calendar year, 1 to 4.
       - name: month
         data_type: bigint
+        description: Month, 1 to 12.
       - name: month_name
         data_type: varchar
+        description: English name of the month.
       - name: day_of_month
         data_type: bigint
+        description: Day of the month, 1 to 31.
       - name: iso_day_of_week
         data_type: bigint
         description: 1 is Monday, 7 is Sunday (ISO 8601).
       - name: day_name
         data_type: varchar
+        description: English name of the weekday.
       - name: iso_year
         data_type: bigint
+        description: Year of the ISO 8601 week; differs from year around New Year.
       - name: iso_week
         data_type: bigint
         description: ISO 8601 week number, within iso_year.
@@ -59,6 +66,7 @@ models:
           type: primary
       - name: store_name
         data_type: varchar
+        description: Name shown to people; two stores can have the same one.
         dimension:
           type: categorical
           label: Store
@@ -67,6 +75,7 @@ models:
               names_entity: true
       - name: store_type
         data_type: varchar
+        description: online or physical.
         data_tests:
           - not_null
           - accepted_values:
@@ -82,6 +91,7 @@ models:
           - not_null
       - name: opened_on
         data_type: date
+        description: Day on which the store opened.
       - name: updated_at
         data_type: timestamptz
         description: Time of the source version (UTC).
@@ -107,6 +117,7 @@ models:
           type: primary
       - name: product_name
         data_type: varchar
+        description: Name shown to people.
         dimension:
           type: categorical
           label: Product
@@ -115,6 +126,7 @@ models:
               names_entity: true
       - name: category
         data_type: varchar
+        description: Product category.
         data_tests:
           - not_null
         dimension:
@@ -125,6 +137,7 @@ models:
         description: Current list price (reference only).
       - name: currency
         data_type: varchar
+        description: Currency of the list price (ISO 4217).
       - name: updated_at
         data_type: timestamptz
         description: Time of the source version (UTC).
@@ -171,6 +184,7 @@ models:
           - not_null
       - name: segment
         data_type: varchar
+        description: Customer segment in this version.
         data_tests:
           - not_null
           - accepted_values:
@@ -181,11 +195,13 @@ models:
           label: Customer segment
       - name: city
         data_type: varchar
+        description: City in this version.
         dimension:
           type: categorical
           label: Customer city
       - name: signup_date
         data_type: date
+        description: Day on which the customer signed up.
       - name: valid_from
         data_type: timestamptz
         description: Start of the version's validity, the source time (updated_at, UTC) of the change that opened it.
@@ -219,12 +235,15 @@ models:
           type: primary
       - name: order_id
         data_type: varchar
+        description: Order of the line; an order has one or more lines.
         data_tests:
           - not_null
       - name: line_number
         data_type: bigint
+        description: Number of the line in its order.
       - name: product_id
         data_type: varchar
+        description: Product sold (key to dim_product).
         data_tests:
           - not_null
           - relationships:
@@ -236,6 +255,7 @@ models:
           type: foreign
       - name: customer_id
         data_type: varchar
+        description: Customer who placed the order, whatever the version.
         data_tests:
           - not_null
       - name: customer_version_id
@@ -252,6 +272,7 @@ models:
           type: foreign
       - name: store_id
         data_type: varchar
+        description: Store in which the order was placed (key to dim_store).
         data_tests:
           - not_null
           - relationships:
@@ -286,8 +307,13 @@ models:
         dimension:
           type: categorical
           label: Order status
+          config:
+            meta:
+              # The filter that a metric which a person defines on this table starts with.
+              leave_out: [cancelled]
       - name: quantity
         data_type: bigint
+        description: Units sold, before returns.
         data_tests:
           - not_null
       - name: unit_price
@@ -297,6 +323,7 @@ models:
           - not_null
       - name: line_amount
         data_type: decimal(18,2)
+        description: quantity times unit_price, before returns.
         data_tests:
           - not_null
       - name: returned_quantity
@@ -311,6 +338,7 @@ models:
           - not_null
       - name: currency
         data_type: varchar
+        description: Currency of the amounts (ISO 4217).
         dimension:
           type: categorical
           label: Currency
@@ -425,14 +453,17 @@ models:
           - not_null
       - name: order_id
         data_type: varchar
+        description: Order that was paid or refunded.
         data_tests:
           - not_null
       - name: customer_id
         data_type: varchar
+        description: Customer who placed the order.
         data_tests:
           - not_null
       - name: store_id
         data_type: varchar
+        description: Store in which the order was placed (key to dim_store).
         data_tests:
           - not_null
           - relationships:
@@ -441,6 +472,7 @@ models:
                 field: store_id
       - name: payment_type
         data_type: varchar
+        description: payment at checkout, or refund after a cancellation or a return.
         data_tests:
           - not_null
           - accepted_values:
@@ -448,6 +480,7 @@ models:
                 values: [payment, refund]
       - name: method
         data_type: varchar
+        description: Means of payment; one order can be paid with two.
       - name: amount
         data_type: decimal(18,2)
         description: Amount as at the source, always positive.
@@ -460,6 +493,7 @@ models:
           - not_null
       - name: currency
         data_type: varchar
+        description: Currency of the amounts (ISO 4217).
       - name: paid_at
         data_type: timestamptz
         description: When the payment or refund happened (UTC).
