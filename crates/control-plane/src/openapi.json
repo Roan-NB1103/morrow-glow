@@ -78,6 +78,106 @@
         }
       }
     },
+    "/api/v1/metrics/charts": {
+      "get": {
+        "operationId": "listCharts",
+        "summary": "The saved charts",
+        "description": "Settings only: a chart asks for today's numbers when it is opened (ADR-0025).",
+        "responses": {
+          "200": {"description": "The charts, by name.", "content": {"application/json": {"schema": {"type": "object", "required": ["charts"], "properties": {"charts": {"type": "array", "items": {"$ref": "#/components/schemas/SavedChart"}}}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      },
+      "post": {
+        "operationId": "createChart",
+        "summary": "Save a chart",
+        "description": "It gets an ID that never changes. Written to the audit log.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ChartSettings"}}}
+        },
+        "responses": {
+          "200": {"description": "The chart.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SavedChart"}}}},
+          "422": {"description": "invalid_chart (its metric, dimension or a filter does not exist), invalid_period, chart_name_taken or too_many (200).", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
+    "/api/v1/metrics/charts/{id}": {
+      "put": {
+        "operationId": "saveChart",
+        "summary": "Change a saved chart",
+        "description": "With the version that was opened. Written to the audit log.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[0-9a-f]{12}$"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ChartSettings"}}}
+        },
+        "responses": {
+          "200": {"description": "The chart.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SavedChart"}}}},
+          "404": {"description": "It was deleted (chart_not_found).", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "409": {"description": "changed_meanwhile (another tab saved it since).", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "422": {"description": "As when a chart is created.", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      },
+      "delete": {
+        "operationId": "deleteChart",
+        "summary": "Delete a saved chart",
+        "description": "Written to the audit log.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[0-9a-f]{12}$"}}
+        ],
+        "responses": {
+          "200": {"description": "Deleted.", "content": {"application/json": {"schema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}}}}},
+          "404": {"description": "chart_not_found.", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
+    "/api/v1/metrics/definitions/{name}": {
+      "put": {
+        "operationId": "saveMetric",
+        "summary": "Define a metric of one's own",
+        "description": "Usable at once, without a pipeline run; the same request again changes nothing. Averages and ratios are in development (stage). Written to the audit log.",
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MetricForm"}}}
+        },
+        "responses": {
+          "200": {"description": "The definition.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MetricDefinition"}}}},
+          "409": {"description": "metric_name_taken (the project has a metric of this name) or changed_meanwhile (another tab saved it since).", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "422": {"description": "invalid_definition, in_use (a ratio needs what the metric was), too_many (200), unknown_dimension, invalid_filter, table_not_built or query_timeout; the detail says what to change.", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      },
+      "delete": {
+        "operationId": "deleteMetric",
+        "summary": "Delete a metric of one's own",
+        "description": "Charts that use it stay and say so. Written to the audit log.",
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"}}
+        ],
+        "responses": {
+          "200": {"description": "Deleted.", "content": {"application/json": {"schema": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}}}}},
+          "404": {"description": "metric_not_found.", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "409": {"description": "It is a metric of the project (metric_name_taken).", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "422": {"description": "A ratio uses it (in_use).", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
     "/api/v1/metrics/query": {
       "post": {
         "operationId": "queryMetrics",
@@ -93,6 +193,74 @@
             "description": "unknown_metric, unknown_dimension, invalid_period, invalid_filter, not_supported (more than one metric or dimension), table_not_built, column_missing (the table was built before an update: run its pipeline), mixed_currencies (filter by one), key_not_unique (rows would count twice) or query_timeout; the detail says what to change.",
             "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}
           },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
+    "/api/v1/metrics/tables": {
+      "get": {
+        "operationId": "listMetricTables",
+        "summary": "The tables that can have metrics, and what they mean",
+        "description": "The project's, whose meaning is in its YAML, and the saved models (ADR-0025, decision 4).",
+        "responses": {
+          "200": {"description": "The tables, by name.", "content": {"application/json": {"schema": {"type": "object", "required": ["tables"], "properties": {"tables": {"type": "array", "items": {"$ref": "#/components/schemas/MetricTable"}}}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
+    "/api/v1/metrics/tables/{schema}/{name}": {
+      "get": {
+        "operationId": "proposeMeaning",
+        "summary": "What a table's data and columns suggest that it means",
+        "description": "Reads the table. Nothing is stored or assumed: chance makes columns unique too.",
+        "parameters": [
+          {"name": "schema", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ModelSchema"}},
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"}}
+        ],
+        "responses": {
+          "200": {"description": "The proposal.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MeaningProposal"}}}},
+          "404": {"description": "No such table can have metrics (table_not_found).", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "422": {"description": "table_not_built or query_timeout.", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      },
+      "put": {
+        "operationId": "saveMeaning",
+        "summary": "Say what a saved model's table means",
+        "description": "All metrics of the table use it. Written to the audit log.",
+        "parameters": [
+          {"name": "schema", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ModelSchema"}},
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TableMeaning"}}}
+        },
+        "responses": {
+          "200": {"description": "The table.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MetricTable"}}}},
+          "404": {"description": "table_not_found.", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "409": {"description": "table_declared (the project says what the table means) or changed_meanwhile (another tab saved it since).", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "422": {"description": "invalid_meaning, in_use (a metric or a link needs what would go; the detail names them), table_not_built or query_timeout.", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      },
+      "delete": {
+        "operationId": "deleteMeaning",
+        "summary": "Take back what a table means",
+        "description": "Written to the audit log.",
+        "parameters": [
+          {"name": "schema", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ModelSchema"}},
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"}}
+        ],
+        "responses": {
+          "200": {"description": "Deleted.", "content": {"application/json": {"schema": {"type": "object", "required": ["table"], "properties": {"table": {"type": "string"}}}}}},
+          "404": {"description": "meaning_not_found.", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "409": {"description": "table_declared.", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "422": {"description": "A metric or a link needs it (in_use).", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "default": {"$ref": "#/components/responses/Problem"}
         }
@@ -672,7 +840,7 @@
           "description": {"type": "string"},
           "category": {"type": "string"},
           "custom": {"type": "boolean", "description": "Defined by a person, not by the project."},
-          "unit": {"type": "object", "required": ["kind"], "properties": {"kind": {"type": "string", "description": "currency, count or number; show a kind that is not known yet as a number."}}},
+          "unit": {"type": "object", "required": ["kind"], "properties": {"kind": {"type": "string", "description": "currency, count, number or percentage (a fraction: 0.25 is 25 %); show a kind that is not known yet as a number."}}},
           "table": {"type": ["string", "null"], "description": "schema.table; null for a metric that is not made from one table."},
           "date_column": {"type": ["string", "null"], "description": "The day on which a row counts, in the store's time zone; null when table is."},
           "grains": {"type": "array", "items": {"enum": ["day", "week", "month"], "description": "A week starts on Monday."}},
@@ -689,7 +857,146 @@
           },
           "data": {"$ref": "#/components/schemas/MetricData"},
           "problem": {"type": ["string", "null"], "description": "Why the metric cannot be queried."},
-          "warnings": {"type": "array", "items": {"$ref": "#/components/schemas/MetricWarning"}}
+          "warnings": {"type": "array", "items": {"$ref": "#/components/schemas/MetricWarning"}, "description": "table_left_out (no run builds the table any more) and table_behind (its model changed after its last run)."},
+          "stage": {"type": ["string", "null"], "description": "in_development for people's averages and ratios, which v0.2.0 reviews."},
+          "countable": {"type": "boolean", "description": "A sum or a count, which a ratio can use."},
+          "version": {"type": ["string", "null"], "description": "Of a person's metric: send it with the next save."},
+          "form": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/MetricForm"}], "description": "What the person saved."}
+        }
+      },
+      "MetricFilter": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["dimension", "operator", "values"],
+        "properties": {
+          "dimension": {"type": "string", "description": "schema.table.column, from the lists."},
+          "operator": {"enum": ["any_of", "none_of"], "description": "none_of keeps rows without a value, unless null is listed."},
+          "values": {"type": "array", "minItems": 1, "maxItems": 100, "items": {"type": ["string", "null"], "description": "A key; null is no value."}}
+        }
+      },
+      "MetricForm": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "calculation"],
+        "properties": {
+          "label": {"type": "string", "minLength": 1, "maxLength": 80},
+          "description": {"type": "string", "maxLength": 500},
+          "table": {"type": ["string", "null"], "description": "schema.table; null for a ratio."},
+          "calculation": {"enum": ["sum", "average", "smallest", "largest", "count", "count_distinct", "ratio"]},
+          "column": {"type": ["string", "null"], "description": "A whole-number or decimal column; any column for count_distinct; null for count (the number of rows) and ratio."},
+          "unit": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["kind"],
+            "description": "number, or currency with the column that has it, for sum, average, smallest and largest; percentage or null for a ratio; else null.",
+            "properties": {"kind": {"enum": ["number", "currency", "percentage"]}, "column": {"type": "string"}}
+          },
+          "parts": {"type": ["array", "null"], "minItems": 2, "maxItems": 2, "items": {"type": "string"}, "description": "Of a ratio: the names of the dividend and the divisor, each a sum or a count."},
+          "filters": {"type": "array", "maxItems": 10, "items": {"$ref": "#/components/schemas/MetricFilter"}},
+          "version": {"type": ["string", "null"], "description": "That of what was opened; null or left out for something new."}
+        }
+      },
+      "TableMeaning": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "date_column", "group_by", "links"],
+        "properties": {
+          "key": {"type": "array", "maxItems": 50, "items": {"type": "string"}, "description": "The columns that identify one row; empty when there are none."},
+          "date_column": {"type": ["string", "null"], "description": "Of type DATE. Without one the table has no metrics, but others can link to it."},
+          "group_by": {"type": "array", "maxItems": 50, "items": {"type": "string"}},
+          "links": {
+            "type": "array",
+            "maxItems": 50,
+            "description": "To the key of other tables, at most one to each.",
+            "items": {"type": "object", "additionalProperties": false, "required": ["column", "table"], "properties": {"column": {"type": "string"}, "table": {"type": "string"}}}
+          },
+          "version": {"type": ["string", "null"], "description": "That of what was opened; null or left out for something new."}
+        }
+      },
+      "MetricTable": {
+        "type": "object",
+        "required": ["table", "declared", "description", "built", "meaning", "version", "problem", "columns", "dimensions", "filters"],
+        "properties": {
+          "table": {"type": "string"},
+          "declared": {"type": "boolean", "description": "The project's YAML says what it means."},
+          "description": {"type": ["string", "null"]},
+          "built": {"type": "boolean"},
+          "meaning": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/TableMeaning"}]},
+          "version": {"type": ["string", "null"], "description": "Of a person's meaning."},
+          "problem": {"type": ["string", "null"], "description": "Why the meaning cannot be used."},
+          "columns": {"type": "array", "items": {"$ref": "#/components/schemas/Column"}, "description": "Empty while the table is not built."},
+          "dimensions": {
+            "type": "array",
+            "description": "What its metrics can be grouped and filtered by.",
+            "items": {"type": "object", "required": ["name", "label"], "properties": {"name": {"type": "string"}, "label": {"type": "string"}}}
+          },
+          "filters": {"type": "array", "items": {"$ref": "#/components/schemas/MetricFilter"}, "description": "Those that a new metric starts with; a person may take them out."}
+        }
+      },
+      "MeaningProposal": {
+        "type": "object",
+        "required": ["table", "rows", "columns", "keys", "saved_key", "dates", "group_by", "links"],
+        "properties": {
+          "table": {"type": "string"},
+          "rows": {"type": "integer"},
+          "columns": {"type": "array", "items": {"$ref": "#/components/schemas/Column"}},
+          "keys": {"type": "array", "items": {"type": "string"}, "description": "Columns that are unique and never empty now."},
+          "saved_key": {"type": ["array", "null"], "items": {"type": "string"}, "description": "The key that the model was saved with."},
+          "dates": {"type": "array", "items": {"type": "string"}},
+          "group_by": {"type": "array", "items": {"type": "string"}},
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["column", "table", "unmatched"],
+              "properties": {"column": {"type": "string"}, "table": {"type": "string"}, "unmatched": {"type": "integer", "description": "Rows whose value is not a key there."}}
+            }
+          }
+        }
+      },
+      "ChartPeriod": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind"],
+        "description": "last with days, counted back from the last complete day; all; year with year; or dates with start and end.",
+        "properties": {
+          "kind": {"enum": ["last", "all", "year", "dates"]},
+          "days": {"enum": [7, 30, 90]},
+          "year": {"type": "integer", "minimum": 1, "maximum": 9999},
+          "start": {"type": "string", "format": "date"},
+          "end": {"type": "string", "format": "date"}
+        }
+      },
+      "ChartSettings": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "metric", "grain", "period", "chart"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "maxLength": 80},
+          "metric": {"type": "string"},
+          "grain": {"enum": ["day", "week", "month"]},
+          "period": {"$ref": "#/components/schemas/ChartPeriod"},
+          "dimension": {"type": ["string", "null"]},
+          "filters": {"type": "array", "maxItems": 10, "items": {"$ref": "#/components/schemas/MetricFilter"}},
+          "chart": {"enum": ["line", "bar", "rank", "table"]},
+          "version": {"type": ["string", "null"], "description": "That of what was opened; null or left out for something new."}
+        }
+      },
+      "SavedChart": {
+        "type": "object",
+        "required": ["id", "version", "name", "metric", "grain", "period", "dimension", "filters", "chart", "problem", "definition_changed"],
+        "properties": {
+          "id": {"type": "string"},
+          "version": {"type": "string"},
+          "name": {"type": "string"},
+          "metric": {"type": "string"},
+          "grain": {"enum": ["day", "week", "month"]},
+          "period": {"$ref": "#/components/schemas/ChartPeriod"},
+          "dimension": {"type": ["string", "null"]},
+          "filters": {"type": "array", "maxItems": 10, "items": {"$ref": "#/components/schemas/MetricFilter"}},
+          "chart": {"enum": ["line", "bar", "rank", "table"]},
+          "problem": {"type": ["string", "null"], "description": "Why it cannot be drawn: its metric, its dimension or that of a filter is gone."},
+          "definition_changed": {"type": "boolean", "description": "The metric or its table was changed after the chart was saved."}
         }
       },
       "MetricData": {
@@ -773,7 +1080,8 @@
                   }
                 },
                 "data": {"$ref": "#/components/schemas/MetricData"},
-                "warnings": {"type": "array", "items": {"$ref": "#/components/schemas/MetricWarning"}}
+                "warnings": {"type": "array", "items": {"$ref": "#/components/schemas/MetricWarning"}},
+                "stage": {"type": ["string", "null"], "description": "As in the definition."}
               }
             },
             "description": "values, total and complete below follow its order."

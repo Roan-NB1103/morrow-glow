@@ -37,9 +37,8 @@ OPENAPI = DBT.parents[1] / "crates/control-plane/src/openapi.json"
 STORE, STATUS = "gold.dim_store.store_id", "gold.fct_order_items.order_status"
 CATEGORY, SEGMENT = "gold.dim_product.category", "gold.dim_customer_scd2.segment"
 STORES = metrics.Dimension("gold.dim_store", "store_id", "Store", "store", "store_name", "store__store_name", "store_id")
-METRIC = metrics.Metric(
-    "revenue", "Revenue", "", "Sales", "currency", "item__currency", "gold.x", "day", None, None, {STORE: STORES}
-)
+PART = metrics.Part("revenue", "gold.x", "day", currency="item__currency")
+METRIC = metrics.Metric("revenue", "Revenue", "", "Sales", "currency", (PART,), {STORE: STORES})
 ASKED = {"metrics": ["revenue"], "grain": "day", "period": {"start": "2026-01-01", "end": "2026-01-31"}}
 
 
@@ -217,8 +216,9 @@ class Contract(unittest.TestCase):
         }
         asked = metrics.question(body, self.engine.metrics)
         plan = self.engine.plan(asked)
-        data = metrics.data_range(self.rows(metrics.range_sql(asked.metric))[0])
-        return metrics.answer(asked, self.rows(plan["sql"], plan["values"]), data, plan["shown"])
+        data = metrics.data_range(self.rows(metrics.range_sql(asked.metric.parts[0]))[0])
+        shown = metrics.written_in(plan["shown"], plan["values"])
+        return metrics.answer(asked, self.rows(plan["sql"], plan["values"]), data, shown)
 
     def test_the_definitions(self) -> None:
         self.assertEqual(
@@ -323,13 +323,13 @@ class Contract(unittest.TestCase):
     def test_the_complete_days(self) -> None:
         # The first moment is 2026-01-01 12:00 UTC, the last one 2026-03-01 12:00 UTC: both
         # days are cut off in UTC and in Tokyo.
-        data = metrics.data_range(self.rows(metrics.range_sql(self.engine.metrics["total_revenue"]))[0])
+        data = metrics.data_range(self.rows(metrics.range_sql(self.engine.metrics["total_revenue"].parts[0]))[0])
         expected = {"from": "2026-01-01", "through": "2026-03-01", "complete_from": "2026-01-02", "complete_through": "2026-02-28"}
         self.assertEqual(data, expected)
         self.lake.execute("BEGIN")
         self.lake.execute("UPDATE gold.fct_order_items SET payment_completed_at = '2026-03-01 20:00:00+00' WHERE order_id = 'O8'")
         # In Tokyo it is the 2nd already; in UTC the 1st goes on.
-        data = metrics.data_range(self.rows(metrics.range_sql(self.engine.metrics["total_revenue"]))[0])
+        data = metrics.data_range(self.rows(metrics.range_sql(self.engine.metrics["total_revenue"].parts[0]))[0])
         self.lake.execute("ROLLBACK")
         self.assertEqual(data["complete_through"], "2026-02-28")
 
@@ -350,11 +350,11 @@ class Contract(unittest.TestCase):
             metrics.read(manifest)
 
     def test_a_table_without_a_new_column_stops_only_its_metrics(self) -> None:
-        good = metrics.range_sql(self.engine.metrics["total_revenue"])
+        good = metrics.range_sql(self.engine.metrics["total_revenue"].parts[0])
         asked = {"ranges": {"a": good, "b": "SELECT gone FROM gold.dim_store", "c": "SELECT 1 FROM gold.gone"}}
         with patch.object(metric_query.query, "connect", return_value=self.lake), redirect_stderr(StringIO()) as log:
             found = metric_query.answer(asked)
-            refused = metric_query.answer({"ranges": {}, "query": {"sql": "SELECT gone FROM gold.dim_store", "values": {}}})
+            refused = metric_query.answer({"ranges": {}, "reads": {"a": "SELECT gone FROM gold.dim_store"}})
         self.assertIsNotNone(found["ranges"]["a"])
         self.assertEqual((found["ranges"]["b"], found["ranges"]["c"], found["behind"]), (None, None, ["b"]))
         self.assertEqual(refused["code"], "column_missing")

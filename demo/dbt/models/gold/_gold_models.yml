@@ -307,6 +307,10 @@ models:
         dimension:
           type: categorical
           label: Order status
+          config:
+            meta:
+              # The filter that a metric which a person defines on this table starts with.
+              leave_out: [cancelled]
       - name: quantity
         data_type: bigint
         description: Units sold, before returns.

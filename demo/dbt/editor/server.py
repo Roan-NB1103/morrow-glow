@@ -15,6 +15,16 @@ IF-EDITOR); it listens on the internal networks only and publishes no port.
     GET    /metrics               the metrics' definitions (metrics.py)
     POST   /metrics/query         {"metrics", "dimensions"?, "grain", "period", "filters"?} -> values
     GET    /metrics/values?dimension=TABLE.COLUMN   the values to filter by
+    GET    /metrics/tables        the tables and what they mean (own_metrics.py)
+    GET    /metrics/tables/SCHEMA/NAME   what a table's data and columns suggest
+    PUT    /metrics/tables/SCHEMA/NAME   {"key", "date_column", "group_by", "links", "version"} -> saved
+    DELETE /metrics/tables/SCHEMA/NAME
+    PUT    /metrics/definitions/NAME     a metric's form with its version -> saved
+    DELETE /metrics/definitions/NAME
+    GET    /metrics/charts        the saved charts
+    POST   /metrics/charts        a chart's settings -> saved under a new ID
+    PUT    /metrics/charts/ID     the settings with their version -> saved
+    DELETE /metrics/charts/ID
 
 A person writes ordinary SQL: a SELECT, or create table NAME as SELECT, whose
 SELECT is what runs here. model_sql.py makes the dbt model from DuckDB's own reading of the
@@ -27,6 +37,7 @@ write. This container never holds the writer's secret.
 
 from __future__ import annotations
 
+import datetime
 import itertools
 import json
 import os
@@ -45,6 +56,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import metric_query
 import metrics
+import own_metrics
 import model_sql
 import pipelines
 import saved_models
@@ -207,23 +219,27 @@ class ProjectReads:
 
     reads: dict[str, list[str]] = {}
     silver_of: dict[str, str] = {}
-    engine: metrics.Engine | None = None
+    semantic: str | None = None
 
     def load(self) -> None:
         for _ in range(PROJECT_ATTEMPTS_COUNT):
             try:
-                self.reads, self.silver_of, semantic = saved_models.project_reads()
+                self.reads, self.silver_of, self.semantic = saved_models.project_reads()
                 break
             except saved_models.DbtError as error:
                 print(f"the dbt project could not be read: {error}", file=sys.stderr, flush=True)
-        else:
+
+    def start_metrics(self) -> None:
+        """After rebuild(): a table's meaning needs the columns of its saved model."""
+        if self.semantic is None:
             return
         try:
-            self.engine = metrics.Engine(semantic)
+            people.start(self.semantic)
         except Exception:  # noqa: BLE001 - a metric that MetricFlow refuses must not stop the editor
             print(f"the metrics could not be read:\n{traceback.format_exc()}", file=sys.stderr, flush=True)
 
 
+people = own_metrics.Own()
 # At start-up the machine may be busy; the health check allows 20 s.
 PROJECT_ATTEMPTS_COUNT = 3
 project_reads = ProjectReads()
@@ -294,13 +310,6 @@ def elapsed(started: float) -> int:
 # The end of a failed query process's error output that goes to the log.
 CHILD_LOG_CHARS = 2000
 MILLISECONDS = 1000
-
-
-def replace(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    new = path.with_name(f".{path.name}.new")
-    new.write_text(text, encoding="utf-8")
-    new.replace(path)
 
 
 class Columns:
@@ -532,13 +541,15 @@ def save(schema: str, name: str, sql: str, key: list[str] | None = None) -> dict
             raise Refused(HTTPStatus.BAD_GATEWAY, "query_failed", "dbt made another SQL of this model than the editor.")
     written = saved_models.text_file(own)
     if written.is_file() and (before := written.read_text(encoding="utf-8")) != sql:
-        replace(saved_models.text_file(own, PREVIOUS), before)
+        saved_models.replace(saved_models.text_file(own, PREVIOUS), before)
     # The YAML first: alone it is only a warning to dbt, while a model without
     # it would be built with other settings.
-    replace(saved_models.build_file(own, "yml"), yaml)
-    replace(saved_models.build_file(own, "sql"), model)
-    replace(written.with_suffix(".json"), json.dumps({"key": key, "check": result["check"]}, indent=JSON_INDENT) + "\n")
-    replace(written, sql)
+    saved_models.replace(saved_models.build_file(own, "yml"), yaml)
+    saved_models.replace(saved_models.build_file(own, "sql"), model)
+    saved_models.replace(
+        written.with_suffix(".json"), json.dumps({"key": key, "check": result["check"]}, indent=JSON_INDENT) + "\n"
+    )
+    saved_models.replace(written, sql)
     problems.forget()
     answer = {part: value for part, value in result.items() if part not in ("model", "compiled_model", "table")}
     return {**identity(own), **answer, "elapsed_ms": elapsed(started)}
@@ -552,6 +563,12 @@ def delete(schema: str, name: str) -> dict[str, object]:
         raise invalid(f"{table} is read by {', '.join(users)}: delete or change {'it' if len(users) == 1 else 'them'} first.")
     if named := [name for name, pipeline in pipelines.stored().items() if table in pipeline["tables"]]:
         raise invalid(f"The pipeline {', '.join(named)} builds {table}: take it out of the pipeline first.")
+    if users := people.users("meaning", table):
+        raise invalid(
+            f"{table} is used by {', '.join(users)} in Metrics: change or delete {'it' if len(users) == 1 else 'them'} first."
+        )
+    if table in people.meanings:
+        people.delete_meaning(table)
     written = saved_models.text_file(table)
     texts = (written, written.with_suffix(".json"), saved_models.text_file(table, PREVIOUS))
     for path in (*texts, *(saved_models.build_file(table, kind) for kind in ("sql", "yml"))):
@@ -578,7 +595,7 @@ def save_pipeline(name: str, asked: dict[str, object]) -> dict[str, object]:
     if wrong := [t for t in chosen if t.startswith("bronze.") or not known.declared(t)]:
         raise refused(f"{wrong[0]} is not a table of silver or gold that the project declares or that you saved.")
     pipeline = {**asked, "tables": chosen}
-    replace(pipelines.file(name), json.dumps(pipeline, indent=JSON_INDENT) + "\n")
+    saved_models.replace(pipelines.file(name), json.dumps(pipeline, indent=JSON_INDENT) + "\n")
     return own_pipeline(name)
 
 
@@ -590,52 +607,169 @@ def delete_pipeline(name: str) -> dict[str, object]:
 
 
 def metric_engine() -> metrics.Engine:
-    if project_reads.engine is None:
+    if people.engine is None:
         raise Refused(HTTPStatus.SERVICE_UNAVAILABLE, "metrics_unavailable", "The metrics could not be read; see the editor's log.")
-    return project_reads.engine
+    return people.engine
 
 
 def measure(request: dict[str, object]) -> dict[str, object]:
     return child("metric_query.py", request, "query_timeout")
 
 
+def own_tables(tables: list[str]) -> list[str]:
+    return [table for table in tables if table not in metric_engine().tables or table in people.meanings]
+
+
+def old_rows(tables: list[str], built: dict[str, str | None]) -> list[dict[str, str]]:
+    """The warnings about people's tables whose rows are not those of the model as it is now (ADR-0025, decision 7)."""
+    found, uses = [], all_uses()
+    for table in own_tables(tables):
+        if why := problems.get().get(table):
+            found.append({"code": "table_left_out", "message": f"{table} keeps its old rows, because no run builds it: {why}"})
+            continue
+        reads, todo = [], [table]
+        while todo:
+            if (one := todo.pop()) in uses and one not in reads:
+                reads.append(one)
+                todo += uses[one]
+        since = built.get(table) and datetime.datetime.fromisoformat(built[table]).replace(tzinfo=datetime.UTC).timestamp()
+        if since and (changed := [one for one in reads if saved_models.text_file(one).stat().st_mtime > since]):
+            what = "it" if changed == [table] else " and ".join(changed)
+            message = f"{table} has the rows of its last run, and {what} was changed after that: run its pipeline."
+            found.append({"code": "table_behind", "message": message})
+    return found
+
+
 def all_metrics() -> dict[str, object]:
-    listed = sorted(metric_engine().metrics.values(), key=lambda m: (m.category, m.label))
-    found = measure({"ranges": {m.table: metrics.range_sql(m) for m in listed}})
-    ranges, behind = found["ranges"], found["behind"]
-    return {
-        "metrics": [
-            metrics.definition(m, metrics.data_range(ranges[m.table]), metric_query.BEHIND if m.table in behind else None)
-            for m in listed
-        ]
-    }
+    listed = metric_engine().metrics.values()
+    parts = {part.table: part for m in listed for part in m.parts}
+    found = measure({"ranges": {t: metrics.range_sql(p) for t, p in parts.items()}, "built": own_tables(list(parts))})
+    ranges = {table: metrics.data_range(row) for table, row in found["ranges"].items()}
+    definitions = people.broken() + [
+        metrics.definition(
+            m,
+            metrics.common([ranges[table] for table in m.tables]),
+            metric_query.BEHIND if set(m.tables) & set(found["behind"]) else None,
+            old_rows(m.tables, found["built"]),
+        )
+        for m in listed
+    ]
+    return {"metrics": sorted(definitions, key=lambda d: (d["category"], d["label"]))}
 
 
 def metric_answer(body: dict[str, object]) -> dict[str, object]:
     started = time.monotonic()
     engine = metric_engine()
-    try:
-        asked = metrics.question(body, engine.metrics)
-        plan = engine.plan(asked)
-        table = asked.metric.table
-        found = measure(
-            {"ranges": {table: metrics.range_sql(asked.metric)}, "query": {"sql": plan["sql"], "values": plan["values"]}}
-        )
-        data = metrics.data_range(found["ranges"][table])
-        return {**metrics.answer(asked, found["query"], data, plan["shown"]), "elapsed_ms": elapsed(started)}
-    except metrics.Refused as error:
-        status = HTTPStatus.BAD_REQUEST if error.code == "invalid_body" else HTTPStatus.UNPROCESSABLE_ENTITY
-        raise Refused(status, error.code, str(error)) from None
+    for name in metrics.texts(body.get("metrics", []), "metrics"):
+        if why := people.problems.get(("metric", name)):
+            raise metrics.Refused("metric_has_problem", why)
+    asked = metrics.question(body, engine.metrics)
+    plan, tables = engine.plan(asked), asked.metric.tables
+    found = measure(
+        {
+            "ranges": {part.table: metrics.range_sql(part) for part in asked.metric.parts},
+            "built": own_tables(tables),
+            "query": {"sql": plan["sql"], "values": plan["values"], "within": tables if len(tables) > 1 else []},
+        }
+    )
+    ranges = {table: metrics.data_range(row) for table, row in found["ranges"].items()}
+    start, end = found["period"]
+    shown = metrics.written_in(plan["shown"], {**plan["values"], "mg_start": start, "mg_end": end})
+    warnings = metrics.left_out(asked, ranges) + old_rows(tables, found["built"])
+    result = metrics.answer(asked, found["query"], metrics.common([ranges[table] for table in tables]), shown, warnings)
+    return {**result, "elapsed_ms": elapsed(started)}
 
 
 def metric_values(name: str) -> dict[str, object]:
     known = {d.name: d for m in metric_engine().metrics.values() for d in m.dimensions.values()}
+    known |= {d.name: d for t in metric_engine().tables.values() for d in metrics.dimensions_of(t, []).values()}
     if name not in known:
-        raise Refused(HTTPStatus.UNPROCESSABLE_ENTITY, "unknown_dimension", f"No metric has the dimension {name}.")
-    rows = measure({"ranges": {}, "values": metrics.values_sql(known[name])})["values"]
+        raise metrics.Refused("unknown_dimension", f"No metric has the dimension {name}.")
+    rows = measure({"reads": {"values": metrics.values_sql(known[name])}})["reads"]["values"]
     values = [{"key": key, "label": label} for key, label in rows[: metrics.VALUES_MAX_COUNT]]
     # A row may have no value, or one that its linked table does not know.
     return {"values": [*values, {"key": None, "label": None}], "truncated": len(rows) > metrics.VALUES_MAX_COUNT}
+
+
+def built_columns(names: list[str]) -> dict[str, dict[str, str]]:
+    """Of these tables, those that are built, with their columns and types."""
+    known = columns_of.get(names)
+    return {table: {c["name"]: c["type"] for c in known[table]} for table in names if table in known}
+
+
+def table_columns(table: str) -> dict[str, str]:
+    if table not in people.base.tables and table not in saved_models.saved():
+        raise metrics.Refused("table_not_found", f"{table} is neither a table with metrics nor one that you saved.")
+    if table not in (columns := built_columns([table])):
+        raise metrics.Refused("table_not_built", f"{table} is not built yet: run its pipeline first.")
+    return columns[table]
+
+
+def metric_tables() -> dict[str, object]:
+    metric_engine()
+    return {"tables": people.tables(built_columns(sorted({*people.base.tables, *saved_models.saved()})))}
+
+
+def metric_request(method: str, path: str, asked: str, body: dict[str, object]) -> dict[str, object]:
+    """The routes of /metrics."""
+    metric_engine()
+    match method, *path.removeprefix("/metrics").split("/")[1:]:
+        case ("GET",):
+            return all_metrics()
+        case "POST", "query":
+            return metric_answer(body)
+        case "GET", "values":
+            return metric_values(parse_qs(asked).get("dimension", [""])[0])
+        case "GET", "tables":
+            return metric_tables()
+        case "GET", "tables", schema, name:
+            table = f"{schema}.{name}"
+            columns = table_columns(table)
+            listed = [{"name": column, "type": kind} for column, kind in columns.items()]
+            key = saved_models.details(table)["key"]
+            return {"table": table, "columns": listed, "saved_key": key, **people.propose(table, columns, measure)}
+        case "PUT", "tables", schema, name:
+            table = f"{schema}.{name}"
+            people.save_meaning(table, body, table_columns(table), measure)
+            return next(entry for entry in metric_tables()["tables"] if entry["table"] == table)
+        case "DELETE", "tables", schema, name:
+            people.delete_meaning(f"{schema}.{name}")
+            return {"table": f"{schema}.{name}"}
+        case "PUT", "definitions", name:
+            if not NAME.fullmatch(name):
+                raise metrics.Refused(
+                    "invalid_definition", "A name starts with a lower-case letter and has only those, digits and _."
+                )
+            table = body.get("table")
+            people.save_metric(name, body, built_columns([table]) if isinstance(table, str) else {}, measure)
+            return next(entry for entry in all_metrics()["metrics"] if entry["name"] == name)
+        case "DELETE", "definitions", name:
+            people.delete_metric(name)
+            return {"name": name}
+        case "GET", "charts":
+            return {"charts": sorted(map(people.chart, people.charts), key=lambda chart: chart["name"].casefold())}
+        case "POST", "charts":
+            return people.save_chart(None, body)
+        case "PUT", "charts", chart:
+            return people.save_chart(chart, body)
+        case "DELETE", "charts", chart:
+            people.delete_chart(chart)
+            return {"id": chart}
+    raise Refused(HTTPStatus.NOT_FOUND, "not_found", "No resource at this path.")
+
+
+# The codes of own_metrics.py and metrics.py that are not 422.
+STATUS = {
+    "invalid_body": HTTPStatus.BAD_REQUEST,
+    "table_not_found": HTTPStatus.NOT_FOUND,
+    "meaning_not_found": HTTPStatus.NOT_FOUND,
+    "metric_not_found": HTTPStatus.NOT_FOUND,
+    "chart_not_found": HTTPStatus.NOT_FOUND,
+    "table_declared": HTTPStatus.CONFLICT,
+    "metric_name_taken": HTTPStatus.CONFLICT,
+    "changed_meanwhile": HTTPStatus.CONFLICT,
+    "metrics_unavailable": HTTPStatus.SERVICE_UNAVAILABLE,
+}
 
 
 def rebuild() -> None:
@@ -724,16 +858,6 @@ class Handler(BaseHTTPRequestHandler):
             raise bad_body("The body is a JSON object.")
         return body
 
-    def metrics_request(self, method: str, body: dict[str, object]) -> dict[str, object]:
-        address = urlsplit(self.path)
-        if (method, address.path) == ("GET", "/metrics"):
-            return all_metrics()
-        if (method, address.path) == ("POST", "/metrics/query"):
-            return metric_answer(body)
-        if (method, address.path) == ("GET", "/metrics/values"):
-            return metric_values(parse_qs(address.query).get("dimension", [""])[0])
-        raise Refused(HTTPStatus.NOT_FOUND, "not_found", "No resource at this path.")
-
     def handle_request(self) -> dict[str, object]:
         method, path = self.command, self.path
         if (method, path) == ("GET", "/health"):
@@ -742,8 +866,12 @@ class Handler(BaseHTTPRequestHandler):
         pipeline = path.removeprefix("/pipelines/") if path.startswith("/pipelines/") else ""
         body = self.body() if method in ("POST", "PUT") else {}
         with self.lock:
-            if path.startswith("/metrics"):
-                return self.metrics_request(method, body)
+            if (address := urlsplit(path)).path.split("/")[1] == "metrics":
+                try:
+                    return metric_request(method, address.path, address.query, body)
+                except metrics.Refused as error:
+                    status = STATUS.get(error.code, HTTPStatus.UNPROCESSABLE_ENTITY)
+                    raise Refused(status, error.code, str(error)) from None
             if (method, path) == ("GET", "/models"):
                 return models()
             if (method, path) == ("GET", "/tables"):
@@ -783,4 +911,5 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     project_reads.load()
     rebuild()
+    project_reads.start_metrics()
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

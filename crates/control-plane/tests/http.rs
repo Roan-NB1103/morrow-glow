@@ -332,10 +332,12 @@ fn every_route_but_health_needs_the_token() {
         );
         assert_ne!(ok.status, 401, "{path}: the scheme is case-insensitive");
         // No orchestrator and no model editor are configured here: their
-        // routes answer 503 (or 404 and 405 for a run path with no run id and
+        // routes answer 503 (or 400, 404 and 405 for a path with no real names and
         // a path without GET).
         match *path {
             "/api/v1/metrics"
+            | "/api/v1/metrics/charts"
+            | "/api/v1/metrics/tables"
             | "/api/v1/metrics/values"
             | "/api/v1/pipelines"
             | "/api/v1/models"
@@ -343,12 +345,15 @@ fn every_route_but_health_needs_the_token() {
                 assert_eq!(ok.status, 503, "{path}")
             }
             "/api/v1/query"
+            | "/api/v1/metrics/charts/{id}"
+            | "/api/v1/metrics/definitions/{name}"
             | "/api/v1/metrics/query"
             | "/api/v1/models/draft"
             | "/api/v1/models/{schema}/{name}"
             | "/api/v1/pipelines/{name}" => {
                 assert_eq!(ok.status, 405, "{path}")
             }
+            "/api/v1/metrics/tables/{schema}/{name}" => assert_eq!(ok.status, 400, "{path}"),
             path if path.starts_with("/api/v1/runs") => {}
             path => assert_eq!(ok.status, 200, "{path}"),
         }

@@ -478,10 +478,10 @@ class SavedModels(unittest.TestCase):
     def write(self, table: str, *reads: str) -> None:
         """reads: the names of models in dbt."""
         text = "select 1 " + " ".join(f"{{{{ ref('{name}') }}}}" for name in reads)
-        server.replace(saved_models.build_file(table, "yml"), "{}")
-        server.replace(saved_models.build_file(table, "sql"), text)
-        server.replace(saved_models.text_file(table), f"select {table}")
-        server.replace(saved_models.text_file(table).with_suffix(".json"), '{"key": ["a"], "check": null}')
+        saved_models.replace(saved_models.build_file(table, "yml"), "{}")
+        saved_models.replace(saved_models.build_file(table, "sql"), text)
+        saved_models.replace(saved_models.text_file(table), f"select {table}")
+        saved_models.replace(saved_models.text_file(table).with_suffix(".json"), '{"key": ["a"], "check": null}')
 
     def test_only_the_broken_ones_are_left_out(self) -> None:
         self.write("gold.fine", "orders", "gold__also_fine")
@@ -669,7 +669,7 @@ class SavedModels(unittest.TestCase):
             asked.clear()
             more = [column("a", "BIGINT"), column("c", "DATE")]
             yaml = server.properties("orders", "gold", more, None)
-            server.replace(saved_models.build_file("gold.orders", "yml"), yaml)
+            saved_models.replace(saved_models.build_file("gold.orders", "yml"), yaml)
             listed()  # saved with one more column, not built
             built["gold.orders"] = more
             self.assertEqual(listed()["gold", "orders"], ("saved", more))

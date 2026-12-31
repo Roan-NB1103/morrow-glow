@@ -23,12 +23,13 @@ fn metrics() -> Value {
         "date_column": "payment_completed_date_local", "grains": ["day", "week", "month"],
         "dimensions": [{"name": "gold.dim_store.store_id", "label": "Store"}],
         "data": data(), "problem": null, "warnings": [],
+        "stage": null, "countable": true, "version": null, "form": null,
     }]})
 }
 
 fn result() -> Value {
     json!({
-        "metrics": [{"name": "total_revenue", "unit": {"kind": "currency", "code": "USD"}, "data": null, "warnings": []}],
+        "metrics": [{"name": "total_revenue", "unit": {"kind": "currency", "code": "USD"}, "data": null, "warnings": [], "stage": null}],
         "period": {"start": "2025-12-10", "end": "2025-12-20"},
         "total": ["61884.68"],
         "line": [{"start": "2025-12-08", "complete": [false], "values": ["61884.68"]}],
@@ -42,6 +43,56 @@ fn values() -> Value {
     json!({"values": [{"key": "S05", "label": "Ulviwick store"}, {"key": null, "label": null}], "truncated": false})
 }
 
+fn filters() -> Value {
+    json!([{"dimension": "gold.orders.status", "operator": "none_of", "values": ["cancelled", null]}])
+}
+
+fn meaning() -> Value {
+    json!({
+        "key": ["order_id"], "date_column": "day", "group_by": ["status"],
+        "links": [{"column": "store_id", "table": "gold.dim_store"}], "version": null,
+    })
+}
+
+fn table() -> Value {
+    json!({
+        "table": "gold.orders", "declared": false, "description": null, "built": true, "meaning": meaning(),
+        "version": "0f", "problem": null, "columns": [{"name": "day", "type": "DATE"}],
+        "dimensions": [{"name": "gold.orders.status", "label": "Status"}], "filters": filters(),
+    })
+}
+
+fn proposal() -> Value {
+    json!({
+        "table": "gold.orders", "rows": 3, "columns": [{"name": "day", "type": "DATE"}], "keys": ["order_id"],
+        "saved_key": null, "dates": ["day"], "group_by": ["status"],
+        "links": [{"column": "store_id", "table": "gold.dim_store", "unmatched": 1}],
+    })
+}
+
+fn form() -> Value {
+    json!({
+        "label": "Share", "description": "", "table": null, "calculation": "ratio", "column": null,
+        "unit": {"kind": "percentage"}, "parts": ["a", "b"], "filters": [], "version": "0f",
+    })
+}
+
+fn settings() -> Value {
+    json!({
+        "name": "Mine", "metric": "total_revenue", "grain": "day", "period": {"kind": "last", "days": 30},
+        "dimension": null, "filters": filters(), "chart": "line", "version": null,
+    })
+}
+
+fn chart() -> Value {
+    let mut chart = settings();
+    chart["id"] = json!("0123456789ab");
+    chart["version"] = json!("0f");
+    chart["problem"] = Value::Null;
+    chart["definition_changed"] = json!(false);
+    chart
+}
+
 async fn service() -> String {
     fake::serve(Duration::ZERO, |request, body| match request {
         "GET /metrics" => (200, metrics()),
@@ -53,6 +104,23 @@ async fn service() -> String {
             json!({"code": "mixed_currencies", "detail": "The amounts are in EUR, USD."}),
         ),
         "GET /metrics/values?dimension=gold.dim_store.a%20b" => (200, values()),
+        "GET /metrics/tables" => (200, json!({"tables": [table()]})),
+        "GET /metrics/tables/gold/orders" => (200, proposal()),
+        "GET /metrics/charts" => (200, json!({"charts": [chart()]})),
+        "PUT /metrics/tables/gold/orders" if *body == meaning() => (200, table()),
+        "PUT /metrics/definitions/share" if *body == form() => {
+            (200, metrics()["metrics"][0].clone())
+        }
+        "POST /metrics/charts" | "PUT /metrics/charts/0123456789ab" if *body == settings() => {
+            (200, chart())
+        }
+        "DELETE /metrics/tables/gold/orders" => (200, json!({"table": "gold.orders"})),
+        "DELETE /metrics/definitions/share" => (200, json!({"name": "share"})),
+        "DELETE /metrics/charts/0123456789ab" => (200, json!({"id": "0123456789ab"})),
+        "PUT /metrics/definitions/old" => (
+            409,
+            json!({"code": "changed_meanwhile", "detail": "This was changed since you opened it."}),
+        ),
         _ => (404, json!({"code": "not_found", "detail": request})),
     })
     .await
@@ -202,4 +270,67 @@ fn the_limit_of_a_dimension_matches_the_document() {
         parameter["schema"]["maxLength"],
         editor::MAX_DIMENSION_BYTES
     );
+}
+
+#[tokio::test]
+async fn what_people_save_is_passed_on() {
+    let config = config(None, Some(&service().await));
+    let doc: Value = serde_json::from_str(OPENAPI).unwrap();
+    let base = "/api/v1/metrics";
+    let (table, metric, chart) = (
+        "/tables/{schema}/{name}",
+        "/definitions/{name}",
+        "/charts/{id}",
+    );
+    for (method, route, body, named) in [
+        ("GET", "/tables", None, None),
+        ("GET", "/charts", None, None),
+        ("GET", table, None, None),
+        ("PUT", table, Some(meaning()), Some("TableMeaning")),
+        ("DELETE", table, None, None),
+        ("PUT", metric, Some(form()), Some("MetricForm")),
+        ("DELETE", metric, None, None),
+        ("POST", "/charts", Some(settings()), Some("ChartSettings")),
+        ("PUT", chart, Some(settings()), Some("ChartSettings")),
+        ("DELETE", chart, None, None),
+    ] {
+        let path = route
+            .replace("{schema}/{name}", "gold/orders")
+            .replace("{name}", "share")
+            .replace("{id}", "0123456789ab");
+        let text = body.as_ref().map(Value::to_string);
+        let sent = text.as_deref().map(|t| (JSON, t));
+        let (status, answer, _) = call(&config, method, &format!("{base}{path}"), sent).await;
+        assert_eq!(status, 200, "{method} {path}: {answer}");
+        let described = &doc["paths"][format!("{base}{route}")][method.to_lowercase()];
+        let content = &described["responses"]["200"]["content"]["application/json"];
+        fits(&answer, &content["schema"], &path);
+        if let (Some(body), Some(name)) = (body, named) {
+            fits(&body, &doc["components"]["schemas"][name], name);
+        }
+    }
+    let old = Some((JSON, "{}"));
+    let (status, answer, _) = call(&config, "PUT", &format!("{base}/definitions/old"), old).await;
+    assert_eq!(
+        (status, &answer["code"]),
+        (409, &json!("changed_meanwhile"))
+    );
+}
+
+#[tokio::test]
+async fn a_wrong_name_goes_no_further() {
+    let config = config(None, Some(&closed_url()));
+    for (path, expected) in [
+        ("/tables/bronze/orders", 400),
+        ("/tables/gold/Orders", 400),
+        ("/definitions/a.b", 400),
+        ("/charts/0123", 404),
+        ("/charts/..%2F..%2Fmodels", 404),
+    ] {
+        let path = format!("/api/v1/metrics{path}");
+        for (method, body) in [("PUT", Some((JSON, "{}"))), ("DELETE", None)] {
+            let (status, _, _) = call(&config, method, &path, body).await;
+            assert_eq!(status, expected, "{method} {path}");
+        }
+    }
 }
