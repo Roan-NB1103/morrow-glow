@@ -204,7 +204,7 @@ The web app holds no data of its own; each page reads API-CP; the browser talks 
 | `GET /overview` | `overview::show` | `GET /api/v1/overview` |
 | `GET /catalog` · `GET /lineage` | `catalog::show` · `catalog::lineage` | `GET /api/v1/catalog` |
 | `GET /metrics` · `GET /metrics/explore/{metric}` | `metrics::show` · `metrics::explore` | `GET /api/v1/metrics`, `GET /api/v1/metrics/charts` |
-| `GET /metrics/define` · `GET /metrics/define/{metric}` | `metrics::define` | `GET /api/v1/metrics`, `GET /api/v1/metrics/tables` |
+| `GET /metrics/define` · `GET /metrics/define/{metric}` | `metrics::create`, `metrics::edit` | `GET /api/v1/metrics`, `GET /api/v1/metrics/tables` |
 | `GET /metrics/tables` · `GET /metrics/tables/{schema}/{name}` | `metrics::tables` · `metrics::table` | `GET /api/v1/metrics/tables`, and the proposal |
 | `GET /metrics/charts/{id}` | `metrics::chart` | `GET /api/v1/metrics`, `GET /api/v1/metrics/charts` |
 | `PUT` and `DELETE` of `/metrics/tables/{schema}/{name}`, `/metrics/definitions/{metric}` and `/metrics/charts/{id}`, `POST /metrics/charts` (JSON) | `metrics` | the same routes of API-CP |

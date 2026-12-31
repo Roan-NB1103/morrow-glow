@@ -145,6 +145,7 @@ async fn the_forms_get_the_tables_and_a_proposal(app: Application) {
     let proposal = json!({ "table": "gold.mine", "keys": ["id"] });
     let http = client::fake()
         .with(METRICS, metrics())
+        .with(CHARTS, charts())
         .with(TABLES, tables())
         .with(&format!("{TABLES}/gold/mine"), proposal.clone());
     for path in ["/metrics/define", "/metrics/define/total_revenue"] {
@@ -176,9 +177,10 @@ async fn the_forms_get_the_tables_and_a_proposal(app: Application) {
             .assert_ok()
             .assert_inertia()
             .component("TableMeaning")
-            .equals("proposal", expected);
+            .equals("proposal", expected)
+            .equals("charts", charts());
     }
-    http.assert_sent_count(10);
+    http.assert_sent_count(12);
 }
 
 #[laravel::test]
@@ -216,6 +218,10 @@ async fn what_a_person_saves_passes_unchanged(app: Application) {
     app.delete("/metrics/definitions/..%2Fcharts%2F0123456789ab")
         .with_session(signed_in())
         .await;
+    app.delete("/metrics/tables/%2e%2e/charts")
+        .with_session(signed_in())
+        .await;
+    http.assert_sent(|r| r.url().ends_with("/metrics/tables/-/charts"));
     http.assert_not_sent(|r| r.url().contains("../"));
 }
 

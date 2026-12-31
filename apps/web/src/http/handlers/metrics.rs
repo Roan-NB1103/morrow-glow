@@ -111,12 +111,14 @@ pub async fn table(Params((schema, name)): Params<(String, String)>) -> laravel:
     } else {
         (None, None)
     };
+    // Shown beside the form: what uses the table.
     let (metrics, _) = listed(METRICS).await;
+    let (charts, _) = listed(CHARTS).await;
     Ok(inertia::render(
         "TableMeaning",
         props! {
             tables => tables, error => error.or(proposal_error), table => table,
-            proposal => proposal, metrics => metrics
+            proposal => proposal, metrics => metrics, charts => charts
         },
     ))
 }
@@ -126,7 +128,12 @@ fn at(parts: &[&str]) -> String {
     let mut path = parts[0].to_owned();
     for part in &parts[1..] {
         path.push('/');
-        path.push_str(&encode(part));
+        // A URL resolves `.` and `..`, also encoded, to another path; `-` is no name.
+        path.push_str(&encode(if matches!(*part, "." | "..") {
+            "-"
+        } else {
+            part
+        }));
     }
     path
 }

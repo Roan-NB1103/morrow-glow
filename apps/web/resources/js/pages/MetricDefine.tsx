@@ -123,7 +123,9 @@ function DefineForm({
     const [calculation, setCalculation] = useState<Calculation>(start?.calculation ?? 'sum');
     const [column, setColumn] = useState(start?.column ?? '');
     /** The column that holds the currency; empty for a plain number, null while nobody chose. */
-    const [currency, setCurrency] = useState<string | null>(start === null ? null : (start.unit?.column ?? ''));
+    const [currency, setCurrency] = useState<string | null>(
+        start === null || start.unit === null ? null : (start.unit.column ?? ''),
+    );
     const [filters, setFilters] = useState<Filter[]>(
         start?.filters ?? tables.find((t) => t.table === first)?.filters ?? [],
     );
@@ -312,7 +314,20 @@ function DefineForm({
                         help={numbers && 'Whole numbers and decimals, which stay exact.'}
                     />
                     {numbers && (
-                        <Field label="Unit" help="An amount of money names the column that holds its currency.">
+                        <Field
+                            label="Unit"
+                            help={
+                                money === '' &&
+                                chosen?.type.startsWith('DECIMAL') &&
+                                currencyIn(columns) !== undefined ? (
+                                    <span className="text-warning">
+                                        As a number, amounts in different currencies are added up without a warning.
+                                    </span>
+                                ) : (
+                                    'An amount of money names the column that holds its currency.'
+                                )
+                            }
+                        >
                             {(control) => (
                                 <select
                                     {...control}

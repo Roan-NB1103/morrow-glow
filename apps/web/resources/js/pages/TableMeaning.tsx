@@ -14,6 +14,7 @@ import {
     type Metric,
     type MetricTable,
     type Proposal,
+    type SavedChart,
     saveMeaning,
 } from '@/lib/metrics';
 
@@ -46,8 +47,9 @@ function MeaningForm({ table, proposal, using }: { table: MetricTable; proposal:
         setLinks([...links.filter((l) => l.column !== column), ...(to === '' ? [] : [{ column, table: to }])]);
     const linkOptions = (column: string) => {
         const proposed = proposal.links.filter((l) => l.column === column);
+        // Saved, but not suggested by the data any more: some rows are not found there.
         const saved = links.find((l) => l.column === column && !proposed.some((p) => p.table === l.table));
-        return [...proposed, ...(saved ? [{ ...saved, unmatched: 0 }] : [])];
+        return [...proposed, ...(saved ? [{ ...saved, unmatched: null }] : [])];
     };
     const submit = async (event: FormEvent) => {
         event.preventDefault();
@@ -149,8 +151,8 @@ function MeaningForm({ table, proposal, using }: { table: MetricTable; proposal:
                                                     {options.map((o) => (
                                                         <option key={o.table} value={o.table}>
                                                             {o.table}
-                                                            {o.unmatched > 0 &&
-                                                                ` (${o.unmatched} rows not found there)`}
+                                                            {o.unmatched !== 0 &&
+                                                                ` (${o.unmatched ?? 'some'} rows not found there)`}
                                                         </option>
                                                     ))}
                                                 </select>
@@ -164,9 +166,7 @@ function MeaningForm({ table, proposal, using }: { table: MetricTable; proposal:
                 </div>
             </fieldset>
             {using.length > 0 && (
-                <p className="text-warning">
-                    These metrics use this table, and their numbers follow it: {using.join(', ')}.
-                </p>
+                <p className="text-warning">These use this table, and their numbers follow it: {using.join(', ')}.</p>
             )}
             {problem !== null && (
                 <p role="alert" className="break-words text-destructive">
@@ -181,6 +181,18 @@ function MeaningForm({ table, proposal, using }: { table: MetricTable; proposal:
             </div>
         </form>
     );
+}
+
+/** What follows the table: people's metrics on it or by its columns, their ratios, and the charts of these. */
+function usersOf(table: string, metrics: Metric[], charts: SavedChart[]): string[] {
+    const own = metrics.filter((m) => m.custom);
+    const direct = own.filter(
+        (m) => m.form?.table === table || m.dimensions.some((d) => d.name.startsWith(`${table}.`)),
+    );
+    const names = new Set(direct.map((m) => m.name));
+    const users = own.filter((m) => names.has(m.name) || m.form?.parts?.some((part) => names.has(part)));
+    const drawn = charts.filter((c) => users.some((m) => m.name === c.metric));
+    return [...users.map((m) => m.label), ...drawn.map((c) => `the chart ${c.name}`)];
 }
 
 function Declared({ meaning }: { meaning: Meaning }) {
@@ -214,16 +226,18 @@ export default function TableMeaning({
     table: name,
     proposal,
     metrics,
+    charts,
 }: {
     tables: { tables: MetricTable[] } | null;
     error: string | null;
     table: string;
     proposal: Proposal | null;
     metrics: { metrics: Metric[] } | null;
+    charts: { charts: SavedChart[] } | null;
 }) {
     const [deleting, setDeleting] = useState(false);
     const table = tables?.tables.find((t) => t.table === name);
-    const using = (metrics?.metrics ?? []).filter((m) => m.form?.table === name).map((m) => m.label);
+    const using = usersOf(name, metrics?.metrics ?? [], charts?.charts ?? []);
     return (
         <AppLayout
             title={`What ${name} means`}

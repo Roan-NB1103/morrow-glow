@@ -1,12 +1,14 @@
 import { Link, router } from '@inertiajs/react';
+import { useState } from 'react';
 
+import ConfirmDelete from '@/components/ConfirmDelete';
 import ControlPlaneError from '@/components/ControlPlaneError';
 import FirstLoad from '@/components/FirstLoad';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import AppLayout from '@/layouts/AppLayout';
-import { CHARTS, inDevelopment, longDay, type Metric, type SavedChart } from '@/lib/metrics';
+import { CHARTS, deleteMetric, inDevelopment, longDay, type Metric, type SavedChart } from '@/lib/metrics';
 
 function State({ metric }: { metric: Metric }) {
     if (metric.problem !== null) return <span className="text-destructive">{metric.problem}</span>;
@@ -58,6 +60,9 @@ export default function MetricsPage({
     charts_error: string | null;
 }) {
     const listed = metrics?.metrics ?? [];
+    /** A person's metric whose name the project has taken since: it is only listed, to be deleted. */
+    const isUnused = (metric: Metric) => metric.custom && listed.find((m) => m.name === metric.name) !== metric;
+    const [deleting, setDeleting] = useState<Metric | null>(null);
     const categories = [...new Set(listed.map((m) => m.category))];
     return (
         <AppLayout
@@ -91,19 +96,23 @@ export default function MetricsPage({
                         {listed
                             .filter((m) => m.category === category)
                             .map((metric) => (
-                                <li key={metric.name}>
+                                <li key={`${metric.name} ${isUnused(metric)}`}>
                                     <Card
                                         size="sm"
                                         className="relative h-full focus-within:ring-ring hover:bg-accent/40"
                                     >
                                         <CardHeader>
                                             <CardTitle className="flex items-center gap-2">
-                                                <Link
-                                                    href={`/metrics/explore/${metric.name}`}
-                                                    className="outline-none after:absolute after:inset-0"
-                                                >
-                                                    {metric.label}
-                                                </Link>
+                                                {isUnused(metric) ? (
+                                                    metric.label
+                                                ) : (
+                                                    <Link
+                                                        href={`/metrics/explore/${metric.name}`}
+                                                        className="outline-none after:absolute after:inset-0"
+                                                    >
+                                                        {metric.label}
+                                                    </Link>
+                                                )}
                                                 {metric.custom && <Badge variant="outline">Yours</Badge>}
                                                 {inDevelopment(metric) && (
                                                     <Badge variant="outline">In development</Badge>
@@ -120,6 +129,11 @@ export default function MetricsPage({
                                                     {w.message}
                                                 </p>
                                             ))}
+                                            {isUnused(metric) && (
+                                                <Button size="sm" variant="outline" onClick={() => setDeleting(metric)}>
+                                                    Delete {metric.label}
+                                                </Button>
+                                            )}
                                         </CardContent>
                                     </Card>
                                 </li>
@@ -127,6 +141,19 @@ export default function MetricsPage({
                     </ul>
                 </section>
             ))}
+            {deleting !== null && (
+                <ConfirmDelete
+                    title={`Delete your ${deleting.label}?`}
+                    remove={() => deleteMetric(deleting.name)}
+                    onDone={() => {
+                        setDeleting(null);
+                        router.reload();
+                    }}
+                    onClose={() => setDeleting(null)}
+                >
+                    The project&apos;s metric {deleting.name} stays.
+                </ConfirmDelete>
+            )}
         </AppLayout>
     );
 }
