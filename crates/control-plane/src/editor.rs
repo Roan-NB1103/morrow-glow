@@ -15,6 +15,9 @@ pub const MAX_NAME_CHARS: usize = morrow_glow_defaults::MODEL_NAME_MAX_CHARS;
 /// The largest body of a query or a save: JSON may write each byte of the SQL
 /// as an escape of six (`\u000a`), and the field's name comes on top.
 pub const MAX_BODY_BYTES: usize = 6 * MAX_SQL_BYTES + 1024;
+/// A dimension is schema.table.column; each character may be an escape of three bytes, and
+/// DuckDB sets no limit on a column's name (project choice).
+pub const MAX_DIMENSION_BYTES: usize = 1024;
 /// An answer holds at most 2 MiB of rows (demo/dbt/editor/query.py).
 const MAX_RESPONSE: usize = 4 << 20;
 
@@ -70,6 +73,22 @@ impl Editor {
     pub async fn delete(&self, model: &ModelId) -> Result<Bytes, Failure> {
         self.send(Method::DELETE, &model.path(), String::new())
             .await
+    }
+
+    /// The metrics' definitions (ADR-0025).
+    pub async fn metrics(&self) -> Result<Bytes, Failure> {
+        self.send(Method::GET, "/metrics", String::new()).await
+    }
+
+    pub async fn metric_query(&self, asked: &Value) -> Result<Bytes, Failure> {
+        self.send(Method::POST, "/metrics/query", asked.to_string())
+            .await
+    }
+
+    /// The values of a dimension to filter by; `dimension` as it stood in the query string.
+    pub async fn metric_values(&self, dimension: &str) -> Result<Bytes, Failure> {
+        let path = format!("/metrics/values?dimension={dimension}");
+        self.send(Method::GET, &path, String::new()).await
     }
 
     /// People's own pipelines, each with the tables that a run builds.

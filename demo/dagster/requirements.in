@@ -15,6 +15,11 @@ dagster-postgres==0.29.33
 # The model editor's queries (demo/dbt/editor/query.py, ADR-0024): the release
 # whose library and extensions demo/dbt/runtime pins.
 duckdb==2.0.1
+# The metrics of the model editor (demo/dbt/editor/metrics.py, ADR-0025): a library
+# that only makes SQL. Never below 0.209.0: earlier releases were AGPL or BSL.
+metricflow==0.214.0
+# 10 needs lazy-importer 0.1.0, whose package names no author or repository.
+importlib-metadata<10
 psycopg2-binary==2.9.13
 dbt-oss @ https://github.com/dbt-labs/dbt/releases/download/v2.0.15/dbt_oss-2.0.15-cp310-abi3-manylinux_2_28_x86_64.whl ; platform_machine == "x86_64"
 dbt-oss @ https://github.com/dbt-labs/dbt/releases/download/v2.0.15/dbt_oss-2.0.15-cp310-abi3-manylinux_2_28_aarch64.whl ; platform_machine == "aarch64"

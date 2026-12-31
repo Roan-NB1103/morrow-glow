@@ -18,6 +18,7 @@ models:
         data_tests:
           - unique
           - not_null
+        granularity: day
       - name: year
         data_type: bigint
       - name: quarter
@@ -41,6 +42,8 @@ models:
       - name: is_weekend
         data_type: boolean
         description: Saturday or Sunday.
+    time_spine:
+      standard_granularity_column: date_day
 
   - name: dim_store
     description: "Grain: one row per store. S01 is the online store (UTC); physical stores have an IANA time zone."
@@ -51,8 +54,17 @@ models:
         data_tests:
           - unique
           - not_null
+        entity:
+          name: store
+          type: primary
       - name: store_name
         data_type: varchar
+        dimension:
+          type: categorical
+          label: Store
+          config:
+            meta:
+              names_entity: true
       - name: store_type
         data_type: varchar
         data_tests:
@@ -60,6 +72,9 @@ models:
           - accepted_values:
               arguments:
                 values: [online, physical]
+        dimension:
+          type: categorical
+          label: Store type
       - name: timezone
         data_type: varchar
         description: IANA time zone in which the store's local dates are counted.
@@ -70,6 +85,8 @@ models:
       - name: updated_at
         data_type: timestamptz
         description: Time of the source version (UTC).
+    semantic_model:
+      enabled: true
 
   - name: dim_product
     description: >-
@@ -85,12 +102,24 @@ models:
         data_tests:
           - unique
           - not_null
+        entity:
+          name: product
+          type: primary
       - name: product_name
         data_type: varchar
+        dimension:
+          type: categorical
+          label: Product
+          config:
+            meta:
+              names_entity: true
       - name: category
         data_type: varchar
         data_tests:
           - not_null
+        dimension:
+          type: categorical
+          label: Product category
       - name: current_unit_price
         data_type: decimal(18,2)
         description: Current list price (reference only).
@@ -107,6 +136,8 @@ models:
       - name: deleted_at
         data_type: timestamptz
         description: Source time of that delete (UTC); empty for a live product.
+    semantic_model:
+      enabled: true
 
   - name: dim_customer_scd2
     description: >-
@@ -125,6 +156,9 @@ models:
         data_tests:
           - unique
           - not_null
+        entity:
+          name: customer_version
+          type: primary
       - name: customer_id
         data_type: varchar
         description: Customer key; several versions per customer.
@@ -142,8 +176,14 @@ models:
           - accepted_values:
               arguments:
                 values: [standard, plus, gold]
+        dimension:
+          type: categorical
+          label: Customer segment
       - name: city
         data_type: varchar
+        dimension:
+          type: categorical
+          label: Customer city
       - name: signup_date
         data_type: date
       - name: valid_from
@@ -159,6 +199,8 @@ models:
         description: True for the version without an end; a deleted customer has none.
         data_tests:
           - not_null
+    semantic_model:
+      enabled: true
 
   - name: fct_order_items
     description: >-
@@ -172,6 +214,9 @@ models:
         data_tests:
           - unique
           - not_null
+        entity:
+          name: order_item
+          type: primary
       - name: order_id
         data_type: varchar
         data_tests:
@@ -186,6 +231,9 @@ models:
               arguments:
                 to: ref('dim_product')
                 field: product_id
+        entity:
+          name: product
+          type: foreign
       - name: customer_id
         data_type: varchar
         data_tests:
@@ -199,6 +247,9 @@ models:
               arguments:
                 to: ref('dim_customer_scd2')
                 field: customer_version_id
+        entity:
+          name: customer_version
+          type: foreign
       - name: store_id
         data_type: varchar
         data_tests:
@@ -207,6 +258,9 @@ models:
               arguments:
                 to: ref('dim_store')
                 field: store_id
+        entity:
+          name: store
+          type: foreign
       - name: ordered_at
         data_type: timestamptz
         description: When the order was placed (UTC).
@@ -229,6 +283,9 @@ models:
           - accepted_values:
               arguments:
                 values: [placed, shipped, delivered, cancelled]
+        dimension:
+          type: categorical
+          label: Order status
       - name: quantity
         data_type: bigint
         data_tests:
@@ -254,9 +311,105 @@ models:
           - not_null
       - name: currency
         data_type: varchar
+        dimension:
+          type: categorical
+          label: Currency
       - name: order_updated_at
         data_type: timestamptz
         description: Source time of the order version used (UTC).
+      - name: payment_completed_at
+        data_type: timestamptz
+        description: >-
+          The first moment at which the order's payments, less its refunds,
+          covered its total less what was returned (UTC); empty while it is not
+          paid in full. A later refund does not change it. Revenue counts on
+          this day (ADR-0025, decision 3).
+      - name: payment_completed_date_local
+        data_type: date
+        description: Date of payment_completed_at in the store's time zone; empty while the order is not paid in full.
+        granularity: day
+        dimension:
+          type: time
+          label: Payment completed
+          config:
+            meta:
+              # The data is cut off at a moment, not at the end of a day: which days
+              # are complete follows from it and from the stores' time zones.
+              moment: payment_completed_at
+              time_zones: gold.dim_store.timezone
+    semantic_model:
+      enabled: true
+    agg_time_dimension: payment_completed_date_local
+    # Their meaning: ADR-0025, decision 3. golden/revenue_metrics.sql says the same in plain SQL.
+    metrics:
+      - name: total_revenue
+        label: Total revenue
+        description: Sales less returns, of orders paid in full and not cancelled. A return counts on the day of its sale.
+        type: simple
+        agg: sum
+        expr: line_amount - refund_amount
+        filter: "{{ Dimension('order_item__order_status') }} <> 'cancelled' and {{ TimeDimension('order_item__payment_completed_date_local', 'day') }} is not null"
+        config:
+          meta:
+            category: Sales
+            unit: 
+              kind: currency
+              dimension: order_item__currency
+      - name: gross_revenue
+        label: Gross revenue
+        description: Sales before returns, of orders paid in full and not cancelled.
+        type: simple
+        agg: sum
+        expr: line_amount
+        filter: "{{ Dimension('order_item__order_status') }} <> 'cancelled' and {{ TimeDimension('order_item__payment_completed_date_local', 'day') }} is not null"
+        config:
+          meta:
+            category: Sales
+            unit: 
+              kind: currency
+              dimension: order_item__currency
+      - name: returned_amount
+        label: Returned amount
+        description: Refunds for returned units, on the day of their sale.
+        type: simple
+        agg: sum
+        expr: refund_amount
+        filter: "{{ Dimension('order_item__order_status') }} <> 'cancelled' and {{ TimeDimension('order_item__payment_completed_date_local', 'day') }} is not null"
+        config:
+          meta:
+            category: Sales
+            unit: 
+              kind: currency
+              dimension: order_item__currency
+      - name: order_count
+        label: Orders
+        description: Orders paid in full and not cancelled.
+        type: simple
+        agg: count_distinct
+        expr: order_id
+        filter: "{{ Dimension('order_item__order_status') }} <> 'cancelled' and {{ TimeDimension('order_item__payment_completed_date_local', 'day') }} is not null"
+        config:
+          meta:
+            category: Sales
+            unit: 
+              kind: count
+      - name: average_order_value
+        label: Average order value
+        description: Total revenue divided by orders, rounded half up to cents.
+        type: derived
+        # Whole cents: dividing a decimal in DuckDB gives a double.
+        expr: >-
+          cast(cast((2 * cast(total_revenue * 100 as bigint) + order_count) // (2 * order_count) as decimal(18, 2)) * 0.01
+          as decimal(18, 2))
+        input_metrics:
+          - name: total_revenue
+          - name: order_count
+        config:
+          meta:
+            category: Sales
+            unit:
+              kind: currency
+              dimension: order_item__currency
 
   - name: fct_payments
     description: >-

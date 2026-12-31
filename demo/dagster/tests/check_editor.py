@@ -473,6 +473,45 @@ def twins() -> None:
     check([a[0] for a in answers] == [200, 200], "both are deleted", answers)
 
 
+def ask(path: str, body: dict | None = None) -> tuple[int, dict]:
+    data = None if body is None else json.dumps(body).encode()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(EDITOR + path, data), timeout=REQUEST_SECONDS) as answer:
+            return answer.status, json.load(answer)
+    except urllib.error.HTTPError as error:
+        return error.code, json.load(error)
+
+
+def metrics() -> None:
+    """ADR-0025: the metrics on the real tables give what the golden query gives, which knows no metric layer."""
+    listed = {m["name"]: m for m in ask("/metrics")[1]["metrics"]}
+    data = listed["total_revenue"]["data"]
+    check(len(listed) == 5 and data["from"] < data["complete_from"], "the project's five metrics, with the days of their data", data)
+    text = Path("/opt/morrow-glow/dbt/golden/revenue_metrics.sql").read_text(encoding="utf-8")
+    status, golden = call("POST", "/query", text)
+    names = [c["name"] for c in golden["columns"]]
+    expected = [dict(zip(names, row, strict=True)) for row in golden["rows"]]
+    everything = {"grain": "day", "period": {"start": data["from"], "end": data["through"]}}
+    for name in listed:
+        status, answer = ask("/metrics/query", {**everything, "metrics": [name]})
+        found = {p["start"]: p["values"][0] for p in answer.get("line", [])}
+        found[None] = answer.get("total", [None])[0]
+        wanted = {row["order_date_local"]: str(row[name]) for row in expected}
+        check(status == 200 and found == wanted, f"{name} by day and in total is what the golden query gives", (found, wanted))
+    store = "gold.dim_store.store_id"
+    status, answer = ask("/metrics/query", {**everything, "metrics": ["total_revenue"], "dimensions": [store]})
+    shown = rows(answer["sql"])
+    check(
+        status == 200 and sorted(g["values"][0] for g in answer["groups"]) == sorted(row[-1] for row in shown),
+        "the SQL of a chart runs in the editor and gives its numbers",
+        (answer, shown),
+    )
+    values = ask(f"/metrics/values?dimension={store}")[1]["values"]
+    check(len(values) == rows("select count(*) from gold.dim_store")[0][0] + 1, "the stores to choose from, and no value", values)
+    status, answer = ask("/metrics/query", {**everything, "metrics": ["profit"]})
+    check((status, answer["code"]) == (422, "unknown_metric"), "an unknown metric is refused", answer)
+
+
 def deletes() -> None:
     answers = [call("DELETE", f"/models/gold/{name}") for name in (BROKEN, TOP, SALES)]
     check([status for status, _ in answers] == [200] * len(answers), "the models are deleted", answers)
@@ -483,7 +522,7 @@ def deletes() -> None:
     check(bool(rows(f"select * from gold.{SALES}")), "their tables stay")
 
 
-PARTS = (queries, save_refusals, path_of_a_model, failing_build, closed_session, memory, twins, models_together, deletes)
+PARTS = (queries, save_refusals, path_of_a_model, failing_build, closed_session, memory, twins, models_together, metrics, deletes)
 for part in (writes,) if sys.argv[1:] == ["writes"] else PARTS:
     try:
         part()

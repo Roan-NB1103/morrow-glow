@@ -17,7 +17,7 @@ To make that trace trustworthy, the platform keeps five kinds of metadata apart 
 | Physical metadata | which tables, columns and snapshots exist | Polaris (Iceberg REST), dbt manifest |
 | Execution lineage | which run read and wrote what, when | Dagster runs, dlt load reports, dbt run results (ADR-0014, ADR-0015) |
 | Business ontology | what the data means: classes, relations, rules | `demo/ontology/retail.ttl` read by Open Ontologies (ADR-0003) |
-| Metric semantics | how a measure is computed | golden query today; MetricFlow planned (W9) |
+| Metric semantics | how a measure is computed | the metrics in the dbt project, computed by MetricFlow (ADR-0025) |
 | Policy | who may see or do what | local access token today; classification and policies planned |
 
 The other commitments that shape the code:
@@ -99,25 +99,25 @@ flowchart TB
   polaris --> rustfs
   polaris --> pg
 
-  class browser,cli,web,cp,dagster,dlt,dbt,polaris,gen,query done
+  class browser,cli,web,cp,dagster,dlt,dbt,polaris,gen,query,metricflow done
   class rustfs,pg store
   class registry storeplanned
   class onto partial
-  class agent,mcp,metricflow,editor planned
+  class agent,mcp,editor planned
 ```
 
 What each state means in detail:
 
 | Part | State | What exists | What is missing |
 |---|---|---|---|
-| Web UI | implemented | 13 screens: Model editor, sign-in, Overview, Catalog, Lineage, Pipelines, an own pipeline and its form, run detail, Ontology, Metrics, Agent audit, error | the other editing screens (A3, A5), final visual design |
+| Web UI | implemented | 14 screens: Model editor, sign-in, Overview, Catalog, Lineage, Pipelines, an own pipeline and its form, run detail, Ontology, Metrics, one metric to explore, Agent audit, error | the other editing screens (A3, A5), final visual design |
 | Control Plane | implemented | read API v1 (18 routes, [`openapi.json`](../../crates/control-plane/src/openapi.json)), run launch and cancel, per-install token | persistent registry, write APIs beyond saved models, MCP |
 | Local sign-in | implemented | per-install token exchanged for a session (ADR-0011, Local mode) | Team mode with OIDC (must of the Full profile, ADR-0023) |
 | Pipelines | implemented | generator → dlt → Bronze → dbt Silver/Gold with ~200 tests as Dagster asset checks; CDC stage 1; own pipelines made on the screen (ADR-0026) | schedules (v1.0.0), loading own data (v0.2.0) |
 | Lakehouse | implemented | Polaris on RustFS and PostgreSQL, writer and reader principals, a read-only storage user for queries, no credential vending | storage keys per environment (TM-E6) |
 | Ontology | partial | ontology loaded through Open Ontologies; reasoning (OWL 2 RL), lint, rule pack and SHACL findings; graph view with asserted and inferred edges, inspector, classes; mapping check against the newest dbt run | verifying the findings against the specification, links from each class to catalog and lineage, label layout (B1–B4) |
 | Lineage | partial | table level from the dbt manifest | column level in the product (spike #47 done) |
-| Metrics | partial | the golden revenue query's recorded result | MetricFlow definitions (moved after A3–A5 and B1–B4) |
+| Metrics | partial | five metrics of the demo, defined in the dbt project and computed by MetricFlow; the catalog; a chart by time, group and filter | defining a metric and saving a chart on the screen (ADR-0025) |
 | Agent audit | partial | screen with labelled sample data | MCP gateway and its real audit |
 | Registry (PostgreSQL) | planned | the ID scheme as a library (`crates/metadata-core`, ADR-0007) | the database; needed first by saved queries (A5) |
 | MCP gateway | planned | — | W11 |

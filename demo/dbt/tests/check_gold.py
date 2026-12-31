@@ -123,6 +123,8 @@ TABLES: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
             ("refund_amount", "DECIMAL(18,2)"),
             ("currency", "VARCHAR"),
             ("order_updated_at", "TIMESTAMP WITH TIME ZONE"),
+            ("payment_completed_at", "TIMESTAMP WITH TIME ZONE"),
+            ("payment_completed_date_local", "DATE"),
         ],
     ),
     "fct_payments": (
@@ -285,12 +287,31 @@ def expected_tables(source: dict[str, list[Row]]) -> dict[str, dict[str, Row]]:
         quantity, amount = returned.get(r["order_item_id"], (0, Decimal(0)))
         returned[r["order_item_id"]] = (quantity + r["quantity"], amount + Decimal(r["refund_amount"]))
 
+    # When each order was paid in full: money in and out and the price of what
+    # was returned, moment by moment (ADR-0025, decision 3).
+    events: dict[str, dict[str, list[Decimal]]] = defaultdict(lambda: defaultdict(lambda: [Decimal(0), Decimal(0)]))
+    for p in payments.values():
+        if p["order_id"] in orders and p["currency"] == orders[p["order_id"]]["currency"]:
+            events[p["order_id"]][p["paid_at"]][0] += Decimal(p["amount"]) * (-1 if p["payment_type"] == "refund" else 1)
+    for r in returns.values():
+        events[r["order_id"]][r["returned_at"]][1] += Decimal(r["refund_amount"])
+    completed: dict[str, str] = {}
+    for order_id, moments in events.items():
+        paid = owed = Decimal(0)
+        owed = Decimal(orders[order_id]["order_total"]) if order_id in orders else owed
+        for moment, (money_in, credited) in sorted(moments.items(), key=lambda item: utc(item[0])):
+            paid, owed = paid + money_in, owed - credited
+            if order_id in orders and paid > 0 and paid >= owed:
+                completed[order_id] = moment
+                break
+
     facts: dict[str, Row] = {}
     for key, item in items.items():
         order = orders.get(item["order_id"], {})
         store = stores.get(order.get("store_id", ""), {})
         quantity, refund = returned.get(key, (0, Decimal(0)))
         ordered_at = order.get("ordered_at")
+        paid_up_at = completed.get(item["order_id"])
         facts[key] = {
             "order_item_id": key,
             "order_id": item["order_id"],
@@ -309,6 +330,8 @@ def expected_tables(source: dict[str, list[Row]]) -> dict[str, dict[str, Row]]:
             "refund_amount": money(refund),
             "currency": order.get("currency"),
             "order_updated_at": order.get("updated_at"),
+            "payment_completed_at": paid_up_at,
+            "payment_completed_date_local": local_date(paid_up_at, store["timezone"]) if paid_up_at and store else None,
         }
     out["fct_order_items"] = facts
 

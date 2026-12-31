@@ -41,7 +41,7 @@ demo/dbt/scripts/dbt.sh --reader show --output json --limit 1000 --inline "$(pyt
 | `models/gold/_gold_unit_tests.yml` | dbt unit tests: the SCD2 and time-zone edge cases with hand-written rows (see "Edge cases") |
 | `golden/` | The metric golden query `revenue_metrics.sql` and its recorded results `demo.json` (demo data), `small.json` (test data) and `small-cdc.json` (the test data with change logs) (see "Metric golden query") |
 | `data-tests/` | SQL tests of the SCD2 dimension (one current version, contiguous windows), of a deleted product's past sales (still in the facts), of the change sequence across the versions tables and of the commit records, and the rules of Silver's current state on hand-written changes (see "Capture modes"); `data-tests/generic/`: the tests applied to each Silver table in `models/silver/_silver_models.yml` (capture columns, soft deletes, and, on the Bronze table it reads, commit records, one capture mode per load and ties). A test is a Dagster asset check of the table it is attached to; the SQL tests that read several tables name theirs in `meta.dagster.ref` (dagster-dbt's rule) |
-| `editor/` | The SQL editor's service: `server.py` (HTTP), `query.py` (runs one query in a closed DuckDB session), `model_sql.py` (from a person's SQL to a dbt model), `saved_models.py` (the stored models, and which of them the pipeline can use) (see "Saved models") |
+| `editor/` | The SQL editor's service: `server.py` (HTTP), `query.py` (runs one query in a closed DuckDB session), `model_sql.py` (from a person's SQL to a dbt model), `saved_models.py` (the stored models, and which of them the pipeline can use) (see "Saved models"), `metrics.py` (the metrics: definitions, MetricFlow, answers) and `metric_query.py` (runs a metric's SQL in a closed session) |
 | `packages.yml`, `vendor/` | Not present: the project uses no dbt package. Vendored packages would go here (see "Packages") |
 | `runtime/` | `requirements.txt` (dbt-oss with hashes), DuckDB library and extension checksums, ADBC driver manifest |
 | `compose.dbt.yaml` | The dbt client services `dbt` (mg_writer) and `dbt-reader` (mg_reader) |
@@ -134,7 +134,7 @@ Six tables in the namespace `gold`, built from Silver. Each table's grain is in 
 | `dim_store` | one row per store | With the IANA time zone in which its local dates are counted |
 | `dim_product` | one row per product | Current attributes (SCD Type 1); the price at order time is on the order lines |
 | `dim_customer_scd2` | one row per customer version | SCD Type 2: valid from `valid_from` (inclusive) to `valid_to` (exclusive, empty for the current version), `is_current`, `version_number`. Segment and city; no names or e-mail addresses. Databricks AUTO CDC, SCD Type 2: versions in Silver's sequence, a late change inserted into the history, a delete closes the window (see "Change events") |
-| `fct_order_items` | one row per order line | The order's latest status; `order_date_local`, the order's date in its store's time zone (key to `dim_date`); `customer_version_id`, the customer version valid when the order was placed (key to `dim_customer_scd2`); price at order time; returned quantity and refund |
+| `fct_order_items` | one row per order line | The order's latest status; `order_date_local`, the order's date in its store's time zone (key to `dim_date`); `customer_version_id`, the customer version valid when the order was placed (key to `dim_customer_scd2`); price at order time; returned quantity and refund; `payment_completed_at` and its date in the store's time zone, `payment_completed_date_local`, when the order was paid in full, empty until then ([ADR-0025](../../docs/adr/0025-metrics.md), decision 3) |
 | `fct_payments` | one row per payment event | Payments at checkout and refunds; `signed_amount` is negative for refunds, so its sum is the net amount received; `paid_date_local` in the order's store time zone |
 
 | Rule | How |
@@ -226,31 +226,31 @@ Not covered yet: the state at a sequence number (ADR-0016, "At a sequence number
 
 ## Metric golden query
 
-`golden/revenue_metrics.sql` computes the revenue metrics from `gold.fct_order_items` with plain SQL, independent of any metric layer. Its result for a fixed configuration of the generator is recorded in `golden/`. The metric definitions in MetricFlow (planned for week 9) and the UI must reproduce it: that is the project's "golden total" (GRAND_DESIGN.md §5, metric acceptance).
+`golden/revenue_metrics.sql` computes the revenue metrics from `gold.fct_order_items` with plain SQL, independent of any metric layer. Its result for a fixed configuration of the generator is recorded in `golden/`. The metric definitions (`models/gold/_gold_models.yml`, computed by MetricFlow, ADR-0025) reproduce it in the tests and through the API: that is the project's "golden total" (GRAND_DESIGN.md §5, metric acceptance).
 
-**Proposed definitions** (the founder's decision is pending, see the [progress file](../../docs/progress/2026-12-12-metric-golden-query.md)):
+**Definitions** (founder, 2026-12-30; [ADR-0025](../../docs/adr/0025-metrics.md), decision 3):
 
 | Metric | Definition |
 |---|---|
-| counted orders | orders whose latest status is not `cancelled` (`placed`, `shipped`, `delivered`) |
+| counted orders | orders that are paid in full and whose latest status is not `cancelled` (`placed`, `shipped`, `delivered`) |
 | `gross_revenue` | sum of `line_amount` of the counted orders' lines |
 | `returned_amount` | sum of `refund_amount` of those lines (returns) |
 | `total_revenue` | `gross_revenue - returned_amount` |
 | `order_count` | number of counted orders |
 | `average_order_value` | `total_revenue / order_count`, rounded half up to cents (exact: computed in whole cents, because dividing a decimal in DuckDB gives a double) |
 
-- One row per currency and order date in the store's time zone (`grain` `day`), and one total per currency (`grain` `total`). The demo has one currency (USD).
-- Amounts belong to the order's local date, also when a return or a cancellation arrives later: the figures of recent days change as later batches arrive.
+- One row per currency and day on which the payment was completed, in the store's time zone (`grain` `day`; the column keeps its first name, `order_date_local`, because in all three data sets each order is paid when it is placed), and one total per currency (`grain` `total`). The demo has one currency (USD).
+- Amounts belong to that day, also when a return or a cancellation arrives later: the figures of recent days change as later batches arrive.
 
 **Golden results** (computed by `tests/check_metrics.py` from the landing files, not from the SQL):
 
 | File | Data | Days | total_revenue | order_count | average_order_value |
 |---|---|---|---|---|---|
-| `golden/demo.json` | `demo/generator/generator.toml`, every batch | 30 local dates | 664504.38 | 4393 | 151.26 |
+| `golden/demo.json` | `demo/generator/generator.toml`, every batch | 30 local dates | 842428.28 | 5570 | 151.24 |
 | `golden/small.json` | `demo/generator/tests/small.toml` (the test data), every batch | 10 local dates | 4938.55 | 80 | 61.73 |
-| `golden/small-cdc.json` | `demo/generator/tests/small-cdc.toml` (the test data with change logs), every batch | 10 local dates | 4938.55 | 80 | 61.73 |
+| `golden/small-cdc.json` | `demo/generator/tests/small-cdc.toml` (the test data with change logs), every batch | 10 local dates | 6679.35 | 80 | 83.49 |
 
-`small-cdc` has the same orders, payments and returns as `small`, so the same values; it has its own file because a golden file records its configuration's checksum, which `tests/check_metrics.py` matches against the landing files.
+`small-cdc` has as many orders as `small`, but other products in them (its `[demand]`), so other amounts.
 
 Why `total_revenue` can be checked against the generator: each order is paid in full at checkout, a cancellation refunds the whole order and a return refunds the returned quantity at the order's price. So the revenue of the orders not cancelled, net of returns, equals the net amount received (payments minus refunds) in the generator's ground truth, and `order_count` equals its orders not cancelled. Every golden file satisfies this.
 

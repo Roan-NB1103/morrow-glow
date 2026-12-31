@@ -93,6 +93,13 @@ export interface QueryAnswer extends QueryResult {
     model: SavePlan;
 }
 
+let handedOver: string | null = null;
+/** SQL from another page (a metric's chart), for the editor that opens next. */
+export const handOver = (sql: string | null) => {
+    handedOver = sql;
+};
+export const handedSql = () => handedOver;
+
 /** A refused or failed call; `status` is 0 without an answer from this app. */
 export class ApiError extends Error {
     constructor(

@@ -72,7 +72,7 @@ pub fn help() -> String {
     format!(
         "Usage: morrow-glow-control-plane --token-file FILE [--listen ADDR] [--container]\n\
          \x20      [--allowed-host NAME]...\n\
-         \x20      [--dbt-runs DIR --dbt-catalogs FILE] [--dlt-runs DIR] [--metrics FILE]\n\
+         \x20      [--dbt-runs DIR --dbt-catalogs FILE] [--dlt-runs DIR]\n\
          \x20      [--ontology FILE --open-ontologies BINARY] [--environment NAME]\n\
          \x20      [--dagster-url http://HOST:PORT] [--model-editor-url http://HOST:PORT]\n\
          \x20      morrow-glow-control-plane health [ADDR] [--path PATH]\n\n\
@@ -87,7 +87,6 @@ pub fn help() -> String {
          --dbt-runs      dagster-dbt's run directories (DBT_TARGET_PATH)\n\
          --dbt-catalogs  the dbt project's catalogs.yml\n\
          --dlt-runs      the dlt run reports (<pipeline>/<load id>/load.json)\n\
-         --metrics       a recorded metric result (demo/dbt/golden/*.json)\n\
          --ontology      the project's ontology (Turtle)\n\
          --open-ontologies  the pinned open-ontologies binary that reads it\n\
          --environment   environment name in canonical keys (default playground)\n\
@@ -110,7 +109,6 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
     let mut sources = Sources {
         dbt: None,
         dlt_runs: None,
-        metrics: None,
         ontology: None,
         open_ontologies: None,
         environment: "playground".to_owned(),
@@ -155,7 +153,6 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
             "--dbt-runs" => dbt_runs = Some(path(args.next(), "--dbt-runs")?),
             "--dbt-catalogs" => dbt_catalogs = Some(path(args.next(), "--dbt-catalogs")?),
             "--dlt-runs" => sources.dlt_runs = Some(path(args.next(), "--dlt-runs")?),
-            "--metrics" => sources.metrics = Some(path(args.next(), "--metrics")?),
             "--ontology" => sources.ontology = Some(path(args.next(), "--ontology")?),
             "--open-ontologies" => {
                 sources.open_ontologies = Some(path(args.next(), "--open-ontologies")?);

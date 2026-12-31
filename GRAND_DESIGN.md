@@ -89,7 +89,7 @@ Tier: **Core** = required for v0.1.0 and covered by the demo and CI; **Optional*
 | Orchestrate | Dagster | Core | Assets, runs, schedules; execution truth. Webserver has no built-in auth: loopback only | Implemented |
 | Query | DuckDB | Core | Embedded/per-job; no multi-tenant query service assumed. Not a security boundary by itself (§4) | Partial: dbt builds with DuckDB; query editor planned |
 | Ontology | Open Ontologies | **Core** (ADR-0003) | Rust RDF/OWL, SHACL, reasoning and ontology lifecycle. Pinned, network-isolated, reached only through the Control Plane; persistence/concurrency evaluated W8 | Partial: screen, reasoning, findings, mapping check |
-| Semantic metrics | MetricFlow | Core | Metric definitions/SQL compilation; test dialect support; not all engines guaranteed | Planned (golden result recorded) |
+| Semantic metrics | MetricFlow | Core | Metric definitions/SQL compilation; test dialect support; not all engines guaranteed | Implemented for the project's metrics (ADR-0025) |
 | Agent interface | Read-only MCP gateway | Core | Explicit allowlists, bounded results, no secrets or arbitrary SQL, exfiltration controls (§4) | Planned |
 | Distributed query | Trino | Later | Query adapter and compatibility tests | — |
 | Compute | Spark | Later | Operator and OpenLineage integration | — |
@@ -385,6 +385,10 @@ GET  /api/v1/environments/{env}/assets/{id}
 GET  /api/v1/environments/{env}/lineage?asset_id=...
 POST /api/v1/environments/{env}/ontology/changes/plan
 POST /api/v1/environments/{env}/metrics/query
+GET  /api/v1/environments/{env}/metrics/values
+GET  /api/v1/environments/{env}/metrics/sources
+PUT  /api/v1/environments/{env}/metrics/definitions/{name}
+DELETE /api/v1/environments/{env}/metrics/definitions/{name}
 GET  /api/v1/environments/{env}/deployments/status
 ```
 

@@ -16,7 +16,6 @@ pub fn routes(route: &mut Router) {
         route.get("/overview", overview::show);
         route.get("/catalog", catalog::show);
         route.get("/lineage", catalog::lineage);
-        route.get("/metrics", metrics::show);
         route.get("/ontology", ontology::show);
         route.get("/pipelines/new-pipeline", pipelines::create);
         route.get("/pipelines/runs/{run}", run_logs::show);
@@ -35,6 +34,10 @@ pub fn routes(route: &mut Router) {
                 route.delete("/editor/models/{schema}/{name}", editor::delete);
                 route.post("/editor/draft", editor::draft);
                 route.post("/editor/runs", editor::start);
+                route.get("/metrics", metrics::show);
+                route.get("/metrics/explore/{metric}", metrics::explore);
+                route.post("/metrics/query", metrics::query);
+                route.get("/metrics/values", metrics::values);
                 route.get("/pipelines", pipelines::show);
                 route.get("/pipelines/{name}", pipelines::detail);
                 route.put("/pipelines/{name}", pipelines::save);

@@ -13,7 +13,6 @@ pub mod catalog;
 mod config;
 pub mod editor;
 mod http1;
-pub mod metrics;
 pub mod objects;
 pub mod ontology;
 pub mod overview;
@@ -42,10 +41,12 @@ use std::sync::Arc;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Every route; `openapi.json` describes exactly these paths.
-pub const ROUTES: [&str; 18] = [
+pub const ROUTES: [&str; 20] = [
     "/api/v1/catalog",
     "/api/v1/health",
     "/api/v1/metrics",
+    "/api/v1/metrics/query",
+    "/api/v1/metrics/values",
     "/api/v1/models",
     "/api/v1/models/draft",
     "/api/v1/models/{schema}/{name}",
@@ -142,21 +143,23 @@ pub fn router(config: &Config) -> Router {
         .route(ROUTES[0], get(catalog))
         .route(ROUTES[1], get(health))
         .route(ROUTES[2], get(metrics))
-        .route(ROUTES[3], get(models_list))
-        .route(ROUTES[4], post(models_draft))
-        .route(ROUTES[5], put(models_save).delete(models_delete))
-        .route(ROUTES[6], get(ontology))
-        .route(ROUTES[7], get(openapi))
-        .route(ROUTES[8], get(overview))
-        .route(ROUTES[9], get(pipelines))
-        .route(ROUTES[10], put(pipelines_save).delete(pipelines_delete))
-        .route(ROUTES[11], post(query))
-        .route(ROUTES[12], get(runs_list).post(runs_launch))
-        .route(ROUTES[13], get(runs_get))
-        .route(ROUTES[14], post(runs_cancel))
-        .route(ROUTES[15], get(runs_events))
-        .route(ROUTES[16], get(runs_output))
-        .route(ROUTES[17], get(tables))
+        .route(ROUTES[3], post(metrics_query))
+        .route(ROUTES[4], get(metrics_values))
+        .route(ROUTES[5], get(models_list))
+        .route(ROUTES[6], post(models_draft))
+        .route(ROUTES[7], put(models_save).delete(models_delete))
+        .route(ROUTES[8], get(ontology))
+        .route(ROUTES[9], get(openapi))
+        .route(ROUTES[10], get(overview))
+        .route(ROUTES[11], get(pipelines))
+        .route(ROUTES[12], put(pipelines_save).delete(pipelines_delete))
+        .route(ROUTES[13], post(query))
+        .route(ROUTES[14], get(runs_list).post(runs_launch))
+        .route(ROUTES[15], get(runs_get))
+        .route(ROUTES[16], post(runs_cancel))
+        .route(ROUTES[17], get(runs_events))
+        .route(ROUTES[18], get(runs_output))
+        .route(ROUTES[19], get(tables))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -309,25 +312,8 @@ async fn catalog(State(state): State<AppState>) -> Response {
     from_snapshot(state, catalog::catalog).await
 }
 
-async fn metrics(State(state): State<AppState>) -> Response {
-    from_sources(state, metrics::metrics).await
-}
-
 async fn ontology(State(state): State<AppState>) -> Response {
     from_snapshot(state, ontology::ontology).await
-}
-
-/// Answers from the configured sources alone, read off the async runtime.
-async fn from_sources(state: AppState, view: fn(&store::Sources) -> Value) -> Response {
-    let store = Arc::clone(&state.store);
-    match tokio::task::spawn_blocking(move || view(store.sources())).await {
-        Ok(body) => axum::Json(body).into_response(),
-        Err(_) => problem(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "internal",
-            "Reading the sources failed.",
-        ),
-    }
 }
 
 /// Answers from the store's snapshot, read off the async runtime.
@@ -739,6 +725,46 @@ async fn models_draft(
     match json_object(&headers, body, editor::MAX_BODY_BYTES) {
         Ok(fields) => editor_answer(editor.draft(&Value::Object(fields)).await),
         Err(r) => r,
+    }
+}
+
+async fn metrics(State(state): State<AppState>) -> Response {
+    match editor(&state) {
+        Ok(editor) => editor_answer(editor.metrics().await),
+        Err(r) => r,
+    }
+}
+
+async fn metrics_query(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let editor = match editor(&state) {
+        Ok(e) => e,
+        Err(r) => return r,
+    };
+    // The model editor checks the fields.
+    match json_object(&headers, body, editor::MAX_BODY_BYTES) {
+        Ok(fields) => editor_answer(editor.metric_query(&Value::Object(fields)).await),
+        Err(r) => r,
+    }
+}
+
+async fn metrics_values(
+    State(state): State<AppState>,
+    axum::extract::RawQuery(query): axum::extract::RawQuery,
+) -> Response {
+    let editor = match editor(&state) {
+        Ok(e) => e,
+        Err(r) => return r,
+    };
+    let dimension = query.as_deref().and_then(|q| q.strip_prefix("dimension="));
+    match dimension {
+        Some(d) if d.len() <= editor::MAX_DIMENSION_BYTES && !d.contains('&') => {
+            editor_answer(editor.metric_values(d).await)
+        }
+        _ => bad_parameter("Ask for one dimension of a metric: ?dimension=schema.table.column."),
     }
 }
 

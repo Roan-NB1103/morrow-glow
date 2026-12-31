@@ -68,9 +68,10 @@ def metrics_from_landing(landing: Path) -> list[Row]:
     sums: dict[tuple[str, str], dict[str, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
     orders: dict[tuple[str, str], set[str]] = defaultdict(set)
     for line in facts.values():
-        if line["order_status"] is None or line["order_status"] == "cancelled":
+        day = line["payment_completed_date_local"]
+        if line["order_status"] is None or line["order_status"] == "cancelled" or day is None:
             continue
-        for key in ((line["currency"], line["order_date_local"]), (line["currency"], "")):
+        for key in ((line["currency"], day), (line["currency"], "")):
             sums[key]["gross_revenue"] += Decimal(line["line_amount"])
             sums[key]["returned_amount"] += Decimal(line["refund_amount"])
             orders[key].add(line["order_id"])

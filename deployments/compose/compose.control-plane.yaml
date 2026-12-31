@@ -17,7 +17,7 @@
 # - One image, morrow-glow:local (control-plane/Dockerfile): the Control
 #   Plane, the web UI and the pinned Open Ontologies compiled from source on
 #   pinned images, run on distroless (no shell); nothing is downloaded at run
-#   time. The demo's catalog map, metric results and ontology are in it.
+#   time. The demo's catalog map and ontology are in it.
 # - Non-root, no capabilities, read-only root file system, /tmp in memory
 #   (Open Ontologies gets a fresh data directory there for each answer).
 # - Inside their containers both bind 0.0.0.0, which `--container` and
@@ -115,8 +115,6 @@ services:
       - /opt/morrow-glow/dbt/catalogs.yml
       - --dlt-runs
       - /var/lib/mg-dlt-runs
-      - --metrics
-      - /opt/morrow-glow/dbt/golden/demo.json
       - --ontology
       - /opt/morrow-glow/ontology/retail.ttl
       - --open-ontologies

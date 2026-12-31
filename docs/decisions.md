@@ -7,7 +7,7 @@ The record behind `AGENTS.md`: product decisions (D-numbers) and the working agr
 - D001: Project name, owned domain / IRI namespace (w3id.org or domain), package and image names, trademark check — OPEN; working name `morrow-glow`; reserve before first tag (W2).
 - D002: Exact upstream versions and images — OPEN; pin after integration spikes.
 - D003: Local Iceberg writer and DuckDB catalog interaction — OPEN; test W3.
-- D004: MetricFlow supported dialect for demo — OPEN; test W9, fallback documented.
+- D004: MetricFlow supported dialect for demo — DECIDED 2026-12-30: MetricFlow 0.214.0 runs on DuckDB and meets the golden results exactly, so it is the engine, used as a library ([ADR-0025](adr/0025-metrics.md)); the fallback, a small SQL compiler of our own, was tried and is not used. The founder's definition of revenue (cancelled orders out, returns taken from the day of the sale, counted on the day the payment was completed) is recorded there.
 - D005: Demo data — DECIDED 2026-12-10: self-generated synthetic data with a seeded generator; data license candidate CC0-1.0, confirm W5.
 - D006: Open Ontologies — DECIDED 2026-12-10: core component (ADR-0003). Persistence/write model — OPEN; test W8.
 - D007: Auth approach for loopback demo and public deployments — OPEN; threat-model W1. Constraint: demo auth refuses non-loopback bindings.

@@ -79,15 +79,17 @@ def project_tables() -> dict[str, list[str]]:
     return {**layers, "bronze": [table["name"] for source in sources for table in source["tables"]]}
 
 
-def project_reads(seconds: int = DBT_TIMEOUT_SECONDS) -> tuple[dict[str, list[str]], dict[str, str]]:
-    """From dbt's manifest of the project alone: the tables that each of its
-    models reads, and for each Bronze table the Silver table made from it: of
-    its Silver readers, the one with a row per key in its current state."""
+def project_reads(seconds: int = DBT_TIMEOUT_SECONDS) -> tuple[dict[str, list[str]], dict[str, str], str]:
+    """From dbt's manifests of the project alone: the tables that each of its
+    models reads; for each Bronze table the Silver table made from it: of
+    its Silver readers, the one with a row per key in its current state; and
+    the semantic manifest, the definitions of its metrics."""
     with tempfile.TemporaryDirectory(prefix="project-") as directory:
         project = Path(directory)
         copy_project(project, [])
         dbt(project, "parse", seconds=seconds)
         manifest = json.loads((project / "target/manifest.json").read_text(encoding="utf-8"))
+        semantic = (project / "target/semantic_manifest.json").read_text(encoding="utf-8")
     nodes = {**manifest["sources"], **manifest["nodes"]}
     table = {key: f"{n['schema']}.{n.get('alias') or n['name']}" for key, n in nodes.items()}
     models = {key: n["depends_on"] for key, n in nodes.items() if n["resource_type"] == "model"}
@@ -98,7 +100,7 @@ def project_reads(seconds: int = DBT_TIMEOUT_SECONDS) -> tuple[dict[str, list[st
         current = [key for key in readers if CURRENT_STATE in models[key]["macros"]]
         if len(made := current or readers) == 1:
             silver_of[bronze] = table[made[0]]
-    return reads, silver_of
+    return reads, silver_of, semantic
 
 
 def saved() -> list[str]:

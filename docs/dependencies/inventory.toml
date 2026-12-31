@@ -268,14 +268,16 @@ name = "MetricFlow"
 concern = "Semantic metrics"
 tier = "Core"
 kind = "python-package"
-status = "candidate"
+status = "pinned"
 version = "0.214.0"
+pin = "metricflow==0.214.0"
+pinned_in = ["demo/dagster/requirements.txt"]
 license = "Apache-2.0"
-license_checked = 2026-12-10
+license_checked = 2026-12-30
 license_source = "PyPI license_expression (metricflow; dbt-metricflow 0.16.0 likewise)"
 watch = { method = "pypi", package = "metricflow" }
 redistribution = "not-distributed"
-notes = "Relicensed BSL -> Apache-2.0 in 2025-10: watch every upgrade. Dialect support tested in W9 (D004)."
+notes = "Relicensed BSL -> Apache-2.0 in 2025-10: watch every upgrade. Only makes SQL, without a connection (demo/dbt/editor/metrics.py, ADR-0025); what is relied on is pinned by demo/dbt/tests/test_metrics.py in the image. Adds importlib-metadata, more-itertools, rapidfuzz and zipp."
 
 [[component]]
 name = "Axum"

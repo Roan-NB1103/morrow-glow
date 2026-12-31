@@ -42,6 +42,8 @@ async fn every_page_needs_a_signed_in_session(app: Application) {
         "/catalog",
         "/lineage",
         "/metrics",
+        "/metrics/explore/total_revenue",
+        "/metrics/values?dimension=a",
         "/ontology",
         "/agent-audit",
         "/pipelines",

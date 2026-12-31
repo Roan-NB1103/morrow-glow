@@ -132,7 +132,7 @@ wait_for() { # url, name
 if [[ -z $playground ]]; then
   "$root/target/debug/morrow-glow-control-plane" --listen "127.0.0.1:$cp_port" --token-file "$token_file" \
     --dbt-runs "$dbt_runs" --dbt-catalogs "$root/demo/dbt/catalogs.yml" --dlt-runs "$dlt_runs" \
-    --metrics "$root/demo/dbt/golden/demo.json" ${ontology[@]+"${ontology[@]}"} \
+    ${ontology[@]+"${ontology[@]}"} \
     ${MG_DAGSTER_URL:+--dagster-url "$MG_DAGSTER_URL"} \
     > "$work/control-plane.log" 2>&1 &
   pids+=($!)
