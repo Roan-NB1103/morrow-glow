@@ -469,6 +469,11 @@ def quotient(dividend: str, divisor: str) -> str:
     )
 
 
+# The column with the value of a person's metric. Its own name could be that of a
+# column beside it, such as `store`; no name that a person gives has a space.
+VALUE = '"mg value"'
+
+
 class Engine:
     """MetricFlow over one semantic manifest. It only makes SQL."""
 
@@ -520,7 +525,7 @@ class Engine:
             self.sql(part.element, list(dict.fromkeys([*by, *([part.currency] if part.currency else [])])), filters)
             for part, filters in zip(metric.parts, where, strict=True)
         ]
-        first, name = metric.parts[0], f'"{metric.name}"'
+        first, name = metric.parts[0], f'"{metric.name}"' if metric.own is None else VALUE
         extra = [first.currency] if first.currency and first.currency not in by else []
         if len(made) == 1:
             if metric.own is None:
@@ -600,7 +605,11 @@ class Engine:
                 f'SELECT "{link}" FROM {quoted(table)} WHERE "{link}" IS NOT NULL GROUP BY "{link}" HAVING count(*) > 1)'
             )
         statement = "WITH " + ",\n".join(parts) + "\n" + "\nUNION ALL ".join(rows) + "\nORDER BY part, place, period"
-        return {"sql": statement, "values": values, "shown": f"{shown}\nORDER BY {order}"}
+        shown = f"{shown}\nORDER BY {order}"
+        if metric.own is not None:  # a person reads the metric's name, unless a column beside it has the same
+            taken = {time, *([by.element, by.label_element] if by else []), *(part.currency for part in metric.parts)}
+            shown = shown.replace(VALUE, f'"{metric.name}{"_value" if metric.name in taken else ""}"')
+        return {"sql": statement, "values": values, "shown": shown}
 
 
 def written_in(sql: str, values: dict[str, str]) -> str:

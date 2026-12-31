@@ -609,6 +609,26 @@ def own_tables(tables: list[str]) -> list[str]:
     return [table for table in tables if table not in metric_engine().tables or table in people.meanings]
 
 
+def own_reads(table: str, uses: dict[str, list[str]]) -> list[str]:
+    """The saved models that `table` reads, directly or not."""
+    reads, todo = [], list(uses.get(table, []))
+    while todo:
+        if (one := todo.pop()) in uses and one not in reads:
+            reads.append(one)
+            todo += uses[one]
+    return reads
+
+
+def with_reads(tables: list[str]) -> list[str]:
+    """People's own among these tables, and the saved models that they read."""
+    own, uses = own_tables(tables), all_uses()
+    return list(dict.fromkeys([*own, *(one for table in own for one in own_reads(table, uses))]))
+
+
+def made_at(snapshot: str | None) -> float | None:
+    return datetime.datetime.fromisoformat(snapshot).replace(tzinfo=datetime.UTC).timestamp() if snapshot else None
+
+
 def old_rows(tables: list[str], built: dict[str, str | None]) -> list[dict[str, str]]:
     """The warnings about people's tables whose rows are not those of the model as it is now (ADR-0025, decision 7)."""
     found, uses = [], all_uses()
@@ -616,13 +636,15 @@ def old_rows(tables: list[str], built: dict[str, str | None]) -> list[dict[str, 
         if why := problems.get().get(table):
             found.append({"code": "table_left_out", "message": f"{table} keeps its old rows, because no run builds it: {why}"})
             continue
-        reads, todo = [], [table]
-        while todo:
-            if (one := todo.pop()) in uses and one not in reads:
-                reads.append(one)
-                todo += uses[one]
-        since = built.get(table) and datetime.datetime.fromisoformat(built[table]).replace(tzinfo=datetime.UTC).timestamp()
-        if since and (changed := [one for one in reads if saved_models.text_file(one).stat().st_mtime > since]):
+        # A table that it reads can be behind too, and then the rows of this one are.
+        since = {one: made_at(built.get(one)) for one in (table, *own_reads(table, uses))}
+        if since[table] and (
+            changed := [
+                one
+                for one in since
+                if one in uses and saved_models.text_file(one).stat().st_mtime > min(since[table], since[one] or since[table])
+            ]
+        ):
             what = "it" if changed == [table] else " and ".join(changed)
             message = f"{table} has the rows of its last run, and {what} was changed after that: run its pipeline."
             found.append({"code": "table_behind", "message": message})
@@ -632,7 +654,7 @@ def old_rows(tables: list[str], built: dict[str, str | None]) -> list[dict[str, 
 def all_metrics() -> dict[str, object]:
     listed = metric_engine().metrics.values()
     parts = {part.table: part for m in listed for part in m.parts}
-    found = measure({"ranges": {t: metrics.range_sql(p) for t, p in parts.items()}, "built": own_tables(list(parts))})
+    found = measure({"ranges": {t: metrics.range_sql(p) for t, p in parts.items()}, "built": with_reads(list(parts))})
     ranges = {table: metrics.data_range(row) for table, row in found["ranges"].items()}
     definitions = people.broken() + [
         metrics.definition(
@@ -643,21 +665,24 @@ def all_metrics() -> dict[str, object]:
         )
         for m in listed
     ]
-    return {"metrics": sorted(definitions, key=lambda d: (d["category"], d["label"]))}
+    # The first of a name is the one that answers: the project's.
+    unused = [d for d in definitions if d["custom"] and d["name"] in people.base.metrics]
+    used = [d for d in definitions if d not in unused]
+    return {"metrics": [d for of in (used, unused) for d in sorted(of, key=lambda d: (d["category"], d["label"]))]}
 
 
 def metric_answer(body: dict[str, object]) -> dict[str, object]:
     started = time.monotonic()
     engine = metric_engine()
     for name in metrics.texts(body.get("metrics", []), "metrics"):
-        if why := people.problems.get(("metric", name)):
+        if name not in people.base.metrics and (why := people.problems.get(("metric", name))):
             raise metrics.Refused("metric_has_problem", why)
     asked = metrics.question(body, engine.metrics)
     plan, tables = engine.plan(asked), asked.metric.tables
     found = measure(
         {
             "ranges": {part.table: metrics.range_sql(part) for part in asked.metric.parts},
-            "built": own_tables(tables),
+            "built": with_reads(tables),
             "query": {"sql": plan["sql"], "values": plan["values"], "within": tables if len(tables) > 1 else []},
         }
     )

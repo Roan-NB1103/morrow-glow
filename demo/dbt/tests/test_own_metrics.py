@@ -7,6 +7,7 @@ most are skipped in pre-commit; demo/dagster/tests/integration.sh runs this file
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import sys
@@ -16,7 +17,7 @@ from contextlib import redirect_stderr
 from fractions import Fraction
 from io import StringIO
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 DBT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DBT / "editor"))
@@ -445,6 +446,99 @@ class Service(unittest.TestCase):
         long = [{"dimension": "gold.sales.month", "operator": "none_of", "values": [f"{i}" * 400 for i in range(100, 200)]}]
         self.assertEqual(self.refused("PUT", "/definitions/long", {**FORM, "filters": long})[0], "too_large")
         self.assertEqual([m["name"] for m in self.call("GET", "")["metrics"] if m["custom"]], [])
+
+    def test_a_metric_can_have_the_name_of_a_column_beside_it(self) -> None:
+        """`store` is what the form makes of the label Store, and the project's name for the stores."""
+        self.mean()
+        store = "gold.dim_store.store_id"
+        of_orders = {"table": "gold.fct_order_items", "column": "line_amount"}
+        self.define("right", **of_orders)
+        self.ratio("right_each", "right", "order_count")
+        parts = ("total", "line", "groups", "groups_count", "points")
+        one, each = ({p: self.ask(m, by=store)[p] for p in parts} for m in ("right", "right_each"))
+        self.assertTrue(one["points"] and each["points"])
+        for name in ("store", "place", "metric_time__day", "currency", "key", "dividend"):
+            self.define(name, **of_orders)
+            answer = self.ask(name, by=store)
+            self.assertEqual({p: answer[p] for p in parts}, one, name)
+            shown = self.lake.execute(answer["sql"]).fetchall()
+            self.assertEqual(sorted(str(row[-1]) for row in shown), sorted(g["values"][0] for g in one["groups"]), name)
+            self.call("DELETE", f"/definitions/{name}")
+            self.ratio(name, "right", "order_count")
+            answer = self.ask(name, by=store)
+            self.assertEqual({p: answer[p] for p in parts}, each, name)
+            self.call("DELETE", f"/definitions/{name}")
+
+    def test_a_bad_one_does_not_stop_what_comes_before_what_it_needs(self) -> None:
+        self.mean()
+        self.define("sold")
+        self.define("bad")
+        broken = {**server.people.forms["bad"], "filters": [{"dimension": "gold.gone.x", "operator": "any_of", "values": ["a"]}]}
+        own_metrics.write("metrics", "bad", broken)
+        self.start()
+        self.assertEqual([key for key in server.people.problems], [("metric", "bad")])
+        self.assertTrue(self.ask("sold", by="gold.shops.region")["groups"])
+
+    def test_the_projects_metric_wins_over_one_of_the_same_name(self) -> None:
+        self.mean()
+        project = self.ask("order_count")["total"]
+        self.define("sold")
+        own_metrics.write("metrics", "order_count", server.people.forms["sold"])
+        ratio = {"label": "Each", "description": "", "calculation": "ratio", "parts": ["sold", "order_count"]}
+        own_metrics.write("metrics", "each", own_metrics.form_in(ratio))
+        self.start()
+        self.assertEqual(self.ask("order_count")["total"], project)
+        listed = [m for m in self.call("GET", "")["metrics"] if m["name"] == "order_count"]
+        self.assertEqual([(m["custom"], m["problem"] is None) for m in listed], [(False, True), (True, False)])
+        self.assertEqual(self.refused("POST", "/query", {"metrics": ["each"]})[0], "metric_has_problem")
+        self.assertEqual(self.refused("DELETE", "/definitions/order_count")[0], "in_use")
+        self.call("DELETE", "/definitions/each")
+        self.call("DELETE", "/definitions/order_count")
+        self.assertEqual(self.ask("order_count")["total"], project)
+        self.assertEqual(self.refused("DELETE", "/definitions/order_count")[0], "metric_name_taken")
+
+    def test_a_spoilt_file_stops_nothing_else(self) -> None:
+        self.mean()
+        self.define("sold")
+        saved_models.replace(own_metrics.file("charts", "0123456789ab"), "[]")
+        saved_models.replace(own_metrics.file("metrics", "half"), json.dumps({**server.people.forms["sold"], "label": "\ud800"}))
+        self.start()
+        self.assertEqual([m["name"] for m in self.call("GET", "")["metrics"] if m["custom"]], ["sold"])
+        self.define("more")
+
+    def test_nothing_is_deleted_while_the_check_at_start_reads_it(self) -> None:
+        self.mean()
+        self.define("sold", table="gold.visits", column="visitors")
+        with patch.object(server, "people", own_metrics.Own()):
+            with patch.object(own_metrics.threading.Thread, "start", lambda thread: None):
+                server.people.start(self.semantic)
+            for path in ("/definitions/sold", "/tables/gold/visits"):
+                self.assertEqual(self.refused("DELETE", path)[0], "metrics_unavailable")
+            with patch.object(server.people, "usable", side_effect=RuntimeError("a mistake of ours")):
+                server.people.check()
+            self.assertEqual(self.refused("POST", "/query", {"metrics": ["sold"]})[0], "metric_has_problem")
+            self.call("DELETE", "/definitions/sold")
+
+    def test_a_table_is_behind_when_one_that_it_reads_is(self) -> None:
+        uses = {"gold.top": ["silver.base"], "silver.base": []}
+        with (
+            patch.object(server, "all_uses", lambda: uses),
+            patch.object(server, "own_tables", lambda tables: tables),
+            patch.object(server.problems, "get", dict),
+            patch.object(saved_models, "text_file", lambda table: Mock(**{"stat.return_value.st_mtime": 100})),
+        ):
+
+            def behind(top: int, base: int) -> list[str]:
+                times = {"gold.top": top, "silver.base": base}
+                built = {
+                    t: datetime.datetime.fromtimestamp(v, datetime.UTC).replace(tzinfo=None).isoformat() for t, v in times.items()
+                }
+                return [w["code"] for w in server.old_rows(["gold.top"], built)]
+
+            self.assertEqual(server.with_reads(["gold.top"]), ["gold.top", "silver.base"])
+            self.assertEqual(behind(top=300, base=200), [])
+            self.assertEqual(behind(top=300, base=50), ["table_behind"])
+            self.assertEqual(behind(top=50, base=200), ["table_behind"])
 
     def test_what_others_need_stays(self) -> None:
         self.mean()

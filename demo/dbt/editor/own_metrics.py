@@ -180,6 +180,14 @@ def settings_in(body: object) -> dict:
     }
 
 
+def chart_in(content: object) -> dict[str, object]:
+    """A chart as it is stored: its settings, and the definition that it was saved with."""
+    if not isinstance(content, dict):
+        raise Refused("invalid_body", "A chart is an object.")
+    settings = settings_in({name: value for name, value in content.items() if name != "definition"})
+    return {**settings, "definition": content.get("definition")}
+
+
 # --- The files.
 
 
@@ -199,7 +207,9 @@ def stored(kind: str, shape: Callable[[object], dict]) -> dict[str, dict]:
         name = ".".join(path.relative_to(root).with_suffix("").parts)
         try:
             names_in(names, name)
-            found[name] = shape(json.loads(path.read_text(encoding="utf-8")))
+            content = json.loads(path.read_text(encoding="utf-8"))
+            json.dumps(content, ensure_ascii=False).encode()  # half a character would break every answer that has it
+            found[name] = shape(content)
         except (Refused, ValueError, OSError, RecursionError) as error:
             print(f"{path} is left out: {error}", file=sys.stderr, flush=True)
     return found
@@ -401,8 +411,10 @@ class Own:
         """With the project's own metrics, at once; people's are checked beside the requests."""
         self.engine = self.base = metrics.Engine(manifest)
         self.meanings, self.forms = stored("meanings", meaning_in), stored("metrics", form_in)
-        self.charts = stored("charts", lambda c: {**settings_in({k: v for k, v in c.items() if k != "definition"}),
-                                                  "definition": c.get("definition")})  # fmt: skip
+        self.charts = stored("charts", chart_in)
+        for table in [table for table in self.meanings if table in self.base.tables]:
+            print(f"what a person said {table} means is left out: the project says it now", file=sys.stderr, flush=True)
+            del self.meanings[table]
         self.problems = {(kind, name): CHECKING for kind, of in (("meaning", self.meanings), ("metric", self.forms)) for name in of}
         if not self.problems:
             self.ready = True
@@ -414,13 +426,15 @@ class Own:
             found = self.usable()
         except Exception:  # noqa: BLE001 - the project's metrics keep working
             print(f"people's metrics could not be checked:\n{traceback.format_exc()}", file=sys.stderr, flush=True)
-            return
+            found = self.base, dict.fromkeys(self.problems, "It could not be checked. Save it again to use it.")
         self.engine, self.problems = found
         self.ready = True
 
-    def usable(self) -> tuple[metrics.Engine, dict[tuple[str, str], str]]:
+    def usable(self, good: list[tuple[str, str]] | None = None) -> tuple[metrics.Engine, dict[tuple[str, str], str]]:
         """The engine with everything that works, and the reasons for the rest. All
-        together first; only if that fails, the bad ones are searched by halves."""
+        together first; only if that fails, the bad ones are searched by halves.
+        What is known to be `good` is not tried again."""
+        good = list(good or [])
         problems: dict[tuple[str, str], str] = {}
         there = {table: set(saved_models.declared_columns(table)) for table in saved_models.saved()}
         for table, meaning in self.meanings.items():
@@ -432,11 +446,15 @@ class Own:
             needed = {form["column"], (form["unit"] or {}).get("column")} - {None}
             if form["table"] in there and (gone := sorted(needed - there[form["table"]])):
                 problems["metric", name] = f"{form['table']} has no column {gone[0]}."
+            if name in self.base.metrics:
+                problems["metric", name] = f"The project has a metric named {name} now, so yours is not used. Delete yours."
+            elif taken := [part for part in form["parts"] or [] if part in self.base.metrics and part in self.forms]:
+                problems["metric", name] = f"The project has a metric named {taken[0]} now: change what this one divides."
         wanted = [("meaning", table) for table in self.meanings if ("meaning", table) not in problems]
         usable = [name for name in self.forms if ("metric", name) not in problems]
         wanted += [("metric", name) for name in sorted(usable, key=lambda n: self.forms[n]["calculation"] == "ratio")]
-        good: list[tuple[str, str]] = []
-        engine = self.base
+        wanted = [item for item in wanted if item not in good]
+        engine = self.engine if good else self.base
 
         def attempt(more: list[tuple[str, str]]) -> None:
             nonlocal engine
@@ -453,7 +471,36 @@ class Own:
 
         if wanted:
             attempt(wanted)
+        # One can have failed only because what it needs came after it: again, together with that.
+        waiting, found = [item for item in wanted if item in problems], True
+        while waiting and found:
+            found = False
+            for item in waiting:
+                more = [other for other in waiting if other in problems and (other == item or other in self.needed(item))]
+                if item not in problems or not any(self.needs(item, *other) for other in wanted):
+                    continue
+                try:
+                    engine = self.built([*good, *sorted(more, key=wanted.index)])
+                except Refused as error:
+                    problems[item] = str(error)
+                    continue
+                good.extend(more)
+                found = True
+                for one in more:
+                    del problems[one]
+            waiting = [item for item in waiting if item in problems]
         return engine, problems
+
+    def needed(self, item: tuple[str, str]) -> list[tuple[str, str]]:
+        """What this meaning or metric needs, directly or not."""
+        items = [("meaning", n) for n in self.meanings] + [("metric", n) for n in self.forms]
+        found, todo = [], [item]
+        while todo:
+            user = todo.pop()
+            more = [other for other in items if other not in found and self.needs(user, *other)]
+            found += more
+            todo += more
+        return found
 
     def built(self, items: list[tuple[str, str]], changed: dict[tuple[str, str], dict] | None = None) -> metrics.Engine:
         """The engine with these of people's meanings and metrics, or the reason why one cannot be."""
@@ -497,8 +544,7 @@ class Own:
     def change(self, kind: str, name: str, content: dict) -> metrics.Engine:
         """The engine after a save, tried with those that are known to
         be good: a change that breaks one of them is refused, and the reason names it."""
-        if not self.ready:
-            raise Refused("metrics_unavailable", CHECKING)
+        self.wait_for_check()
         items = [("meaning", n) for n in self.meanings] + [("metric", n) for n in self.forms]
         items = [item for item in items if item not in self.problems and item != (kind, name)]
         try:
@@ -507,6 +553,11 @@ class Own:
             if (kind, name) not in self.problems and error.code in ("invalid_definition", "unknown_dimension", "invalid_meaning"):
                 self.blame(kind, name, content, items, error)
             raise
+
+    def wait_for_check(self) -> None:
+        """Nothing changes while the check at start reads it."""
+        if not self.ready:
+            raise Refused("metrics_unavailable", CHECKING)
 
     def blame(self, kind: str, name: str, content: dict, items: list[tuple[str, str]], error: Refused) -> None:
         """Whether a change is bad itself, or another one needs what it takes away."""
@@ -635,6 +686,7 @@ class Own:
             raise Refused("table_declared", f"The project says what {table} means.")
         if table not in self.meanings:
             raise Refused("meaning_not_found", f"Nobody has said what {table} means.")
+        self.wait_for_check()
         if users := self.users("meaning", table):
             raise Refused("in_use", f"{', '.join(users)} use what {table} means: change or delete them first.")
         remove("meanings", table)
@@ -773,8 +825,9 @@ class Own:
         read({"tried": tried})
 
     def delete_metric(self, name: str) -> None:
-        if name in self.base.metrics:
+        if name in self.base.metrics and name not in self.forms:
             raise Refused("metric_name_taken", f"{name} is a metric of the project.")
+        self.wait_for_check()
         if name not in self.forms:
             raise Refused("metric_not_found", f"No metric of yours is named {name}.")
         if users := self.users("metric", name):
@@ -784,12 +837,15 @@ class Own:
         remove("metrics", name)
         del self.forms[name]
         self.problems.pop(("metric", name), None)
-        self.engine.metrics.pop(name, None)
+        if name not in self.base.metrics:
+            self.engine.metrics.pop(name, None)
+        self.retry()
 
     def retry(self) -> None:
         """After a save, one with a problem may work again, such as the ratio of a metric that was repaired."""
         if self.problems:
-            self.engine, self.problems = self.usable()
+            items = [("meaning", n) for n in self.meanings] + [("metric", n) for n in self.forms]
+            self.engine, self.problems = self.usable([item for item in items if item not in self.problems])
 
     def broken(self) -> list[dict[str, object]]:
         """The definitions of the metrics that cannot be used, each with its problem."""
