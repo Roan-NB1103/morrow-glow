@@ -57,9 +57,11 @@ apps/web
 └── resources/js
     ├── pages        SignIn · Overview · Catalog · Lineage · Pipelines ·
     │                PipelineRun · Editor · Ontology · Metrics ·
-    │                MetricExplore · AgentAudit · Error
+    │                MetricExplore · MetricDefine · MetricChart ·
+    │                TableMeanings · TableMeaning · AgentAudit · Error
     └── components   OntologyGraph (d3-force on SVG) · DbtRunChart ·
-                     MetricPlot · MetricTables · MetricFilter · LogViewer · ControlPlaneError · SqlEditor
+                     MetricExplorer (questions and answers) · MetricPlot ·
+                     MetricTables · MetricFilter(s) · SaveChart · ConfirmDelete · LogViewer · ControlPlaneError · SqlEditor
                      (CodeMirror) · TableBrowser · FirstLoad · Hints · ResultTable ·
                      ResultChart · ModelRun · SaveModel · TableNames · Waiting ·
                      ActivityBar (saves and runs in progress or just ended) ·
@@ -177,7 +179,8 @@ demo/dbt             dbt-oss 2.0.15 project on DuckDB (ADR-0013)
 │                    query.py (one process per query), model_sql.py (SQL → dbt
 │                    model), saved_models.py (the saved files, asked by both),
 │                    metrics.py (ADR-0025: definitions, MetricFlow, answers),
-│                    metric_query.py (one process per metric query)
+│                    metric_query.py (one process per metric query),
+│                    own_metrics.py (what tables mean, people's metrics, charts)
 ├── tests, macros, golden/ (metric golden query and its recorded result)
 └── catalogs.yml     DuckDB attach name lake → Polaris warehouse playground
 demo/dagster         the code location mg_dagster

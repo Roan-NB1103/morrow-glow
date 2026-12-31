@@ -110,14 +110,14 @@ What each state means in detail:
 
 | Part | State | What exists | What is missing |
 |---|---|---|---|
-| Web UI | implemented | 14 screens: Model editor, sign-in, Overview, Catalog, Lineage, Pipelines, an own pipeline and its form, run detail, Ontology, Metrics, one metric to explore, Agent audit, error | the other editing screens (A3, A5), final visual design |
+| Web UI | implemented | 18 screens: Model editor, sign-in, Overview, Catalog, Lineage, Pipelines, an own pipeline and its form, run detail, Ontology, Metrics, one metric to explore, the form of a metric, a saved chart, the tables of the metrics and what one means, Agent audit, error | the other editing screens (A3, A5), final visual design |
 | Control Plane | implemented | read API v1 (18 routes, [`openapi.json`](../../crates/control-plane/src/openapi.json)), run launch and cancel, per-install token | persistent registry, write APIs beyond saved models, MCP |
 | Local sign-in | implemented | per-install token exchanged for a session (ADR-0011, Local mode) | Team mode with OIDC (must of the Full profile, ADR-0023) |
 | Pipelines | implemented | generator → dlt → Bronze → dbt Silver/Gold with ~200 tests as Dagster asset checks; CDC stage 1; own pipelines made on the screen (ADR-0026) | schedules (v1.0.0), loading own data (v0.2.0) |
 | Lakehouse | implemented | Polaris on RustFS and PostgreSQL, writer and reader principals, a read-only storage user for queries, no credential vending | storage keys per environment (TM-E6) |
 | Ontology | partial | ontology loaded through Open Ontologies; reasoning (OWL 2 RL), lint, rule pack and SHACL findings; graph view with asserted and inferred edges, inspector, classes; mapping check against the newest dbt run | verifying the findings against the specification, links from each class to catalog and lineage, label layout (B1–B4) |
 | Lineage | partial | table level from the dbt manifest | column level in the product (spike #47 done) |
-| Metrics | partial | five metrics of the demo, defined in the dbt project and computed by MetricFlow; the catalog; a chart by time, group and filter | defining a metric and saving a chart on the screen (ADR-0025) |
+| Metrics | implemented | five metrics of the demo, defined in the dbt project, and people's own, defined on the screen on tables whose meaning they say; computed by MetricFlow; a chart by time, group and filter, which can be saved; averages and ratios of one's own are marked in development | the review of averages and ratios, dashboards, several metrics in a chart (v0.2.0) |
 | Agent audit | partial | screen with labelled sample data | MCP gateway and its real audit |
 | Registry (PostgreSQL) | planned | the ID scheme as a library (`crates/metadata-core`, ADR-0007) | the database; needed first by saved queries (A5) |
 | MCP gateway | planned | — | W11 |

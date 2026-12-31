@@ -77,9 +77,9 @@
 | `apps/cli/tests/doctor_docker.rs` | 7 | doctor against real containers (loopback ports, privileged, health) | same (needs Docker) |
 | `apps/cli/tests/extract.rs`, `extract_dlt.rs` | 5 + 5 | `extract` on the committed demo fixtures; sorted, stable output | same |
 | `apps/web` (unit) | 6 | `served_hosts`, token file handling | `cargo test` in `apps/web` |
-| `apps/web/tests/*` | 50 | each page passes the Control Plane's answer to its page and shows the error state when it fails (faked Control Plane); routes need a session; Host check; the model editor's routes keep a refusal's status and reason and refuse other sites | same |
+| `apps/web/tests/*` | 53 | each page passes the Control Plane's answer to its page and shows the error state when it fails (faked Control Plane); routes need a session; Host check; the model editor's routes keep a refusal's status and reason and refuse other sites | same |
 | `crates/control-plane` (unit) | 11 | configuration parsing, loopback refusal | `cargo test -p morrow-glow-control-plane` |
-| `crates/control-plane/tests/*` | 61 | HTTP: token and Host guards, error shapes, pagination (`http.rs` 9); overview 3, catalog 2, metrics 5, ontology 8 (real Open Ontologies binary when present), runs 11 (faked Dagster GraphQL), model editor 16 (faked service), store 3; the page sizes and lengths in the code equal `openapi.json` (`openapi_limits.rs` 3) | same |
+| `crates/control-plane/tests/*` | 65 | HTTP: token and Host guards, error shapes, pagination (`http.rs` 9); overview 3, catalog 3, metrics 7, ontology 8 (real Open Ontologies binary when present), runs 11 (faked Dagster GraphQL), model editor 16 (faked service), store 3; the page sizes and lengths in the code equal `openapi.json` (`openapi_limits.rs` 3) | same |
 | `crates/connector-sdk` | 12 | bounded strict reading, record sorting, SHA-256 vectors, time format | `cargo test -p morrow-glow-connector-sdk` |
 | `crates/defaults/tests/values.rs` | 1 | the build-time constants equal `config/defaults.env` | `cargo test -p morrow-glow-defaults` |
 | `crates/docker-gate/tests/rules.rs` | 7 | the filter's rules against the requests docker-py 7.2.0 sends; 46 widening or malformed requests refused | `cargo test -p morrow-glow-docker-gate` |
@@ -89,8 +89,9 @@
 | `demo/generator/tests/test_generate.py` | 81 | identical output for a seed on Python 3.11–3.14 (golden files), manifests, SCD2 and CDC cases, lifecycle | `python3 -m unittest` in `demo/generator` |
 | `demo/ingestion/tests/test_ingest.py` | 112 | configuration, batch checks, capture modes, mode switch, commit records, refusals | in `demo/ingestion` |
 | `demo/dbt/tests/test_render_config.py` | 3 | ports, region and secrets reach dbt's profile; no secret reaches `catalogs.yml` | in `demo/dbt` |
-| `demo/dbt/tests/test_editor.py` | 36 | how the editor reads SQL: names, schemas, `WITH`, `CREATE TABLE … AS`, refused functions and templates, the generated model | in `demo/dbt` |
+| `demo/dbt/tests/test_editor.py` | 47 | how the editor reads SQL: names, schemas, `WITH`, `CREATE TABLE … AS`, refused functions and templates, the generated model | in `demo/dbt` |
 | `demo/dbt/tests/test_metrics.py` | 24 | metrics: which questions are refused, exact periods, incomplete days, currencies, repeated keys, hostile filter values; with dbt, MetricFlow and DuckDB from the image: every metric by every dimension equals direct SQL, and the golden results | in `demo/dbt`; without the image's tools the second part is skipped, `demo/dagster/tests/integration.sh` runs it all |
+| `demo/dbt/tests/test_own_metrics.py` | 18 | people's own metrics: what a table means, forms that are refused, names and labels that try to reach the SQL, sums, averages and ratios equal direct SQL, versions, what is in use is not deleted, old tables, saved charts | in `demo/dbt`; as `test_metrics.py` |
 | `demo/dagster/tests/test_dbt_runs.py` | 11 | listing and pruning of dbt run directories | in `demo/dagster` |
 | `.devcontainer/tests/test_watchdog.py` | 6 | the Codespaces watchdog workflow's stop logic (stub) | `python3 -m unittest` |
 | dbt tests (in the dbt project) | ~200 | unique, not-null, accepted values, relationships, SCD2 windows, CDC rules, deleted products keep sales; each one a Dagster asset check | every `retail_daily` run; `dbt build` |
