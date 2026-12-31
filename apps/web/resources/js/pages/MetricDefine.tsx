@@ -1,5 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type FormEvent, type ReactNode, useId, useState } from 'react';
 
 import ControlPlaneError from '@/components/ControlPlaneError';
 import MetricFilters from '@/components/MetricFilters';
@@ -43,13 +43,27 @@ const nameFrom = (label: string) =>
 const usable = (table: MetricTable) =>
     table.built && table.problem === null && table.meaning !== null && table.meaning.date_column !== null;
 
-function Field({ label, help, children }: { label: string; help?: ReactNode; children: ReactNode }) {
+/** A named control; its help is read after its name, not as a part of it. */
+function Field({
+    label,
+    help,
+    children,
+}: {
+    label: string;
+    help?: ReactNode;
+    children: (control: { id: string; 'aria-describedby': string }) => ReactNode;
+}) {
+    const id = useId();
     return (
-        <label className="grid min-w-0 content-start gap-1.5 font-medium">
-            {label}
-            {children}
-            {help && <span className="text-xs font-normal text-muted-foreground">{help}</span>}
-        </label>
+        <div className="grid min-w-0 content-start gap-1.5">
+            <label htmlFor={id} className="font-medium">
+                {label}
+            </label>
+            {children({ id, 'aria-describedby': `${id}-help` })}
+            <span id={`${id}-help`} className="text-xs text-muted-foreground empty:hidden">
+                {help}
+            </span>
+        </div>
     );
 }
 
@@ -68,16 +82,18 @@ function Choose({
 }) {
     return (
         <Field label={label} help={help}>
-            <select className={FIELD} value={value} onChange={(event) => onChange(event.target.value)}>
-                <option value="" disabled>
-                    Choose one
-                </option>
-                {options.map(([key, text]) => (
-                    <option key={key} value={key}>
-                        {text}
+            {(control) => (
+                <select {...control} className={FIELD} value={value} onChange={(event) => onChange(event.target.value)}>
+                    <option value="" disabled>
+                        Choose one
                     </option>
-                ))}
-            </select>
+                    {options.map(([key, text]) => (
+                        <option key={key} value={key}>
+                            {text}
+                        </option>
+                    ))}
+                </select>
+            )}
         </Field>
     );
 }
@@ -179,14 +195,17 @@ function DefineForm({
         <form className="grid max-w-3xl grid-cols-1 gap-5 text-sm" noValidate onSubmit={(event) => void submit(event)}>
             <div className="grid gap-5 sm:grid-cols-2">
                 <Field label="Label" help="What people read, in any language.">
-                    <input
-                        className={FIELD}
-                        value={label}
-                        maxLength={LABEL_MAX_CHARS}
-                        autoComplete="off"
-                        placeholder="Order amount"
-                        onChange={(event) => setLabel(event.target.value)}
-                    />
+                    {(control) => (
+                        <input
+                            {...control}
+                            className={FIELD}
+                            value={label}
+                            maxLength={LABEL_MAX_CHARS}
+                            autoComplete="off"
+                            placeholder="Order amount"
+                            onChange={(event) => setLabel(event.target.value)}
+                        />
+                    )}
                 </Field>
                 <Field
                     label="Name"
@@ -202,28 +221,34 @@ function DefineForm({
                         )
                     }
                 >
-                    <input
-                        className={`${FIELD} font-mono disabled:opacity-60`}
-                        value={name}
-                        disabled={metric !== null}
-                        maxLength={MODEL_NAME_MAX_CHARS}
-                        autoComplete="off"
-                        autoCapitalize="none"
-                        spellCheck={false}
-                        aria-invalid={wrongName !== null}
-                        placeholder="order_amount"
-                        onChange={(event) => setTypedName(event.target.value)}
-                    />
+                    {(control) => (
+                        <input
+                            {...control}
+                            className={`${FIELD} font-mono disabled:opacity-60`}
+                            value={name}
+                            disabled={metric !== null}
+                            maxLength={MODEL_NAME_MAX_CHARS}
+                            autoComplete="off"
+                            autoCapitalize="none"
+                            spellCheck={false}
+                            aria-invalid={wrongName !== null}
+                            placeholder="order_amount"
+                            onChange={(event) => setTypedName(event.target.value)}
+                        />
+                    )}
                 </Field>
             </div>
             <Field label="Description (optional)">
-                <input
-                    className={FIELD}
-                    value={description}
-                    maxLength={DESCRIPTION_MAX_CHARS}
-                    autoComplete="off"
-                    onChange={(event) => setDescription(event.target.value)}
-                />
+                {(control) => (
+                    <input
+                        {...control}
+                        className={FIELD}
+                        value={description}
+                        maxLength={DESCRIPTION_MAX_CHARS}
+                        autoComplete="off"
+                        onChange={(event) => setDescription(event.target.value)}
+                    />
+                )}
             </Field>
             <div className="grid gap-5 sm:grid-cols-2">
                 <Choose
@@ -288,20 +313,23 @@ function DefineForm({
                     />
                     {numbers && (
                         <Field label="Unit" help="An amount of money names the column that holds its currency.">
-                            <select
-                                className={FIELD}
-                                value={money}
-                                onChange={(event) => setCurrency(event.target.value)}
-                            >
-                                <option value="">A number</option>
-                                {columns
-                                    .filter((c) => c.type === 'VARCHAR')
-                                    .map((c) => (
-                                        <option key={c.name} value={c.name}>
-                                            Money, currency in {c.name}
-                                        </option>
-                                    ))}
-                            </select>
+                            {(control) => (
+                                <select
+                                    {...control}
+                                    className={FIELD}
+                                    value={money}
+                                    onChange={(event) => setCurrency(event.target.value)}
+                                >
+                                    <option value="">A number</option>
+                                    {columns
+                                        .filter((c) => c.type === 'VARCHAR')
+                                        .map((c) => (
+                                            <option key={c.name} value={c.name}>
+                                                Money, currency in {c.name}
+                                            </option>
+                                        ))}
+                                </select>
+                            )}
                         </Field>
                     )}
                 </div>

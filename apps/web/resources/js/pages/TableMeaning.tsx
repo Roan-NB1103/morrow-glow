@@ -130,6 +130,7 @@ function MeaningForm({ table, proposal, using }: { table: MetricTable; proposal:
                                             {(proposal.group_by.includes(name) || groups.includes(name)) && (
                                                 <input
                                                     type="checkbox"
+                                                    className="block"
                                                     aria-label={`Group by ${name}`}
                                                     checked={groups.includes(name)}
                                                     onChange={() => setGroups(toggle(groups, name))}
@@ -249,7 +250,7 @@ export default function TableMeaning({
                 <p className="text-sm text-muted-foreground">
                     This table is not built yet: run it in the{' '}
                     <Link href="/editor" className="underline underline-offset-2">
-                        Model Edit
+                        Model editor
                     </Link>{' '}
                     page or with a pipeline first.
                 </p>
