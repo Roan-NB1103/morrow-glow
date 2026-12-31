@@ -1,6 +1,6 @@
 // A metric's chart (ADR-0025): what the person chose, kept in the page's
 // address, and the Control Plane's answer made ready to draw and to read.
-import { ApiError, call } from '@/lib/editor';
+import { ApiError, call, type Column } from '@/lib/editor';
 
 export type Grain = 'day' | 'week' | 'month';
 export interface MetricData {
@@ -11,7 +11,7 @@ export interface MetricData {
     complete_through: string | null;
 }
 export interface Unit {
-    /** currency, count or number; one that is not known is shown as a number. */
+    /** currency, count, number or percentage; one that is not known is shown as a number. */
     kind: string;
     code?: string | null;
 }
@@ -29,9 +29,21 @@ export interface Metric {
     data: MetricData | null;
     problem: string | null;
     warnings: { code: string; message: string }[];
+    /** in_development for people's averages and ratios. */
+    stage: string | null;
+    /** A sum or a count, which a ratio can use. */
+    countable: boolean;
+    /** Of a person's metric: goes with the next save, so that another tab's change is not lost. */
+    version: string | null;
+    form: Form | null;
 }
+export const inDevelopment = (metric: { stage: string | null }) => metric.stage === 'in_development';
 export type Key = string | null;
 export type Operator = 'any_of' | 'none_of';
+export const OPERATORS: [Operator, string][] = [
+    ['any_of', 'is any of'],
+    ['none_of', 'is none of'],
+];
 export interface Filter {
     dimension: string;
     operator: Operator;
@@ -55,6 +67,116 @@ export interface Result {
     sql: string;
     elapsed_ms: number;
 }
+
+// --- What people save.
+
+export type Calculation = 'sum' | 'average' | 'smallest' | 'largest' | 'count' | 'count_distinct' | 'ratio';
+export const CALCULATIONS: [Calculation, string][] = [
+    ['sum', 'Sum'],
+    ['count', 'Number of rows'],
+    ['count_distinct', 'Number of different values'],
+    ['average', 'Average'],
+    ['smallest', 'Smallest'],
+    ['largest', 'Largest'],
+    ['ratio', 'Ratio of two metrics'],
+];
+export interface Form {
+    label: string;
+    description: string;
+    /** null for a ratio. */
+    table: string | null;
+    calculation: Calculation;
+    column: string | null;
+    unit: { kind: string; column?: string } | null;
+    /** Of a ratio: the names of the dividend and the divisor. */
+    parts: string[] | null;
+    filters: Filter[];
+}
+export interface Meaning {
+    /** The columns that identify one row. */
+    key: string[];
+    date_column: string | null;
+    group_by: string[];
+    links: { column: string; table: string }[];
+}
+export interface MetricTable {
+    table: string;
+    /** The project says what it means. */
+    declared: boolean;
+    description: string | null;
+    built: boolean;
+    meaning: Meaning | null;
+    version: string | null;
+    problem: string | null;
+    columns: Column[];
+    dimensions: { name: string; label: string }[];
+    /** Those that a new metric starts with. */
+    filters: Filter[];
+}
+export interface Proposal {
+    rows: number;
+    keys: string[];
+    saved_key: string[] | null;
+    dates: string[];
+    group_by: string[];
+    links: { column: string; table: string; unmatched: number }[];
+}
+export type SavedPeriod =
+    | { kind: 'last'; days: number }
+    | { kind: 'all' }
+    | { kind: 'year'; year: number }
+    | { kind: 'dates'; start: string; end: string };
+export interface Settings {
+    name: string;
+    metric: string;
+    grain: Grain;
+    period: SavedPeriod;
+    dimension: string | null;
+    filters: Filter[];
+    chart: Chart;
+}
+export interface SavedChart extends Settings {
+    id: string;
+    version: string;
+    /** Why it cannot be drawn. */
+    problem: string | null;
+    definition_changed: boolean;
+}
+type Versioned<T> = T & { version: string | null };
+
+export const tablePath = (table: string) => `/metrics/tables/${table.replace('.', '/')}`;
+export const saveMeaning = (table: string, asked: Versioned<Meaning>) =>
+    call<MetricTable>('PUT', tablePath(table), asked);
+export const deleteMeaning = (table: string) => call<object>('DELETE', tablePath(table));
+export const saveMetric = (name: string, asked: Versioned<Form>) =>
+    call<Metric>('PUT', `/metrics/definitions/${name}`, asked);
+export const deleteMetric = (name: string) => call<object>('DELETE', `/metrics/definitions/${name}`);
+export const createChart = (asked: Settings) => call<SavedChart>('POST', '/metrics/charts', asked);
+export const saveChart = (id: string, asked: Versioned<Settings>) =>
+    call<SavedChart>('PUT', `/metrics/charts/${id}`, asked);
+export const deleteChart = (id: string) => call<object>('DELETE', `/metrics/charts/${id}`);
+
+/** What a person's metric counts, in words. */
+export function formText(form: Form, listed: Metric[]): string[] {
+    if (form.parts !== null) {
+        const parts = form.parts.map((name) => listed.find((m) => m.name === name));
+        const names = form.parts.map((name, i) => parts[i]?.label ?? name);
+        return [
+            `${names[0]} ÷ ${names[1]}`,
+            ...parts.flatMap((m) => (m?.table ? [`${m.label} counts ${m.table} by ${m.date_column}.`] : [])),
+        ];
+    }
+    const calculation = CALCULATIONS.find(([key]) => key === form.calculation)?.[1] ?? form.calculation;
+    const what = form.column === null ? calculation : `${calculation}: ${form.column}`;
+    return [
+        `${what} in ${form.table}`,
+        ...form.filters.map((f) => {
+            const operator = OPERATORS.find(([key]) => key === f.operator)?.[1];
+            return `Only rows where ${f.dimension} ${operator} ${f.values.map((v) => v ?? 'no value').join(', ')}.`;
+        }),
+    ];
+}
+
 export interface Value {
     key: Key;
     label: Key;
@@ -176,13 +298,67 @@ export function readChosen(url: string, metric: Metric): Chosen {
     };
 }
 
-export function address(metric: string, chosen: Chosen): string {
+function choices(chosen: Chosen): string {
     const query = new URLSearchParams({ period: periodText(chosen.period), grain: chosen.grain });
     if (chosen.by !== null) query.set('by', chosen.by);
     for (const f of chosen.filters) query.append('filter', JSON.stringify([f.dimension, f.operator, ...f.values]));
     for (const text of chosen.lost) query.append('filter', text);
     query.set('chart', chosen.chart);
-    return `/metrics/explore/${metric}?${query}`;
+    return query.toString();
+}
+export const address = (metric: string, chosen: Chosen) => `/metrics/explore/${metric}?${choices(chosen)}`;
+/** A saved chart with other choices than the saved ones, not saved yet. */
+export const chartAddress = (id: string, metric: string, chosen: Chosen) =>
+    `/metrics/charts/${id}?metric=${metric}&${choices(chosen)}`;
+
+/** The choices of a saved chart. What does not exist any more is in `lost`. */
+export function chosenOf(saved: Settings, metric: Metric): Chosen {
+    const { period } = saved;
+    const read = choices({
+        period:
+            period.kind === 'last'
+                ? { last: period.days }
+                : period.kind === 'year'
+                  ? { year: String(period.year) }
+                  : period.kind === 'dates'
+                    ? { start: period.start, end: period.end }
+                    : 'all',
+        grain: saved.grain,
+        by: saved.dimension,
+        filters: saved.filters,
+        chart: saved.chart,
+        lost: [],
+    });
+    const chosen = readChosen(`?${read}`, metric);
+    const gone = saved.dimension !== null && chosen.by === null;
+    return gone ? { ...chosen, lost: [`Group by ${saved.dimension}`, ...chosen.lost] } : chosen;
+}
+export function settingsOf(name: string, metric: string, chosen: Chosen): Settings {
+    const { period } = chosen;
+    return {
+        name,
+        metric,
+        grain: chosen.grain,
+        period:
+            period === 'all'
+                ? { kind: 'all' }
+                : 'last' in period
+                  ? { kind: 'last', days: period.last }
+                  : 'year' in period
+                    ? { kind: 'year', year: Number(period.year) }
+                    : { kind: 'dates', ...period },
+        dimension: chosen.by,
+        filters: chosen.filters,
+        chart: chosen.chart,
+    };
+}
+/** Whether the period of a saved chart moves with the data. */
+export function periodNote(period: Period, data: MetricData): string {
+    const { start, end } = datesOf(period, data);
+    const today = `${longDay(start)} to ${longDay(end)}`;
+    if (period === 'all') return `All data, and it grows with the data. Today: ${today}.`;
+    if ('last' in period) return `The last ${period.last} complete days, and they move with the data. Today: ${today}.`;
+    return `${today}. This stays as it is.`;
 }
 
 /** "Last" counts back from the last complete day, never from today or a day that is cut off. */
@@ -218,13 +394,19 @@ export function questionOf(metric: Metric, chosen: Chosen, data: MetricData): Qu
 
 // --- The answer, to draw and to read.
 
+/** A smaller amount would read as 0.00. */
+const SMALLEST_SHOWN = 0.005;
 /** An amount as its text says it: `Intl` takes a decimal text without rounding it to a double. */
 export function formatValue(value: string | null, unit: Unit): string {
     if (value === null) return '—';
+    const digits = { maximumFractionDigits: 6 }; // more than a person reads
+    const tiny = Number(value) !== 0 && Math.abs(Number(value)) < SMALLEST_SHOWN;
     const options: Intl.NumberFormatOptions =
-        unit.kind === 'currency' && unit.code
-            ? { style: 'currency', currency: unit.code }
-            : { maximumFractionDigits: 6 }; // more than a person reads
+        unit.kind === 'percentage'
+            ? { style: 'percent', maximumFractionDigits: tiny ? 4 : 2 } // of a fraction with six places
+            : unit.kind === 'currency' && unit.code
+              ? { style: 'currency', currency: unit.code, ...(tiny && digits) }
+              : digits;
     try {
         return new Intl.NumberFormat('en-US', options).format(value as Intl.StringNumericLiteral);
     } catch {

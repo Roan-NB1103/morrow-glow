@@ -51,11 +51,15 @@ FIXED = ("compose.env", "polaris.dump")
 # anything that could be read as a path outside the objects directory.
 OBJECT = re.compile(r"objects/[^\x00-\x1f\x7f\\]+")
 MAX_FILES = 1_000_000
-# What people saved in the model editor: SQL text, its key and own pipelines
-# (ADR-0024, ADR-0026). Not the dbt models made from them (build/): dbt runs
+# What people saved in the model editor: SQL text, its key, own pipelines, what
+# their tables mean, metrics and charts (ADR-0024 to ADR-0026). Not the dbt models made from them (build/): dbt runs
 # those with the writer's credentials, and an archive is not authenticated.
 # The editor makes them again, with all its checks.
-MODEL = re.compile(r"models/((previous/)?(gold|silver)/[a-z][a-z0-9_]*\.(sql|json)|pipelines/[a-z][a-z0-9_]*\.json)")
+MODEL = re.compile(
+    r"models/(pipelines/[a-z][a-z0-9_]*\.json|(previous/)?("
+    r"(gold|silver)/[a-z][a-z0-9_]*\.(sql|json)|meanings/(gold|silver)/[a-z][a-z0-9_]*\.json|"
+    r"metrics/[a-z][a-z0-9_]*\.json|charts/[0-9a-f]{12}\.json))"
+)
 # As the editor accepts them (MG_MODEL_NAME_MAX_CHARS and MG_MODEL_SQL_MAX_BYTES in config/defaults.env).
 MODEL_NAME_MAX_CHARS = 63
 MODEL_MAX_BYTES = 65536

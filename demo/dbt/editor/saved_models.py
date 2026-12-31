@@ -71,6 +71,19 @@ class DbtTimeout(DbtError):
     pass
 
 
+def shared(key: str) -> int:
+    """A whole-number value of config/defaults.env (ADR-0022)."""
+    for parent in PROJECT.parents:
+        path = parent / "config" / "defaults.env"
+        if path.is_file():
+            for line in path.read_text(encoding="utf-8").splitlines():
+                name, sep, value = line.partition("=")
+                if sep and name == key:
+                    return int(value)
+            raise LookupError(f"{path}: no {key}")
+    raise FileNotFoundError(f"no config/defaults.env above {__file__}")
+
+
 def project_tables() -> dict[str, list[str]]:
     """The tables that the project itself builds or loads, by schema."""
     import yaml  # in the pipeline image; unit tests without it pass their own tables

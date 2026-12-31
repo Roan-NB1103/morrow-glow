@@ -60,26 +60,13 @@ import own_metrics
 import model_sql
 import pipelines
 import saved_models
-from saved_models import PREVIOUS, PROJECT, SITE
+from saved_models import PREVIOUS, PROJECT, SITE, shared
 
 # Measured on the demo on 2026-12-30: 0.5 s with its start.
 QUERY_TIMEOUT_SECONDS = 8
 JSON_INDENT = 2
 # The version of dbt's properties files, the only one there is.
 PROPERTIES_VERSION = 2
-
-
-def shared(key: str) -> int:
-    """A whole-number value of config/defaults.env (ADR-0022)."""
-    for parent in PROJECT.parents:
-        path = parent / "config" / "defaults.env"
-        if path.is_file():
-            for line in path.read_text(encoding="utf-8").splitlines():
-                name, sep, value = line.partition("=")
-                if sep and name == key:
-                    return int(value)
-            raise LookupError(f"{path}: no {key}")
-    raise FileNotFoundError(f"no config/defaults.env above {__file__}")
 
 
 PORT = shared("MG_MODEL_EDITOR_CONTAINER_PORT")

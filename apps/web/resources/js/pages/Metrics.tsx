@@ -3,10 +3,10 @@ import { Link, router } from '@inertiajs/react';
 import ControlPlaneError from '@/components/ControlPlaneError';
 import FirstLoad from '@/components/FirstLoad';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import AppLayout from '@/layouts/AppLayout';
-import { longDay, type Metric } from '@/lib/metrics';
+import { CHARTS, inDevelopment, longDay, type Metric, type SavedChart } from '@/lib/metrics';
 
 function State({ metric }: { metric: Metric }) {
     if (metric.problem !== null) return <span className="text-destructive">{metric.problem}</span>;
@@ -17,13 +17,45 @@ function State({ metric }: { metric: Metric }) {
         : `Complete data up to ${longDay(complete_through)}`;
 }
 
-// The metrics that can be explored, by category (ADR-0025).
+function Charts({ charts, listed }: { charts: SavedChart[]; listed: Metric[] }) {
+    return (
+        <section aria-label="Saved charts" className="grid gap-3">
+            <h2 className="text-sm font-semibold">Saved charts</h2>
+            <ul className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                {charts.map((chart) => (
+                    <li key={chart.id} className="relative rounded-lg border p-3 text-sm hover:bg-accent/40">
+                        <Link
+                            href={`/metrics/charts/${chart.id}`}
+                            className="font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring"
+                        >
+                            {chart.name}
+                        </Link>
+                        <p className="text-xs text-muted-foreground">
+                            {listed.find((m) => m.name === chart.metric)?.label ?? chart.metric} by {chart.grain},{' '}
+                            {CHARTS.find(([key]) => key === chart.chart)?.[1].toLowerCase()}
+                        </p>
+                        {chart.problem !== null && <p className="text-xs text-destructive">{chart.problem}</p>}
+                        {chart.problem === null && chart.definition_changed && (
+                            <p className="text-xs text-warning">The definition changed after it was saved.</p>
+                        )}
+                    </li>
+                ))}
+            </ul>
+        </section>
+    );
+}
+
+// The saved charts and the metrics that can be explored, by category (ADR-0025).
 export default function MetricsPage({
     metrics,
     error,
+    charts,
+    charts_error,
 }: {
     metrics: { metrics: Metric[] } | null;
     error: string | null;
+    charts: { charts: SavedChart[] } | null;
+    charts_error: string | null;
 }) {
     const listed = metrics?.metrics ?? [];
     const categories = [...new Set(listed.map((m) => m.category))];
@@ -31,9 +63,17 @@ export default function MetricsPage({
         <AppLayout
             title="Metrics"
             actions={
-                <Button variant="outline" onClick={() => router.reload()}>
-                    Refresh
-                </Button>
+                <span className="flex flex-wrap gap-2">
+                    <Link href="/metrics/define" className={buttonVariants()}>
+                        Define a metric
+                    </Link>
+                    <Link href="/metrics/tables" className={buttonVariants({ variant: 'outline' })}>
+                        What tables mean
+                    </Link>
+                    <Button variant="outline" onClick={() => router.reload()}>
+                        Refresh
+                    </Button>
+                </span>
             }
         >
             {error !== null && <ControlPlaneError error={error} />}
@@ -42,6 +82,8 @@ export default function MetricsPage({
                     Numbers with one agreed meaning. Open one to see it by time, to group it and to filter it.
                 </p>
             )}
+            {error === null && charts_error !== null && <ControlPlaneError error={charts_error} />}
+            {charts !== null && charts.charts.length > 0 && <Charts charts={charts.charts} listed={listed} />}
             {categories.map((category) => (
                 <section key={category} aria-label={category} className="grid gap-3">
                     <h2 className="text-sm font-semibold">{category}</h2>
@@ -63,6 +105,9 @@ export default function MetricsPage({
                                                     {metric.label}
                                                 </Link>
                                                 {metric.custom && <Badge variant="outline">Yours</Badge>}
+                                                {inDevelopment(metric) && (
+                                                    <Badge variant="outline">In development</Badge>
+                                                )}
                                             </CardTitle>
                                             <CardDescription>{metric.description}</CardDescription>
                                         </CardHeader>

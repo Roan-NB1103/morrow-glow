@@ -2,16 +2,12 @@ import { useState } from 'react';
 
 import Modal from '@/components/Modal';
 import { Button } from '@/components/ui/button';
-import { type Filter, type Key, type Metric, namesOf, type Operator, type Value } from '@/lib/metrics';
+import { type Filter, type Key, namesOf, type Operator, OPERATORS, type Value } from '@/lib/metrics';
 
 export interface Values {
     values: Value[];
     truncated: boolean;
 }
-export const OPERATORS: [Operator, string][] = [
-    ['any_of', 'is any of'],
-    ['none_of', 'is none of'],
-];
 /** As the Control Plane accepts them. */
 const VALUES_MAX_COUNT = 100;
 /** A list this long gets a search field. */
@@ -20,7 +16,7 @@ const FIELD = 'h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm t
 
 // Chooses the values that a dimension must have, or must not have.
 export default function MetricFilter({
-    metric,
+    dimensions,
     start,
     values,
     problem,
@@ -28,7 +24,7 @@ export default function MetricFilter({
     onClose,
     onApply,
 }: {
-    metric: Metric;
+    dimensions: { name: string; label: string }[];
     /** The filter to change; null for a new one. */
     start: Filter | null;
     /** The values of each dimension, as far as they are loaded. */
@@ -82,7 +78,7 @@ export default function MetricFilter({
                             <option value="" disabled>
                                 Choose one
                             </option>
-                            {metric.dimensions.map((d) => (
+                            {dimensions.map((d) => (
                                 <option key={d.name} value={d.name}>
                                     {d.label}
                                 </option>

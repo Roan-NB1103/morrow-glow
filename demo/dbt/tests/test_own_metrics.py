@@ -438,6 +438,12 @@ class Service(unittest.TestCase):
         self.assertFalse(own_metrics.file("metrics", "wrong").exists())
         self.assertEqual(self.ask("average")["metrics"][0]["name"], "average")
 
+    def test_a_file_too_large_for_a_backup_is_refused(self) -> None:
+        self.mean()
+        long = [{"dimension": "gold.sales.month", "operator": "none_of", "values": [f"{i}" * 400 for i in range(100, 200)]}]
+        self.assertEqual(self.refused("PUT", "/definitions/long", {**FORM, "filters": long})[0], "too_large")
+        self.assertEqual([m["name"] for m in self.call("GET", "")["metrics"] if m["custom"]], [])
+
     def test_what_others_need_stays(self) -> None:
         self.mean()
         month = [{"dimension": "gold.sales.month", "operator": "any_of", "values": ["open"]}]

@@ -67,6 +67,7 @@ export default function MetricPlot({
             )}
         />
     );
+    const mark = (value: number) => (unit.kind === 'percentage' ? formatValue(String(value), unit) : axisNumber(value));
     const shared = { accessibilityLayer: true, data: points, margin: { left: 4, right: 16, top: 8 } };
     const parts = [
         <CartesianGrid key="grid" vertical={false} />,
@@ -79,7 +80,7 @@ export default function MetricPlot({
             tickMargin={8}
             tickFormatter={(start: string) => pointMark(start, grain)}
         />,
-        <YAxis key="y" tickLine={false} axisLine={false} width={56} tickFormatter={axisNumber} />,
+        <YAxis key="y" tickLine={false} axisLine={false} width={56} tickFormatter={mark} />,
     ];
     const legend = series.length > 1 && (
         <ChartLegend itemSorter={null} content={<ChartLegendContent className="flex-wrap gap-x-4 gap-y-1" />} />

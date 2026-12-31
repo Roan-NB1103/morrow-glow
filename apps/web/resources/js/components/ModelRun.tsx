@@ -87,6 +87,11 @@ export default function ModelRun({
                         Show {model}
                     </Button>
                 )}
+                {run.status === 'success' && model !== null && (
+                    <Link className="underline underline-offset-2" href={`/metrics/define?table=${model}`}>
+                        Define a metric
+                    </Link>
+                )}
                 <Link className="underline underline-offset-2" href={`/pipelines/runs/${id}`}>
                     {active ? 'Watch the log' : 'Open the log'}
                 </Link>

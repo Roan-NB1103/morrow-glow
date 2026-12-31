@@ -187,6 +187,7 @@ def file(kind: str, name: str) -> Path:
     return saved_models.MODELS / kind / f"{name.replace('.', '/')}.json"
 
 
+FILE_MAX_BYTES = saved_models.shared("MG_MODEL_SQL_MAX_BYTES")  # a backup refuses a larger file (archive.py)
 FILES = {"meanings": ("*/*.json", TABLE), "metrics": ("*.json", NAME), "charts": ("*.json", CHART_ID)}
 
 
@@ -205,10 +206,12 @@ def stored(kind: str, shape: Callable[[object], dict]) -> dict[str, dict]:
 
 
 def write(kind: str, name: str, content: dict) -> None:
-    path = file(kind, name)
+    path, text = file(kind, name), json.dumps(content, indent=2, ensure_ascii=False) + "\n"  # spaces
+    if len(text.encode()) > FILE_MAX_BYTES:
+        raise Refused("too_large", f"The texts and filter values take more than {FILE_MAX_BYTES} bytes: choose fewer values.")
     if path.is_file():
         saved_models.replace(saved_models.PREVIOUS / path.relative_to(saved_models.MODELS), path.read_text(encoding="utf-8"))
-    saved_models.replace(path, json.dumps(content, indent=2, ensure_ascii=False) + "\n")  # spaces
+    saved_models.replace(path, text)
 
 
 def remove(kind: str, name: str) -> None:
