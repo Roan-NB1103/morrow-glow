@@ -1,6 +1,6 @@
 # Metrics: define them and save charts
 
-- PR: not opened yet; branch `claude/v01-metrics-define`
+- PR: [#190](https://github.com/Roan-NB1103/morrow-glow/pull/190) (draft)
 - Summary: a person says once what a table of theirs means (row key, date, group by, links), defines metrics on it without SQL (sum, count, different values, smallest, largest, average, ratio), and saves one chart under a name. Averages and ratios are marked "In development"; v0.2.0 reviews them. Old tables and changed definitions are said. The backup takes all of it. The missing descriptions in the project's dbt YAML are filled in.
 - Found by the tests on real images:
   - the backup left out meanings, metrics and charts without an error, because the copy step had its own list of folders. It now takes every saved file, and one of an unknown kind stops it;
@@ -16,4 +16,10 @@
   - `.` and `..` in an address cannot lead to another route.
 - Not changed: editing a model during a run, named by the review, is refused by the Control Plane (`run_active`). If the project changes a column from a number to a text, "largest" compares it as text.
 - Known limits: after a restore, own tables say that they are behind until their next run; a deletion carries no version.
-- Not run: arm64.
+- Evidence (2026-12-31):
+  - `demo/dagster/tests/integration.sh editor` on the final code (`38e0911`), real images: all 195 checks passed, among them a person's table from its meaning to a metric, a ratio and a chart, with the numbers of the project's metric and of direct SQL;
+  - unit and contract tests of the editor and the metrics: 95; web server tests and clippy; type check and lint of the front end;
+  - `deployments/compose/tests/backup-restore.sh`: 34 checks, all passed, before the review's fixes, which did not touch the backup.
+- **Not done: the walk through the screens in a browser.** The session's permission check refused the script that signs in. An earlier build was tried in a browser up to saving a table's meaning. The form of a metric, saving a chart and deleting have never been used on the screen.
+- Not run: arm64; the control-plane end-to-end test (`control-plane.sh`).
+- Waits on the founder: trying the screens, and the review of the PR.
