@@ -551,8 +551,10 @@ def delete(schema: str, name: str) -> dict[str, object]:
     if named := [name for name, pipeline in pipelines.stored().items() if table in pipeline["tables"]]:
         raise invalid(f"The pipeline {', '.join(named)} builds {table}: take it out of the pipeline first.")
     if users := people.users("meaning", table):
-        raise invalid(
-            f"{table} is used by {', '.join(users)} in Metrics: change or delete {'it' if len(users) == 1 else 'them'} first."
+        raise Refused(
+            HTTPStatus.UNPROCESSABLE_ENTITY,
+            "in_use",
+            f"{table} is used by {', '.join(users)} in Metrics: change or delete {'it' if len(users) == 1 else 'them'} first.",
         )
     if table in people.meanings:
         people.delete_meaning(table)

@@ -421,7 +421,7 @@
           "200": {"description": "Deleted, and the orchestrator has loaded the change.", "content": {"application/json": {"schema": {"type": "object", "required": ["schema", "name"], "properties": {"schema": {"$ref": "#/components/schemas/ModelSchema"}, "name": {"type": "string"}}}}}},
           "404": {"description": "No saved model has this schema and name (model_not_found).", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
           "409": {"description": "A run is queued or in progress (run_active).", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
-          "422": {"description": "Another model or an own pipeline uses it (invalid_sql).", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "422": {"description": "Another model or an own pipeline uses it (invalid_sql), or a metric or a link does (in_use).", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "default": {"$ref": "#/components/responses/Problem"}
         }

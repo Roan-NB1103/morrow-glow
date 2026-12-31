@@ -463,8 +463,9 @@ class Service(unittest.TestCase):
         self.assertEqual(self.refused("PUT", "/definitions/sold", average)[0], "in_use")
         self.assertEqual(self.refused("DELETE", "/definitions/sold")[0], "in_use")
         self.assertEqual(self.refused("DELETE", "/tables/gold/shops")[0], "in_use")
-        with self.assertRaisesRegex(server.Refused, "used by rows, sold"):
+        with self.assertRaisesRegex(server.Refused, "used by rows, sold") as refused:
             server.delete("gold", "sales")
+        self.assertEqual((refused.exception.code, refused.exception.status), ("in_use", 422))
         for name in ("each", "sold", "rows"):
             self.call("DELETE", f"/definitions/{name}")
         server.delete("gold", "sales")
