@@ -263,7 +263,7 @@ expect "restored: the principals of every catalog sign in with the restored secr
   "mg_writer mg_reader dev_writer dev_reader staging_writer staging_reader prod_writer prod_reader "
 mkdir "$work/restored" && models_save "$work/restored"
 models_state "$work/restored" >"$work/models-restored.txt"
-same "restored: the saved models, their keys and the pipelines ($(wc -l <"$work/models1.txt" | tr -d ' ') files)" \
+same "restored: the saved models, their keys, the pipelines, the metrics and the charts ($(wc -l <"$work/models1.txt" | tr -d ' ') files)" \
   "$work/models1.txt" "$work/models-restored.txt"
 expect "restored: no dbt model from the archive, and the containers' user owns the volume" \
   "$(models_tool ro 'ls build 2>/dev/null; stat -c %u:%g:%a .')" "$MG_DAGSTER_UID:$MG_DAGSTER_GID:700"
