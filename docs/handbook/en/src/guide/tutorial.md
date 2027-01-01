@@ -1,8 +1,6 @@
-# Manual: from starting the demo to your own chart
+# Tutorial: from the first start to a saved chart
 
-[日本語](handbook/ja/src/guide/tutorial.md) · [Handbook in Japanese](handbook/ja/src/SUMMARY.md)
-
-For people who learn data engineering with morrow-glow in the browser; no experience with its tools is needed, only a little SQL. It follows one example from an empty start to a saved chart, in about 30 minutes (estimated) after the first build. What the version can do is in [Releases](releases.md). The words in **bold** are the names on the screen.
+For people who learn data engineering with morrow-glow in the browser; no experience with its tools is needed, only a little SQL. It follows one example from an empty start to a saved chart, in about 30 minutes (estimated) after the first build. The words in **bold** are the names on the screen.
 
 > Sections 5 and 6 are tested through the API on real images, but nobody has tried them through to the end in a browser yet.
 
@@ -18,9 +16,11 @@ docker buildx version
 Then, inside the checkout:
 
 ```sh
-cargo run -q -p morrow-glow-cli -- up       # the first time takes 20 minutes or more
+cargo run -q -p morrow-glow-cli -- up       # the first time takes about 6 minutes, plus the download
 cargo run -q -p morrow-glow-cli -- token    # prints the access token
 ```
+
+`up` asks what to install; **Full install** is suggested. [How long it takes](cli.md#how-long-it-takes) has the details. The ontology is installed in the background, so you can start before it is ready.
 
 Open the address that `up` prints (normally <http://127.0.0.1:8000>) and sign in with the token. The token opens everything: do not share it.
 
@@ -93,7 +93,7 @@ cargo run -q -p morrow-glow-cli -- down     # stops; data and saved work are kep
 cargo run -q -p morrow-glow-cli -- up       # goes on where it was
 ```
 
-Backup and restore are in [the Compose README](../deployments/compose/README.md#backup-and-restore).
+The [command line reference](cli.md) has the other commands, and [Backup and restore](backup.md) explains how to protect your data.
 
 ## When something does not work
 

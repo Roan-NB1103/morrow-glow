@@ -16,7 +16,7 @@ flowchart LR
   T[オントロジーの定義<br/>retail.ttl] --> O[Open Ontologies<br/>読み込み・推論・検査]:::focus
   O --> CP[Control Plane<br/>テーブルとの対応を確認] --> S[Ontology 画面]
   G[(gold のカラム情報)] --> CP
-  CP -. v0.2.0 で予定 .-> A[MCP<br/>AI エージェント]
+  CP -. "v0.2.0 で予定" .-> A[MCP<br/>AI エージェント]
 ```
 
 ## 基本

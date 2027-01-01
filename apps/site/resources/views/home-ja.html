@@ -1,0 +1,32 @@
+{% extends "layout" %}
+{% block title %}morrow-glow - モダンデータスタックの学習プレイグラウンド{% endblock %}
+{% block description %}手元の PC でデータ基盤を動かしながら、データエンジニアリングを学べるオープンソースのプレイグラウンドです。{% endblock %}
+{% block content %}
+<main id="content" class="home">
+    <section class="hero">
+        <h1>データ基盤を、<wbr>手元で動かして学ぶ。</h1>
+        <p>morrow-glow は、モダンデータスタックを学ぶエンジニアのための学習プレイグラウンドです。取り込みから可視化までの一連の工程を、自分の PC だけで試せます。</p>
+        <p class="actions"><a class="primary" href="/ja/docs/guide/tutorial">チュートリアルを始める</a> <a href="/ja/docs/introduction">ドキュメントを読む</a></p>
+        <pre><code>git clone https://github.com/Roan-NB1103/morrow-glow
+cd morrow-glow
+cargo run -q -p morrow-glow-cli -- up</code></pre>
+    </section>
+    <section class="cards" aria-label="学習の進め方">
+        <div><h2>使う</h2><p>デモデータの取り込み、SQL でのテーブル作成、指標の定義、グラフ化を、ブラウザから操作します。</p><small>v0.1.0 で提供中</small></div>
+        <div><h2>構築する</h2><p>各サービスを自分で組み合わせ、データ基盤を構築する手順を学びます。</p><small>v1.0.0 で予定</small></div>
+        <div><h2>運用する</h2><p>Kubernetes クラスターの作成と、データ基盤の運用を演習します。</p><small>v2.0.0 で予定</small></div>
+    </section>
+    <section>
+        <h2>構成</h2>
+        <pre class="mermaid">flowchart LR
+  F[日次ファイル] --&gt;|dlt| BR[(bronze)]
+  BR --&gt;|dbt + DuckDB| SI[(silver)]
+  SI --&gt;|dbt + DuckDB| GO[(gold)]
+  GO --&gt;|MetricFlow| M[指標・グラフ]
+  DG[Dagster] -. 実行順序の管理 .-&gt; BR
+  DG -.-&gt; SI
+  DG -.-&gt; GO</pre>
+        <p>テーブルは Apache Iceberg 形式で保存し、RustFS と Apache Polaris で管理します。各技術の役割は<a href="/ja/docs/learn/overview">データ基盤の全体像</a>で説明しています。</p>
+    </section>
+</main>
+{% endblock %}

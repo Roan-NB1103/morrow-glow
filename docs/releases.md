@@ -60,7 +60,7 @@ Say once what your table means: the day on which a row counts, its key, and what
 
 ### Try it
 
-The [manual](manual.md) leads from the start to your own chart. It needs Linux, Docker with Compose and Buildx, and Rust.
+The [tutorial](handbook/en/src/guide/tutorial.md) leads from the start to your own chart. It needs Linux, Docker with Compose and Buildx, and Rust.
 
 ### Known limits
 

@@ -2,7 +2,7 @@
 
 SQL を書いて結果を確認し、テーブルとして保存する画面です。
 
-![SQL エディターとクエリ結果の折れ線グラフ](../images/sql-editor-chart.png)
+![SQL エディターとクエリ結果の折れ線グラフ](../../../images/sql-editor-chart.png)
 
 ## 画面構成
 
@@ -30,7 +30,7 @@ SQL を書いて結果を確認し、テーブルとして保存する画面で�
 
 bronze のテーブルを展開し、**New Silver table** をクリックすると、各レコードの最新の状態だけを抽出する SQL のひな型が生成されます。
 
-![Silver テーブルの保存ダイアログ](../images/own-silver-table.png)
+![Silver テーブルの保存ダイアログ](../../../images/own-silver-table.png)
 
 保存時には、行を一意に識別するカラム（キー）を指定します。指定したキーが一意でない場合は保存できません。
 

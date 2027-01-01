@@ -10,10 +10,10 @@ morrow-glow は、モダンデータスタックを学ぶエンジニアのた�
 
 ## 全体のアーキテクチャ
 
-データは左から右へ、取り込み、変換、集計の順に流れます。利用者はブラウザから Web UI を操作し、各サービスは Control Plane を経由して動作します。
+利用者はブラウザから Web UI を操作し、各サービスは Control Plane を経由して動作します。図の下段では、データが左から右へ、取り込み、変換、集計の順に流れます。
 
 ```mermaid
-flowchart LR
+flowchart TB
   U((利用者)) --> WEB[Web UI]
   WEB --> CP[Control Plane]
   CP -->|実行の依頼| DG[Dagster]

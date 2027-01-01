@@ -12,6 +12,7 @@
 | [Model editor](model-editor.md) | SQL の実行、テーブルの作成 |
 | [Pipelines](pipelines.md) | パイプラインの作成、実行、ログの確認 |
 | [Metrics](metrics.md) | 指標の分析と定義、グラフの保存 |
+| [Ontology](agent-ontology.md) | 業務概念とその関係の確認（プレビュー） |
 | [Agent audit](agent-ontology.md) | AI エージェントの操作記録（サンプルデータ） |
 
 ## 共通の動作

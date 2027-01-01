@@ -64,7 +64,7 @@
 
 ### クイックスタート
 
-必要な環境は、Linux、Docker（Compose および Buildx プラグイン）、Rust です。初回起動にはビルドを含めて 20 分以上かかります。
+必要な環境は、Linux、Docker（Compose および Buildx プラグイン）、Rust です。初回起動にかかる時間は、約 6 分とイメージのダウンロード時間です。オントロジーは、その後バックグラウンドでインストールされます（約 11 分）。
 
 ```sh
 cargo run -q -p morrow-glow-cli -- up       # 起動後に URL を表示（既定値: http://127.0.0.1:8000）

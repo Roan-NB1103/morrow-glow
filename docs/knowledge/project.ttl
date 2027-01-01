@@ -245,11 +245,13 @@ project:ADR-0024 a project:Decision ; rdfs:label "ADR-0024 SQL editor: run any q
 project:ADR-0025 a project:Decision ; rdfs:label "ADR-0025 Metrics: defined once, explored and added on the screen" ; project:path "docs/adr/0025-metrics.md" .
 project:ADR-0026 a project:Decision ; rdfs:label "ADR-0026 Data modelling on the screen: own Silver tables and pipelines" ; project:path "docs/adr/0026-data-modelling-on-the-screen.md" .
 project:ADR-0027 a project:Decision ; rdfs:label "ADR-0027 A learning playground; Light is v1.0.0, Full is v2.0.0" ; project:path "docs/adr/0027-learning-playground.md" .
+project:ADR-0029 a project:Decision ; rdfs:label "ADR-0029 The website: laravel-rust, published as static files" ; project:path "docs/adr/0029-website.md" .
 
 # ------------------------------------------------------------------ tests
 
 project:TestCli a project:Test ; rdfs:label "CLI unit and integration tests" ; project:path "apps/cli/tests" .
 project:TestWeb a project:Test ; rdfs:label "Web UI tests against a faked Control Plane" ; project:path "apps/web/tests" .
+project:TestSite a project:Test ; rdfs:label "Website: every page, link and export" ; project:path "apps/site/tests" .
 project:TestDockerGateDocker a project:Test ; rdfs:label "Docker API filter on a real Docker daemon" ; project:path "crates/docker-gate/tests/docker/run.sh" .
 project:TestObjectsLive a project:Test ; rdfs:label "Control Plane object store reader on a real RustFS" ; project:path "crates/control-plane/tests/objects/run.sh" .
 project:TestDockerGate a project:Test ; rdfs:label "Docker API filter rules against recorded docker-py requests" ; project:path "crates/docker-gate/tests" .
@@ -302,6 +304,9 @@ project:RetailOntology a project:PipelineStage ; rdfs:label "Retail ontology and
 project:Web a project:Service ; rdfs:label "Web UI (service web)" ; project:state "implemented" ;
     project:implementedBy "apps/web/src" , "apps/web/resources/js/pages" ; project:documentedIn "docs/architecture/components.md" ;
     project:dependsOn project:ControlPlane ; project:testedBy project:TestWeb , project:TestOneCommand ; project:decidedBy project:ADR-0017 , project:ADR-0011 .
+project:Site a project:Part ; rdfs:label "Website (static files from the handbook)" ; project:state "partial" ;
+    project:implementedBy "apps/site/src" , "docs/handbook" ; project:documentedIn "docs/architecture/components.md" ;
+    project:testedBy project:TestSite ; project:decidedBy project:ADR-0029 .
 project:ControlPlane a project:Service ; rdfs:label "Control Plane API v1 (service control-plane)" ; project:state "implemented" ;
     project:implementedBy "crates/control-plane/src" , "crates/control-plane/src/openapi.json" ; project:documentedIn "docs/architecture/components.md" ;
     project:dependsOn project:DagsterWebserverOps , project:OpenOntologies ; project:testedBy project:TestControlPlane , project:TestControlPlaneE2E , project:TestObjectsLive ;

@@ -72,6 +72,23 @@ Pages and the Control Plane call behind each: [`interfaces.md`, IF-WEB](interfac
 
 Inputs: `APP_KEY`, `APP_URL`, `CONTROL_PLANE_URL`, `CONTROL_PLANE_TOKEN_FILE`, `WEB_ALLOWED_HOSTS` (Compose, `compose.control-plane.yaml`). Output: HTML and Inertia JSON on port 8000.
 
+## Website: `apps/site` (Laravel Rust)
+
+The public website, apart from the product (ADR-0029). It turns the Markdown of `docs/handbook` into pages and writes them as static files.
+
+```text
+apps/site
+├── src
+│   ├── app.rs       the routes, used while editing
+│   ├── book.rs      SUMMARY.md → contents; Markdown → HTML, headings, links
+│   ├── pages.rs     home, handbook page, search data
+│   └── export.rs    site:export DIR: every page as a file, sitemap when SITE_URL is set
+├── resources/views  layout, handbook page, home in each language
+└── public           style, scripts (theme, search, diagrams), security headers
+```
+
+Input: `docs/handbook/{ja,en}/src`, `docs/handbook/images`. Output: a directory for any static host.
+
 ## Control Plane: `crates/control-plane` (Rust, Axum)
 
 The platform's API for the UI, the CLI and (later) agents. Local demo mode: one per-install token, loopback or the Compose-internal name only. API contract: [`openapi.json`](../../crates/control-plane/src/openapi.json).

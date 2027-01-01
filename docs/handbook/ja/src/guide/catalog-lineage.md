@@ -18,7 +18,7 @@
 
 テーブル間の依存関係を図で表示します。左が参照元（**Upstream**）、右が参照先（**Downstream**）です。自作のテーブルも表示されます。
 
-![bronze、silver、gold のテーブル間の依存関係](../images/lineage.png)
+![bronze、silver、gold のテーブル間の依存関係](../../../images/lineage.png)
 
 次のような場面で使います。
 

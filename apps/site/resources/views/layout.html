@@ -1,0 +1,46 @@
+{% set ja_page = language == "ja" %}
+<!DOCTYPE html>
+<html lang="{{ language }}">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>{% block title %}morrow-glow{% endblock %}</title>
+        <meta name="description" content="{% block description %}{% endblock %}">
+        {% if site %}
+        <link rel="canonical" href="{{ site }}{{ path }}">
+        <link rel="alternate" hreflang="ja" href="{{ site }}{{ ja }}">
+        <link rel="alternate" hreflang="en" href="{{ site }}{{ en }}">
+        <meta property="og:url" content="{{ site }}{{ path }}">
+        {% endif %}
+        <meta property="og:site_name" content="morrow-glow">
+        <meta property="og:title" content="{{ self.title() }}">
+        <meta property="og:description" content="{{ self.description() }}">
+        <meta property="og:type" content="website">
+        <link rel="icon" href="/icon.svg" type="image/svg+xml">
+        <link rel="stylesheet" href="/site.css">
+        {# First, so that the page never flashes in the other theme. #}
+        <script src="/theme.js"></script>
+        <script src="/site.js" defer></script>
+        {% if diagrams %}<script src="/mermaid.min.js" defer></script>{% endif %}
+    </head>
+    <body>
+        <a class="skip" href="#content">{{ "本文へ移動" if ja_page else "Skip to the content" }}</a>
+        <p class="notice">{{ "開発中のプロジェクトです。機能と内容は順次更新しています。" if ja_page else "Under active development: features and pages are updated step by step." }}</p>
+        <header class="top">
+            {% block menu %}{% endblock %}
+            <a class="brand" href="/{{ language }}"><img src="/icon.svg" alt="" width="22" height="22"> morrow-glow</a>
+            <nav aria-label="{{ 'サイト' if ja_page else 'Site' }}">
+                <a href="/{{ language }}/docs/introduction">{{ "ドキュメント" if ja_page else "Docs" }}</a>
+                <a href="https://github.com/Roan-NB1103/morrow-glow">GitHub</a>
+            </nav>
+            <button type="button" id="search-open" class="search-button">{{ "検索" if ja_page else "Search" }} <kbd>/</kbd></button>
+            <a class="language" href="{{ other }}" lang="{{ 'en' if ja_page else 'ja' }}" hreflang="{{ 'en' if ja_page else 'ja' }}">{{ "English" if ja_page else "日本語" }}</a>
+            <button type="button" id="theme" aria-label="{{ '明るさの切り替え' if ja_page else 'Light or dark' }}"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button>
+        </header>
+        {% block content %}{% endblock %}
+        <dialog id="search" aria-label="{{ '検索' if ja_page else 'Search' }}">
+            <input type="search" autocomplete="off" placeholder="{{ 'ドキュメントを検索' if ja_page else 'Search the docs' }}" aria-label="{{ '検索する語' if ja_page else 'Words to search for' }}">
+            <ul data-none="{{ '見つかりませんでした' if ja_page else 'Nothing found' }}"></ul>
+        </dialog>
+    </body>
+</html>

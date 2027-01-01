@@ -16,7 +16,7 @@
 
 ## 分析
 
-![店舗別の日次売上グラフ](../images/metric-by-store.png)
+![店舗別の日次売上グラフ](../../../images/metric-by-store.png)
 
 | 設定 | 内容 |
 |---|---|
@@ -33,7 +33,7 @@
 1. **What tables mean** で、集計対象のテーブルに日付、行のキー、グループ化の項目を設定します。
 2. **Define a metric** で、表示名、集計方法、対象のカラムを指定します。
 
-![テーブルの設定画面](../images/table-meaning.png)
+![テーブルの設定画面](../../../images/table-meaning.png)
 
 集計方法は、合計、件数、ユニーク数、最小値、最大値です。平均と比率も選択できますが、**In development**（開発中）の機能です。具体的な入力例は[チュートリアル](tutorial.md)を参照してください。
 

@@ -59,14 +59,14 @@ Also planned for v1.0.0: exercises by level that are checked automatically, a ma
 - Explore five revenue metrics by time, group and filter.
 - Define your own metrics without SQL and save charts. Averages and ratios are marked "In development".
 
-It needs Linux, Docker with Compose and Buildx, and Rust. The first start takes 20 minutes or more.
+It needs Linux, Docker with Compose and Buildx, and Rust. The first start takes about 6 minutes and the download of the service images; the ontology follows in the background (about 11 minutes).
 
 ```sh
 cargo run -q -p morrow-glow-cli -- up       # prints the address, normally http://127.0.0.1:8000
 cargo run -q -p morrow-glow-cli -- token    # the access token for the sign-in
 ```
 
-**[Manual](docs/manual.md)**: from the start to your own chart. **[Releases](docs/releases.md)**: every feature with pictures, and the known limits.
+**[Tutorial](docs/handbook/en/src/guide/tutorial.md)**: from the start to your own chart. **[Handbook](docs/handbook/en/src/SUMMARY.md)**: every screen, the command line, and the basics of data engineering. **[Releases](docs/releases.md)**: every feature with pictures, and the known limits.
 
 ## What sets it apart
 

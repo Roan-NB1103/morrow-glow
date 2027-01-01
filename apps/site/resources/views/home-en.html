@@ -1,0 +1,32 @@
+{% extends "layout" %}
+{% block title %}morrow-glow - a playground for learning the modern data stack{% endblock %}
+{% block description %}An open-source playground for learning data engineering by running a data platform on your own computer.{% endblock %}
+{% block content %}
+<main id="content" class="home">
+    <section class="hero">
+        <h1>Learn data platforms by running one.</h1>
+        <p>morrow-glow is a playground for engineers who are learning the modern data stack. Try every step, from loading data to drawing a chart, on your own computer.</p>
+        <p class="actions"><a class="primary" href="/en/docs/guide/tutorial">Start the tutorial</a> <a href="/en/docs/introduction">Read the docs</a></p>
+        <pre><code>git clone https://github.com/Roan-NB1103/morrow-glow
+cd morrow-glow
+cargo run -q -p morrow-glow-cli -- up</code></pre>
+    </section>
+    <section class="cards" aria-label="How you learn">
+        <div><h2>Use it</h2><p>Load the demo data, build tables with SQL, define metrics and draw charts, all in the browser.</p><small>Available in v0.1.0</small></div>
+        <div><h2>Build it</h2><p>Put the services together yourself and build a data platform step by step.</p><small>Planned for v1.0.0</small></div>
+        <div><h2>Operate it</h2><p>Create a Kubernetes cluster and practise running the platform on it.</p><small>Planned for v2.0.0</small></div>
+    </section>
+    <section>
+        <h2>How it fits together</h2>
+        <pre class="mermaid">flowchart LR
+  F[Daily files] --&gt;|dlt| BR[(bronze)]
+  BR --&gt;|dbt + DuckDB| SI[(silver)]
+  SI --&gt;|dbt + DuckDB| GO[(gold)]
+  GO --&gt;|MetricFlow| M[Metrics and charts]
+  DG[Dagster] -. runs each step in order .-&gt; BR
+  DG -.-&gt; SI
+  DG -.-&gt; GO</pre>
+        <p>Tables are stored in the Apache Iceberg format and managed with RustFS and Apache Polaris. <a href="/en/docs/learn/overview">The big picture</a> explains what each tool does.</p>
+    </section>
+</main>
+{% endblock %}

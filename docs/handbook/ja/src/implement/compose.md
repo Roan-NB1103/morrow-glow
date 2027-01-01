@@ -21,6 +21,8 @@
 | `morrow-glow-dagster` | Dagster の API と daemon | [`pipeline/Dockerfile`](https://github.com/Roan-NB1103/morrow-glow/blob/main/deployments/compose/pipeline/Dockerfile) |
 | `morrow-glow-pipeline` | dlt、dbt、DuckDB、MetricFlow | 同上 |
 
+オントロジーのエンジンはイメージに含めず、バックグラウンドで個別にビルドします（[`ontology/Dockerfile`](https://github.com/Roan-NB1103/morrow-glow/blob/main/deployments/compose/ontology/Dockerfile)）。
+
 ## 起動時の初期設定
 
 サービスの起動前に、一度だけ動くコンテナが準備を行います。

@@ -8,7 +8,7 @@
 
 ## パイプラインの作成
 
-![パイプラインの作成画面](../images/own-pipeline.png)
+![パイプラインの作成画面](../../../images/own-pipeline.png)
 
 1. **New pipeline** をクリックします。
 2. 名前を入力し、更新対象のテーブルを選択します。

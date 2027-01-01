@@ -68,8 +68,10 @@ OPENAPI = "crates/control-plane/src/openapi.json"
 UNLISTED = re.compile(r"^docs/progress/|/fixtures/|^spikes/[^/]+/results/")
 # Directories the map may link as a whole, because another check lists each
 # file in them (check 4 for decision records, check_handbook for the book).
-LISTED_ELSEWHERE = ("docs/adr/", "docs/handbook/ja/src/")
-HANDBOOK = "docs/handbook/ja/src/"
+LISTED_ELSEWHERE = ("docs/adr/", "docs/handbook/ja/src/", "docs/handbook/en/src/")
+# The book in each language; its pictures, for both, lie beside them.
+HANDBOOKS = ("docs/handbook/ja/src/", "docs/handbook/en/src/")
+HANDBOOK_PICTURES = "docs/handbook/images/"
 INTERFACE_ENTRY = re.compile(r"^\| \[([A-Z][A-Z0-9-]*)\]\(#")
 LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*$")
@@ -365,23 +367,33 @@ def check_map(root: Path, documents: list[str]) -> list[str]:
 
 
 def check_handbook(root: Path, documents: list[str]) -> list[str]:
-    """The book's SUMMARY.md lists every page, and every link between pages resolves."""
-    pages = [d for d in documents if d.startswith(HANDBOOK)]
-    if not pages:
-        return []
-    summary = HANDBOOK + "SUMMARY.md"
-    if summary not in pages:
-        return [f"{summary}: the handbook's table of contents is missing"]
-    problems = [f"{page}: link {target}: {problem}"
-                for page in pages for target, problem in links(root, page) if problem]
-    book = (root / HANDBOOK).resolve()
-    problems += [f"{page}: link {target}: outside the book, where it does not resolve; use the page's GitHub URL"
-                 for page in pages for target, problem in links(root, page)
-                 if not problem and not re.match(r"^[a-z]+:", target)
-                 and not ((root / page).parent / target.partition("#")[0]).resolve().is_relative_to(book)]
-    listed = {HANDBOOK + target.partition("#")[0] for target, _ in links(root, summary)}
-    return problems + [f"{page}: not listed in {summary}" for page in pages
-                       if page != summary and page not in listed]
+    """Each language's SUMMARY.md lists every page, every link resolves, and the languages have the same pages."""
+    problems, languages = [], {}
+    for handbook in HANDBOOKS:
+        pages = [d for d in documents if d.startswith(handbook)]
+        if not pages:
+            continue
+        languages[handbook] = {page.removeprefix(handbook) for page in pages}
+        summary = handbook + "SUMMARY.md"
+        if summary not in pages:
+            problems.append(f"{summary}: the handbook's table of contents is missing")
+            continue
+        inside = [(root / part).resolve() for part in (handbook, HANDBOOK_PICTURES)]
+        for page in pages:
+            for target, problem in links(root, page):
+                if problem:
+                    problems.append(f"{page}: link {target}: {problem}")
+                elif not re.match(r"^[a-z]+:", target):
+                    file = ((root / page).parent / target.partition("#")[0]).resolve()
+                    if not any(file.is_relative_to(part) for part in inside):
+                        problems.append(f"{page}: link {target}: outside the book, where it does not resolve; "
+                                        "use the page's GitHub URL")
+        listed = {handbook + target.partition("#")[0] for target, _ in links(root, summary)}
+        problems += [f"{page}: not listed in {summary}" for page in pages
+                     if page != summary and page not in listed]
+    every = set().union(*languages.values())
+    return problems + [f"{handbook}{page}: missing; another language has this page"
+                       for handbook, pages in languages.items() for page in sorted(every - pages)]
 
 
 def tracked_documents(root: Path) -> list[str]:

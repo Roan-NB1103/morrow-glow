@@ -1,6 +1,6 @@
 # Application frame: operating guide
 
-> The first skeleton of the screens, from 2026-12-23, kept for developers who run the two servers without the stack. To use the product, read the [manual](../manual.md).
+> The first skeleton of the screens, from 2026-12-23, kept for developers who run the two servers without the stack. To use the product, read the [tutorial](../handbook/en/src/guide/tutorial.md).
 
 The frame is the skeleton of the application (roadmap "Re-plan 2026-12-22"): six screens that show the layout and the feel of the product on the demo's committed data. It runs on one machine, on loopback, without sign-in. The visual design comes from the founder later; everything here is plain shadcn/ui.
 
