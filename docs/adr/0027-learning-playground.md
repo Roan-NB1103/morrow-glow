@@ -19,7 +19,7 @@ Someone who meets these technologies for the first time usually has the company'
 2. **Building is part of learning.** Learners go through how each service is set up and connected, as far as their level allows, and may use an AI assistant for help.
 3. **Full** is the playground with Kubernetes: the learner creates and manages a cluster in their own environment, and practises and tests on it.
 4. **Light** is the same playground without Kubernetes and what needs it. A learner can extend Light to Full later and keep their environment.
-5. **v1.0.0 is Light, complete. v2.0.0 is Full.**
+5. **v1.0.0 is Light, complete. v2.0.0 is Full, and Full must be usable on a notebook with 16 GB of memory.**
 
 ### How (proposed)
 
@@ -41,7 +41,7 @@ Unchanged from ADR-0023: Light's memory budget (1.5 GiB idle, 4 GiB at the peak)
 
 - **v1.0.0 keeps the scope of ADR-0023** and gains the exercises of level 2. **v2.0.0** adds a local cluster, deployment definitions for every service, the extension from Light and the exercises of level 3. Its effort is not estimated yet; the spike below comes first.
 - What Light stores must stay movable to Full: a change in v1.0.0 that would break decision 7 is not made.
-- **Full needs a larger computer.** k3s asks for at least 2 cores and 2 GB for a server and 1 core and 512 MB for each further node ([requirements](https://docs.k3s.io/installation/requirements), read 2027-01-01). With Light's peak of 4 GiB that is at least about 6.5 GiB for one server and one agent, before the copies of a service that an exercise may add (estimated). Docker's default of 8 GB on a 16 GB computer leaves little room, so Full may ask for more than 16 GB.
+- **Full needs more memory than Light.** k3s asks for at least 2 cores and 2 GB for a server and 1 core and 512 MB for each further node ([requirements](https://docs.k3s.io/installation/requirements), read 2027-01-01). With Light's peak of 4 GiB that is at least about 6.5 GiB for one server and one agent, before the copies of a service that an exercise may add (estimated). Docker's default of 8 GB on a 16 GB computer leaves little room, so fitting a 16 GB notebook (decision 5) is work of its own in v2.0.0. Candidates, to be measured: one node by default and a second only for the exercises that need it; exercises that start only the services they use; memory limits for each service; a lighter catalog than Polaris (the largest idle service, 331 MiB).
 - **Light and Full do not run at the same time** on a computer of 16 GB (estimated).
 - The stack that `up` starts hides how it is built. Level 2 needs each service to be startable and testable on its own.
 - Nothing is relaxed in security: loopback only, no default credentials. A cluster does not give this by itself: k3s opens ports for its API (6443), its network (8472/UDP) and its metrics (10250) to the other nodes. A way of running it that cannot keep them off the learner's network is not adopted.
@@ -55,4 +55,4 @@ Unchanged from ADR-0023: Light's memory budget (1.5 GiB idle, 4 GiB at the peak)
 
 ## Before Full is built
 
-A spike chooses how the cluster runs on a learner's computer (k3s directly, k3d or kind; Apache-2.0, MIT and Apache-2.0) and measures memory, start time and the extension from Light, on x86_64 and arm64. It passes only if everything published on the host listens on `127.0.0.1`. A component with a new license still needs the founder's approval.
+A spike chooses how the cluster runs on a learner's computer (k3s directly, k3d or kind; Apache-2.0, MIT and Apache-2.0) and measures memory, start time and the extension from Light, on x86_64 and arm64. It passes only if the learner's path in Full runs on a computer with 16 GB, next to a browser and an editor, and if everything published on the host listens on `127.0.0.1`. A component with a new license still needs the founder's approval.

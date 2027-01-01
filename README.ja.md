@@ -30,7 +30,7 @@
 | 3. 運用する | Kubernetes クラスタの作成と管理、サービスのデプロイ、アップグレード、スケーリング、障害復旧 | Full 版 | v2.0.0 で予定 |
 
 - **Light 版:** メモリ 16 GB の PC 1 台で動作する、Docker Compose ベースの構成
-- **Full 版:** 自分の環境に Kubernetes クラスタを構築する構成。必要メモリは Light 版より多く、Light 版の環境や作成したものを保ったまま拡張できるようにする計画（[ADR-0027](docs/adr/0027-learning-playground.md)）
+- **Full 版:** 自分の環境に Kubernetes クラスタを構築する構成。必要メモリは Light 版より多いものの、メモリ 16 GB のノート PC での動作を目標とし、Light 版の環境や作成したものを保ったまま拡張できるようにする計画（[ADR-0027](docs/adr/0027-learning-playground.md)）
 
 ## 学習できる内容
 

@@ -4,7 +4,7 @@ Written 2026-12-29 at the founder's request, before E2b part 2. Rough by design 
 
 ## Profiles (ADR-0023, 2026-12-29; changed by ADR-0027, 2027-01-01)
 
-**Changed on 2027-01-01:** **Full** is v2.0.0, a Kubernetes cluster in the learner's own environment ([ADR-0027](../adr/0027-learning-playground.md)). From section 3 the cluster (k3s) belongs to v2.0.0; cloud profiles, external sign-in, high availability and optional engines come after it. Full's memory is at least about 6.5 GiB at the peak with one server and one agent (estimated: Light's 4 GiB, and k3s' minimum of 2 GB and 512 MB, [requirements](https://docs.k3s.io/installation/requirements)). Its effort is not estimated until the spike.
+**Changed on 2027-01-01:** **Full** is v2.0.0, a Kubernetes cluster in the learner's own environment ([ADR-0027](../adr/0027-learning-playground.md)). From section 3 the cluster (k3s) belongs to v2.0.0; cloud profiles, external sign-in, high availability and optional engines come after it. Full's memory is at least about 6.5 GiB at the peak with one server and one agent (estimated: Light's 4 GiB, and k3s' minimum of 2 GB and 512 MB, [requirements](https://docs.k3s.io/installation/requirements)). It must be usable on a 16 GB notebook (founder, 2027-01-01); the budget is set after the spike, and the effort is not estimated until then.
 
 **Light** (v1.0.0): sections 1 and 2, on one computer, within **1.5 GiB idle and 4 GiB at the peak** (16 GB host, Docker's default 8 GB: [Docker Desktop](https://docs.docker.com/desktop/settings-and-maintenance/settings/), [WSL 2](https://learn.microsoft.com/windows/wsl/wsl-config#wslconfig)).
 

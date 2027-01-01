@@ -27,7 +27,7 @@ The goal is a place where you learn not only to **use** a data platform, but als
 | 3. Operate | Create and manage a Kubernetes cluster, deploy, upgrade, scale and recover the services on it | Full | Planned for v2.0.0 |
 
 - **Light** runs with Docker Compose on one computer with 16 GB of memory.
-- **Full** adds a Kubernetes cluster in your own environment and needs more memory. The plan is that you can extend Light to Full and keep your environment and your work ([ADR-0027](docs/adr/0027-learning-playground.md)).
+- **Full** adds a Kubernetes cluster in your own environment. It needs more memory than Light, and the goal is that a notebook with 16 GB is enough. The plan is that you can extend Light to Full and keep your environment and your work ([ADR-0027](docs/adr/0027-learning-playground.md)).
 
 ## What you learn, step by step
 
