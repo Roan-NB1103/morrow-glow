@@ -52,9 +52,9 @@ const WAIT_SECONDS: &str = "600";
 /// measured on 2027-01-01 with 4 processors, without the download.
 static UP_STEPS: [f64; 4] = [BUILD_SECONDS, 60.0, 5.0, 60.0];
 /// The same measurement for the two images, and for the ontology's engine
-/// with one processor less.
+/// in the background while the services run.
 const BUILD_SECONDS: f64 = 240.0;
-const ONTOLOGY_SECONDS: f64 = 600.0;
+const ONTOLOGY_SECONDS: f64 = 680.0;
 /// Disk space in GB, measured on 2027-01-01: the two images with the build
 /// cache, the images of the services, the ontology's build cache.
 const BUILD_GB: f64 = 6.0;

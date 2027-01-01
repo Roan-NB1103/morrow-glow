@@ -78,7 +78,7 @@ SELECT ?o ?label ?version WHERE {
 
 /// The feature was not chosen, or its engine is still being installed
 /// (`features.rs`).
-const NOT_INSTALLED: &str = "The ontology is an optional feature that is not installed yet. `morrow-glow up --select` adds it; the data is kept.";
+const NOT_INSTALLED: &str = "The ontology is not installed yet. If it is not being installed now, `morrow-glow up --select` adds it; the data is kept.";
 
 const NO_RUN: &str = "no dbt run to check against";
 

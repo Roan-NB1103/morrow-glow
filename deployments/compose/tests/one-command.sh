@@ -8,10 +8,13 @@
 #    and starts every service; `status` reports each part running;
 # 2. the only published port is the web UI's, on 127.0.0.1; it answers and
 #    sends a page without a session to the sign-in; `token` prints the token;
-# 3. a second `up` changes nothing: the same credentials, the same demo data
-#    files, the same containers;
-# 4. `down` removes the containers and keeps the volumes; `status` then says
-#    it is not running; `up` starts it again on the same catalog.
+# 3. the ontology is installed in the background: `/features` says so, and the
+#    running Control Plane uses it without a restart;
+# 4. a second `up` builds nothing and changes nothing: the same credentials,
+#    the same demo data files, the same containers;
+# 5. `down` removes the containers and keeps the volumes; `status` then says
+#    it is not running; `up` starts it again on the same catalog;
+# 6. `up --with none` leaves the optional features out and keeps the rest.
 # Needs Docker, cargo, and 2 to 40 minutes (the images are cached after the
 # first build). MG_BUILD_CA_BUNDLE as for scripts/images.sh.
 set -u
@@ -22,7 +25,8 @@ work=$(mktemp -d)
 failures=0
 
 export COMPOSE_PROJECT_NAME="$project" MG_COMPOSE_SECRETS_DIR="$work/secrets"
-export MG_LANDING_DIR="$work/landing" MG_WEB_PORT="${MG_TEST_WEB_PORT:-18002}"
+export MG_LANDING_DIR="$work/landing" MG_ONTOLOGY_DIR="$work/ontology"
+export MG_WEB_PORT="${MG_TEST_WEB_PORT:-18002}"
 web="http://127.0.0.1:$MG_WEB_PORT"
 
 ok() { echo "ok - $1"; }
@@ -30,6 +34,8 @@ not_ok() { echo "not ok - $1"; failures=$((failures + 1)); }
 show() { sed 's/^/#   /' "$@"; }
 
 cleanup() {
+  # Also stops an installation in the background.
+  [ -z "${cli:-}" ] || mg down >/dev/null 2>&1 || true
   docker compose -p "$project" down -v --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$work"
 }
@@ -82,7 +88,15 @@ signed=$(mg token | tr -d '\n' | curl -s -o /dev/null -w '%{http_code} %{redirec
   -H "X-XSRF-TOKEN: $xsrf" --data-urlencode token@- "$web/sign-in")
 [ "$signed" = "302 $web/overview" ] && ok "signing in with the token opens the overview" ||
   not_ok "signing in with the token opens the overview (got $signed)"
-for page in overview catalog ontology pipelines; do
+feature() { # the state of a feature, as the web UI tells the browser
+  curl -s -b "$jar" --max-time 20 "$web/features" |
+    python3 -I -c 'import json,sys; print(next(f["state"] for f in json.load(sys.stdin)["features"] if f["name"] == sys.argv[1]))' "$1"
+}
+waited=0
+while [ "$(feature ontology)" = installing ] && [ "$waited" -lt 2400 ]; do sleep 5; waited=$((waited + 5)); done # seconds
+[ "$(feature ontology)" = installed ] && ok "the ontology is installed in the background ($waited s after up)" ||
+  not_ok "the ontology is installed in the background (got $(feature ontology))"
+for page in overview catalog ontology pipelines metrics; do
   body=$(curl -s -b "$jar" --max-time 60 "$web/$page")
   if printf '%s' "$body" | grep -q 'the Control Plane answered\|Control Plane unavailable'; then
     not_ok "the $page page shows the Control Plane's data ($(printf '%s' "$body" | grep -o 'the Control Plane answered[^&"]*' | head -1))"
@@ -98,7 +112,7 @@ state() { # credentials, demo data and container ids, as one checksum
   } | sha256sum
 }
 before=$(state)
-if mg up >"$work/up2.log" 2>&1 && [ "$(state)" = "$before" ]; then
+if mg up >"$work/up2.log" 2>&1 && [ "$(state)" = "$before" ] && ! grep -q "Build" "$work/up2.log"; then
   ok "a second up keeps the credentials, the demo data and the containers"
 else
   not_ok "a second up changes nothing"; show "$work/up2.log"
@@ -121,6 +135,16 @@ if mg up >"$work/up3.log" 2>&1 && mg status >/dev/null 2>&1; then
 else
   not_ok "up after down"; show "$work/up3.log"
 fi
+
+if mg up --with none >"$work/up4.log" 2>&1 && [ "$(feature metrics) $(feature ontology)" = "not_installed not_installed" ]; then
+  ok "up --with none leaves the optional features out"
+else
+  not_ok "up --with none (got $(feature metrics) $(feature ontology))"; show "$work/up4.log"
+fi
+for page in catalog pipelines editor; do
+  curl -s -b "$jar" --max-time 60 "$web/$page" | grep -q 'the Control Plane answered\|Control Plane unavailable' &&
+    not_ok "the $page page works without them" || ok "the $page page works without them"
+done
 
 if [ "$failures" -eq 0 ]; then echo "# all checks passed"; else echo "# $failures check(s) failed"; fi
 [ "$failures" -eq 0 ]
