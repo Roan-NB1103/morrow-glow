@@ -8,6 +8,21 @@
   "servers": [{"url": "http://127.0.0.1:8090"}],
   "security": [{"localToken": []}],
   "paths": {
+    "/api/v1/features": {
+      "get": {
+        "operationId": "listFeatures",
+        "summary": "The optional features of this installation",
+        "description": "Every optional feature and its state. A feature that `morrow-glow up` installs in the background is installing until it can be used; stopped means that the installation ended before that, and `morrow-glow up` continues it.",
+        "responses": {
+          "200": {
+            "description": "The features.",
+            "content": {"application/json": {"schema": {"type": "object", "required": ["features"], "properties": {"features": {"type": "array", "items": {"$ref": "#/components/schemas/Feature"}}}}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "operationId": "getHealth",
@@ -551,6 +566,15 @@
   },
   "components": {
     "schemas": {
+      "Feature": {
+        "type": "object",
+        "required": ["name", "state", "percent"],
+        "properties": {
+          "name": {"type": "string", "enum": ["metrics", "ontology"]},
+          "state": {"type": "string", "enum": ["installed", "installing", "stopped", "failed", "not_installed"]},
+          "percent": {"type": ["integer", "null"], "minimum": 0, "maximum": 100, "description": "How far the installation is, while the feature is not installed and that is known."}
+        }
+      },
       "RunEvents": {
         "type": "object",
         "required": ["status", "events", "cursor", "has_more"],

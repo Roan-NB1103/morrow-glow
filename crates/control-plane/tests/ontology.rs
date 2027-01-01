@@ -84,17 +84,20 @@ fn without_the_options_the_ontology_is_not_configured() {
 }
 
 #[test]
-fn an_engine_that_cannot_start_is_a_problem() {
-    let answer = ontology(
-        &sources(RETAIL, "/nonexistent/open-ontologies"),
-        &Snapshot::default(),
-    );
-    assert!(
-        answer["problems"][0]
-            .as_str()
-            .expect("problem")
-            .contains("cannot be started")
-    );
+fn an_engine_that_is_absent_or_cannot_start_is_a_problem() {
+    for (engine, problem) in [
+        ("/nonexistent/open-ontologies", "up --select"),
+        ("/dev/null", "cannot be started"),
+    ] {
+        let answer = ontology(&sources(RETAIL, engine), &Snapshot::default());
+        assert!(
+            answer["problems"][0]
+                .as_str()
+                .expect("problem")
+                .contains(problem),
+            "{answer}"
+        );
+    }
 }
 
 #[test]

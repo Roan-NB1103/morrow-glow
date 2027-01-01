@@ -34,6 +34,9 @@ impl Scratch {
             dlt_runs: Some(self.0.join("dlt-runs")),
             ontology: None,
             open_ontologies: None,
+            features: morrow_glow_control_plane::features::ALL
+                .map(str::to_owned)
+                .to_vec(),
             environment: "playground".to_owned(),
         }
     }
@@ -71,6 +74,9 @@ pub fn no_sources() -> Sources {
         dlt_runs: None,
         ontology: None,
         open_ontologies: None,
+        features: morrow_glow_control_plane::features::ALL
+            .map(str::to_owned)
+            .to_vec(),
         environment: "playground".to_owned(),
     }
 }

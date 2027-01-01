@@ -13,11 +13,17 @@
 //! checkout of the repository.
 
 use morrow_glow_defaults::WEB_CONTAINER_PORT;
+use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
+use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
+use std::time::{Duration, Instant};
 
 use crate::docker::Runner;
+use crate::features::{self, Choice, Installation};
+use crate::install::{self, State};
+use crate::progress::{Build, Progress, Pull, Quiet, Watch};
 
 /// The Compose files of the product, relative to the checkout, in the order
 /// Compose merges them.
@@ -36,9 +42,31 @@ const ALL_PROFILES: [&str; 4] = ["dagster", "control-plane", "dagster-ui", "inge
 /// The demo data's configuration inside the pipeline image.
 const GENERATOR_CONFIG: &str = "/opt/morrow-glow/generator/generator.toml";
 const PIPELINE_IMAGE: &str = "morrow-glow-pipeline:local";
+const PRODUCT_IMAGE: &str = "morrow-glow:local";
+/// The build stages of the two images (`progress.rs`).
+static PRODUCT_STAGES: [&str; 4] = ["packages", "control-plane", "web", "web-assets"];
 /// Seconds `up` waits for every service to be healthy. The first start
 /// creates the catalog and loads the code location.
 const WAIT_SECONDS: &str = "600";
+/// The steps of `up` and their share of its bar: seconds of a first start,
+/// measured on 2027-01-01 with 4 processors, without the download.
+static UP_STEPS: [f64; 4] = [BUILD_SECONDS, 60.0, 5.0, 60.0];
+/// The same measurement for the two images, and for the ontology's engine
+/// with one processor less.
+const BUILD_SECONDS: f64 = 240.0;
+const ONTOLOGY_SECONDS: f64 = 600.0;
+/// Disk space in GB, measured on 2027-01-01: the two images with the build
+/// cache, the images of the services, the ontology's build cache.
+const BUILD_GB: f64 = 6.0;
+const SERVICES_GB: f64 = 3.2;
+const ONTOLOGY_GB: f64 = 3.0;
+/// The full output of the last `up`, relative to the checkout (git-ignored).
+const LOG_FILE: &str = "data/local/up.log";
+/// How every image that `scripts/images.sh` builds is named; the others are
+/// downloaded.
+const OWN_IMAGES: &str = "morrow-glow";
+/// How often `up` asks Compose for the state of the services it waits for.
+const ASK_AGAIN: Duration = Duration::from_secs(2);
 
 /// Where the checkout and its local state are.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +76,8 @@ pub struct Checkout {
     pub secrets: PathBuf,
     /// The generated batches, `data/local/landing`, or `MG_LANDING_DIR`.
     pub landing: PathBuf,
+    /// The ontology's engine, `data/local/ontology`, or `MG_ONTOLOGY_DIR`.
+    pub ontology: PathBuf,
     /// The web UI's port on 127.0.0.1 (`MG_WEB_PORT`, default 8000).
     pub web_port: String,
 }
@@ -73,6 +103,8 @@ impl Checkout {
             .map_or_else(|| root.join("deployments/compose/secrets"), PathBuf::from);
         let landing =
             set("MG_LANDING_DIR").map_or_else(|| root.join("data/local/landing"), PathBuf::from);
+        let ontology =
+            set("MG_ONTOLOGY_DIR").map_or_else(|| root.join("data/local/ontology"), PathBuf::from);
         // The host port defaults to the web UI's port inside its container.
         let web_port = set("MG_WEB_PORT").unwrap_or_else(|| WEB_CONTAINER_PORT.to_string());
         if !web_port.bytes().all(|b| b.is_ascii_digit()) || web_port.is_empty() {
@@ -84,6 +116,7 @@ impl Checkout {
             root,
             secrets,
             landing,
+            ontology,
             web_port,
         })
     }
@@ -130,28 +163,111 @@ impl Checkout {
                 "MG_LANDING_DIR".to_owned(),
                 self.landing.display().to_string(),
             ),
+            (
+                "MG_ONTOLOGY_DIR".to_owned(),
+                self.ontology.display().to_string(),
+            ),
             ("MG_WEB_PORT".to_owned(), self.web_port.clone()),
         ]
     }
 }
 
-/// One step of `up`: prints what it does, runs it, and on failure returns
-/// its output.
-fn step(label: &str, mut command: Command) -> Result<(), String> {
-    println!("- {label}");
-    let out = command
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("{label}: cannot start: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "{label} failed:\n{}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        ))
+/// Docker, Compose and Buildx answer; otherwise says what is missing, before
+/// any work.
+fn check_docker(runner: &dyn Runner) -> Result<(), String> {
+    let needs: &[(&[&str], &str)] = &[
+        (
+            &["version", "--format", "{{.Server.Version}}"],
+            "Docker does not answer. Install Docker, start it, and check that `docker version` works without sudo",
+        ),
+        (
+            &["compose", "version"],
+            "Docker Compose is missing. Install the Compose plugin (package docker-compose-plugin) and check `docker compose version`",
+        ),
+        (
+            &["buildx", "version"],
+            "Docker Buildx is missing. Install the Buildx plugin (package docker-buildx-plugin) and check `docker buildx version`",
+        ),
+    ];
+    for (args, missing) in needs {
+        let out = runner.run(args).map_err(|e| format!("{missing}.\n{e}"))?;
+        if !out.success {
+            return Err(format!("{missing}.\n{}", out.stderr.trim()));
+        }
     }
+    Ok(())
+}
+
+/// The images of other projects that the services need and this machine does
+/// not have yet.
+fn missing_images(runner: &dyn Runner, checkout: &Checkout) -> Result<Vec<String>, String> {
+    let args = checkout.compose_args(&PROFILES, &["config", "--images"]);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let out = runner.run_env(&args, &checkout.compose_env())?;
+    if !out.success {
+        return Err(format!("docker compose config failed:\n{}", out.stderr));
+    }
+    let mut images: Vec<&str> = out
+        .stdout
+        .lines()
+        .filter(|image| !image.is_empty() && !image.starts_with(OWN_IMAGES))
+        .collect();
+    images.sort_unstable();
+    images.dedup();
+    let mut missing = Vec::new();
+    for image in images {
+        if !runner.run(&["image", "inspect", image])?.success {
+            missing.push(image.to_owned());
+        }
+    }
+    Ok(missing)
+}
+
+/// Follows the start of the services: how many are ready, and which are not.
+struct Services<'a> {
+    runner: &'a dyn Runner,
+    args: Vec<String>,
+    env: Vec<(String, String)>,
+    asked: Cell<Option<Instant>>,
+    shown: RefCell<(String, f64)>,
+}
+
+impl Watch for Services<'_> {
+    fn line(&mut self, _line: &str) {}
+
+    fn now(&self) -> String {
+        if self.asked.get().is_none_or(|t| t.elapsed() >= ASK_AGAIN) {
+            let args: Vec<&str> = self.args.iter().map(String::as_str).collect();
+            if let Ok(out) = self.runner.run_env(&args, &self.env)
+                && let Ok(containers) = parse_ps(&out.stdout)
+            {
+                self.shown.replace(readiness(&containers));
+            }
+            self.asked.set(Some(Instant::now()));
+        }
+        self.shown.borrow().0.clone()
+    }
+
+    fn fraction(&self) -> f64 {
+        self.shown.borrow().1
+    }
+}
+
+/// How many of the services are ready, and which are not; and the part of
+/// them that is ready.
+fn readiness(containers: &[Container]) -> (String, f64) {
+    let services: Vec<&str> = PARTS.iter().flat_map(|(_, s)| s.iter().copied()).collect();
+    let waiting: Vec<&str> = services
+        .iter()
+        .copied()
+        .filter(|s| !part_state(&[*s], containers).0)
+        .collect();
+    let ready = services.len() - waiting.len();
+    let mut text = format!("{ready} of {} ready", services.len());
+    if !waiting.is_empty() {
+        let _ = write!(text, ", waiting for {}", waiting.join(", "));
+    }
+    (text, ready as f64 / services.len() as f64)
 }
 
 /// The current user's numeric ids, so that the generated batches belong to
@@ -172,23 +288,195 @@ fn user_ids() -> Result<String, String> {
     Ok(format!("{}:{}", id("-u")?, id("-g")?))
 }
 
-/// `up`: credentials, images, demo data, then every service, waiting until
-/// each is healthy. Prints the one URL and how to sign in.
-pub fn up(checkout: &Checkout) -> Result<String, String> {
+/// The options of `up`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct UpArgs {
+    pub install: Choice,
+    /// Starts without the question.
+    pub yes: bool,
+    /// Builds the images again from the start.
+    pub rebuild: bool,
+}
+
+impl Default for UpArgs {
+    fn default() -> Self {
+        Self {
+            install: Choice::Kept,
+            yes: false,
+            rebuild: false,
+        }
+    }
+}
+
+/// What this run installs, with its size and time; empty when everything is
+/// there (a changed checkout only builds what changed).
+fn plan(
+    installation: &Installation,
+    build: bool,
+    missing: usize,
+    ontology: bool,
+) -> Option<String> {
+    let mut text = String::new();
+    let mut space = 0.0;
+    let mut item = |what: &str, size: f64, time: String| {
+        space += size;
+        let _ = writeln!(text, "  {what:<43} {size:>4.1} GB  {time}");
+    };
+    let minutes = |seconds: f64| format!("about {} min", (seconds / 60.0).ceil()); // 60 s in 1 min
+    if build {
+        item(
+            "Build the Control Plane, web UI, pipeline",
+            BUILD_GB,
+            minutes(BUILD_SECONDS),
+        );
+    }
+    if missing > 0 {
+        item(
+            &format!("Download {missing} service images"),
+            SERVICES_GB,
+            "depends on the network".to_owned(),
+        );
+    }
+    if ontology {
+        item(
+            "Build the ontology engine, in the background",
+            ONTOLOGY_GB,
+            format!("{} more", minutes(ONTOLOGY_SECONDS)),
+        );
+    }
+    if text.is_empty() {
+        return None;
+    }
+    let features = match installation.list().as_str() {
+        "" => "no optional features".to_owned(),
+        list => list.replace(',', ", "),
+    };
+    Some(format!(
+        "\nTo install: Light with {features}\n{text}  {:<43} {space:>4.1} GB\n\n\
+         Times are for a computer with 4 processors. Later starts take about a minute.\n{}",
+        "Disk space, with the build cache",
+        if ontology {
+            "The web UI opens before the ontology is ready and shows its progress.\n"
+        } else {
+            ""
+        }
+    ))
+}
+
+/// `up`: asks what to install on the first run, then credentials, images,
+/// demo data and every service, waiting until each is healthy. Shows its
+/// progress; returns the one URL and how to sign in.
+pub fn up(runner: &dyn Runner, checkout: &Checkout, up: &UpArgs) -> Result<String, String> {
+    check_docker(runner)?;
+    let installation = features::resolve(&up.install, &checkout.root, true)?;
     let scripts = checkout.root.join("deployments/compose/scripts");
-    let mut secrets = Command::new("sh");
-    secrets
+    // Compose reads the credentials even to list the images.
+    let secrets = Command::new("sh")
         .arg(scripts.join("init-secrets.sh"))
-        .env("MG_COMPOSE_SECRETS_DIR", &checkout.secrets);
-    step("credentials (generated once, then kept)", secrets)?;
+        .env("MG_COMPOSE_SECRETS_DIR", &checkout.secrets)
+        .output()
+        .map_err(|e| format!("cannot run init-secrets.sh: {e}"))?;
+    if !secrets.status.success() {
+        return Err(String::from_utf8_lossy(&secrets.stderr).into_owned());
+    }
+    install::prepare(&checkout.ontology)?;
+    let missing = missing_images(runner, checkout)?;
+    let build = up.rebuild
+        || !runner.run(&["image", "inspect", PIPELINE_IMAGE])?.success
+        || !runner.run(&["image", "inspect", PRODUCT_IMAGE])?.success;
+    let wants_ontology = installation.has(features::ONTOLOGY);
+    let ontology = wants_ontology && install::state(&checkout.ontology) == State::Ended;
+    if let Some(plan) = plan(&installation, build, missing.len(), ontology) {
+        println!("{plan}");
+        if !up.yes && io::stdin().is_terminal() && io::stdout().is_terminal() {
+            let (input, out) = (&mut io::stdin().lock(), &mut io::stdout());
+            if features::question(input, out, "Start? [Y/n]: ", &["y", "n"], "y")? == "n" {
+                return Ok("Nothing was installed.\n".to_owned());
+            }
+            println!();
+        }
+    }
+    installation.keep(&checkout.root)?;
 
+    let mut progress = Progress::new(&UP_STEPS, &checkout.root.join(LOG_FILE))?;
+    progress.step("Images");
     let mut images = Command::new("sh");
-    images.arg(scripts.join("images.sh"));
-    step(
-        "images morrow-glow, morrow-glow-dagster and morrow-glow-pipeline (built from this checkout; the first build takes a while)",
-        images,
-    )?;
+    images
+        .arg(scripts.join("images.sh"))
+        .env("MG_BUILD_PROGRESS", "plain");
+    if up.rebuild {
+        images.arg("--rebuild");
+    }
+    images.args(["pipeline", "app"]);
+    progress.run(images, &mut Build::new(&PRODUCT_STAGES))?;
+    progress.done();
 
+    // Not earlier: two compilations at once would delay the web UI.
+    if wants_ontology {
+        install::start(checkout)?;
+    }
+
+    progress.step("Downloads");
+    for (at, image) in missing.iter().enumerate() {
+        let mut pull = Command::new("docker");
+        pull.args(["pull", image]);
+        let name = image.split('@').next().unwrap_or(image);
+        progress.run(pull, &mut Pull::new(name, at + 1, missing.len()))?;
+    }
+    progress.done();
+
+    progress.step("Demo data");
+    progress.run(generator(checkout)?, &mut Quiet)?;
+    progress.done();
+
+    progress.step("Services");
+    let mut env = checkout.compose_env();
+    let list = match installation.list() {
+        list if list.is_empty() => "none".to_owned(),
+        list => list,
+    };
+    env.push(("MG_FEATURES".to_owned(), list));
+    let mut start = Command::new("docker");
+    start
+        .args(checkout.compose_args(
+            &PROFILES,
+            &[
+                "up",
+                "-d",
+                "--no-build",
+                "--wait",
+                "--wait-timeout",
+                WAIT_SECONDS,
+            ],
+        ))
+        .envs(env.clone());
+    progress.run(
+        start,
+        &mut Services {
+            runner,
+            args: checkout.compose_args(&PROFILES, &["ps", "-a", "--format", "json"]),
+            env,
+            asked: Cell::new(None),
+            shown: RefCell::default(),
+        },
+    )?;
+    progress.done();
+
+    let later = if wants_ontology && install::state(&checkout.ontology) != State::Installed {
+        "The ontology is still being installed in the background; the web UI shows its progress.\n"
+    } else {
+        ""
+    };
+    Ok(format!(
+        "\nmorrow-glow is running: {url}\n\
+         Sign in with the access token, which `morrow-glow token` prints.\n{later}\
+         `morrow-glow status` shows each part; `morrow-glow down` stops it and keeps the data.\n",
+        url = checkout.url()
+    ))
+}
+
+/// The command that writes the demo data, or verifies the files that exist.
+fn generator(checkout: &Checkout) -> Result<Command, String> {
     std::fs::create_dir_all(&checkout.landing)
         .map_err(|e| format!("{}: {e}", checkout.landing.display()))?;
     let landing = checkout
@@ -224,38 +512,14 @@ pub fn up(checkout: &Checkout) -> Result<String, String> {
         "--out",
         "/out",
     ]);
-    step(
-        "demo data (synthetic; files already there are verified, not rewritten)",
-        generate,
-    )?;
-
-    let mut start = Command::new("docker");
-    start
-        .args(checkout.compose_args(
-            &PROFILES,
-            &[
-                "up",
-                "-d",
-                "--no-build",
-                "--wait",
-                "--wait-timeout",
-                WAIT_SECONDS,
-            ],
-        ))
-        .envs(checkout.compose_env());
-    step("services (waits until each is healthy)", start)?;
-
-    Ok(format!(
-        "\nmorrow-glow is running: {url}\n\
-         Sign in with the access token, which `morrow-glow token` prints.\n\
-         `morrow-glow status` shows each part; `morrow-glow down` stops it and keeps the data.\n",
-        url = checkout.url()
-    ))
+    Ok(generate)
 }
 
 /// `down`: stops and removes the containers; the volumes (catalog, objects,
-/// run history) and the credentials stay, so `up` continues where it was.
+/// run history) and the credentials stay, so `up` continues where it was. An
+/// installation in the background ends too; the next `up` continues it.
 pub fn down(runner: &dyn Runner, checkout: &Checkout) -> Result<String, String> {
+    install::stop(&checkout.ontology)?;
     let args = checkout.compose_args(&ALL_PROFILES, &["down", "--remove-orphans"]);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let out = runner.run_env(&args, &checkout.compose_env())?;
@@ -295,6 +559,7 @@ const PARTS: &[(&str, &[&str])] = &[
         "Pipeline (Dagster)",
         &["dagster-code", "dagster-daemon", "dagster-webserver-ops"],
     ),
+    ("Model editor", &["model-editor"]),
     ("Catalog (Polaris, PostgreSQL)", &["polaris", "postgres"]),
     ("Object storage (RustFS)", &["rustfs"]),
 ];
@@ -375,7 +640,22 @@ pub fn status(runner: &dyn Runner, checkout: &Checkout) -> Result<(bool, String)
     if !out.success {
         return Err(format!("docker compose ps failed:\n{}", out.stderr));
     }
-    Ok(summarise(&parse_ps(&out.stdout)?, &checkout.url()))
+    let (fine, mut text) = summarise(&parse_ps(&out.stdout)?, &checkout.url());
+    if features::resolve(&Choice::Kept, &checkout.root, false)?.has(features::ONTOLOGY) {
+        match install::state(&checkout.ontology) {
+            State::Installed => {}
+            State::Installing(percent) => {
+                let _ = writeln!(
+                    text,
+                    "..  Ontology: installing in the background, {percent}%"
+                );
+            }
+            State::Ended => {
+                text.push_str("--  Ontology: not installed yet; `morrow-glow up` continues\n")
+            }
+        }
+    }
+    Ok((fine, text))
 }
 
 /// The text of `status` for these containers.
@@ -464,6 +744,61 @@ mod tests {
     }
 
     #[test]
+    fn the_start_names_what_it_waits_for() {
+        let mut list = running();
+        let all = list.len();
+        assert_eq!(readiness(&list).0, format!("{all} of {all} ready"));
+        list[0].health = "starting".to_owned();
+        let (text, part) = readiness(&list);
+        assert!(part > 0.0 && part < 1.0, "{part}");
+        assert!(
+            text.starts_with(&format!("{} of {all} ready, waiting for web", all - 1)),
+            "{text}"
+        );
+    }
+
+    /// Answers by the first argument whose answer it has; success otherwise.
+    struct Fake(Vec<(&'static str, bool, &'static str)>);
+
+    impl Runner for Fake {
+        fn run(&self, args: &[&str]) -> Result<crate::docker::Output, String> {
+            let found = self.0.iter().find(|(key, ..)| args.contains(key));
+            let (success, text) = found.map_or((true, ""), |(_, ok, text)| (*ok, *text));
+            Ok(crate::docker::Output {
+                success,
+                stdout: text.to_owned(),
+                stderr: text.to_owned(),
+            })
+        }
+    }
+
+    #[test]
+    fn a_missing_plugin_is_named_before_any_work() {
+        assert_eq!(check_docker(&Fake(vec![])), Ok(()));
+        let error = check_docker(&Fake(vec![("buildx", false, "unknown command")]));
+        let error = error.expect_err("no buildx");
+        assert!(error.contains("docker-buildx-plugin"), "{error}");
+        assert!(error.contains("unknown command"), "{error}");
+    }
+
+    #[test]
+    fn only_absent_images_of_others_are_downloaded() {
+        let checkout = Checkout {
+            root: PathBuf::from("/r"),
+            secrets: PathBuf::from("/s"),
+            landing: PathBuf::from("/l"),
+            ontology: PathBuf::from("/o"),
+            web_port: "8000".to_owned(),
+        };
+        let list = "postgres:18@sha256:1\nmorrow-glow:local\nrustfs:1\nrustfs:1\n";
+        let runner = Fake(vec![("--images", true, list), ("rustfs:1", false, "")]);
+        assert_eq!(
+            missing_images(&runner, &checkout),
+            Ok(vec!["rustfs:1".to_owned()])
+        );
+    }
+
+    #[test]
     fn a_failed_job_is_named() {
         let mut list = running();
         list.push(Container {
@@ -511,6 +846,7 @@ mod tests {
             root: PathBuf::from("/r"),
             secrets: PathBuf::from("/s"),
             landing: PathBuf::from("/l"),
+            ontology: PathBuf::from("/o"),
             web_port: "8000".to_owned(),
         };
         let args = checkout.compose_args(&PROFILES, &["up"]);

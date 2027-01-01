@@ -41,10 +41,18 @@ pub async fn get_within(path: &str, limit: Duration) -> (Option<Value>, Option<S
                 Some(format!("the Control Plane sent invalid JSON: {error}")),
             ),
         },
-        Ok(response) => (
-            None,
-            Some(format!("the Control Plane answered {}", response.status())),
-        ),
+        Ok(response) => {
+            let status = response.status();
+            let problem = response.json::<Value>().ok();
+            let detail = problem.as_ref().and_then(|p| p["detail"].as_str());
+            (
+                None,
+                Some(match detail {
+                    Some(detail) => format!("the Control Plane answered {status}: {detail}"),
+                    None => format!("the Control Plane answered {status}"),
+                }),
+            )
+        }
         Err(error) => (
             None,
             Some(format!("the Control Plane is not reachable: {error}")),

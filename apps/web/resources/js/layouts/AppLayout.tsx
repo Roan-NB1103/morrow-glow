@@ -1,8 +1,11 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { type ReactNode, useEffect, useState } from 'react';
 
+import { find, useFeatures } from '@/lib/features';
+
 import ActivityBar from '../components/ActivityBar';
-import { screens } from '../navigation';
+import InstallProgress from '../components/InstallProgress';
+import { type Screen, screens } from '../navigation';
 
 interface Props {
     title: string;
@@ -13,27 +16,38 @@ interface Props {
     shownSave?: number | null;
 }
 
+/** Why a screen cannot be opened yet, in a word or two; null when it can. */
+function closed(screen: Screen, features: ReturnType<typeof useFeatures>): string | null {
+    if (screen.href === undefined) return 'planned';
+    if (screen.feature === undefined || features === null) return null;
+    const feature = find(features, screen.feature);
+    if (feature === undefined || feature.state === 'installed') return null;
+    return feature.state === 'installing' ? `${feature.percent ?? 0}%` : 'not installed';
+}
+
 function Navigation({ current, onNavigate }: { current: string; onNavigate?: () => void }) {
+    const features = useFeatures();
     return (
         <ul className="space-y-1">
             {screens.map((screen) => (
                 <li key={screen.label}>
-                    {screen.href === undefined ? (
+                    {screen.href === undefined || closed(screen, features) !== null ? (
                         <span
                             aria-disabled="true"
                             className="flex items-center justify-between rounded-md px-3 py-2 text-sm text-muted-foreground/70"
                         >
                             {screen.label}
-                            <span className="text-xs">planned</span>
+                            <span className="text-xs">{closed(screen, features)}</span>
                         </span>
                     ) : (
                         <Link
                             href={screen.href}
                             onClick={onNavigate}
                             aria-current={current.startsWith(screen.href) ? 'page' : undefined}
-                            className="block rounded-md px-3 py-2 text-sm hover:bg-accent aria-[current=page]:bg-foreground/10 aria-[current=page]:font-medium"
+                            className="flex items-center justify-between rounded-md px-3 py-2 text-sm hover:bg-accent aria-[current=page]:bg-foreground/10 aria-[current=page]:font-medium"
                         >
                             {screen.label}
+                            {screen.preview && <span className="text-xs text-muted-foreground">preview</span>}
                         </Link>
                     )}
                 </li>
@@ -113,6 +127,7 @@ export default function AppLayout({ title, actions, children, shownRun = null, s
                     {children}
                 </main>
             </div>
+            <InstallProgress />
         </div>
     );
 }

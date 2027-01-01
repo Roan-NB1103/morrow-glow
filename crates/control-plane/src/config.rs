@@ -4,6 +4,7 @@
 //! the unspecified address (0.0.0.0 or [::]) so that the port can be
 //! published, and Compose publishes it on the host's 127.0.0.1 only.
 
+use crate::features;
 use crate::store::{DbtSource, Sources};
 use crate::token::Token;
 use std::net::SocketAddr;
@@ -73,7 +74,8 @@ pub fn help() -> String {
         "Usage: morrow-glow-control-plane --token-file FILE [--listen ADDR] [--container]\n\
          \x20      [--allowed-host NAME]...\n\
          \x20      [--dbt-runs DIR --dbt-catalogs FILE] [--dlt-runs DIR]\n\
-         \x20      [--ontology FILE --open-ontologies BINARY] [--environment NAME]\n\
+         \x20      [--ontology FILE --open-ontologies BINARY] [--features LIST]\n\
+         \x20      [--environment NAME]\n\
          \x20      [--dagster-url http://HOST:PORT] [--model-editor-url http://HOST:PORT]\n\
          \x20      morrow-glow-control-plane health [ADDR] [--path PATH]\n\n\
          Serves the read API on ADDR (default {default_listen}; loopback only).\n\
@@ -89,13 +91,16 @@ pub fn help() -> String {
          --dlt-runs      the dlt run reports (<pipeline>/<load id>/load.json)\n\
          --ontology      the project's ontology (Turtle)\n\
          --open-ontologies  the pinned open-ontologies binary that reads it\n\
+         --features      the optional features of this installation (default {}),\n\
+         \x20               or none\n\
          --environment   environment name in canonical keys (default playground)\n\
          --dagster-url   the orchestrator's webserver that accepts mutations, on an\n\
          \x20               internal network (runs API: start, list, cancel)\n\
          --model-editor-url  the service that runs queries and stores models, on an\n\
          \x20               internal network (query and models API)\n\
          health          exits 0 if the server on ADDR answers its health check\n",
-        DEFAULT_HOSTS.join(", ")
+        DEFAULT_HOSTS.join(", "),
+        features::ALL.join(",")
     )
 }
 
@@ -111,6 +116,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         dlt_runs: None,
         ontology: None,
         open_ontologies: None,
+        features: features::ALL.map(str::to_owned).to_vec(),
         environment: "playground".to_owned(),
     };
     let mut hosts: Vec<String> = DEFAULT_HOSTS.iter().map(|h| (*h).to_owned()).collect();
@@ -156,6 +162,20 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
             "--ontology" => sources.ontology = Some(path(args.next(), "--ontology")?),
             "--open-ontologies" => {
                 sources.open_ontologies = Some(path(args.next(), "--open-ontologies")?);
+            }
+            "--features" => {
+                let list = args.next().ok_or("--features needs a list, or none")?;
+                sources.features = match list.as_str() {
+                    "none" => Vec::new(),
+                    _ => list.split(',').map(str::to_owned).collect(),
+                };
+                if let Some(unknown) = sources
+                    .features
+                    .iter()
+                    .find(|f| !features::ALL.contains(&f.as_str()))
+                {
+                    return Err(format!("--features: {unknown:?} is not a feature"));
+                }
             }
             "--environment" => {
                 sources.environment = args.next().ok_or("--environment needs a name")?;

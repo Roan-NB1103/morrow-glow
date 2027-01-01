@@ -76,6 +76,10 @@ SELECT ?o ?label ?version WHERE {
   OPTIONAL { ?o owl:versionInfo ?version }
 } LIMIT 1";
 
+/// The feature was not chosen, or its engine is still being installed
+/// (`features.rs`).
+const NOT_INSTALLED: &str = "The ontology is an optional feature that is not installed yet. `morrow-glow up --select` adds it; the data is kept.";
+
 const NO_RUN: &str = "no dbt run to check against";
 
 /// The last answer, for this ontology file, engine and file modification time.
@@ -227,6 +231,9 @@ fn engine_answer(sources: &Sources) -> Value {
             "the ontology is not configured (--ontology and --open-ontologies)".to_owned(),
         ));
     };
+    if !sources.has(crate::features::ONTOLOGY) || !engine.exists() {
+        return empty(Some(NOT_INSTALLED.to_owned()));
+    }
     let modified = std::fs::metadata(file).and_then(|m| m.modified());
     let Ok(modified) = modified else {
         return empty(Some("the ontology file cannot be read".to_owned()));

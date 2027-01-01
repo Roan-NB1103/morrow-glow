@@ -218,7 +218,7 @@ class ProjectReads:
 
     def start_metrics(self) -> None:
         """After rebuild(): a table's meaning needs the columns of its saved model."""
-        if self.semantic is None:
+        if self.semantic is None or not METRICS_INSTALLED:
             return
         try:
             people.start(self.semantic)
@@ -227,6 +227,8 @@ class ProjectReads:
 
 
 people = own_metrics.Own()
+# The optional features of this installation (`morrow-glow up`); unset means all.
+METRICS_INSTALLED = "metrics" in os.environ.get("MG_FEATURES", "metrics").split(",")
 # At start-up the machine may be busy; the health check allows 20 s.
 PROJECT_ATTEMPTS_COUNT = 3
 project_reads = ProjectReads()
@@ -596,6 +598,12 @@ def delete_pipeline(name: str) -> dict[str, object]:
 
 
 def metric_engine() -> metrics.Engine:
+    if not METRICS_INSTALLED:
+        raise Refused(
+            HTTPStatus.SERVICE_UNAVAILABLE,
+            "metrics_not_installed",
+            "Metrics are an optional feature that is not installed. `morrow-glow up --select` adds them; the data is kept.",
+        )
     if people.engine is None:
         raise Refused(HTTPStatus.SERVICE_UNAVAILABLE, "metrics_unavailable", "The metrics could not be read; see the editor's log.")
     return people.engine
