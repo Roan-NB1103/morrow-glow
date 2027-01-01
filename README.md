@@ -4,11 +4,33 @@
 
 ### Weaving a unified data fabric for your evolution—built on trusted lineage and robust security.
 
-> **Status: early preview / personal portfolio project.**
-> What runs today is a local demo started with one command: synthetic retail data loaded by dlt into Iceberg tables (Bronze), modelled by dbt into Silver and Gold, orchestrated by Dagster, and a web UI with sign-in, catalog, lineage, pipeline runs started from the UI with their logs, a SQL editor that saves queries as dbt models, and metrics to explore, define and save as charts. AI-agent access is planned. See "Current state" below.
-> `v0.1.0` is a **local development preview only**: no production readiness, high availability, security certification or support commitment.
+**A playground for learning data engineering and the modern data stack, on your own computer.**
 
-morrow-glow aims to combine open-source data tools into one understandable, self-hostable platform. It covers ingestion, transformation, orchestration, lakehouse storage, business ontology, semantic metrics and read-only AI-agent access, and it uses open formats and interfaces so that every component can be replaced.
+Before you face a production platform such as Microsoft Fabric, AWS, Google Cloud or Snowflake, try the ideas behind modern data development here, from loading data to a chart. There is no cloud account, no bill, and no infrastructure or access management to set up first. One command starts real open-source tools, already connected, with synthetic retail data to work on, and you can break things and start again.
+
+> **Status: early preview / personal portfolio project.** `v0.1.0` is for **learning and local development only**: no production readiness, high availability, security certification or support commitment. What works and what is planned is under [Current state](#current-state).
+
+## Who it is for
+
+- People who want to **learn data engineering** by doing it, not only by reading about it.
+- People who know one tool (SQL, dbt or a BI tool) and want to see **how the whole stack fits together**.
+- People who will work on a commercial platform and want to understand **the concepts first**, without its costs and permissions.
+
+## What you learn, step by step
+
+| Step | What you try | Tools | In v0.1.0 |
+|---|---|---|---|
+| 1. Load | Bring daily files into a lakehouse, with updates, deletes and late data | dlt, Apache Iceberg, Apache Polaris, RustFS | Run it and look at the result; adding your own data is planned for v0.2.0 |
+| 2. Transform and model | Write SQL, go from Bronze to Silver to Gold, keep history | dbt, DuckDB | Yes, in the browser; history is in the demo's own tables to look at, and making it yourself is planned for v0.2.0 |
+| 3. Test | Name a key, and see data checked at every run | dbt tests | Yes: keys of your own Silver tables, and the demo's tests |
+| 4. Orchestrate | Build a pipeline, run it, read its log, cancel and repeat it | Dagster | Yes, by hand; schedules are planned for v1.0.0 |
+| 5. Trace | See where a table comes from and what depends on it | Lineage from dbt | Yes |
+| 6. Define metrics | Give a number one agreed meaning and reuse it | MetricFlow | Yes; averages and ratios are in development |
+| 7. Visualize | Explore by time, group and filter, and save a chart | The web UI | Yes, one chart at a time |
+| 8. Add business meaning | Connect business concepts to tables | Open Ontologies (RDF, OWL, SHACL) | Planned for v0.2.0 |
+| 9. Give AI agents access | Let an agent read the data safely | Read-only MCP | Planned for v0.2.0 |
+
+Planned for v1.0.0: guided exercises that are checked automatically, a map from each concept to its counterpart in Microsoft Fabric, AWS, Google Cloud and Snowflake, and an installation without building from source ([ADR-0023](docs/adr/0023-light-and-full-profiles.md)).
 
 ## v0.1.0 (preview)
 
@@ -32,7 +54,9 @@ cargo run -q -p morrow-glow-cli -- token    # the access token for the sign-in
 
 **[Manual](docs/manual.md)**: from the start to your own chart. **[Releases](docs/releases.md)**: every feature with pictures, and the known limits.
 
-## What it aims to be good at
+## What sets it apart
+
+Every part is open source and uses open formats and interfaces, so you see how it works and can replace it. Beyond the usual stack, morrow-glow adds a layer for business meaning:
 
 **From business meaning to data, its quality and its provenance, on one screen.** A business concept in the ontology (for example *Order line*) leads to the tables and columns that hold it, how they are built (lineage down to the landed source file), whether their tests pass, and which run produced them; and back from a table to the concepts it holds. Most platforms keep these in separate tools: a glossary, a catalog, an orchestrator, a test report. morrow-glow keeps business ontology, execution lineage and metric definitions distinct, and links them.
 
@@ -79,10 +103,10 @@ Design decisions are recorded in [`docs/adr/`](docs/adr/). The latest design rev
 
 ## Design principles
 
+- **Learn by running:** the whole path can be run, broken, reset and run again on one computer.
 - **Open and portable:** open data formats and interfaces; no mandatory vendor account.
 - **Verified claims only:** documentation states what has been tested; everything else is labeled as planned.
 - **Secure by default:** services bind to localhost, no default credentials, upstream telemetry disabled, read-only agent access.
-- **Learn by running:** the target is an end-to-end demo that can be reset and re-run offline.
 
 ## Project status and maintenance
 
@@ -101,4 +125,4 @@ Demo data is licensed separately from the code. Data written by the demo generat
 
 ## Trademarks
 
-Apache Polaris, Apache Iceberg, dbt, DuckDB, Dagster, dlt, MetricFlow, RustFS, Open Ontologies and other names are trademarks or names of their respective owners. They are used here only to identify compatible software. This project is not affiliated with or endorsed by them.
+Apache Polaris, Apache Iceberg, dbt, DuckDB, Dagster, dlt, MetricFlow, RustFS, Open Ontologies and other names are trademarks or names of their respective owners. They are used here only to identify compatible software. Microsoft Fabric, AWS, Google Cloud and Snowflake are named only to say what the playground prepares for. This project is not affiliated with or endorsed by any of them, including Microsoft, Amazon Web Services, Google and Snowflake.

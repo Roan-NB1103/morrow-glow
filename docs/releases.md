@@ -12,7 +12,7 @@ What each version brings, with pictures of the screens. The newest version is on
 
 ## v0.1.0 (preview)
 
-A data platform that you start with one command and use in the browser. It comes with synthetic retail data, so everything below can be tried without an account or data of your own. It is a **local development preview**: not for production, no high availability, no support commitment.
+A playground for learning data engineering and the modern data stack: you start it with one command and use it in the browser. It comes with synthetic retail data, so everything below can be tried without an account or data of your own. It is a **local development preview**: not for production, no high availability, no support commitment.
 
 ### Write SQL and see the result
 

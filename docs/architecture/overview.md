@@ -6,6 +6,8 @@
 
 ## Core concept
 
+**For whom (founder decision 2026-12-29, [ADR-0023](../adr/0023-light-and-full-profiles.md)):** people who want to learn data engineering and the modern data stack. It is a playground on one computer where they go through modern data development end to end, before they face the infrastructure and access management of a production platform.
+
 morrow-glow is a fully open-source, vendor-neutral, self-hostable data platform that is **semantic-first**: the business meaning of the data (an ontology of classes and relations) is a first-class layer above the physical tables, not documentation beside them.
 
 **The strength it aims for (founder decision 2026-12-26):** from a business concept, trace in one screen to the data that implements it, its quality and its provenance. For example, from the class *Order line* to the Gold table `gold.fct_order_items`, each of its columns, the dbt tests that hold on them, the run that last built them and the Bronze batches they came from.

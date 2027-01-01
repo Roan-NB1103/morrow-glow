@@ -2,7 +2,7 @@
 
 [日本語](manual.ja.md)
 
-For people who use morrow-glow in the browser. It follows one example from an empty start to a saved chart, in about 30 minutes (estimated) after the first build. What the version can do is in [Releases](releases.md). The words in **bold** are the names on the screen.
+For people who learn data engineering with morrow-glow in the browser; no experience with its tools is needed, only a little SQL. It follows one example from an empty start to a saved chart, in about 30 minutes (estimated) after the first build. What the version can do is in [Releases](releases.md). The words in **bold** are the names on the screen.
 
 > Sections 5 and 6 are tested through the API on real images, but nobody has tried them through to the end in a browser yet.
 
