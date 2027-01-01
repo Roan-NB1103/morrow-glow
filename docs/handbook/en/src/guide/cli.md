@@ -61,9 +61,9 @@ If images were already built, only what changed is built again.
 | Option | What it does |
 |---|---|
 | `--select` | Asks again, to add or change features |
-| `--with <features>` | Chooses without asking: `all`, `none`, or a list such as `metrics,ontology` |
-| `--yes` | Starts without confirmation |
-| `--rebuild` | Builds from the beginning instead of using what was built |
+| `--with <features>` | Chooses the features on the command line: `all`, `none`, or a list such as `metrics,ontology` |
+| `--yes` | Asks nothing, and takes your last choice (the first time: every feature) |
+| `--rebuild` | Builds the images from the beginning (not the ontology) |
 
 You can run it as often as you like. Existing credentials and data are kept.
 
