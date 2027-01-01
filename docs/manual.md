@@ -1,6 +1,6 @@
 # Manual: from starting the demo to your own chart
 
-[日本語](manual.ja.md)
+[日本語](handbook/ja/src/guide/tutorial.md) · [Handbook in Japanese](handbook/ja/src/SUMMARY.md)
 
 For people who learn data engineering with morrow-glow in the browser; no experience with its tools is needed, only a little SQL. It follows one example from an empty start to a saved chart, in about 30 minutes (estimated) after the first build. What the version can do is in [Releases](releases.md). The words in **bold** are the names on the screen.
 

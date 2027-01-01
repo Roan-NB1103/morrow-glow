@@ -29,7 +29,9 @@ With --repository it checks, instead, that the repository's documents agree
      and Turtle files, except per-PR progress files, test fixtures and spike
      results; decision records through docs/adr/, which check 4 covers), and
      every relative link of the map and of interfaces.md resolves, sections
-     included.
+     included;
+  9. the handbook's SUMMARY.md lists every page of the book, and every
+     relative link between its pages resolves.
 
 It reads the subset of Turtle the file uses: @prefix lines, prefixed names,
 IRIs in angle brackets, plain string literals, `a`, `;`, `,` and `.`; no
@@ -65,8 +67,9 @@ OPENAPI = "crates/control-plane/src/openapi.json"
 # recorded test fixtures and generated spike results.
 UNLISTED = re.compile(r"^docs/progress/|/fixtures/|^spikes/[^/]+/results/")
 # Directories the map may link as a whole, because another check lists each
-# file in them (check 4 for decision records).
-LISTED_ELSEWHERE = ("docs/adr/",)
+# file in them (check 4 for decision records, check_handbook for the book).
+LISTED_ELSEWHERE = ("docs/adr/", "docs/handbook/ja/src/")
+HANDBOOK = "docs/handbook/ja/src/"
 INTERFACE_ENTRY = re.compile(r"^\| \[([A-Z][A-Z0-9-]*)\]\(#")
 LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*$")
@@ -361,6 +364,21 @@ def check_map(root: Path, documents: list[str]) -> list[str]:
     return problems
 
 
+def check_handbook(root: Path, documents: list[str]) -> list[str]:
+    """The book's SUMMARY.md lists every page, and every link between pages resolves."""
+    pages = [d for d in documents if d.startswith(HANDBOOK)]
+    if not pages:
+        return []
+    summary = HANDBOOK + "SUMMARY.md"
+    if summary not in pages:
+        return [f"{summary}: the handbook's table of contents is missing"]
+    problems = [f"{page}: link {target}: {problem}"
+                for page in pages for target, problem in links(root, page) if problem]
+    listed = {HANDBOOK + target.partition("#")[0] for target, _ in links(root, summary)}
+    return problems + [f"{page}: not listed in {summary}" for page in pages
+                       if page != summary and page not in listed]
+
+
 def tracked_documents(root: Path) -> list[str]:
     """The repository's Markdown and Turtle files, as git tracks them."""
     out = subprocess.run(["git", "ls-files", "-z", "*.md", "*.ttl"], cwd=root,
@@ -377,7 +395,9 @@ def main(argv: list[str]) -> int:
         text = file.read_text(encoding="utf-8")
         if repository:
             problems = check_interfaces(ROOT, declared_interfaces(text))
-            problems += check_map(ROOT, tracked_documents(ROOT))
+            documents = tracked_documents(ROOT)
+            problems += check_map(ROOT, documents)
+            problems += check_handbook(ROOT, documents)
         else:
             problems = check(text, ROOT, ADR_DIR)
     except (OSError, ParseError, subprocess.CalledProcessError) as error:

@@ -158,6 +158,19 @@ class KnowledgeCheck(unittest.TestCase):
         self.assertNotIn("web-ui", out)
         self.assertNotIn("example.org", out)
 
+    def test_handbook_lists_every_page_and_links_resolve(self) -> None:
+        book = self.root / kc.HANDBOOK
+        book.mkdir(parents=True)
+        (book / "SUMMARY.md").write_text("- [A](a.md)\n")
+        (book / "a.md").write_text("# A\n\n[gone](gone.md)\n")
+        (book / "b.md").write_text("# B\n")
+        pages = [kc.HANDBOOK + name for name in ("SUMMARY.md", "a.md", "b.md")]
+        out = kc.check_handbook(self.root, pages)
+        self.assertEqual(len(out), 2, out)
+        self.assertIn("a.md: link gone.md", out[0])
+        self.assertIn(f"b.md: not listed in {kc.HANDBOOK}SUMMARY.md", out[1])
+        self.assertEqual(kc.check_handbook(self.root, []), [])
+
     def test_shipped_map_and_interfaces_pass(self) -> None:
         self.assertEqual(kc.check_map(kc.ROOT, kc.tracked_documents(kc.ROOT)), [])
         text = kc.DEFAULT_FILE.read_text(encoding="utf-8")

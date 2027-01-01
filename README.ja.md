@@ -71,7 +71,8 @@ cargo run -q -p morrow-glow-cli -- up       # 起動後に URL を表示（既�
 cargo run -q -p morrow-glow-cli -- token    # サインイン用のアクセストークンを表示
 ```
 
-- **[利用マニュアル](docs/manual.ja.md)**: 起動からグラフの保存までのチュートリアル
+- **[チュートリアル](docs/handbook/ja/src/guide/tutorial.md)**: 起動からグラフの保存までの手順
+- **[ハンドブック](docs/handbook/ja/src/SUMMARY.md)**: 画面と CLI の説明、データエンジニアリングの基本
 - **[リリースノート](docs/releases.ja.md)**: 画面付きの機能紹介と既知の制約
 
 ## 特徴

@@ -60,7 +60,7 @@ Bronze テーブルには、各レコードの変更履歴がすべて蓄積さ�
 
 ### 利用方法
 
-起動からグラフの保存までの手順は、[利用マニュアル](manual.ja.md)をご覧ください。Linux、Docker（Compose および Buildx プラグイン）、Rust が必要です。
+起動からグラフの保存までの手順は、[チュートリアル](handbook/ja/src/guide/tutorial.md)をご覧ください。Linux、Docker（Compose および Buildx プラグイン）、Rust が必要です。
 
 ### 既知の制約
 
