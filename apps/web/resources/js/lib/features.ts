@@ -14,6 +14,8 @@ export interface Feature {
 let features: Feature[] | null = null;
 /** The ontology was seen being installed: its end is news until the person closes it. */
 let news = false;
+/** The state whose message the person put away, on every page. */
+let hidden: Feature['state'] | null = null;
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => {
     listeners.add(listener);
@@ -35,6 +37,12 @@ export const useNews = () =>
         () => news,
         () => false,
     );
+export const useHidden = () =>
+    useSyncExternalStore(
+        subscribe,
+        () => hidden,
+        () => null,
+    );
 export const find = (list: Feature[] | null, name: Feature['name']) => list?.find((f) => f.name === name);
 
 export async function readFeatures(signal: AbortSignal) {
@@ -44,7 +52,8 @@ export async function readFeatures(signal: AbortSignal) {
     changed();
     return features;
 }
-export function closeNews() {
-    news = false;
+export function hide(state: Feature['state'] | null) {
+    hidden = state;
+    if (state === 'installed') news = false;
     changed();
 }

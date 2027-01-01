@@ -22,14 +22,15 @@ The Playground as one product (founder decision 2026-12-25): one command, one UR
   2. It builds the images from the checkout (`deployments/compose/scripts/images.sh`): `morrow-glow` for the Control Plane and the web UI, `morrow-glow-dagster` for Dagster's daemon and webservers, `morrow-glow-pipeline` for the pipeline code.
   3. It writes the synthetic demo data into `data/local/landing` from inside the pipeline image (files already there are verified, not rewritten).
   4. It starts the services, without the developers' override files (`compose.dev.yaml` and the like).
-  5. It starts the installation of the ontology in the background, which goes on after `up` has ended.
-- Options of `up`: `--select` asks again; `--with all|none|metrics,ontology` chooses without asking; `--yes` starts without the confirmation; `--rebuild` builds from the beginning. Without a terminal nothing is asked and everything is installed.
+
+  The installation of the ontology begins in the background after step 2 and goes on after `up` has ended.
+- Options of `up`: `--select` asks again; `--with all|none|metrics,ontology` chooses without asking; `--yes` asks nothing and takes the kept choice, or everything; `--rebuild` builds the images from the beginning (not the ontology, which is the same pinned source each time). Without a terminal nothing is asked and everything is installed.
 - One bar shows the progress. The full output is in `data/local/up.log`, the ontology's in `data/local/ontology.log`.
 - `status` prints one line per part (web UI, Control Plane API, pipeline, catalog, object storage, setup jobs) and how far the ontology is; exit status 1 if a part is not running or not healthy.
 - `down` stops an installation in the background, removes the containers and keeps the volumes and the credentials; `up` continues where it was. Deleting the data is a developer's step (`deployments/compose/scripts/reset.sh`).
 - `token` prints the access token that the web UI's sign-in asks for.
 
-Settings, as for the scripts: `MG_WEB_PORT`, the host port of the web UI (default 8000, the web UI's port inside its container, `MG_WEB_CONTAINER_PORT` in `config/defaults.env`), `MG_COMPOSE_SECRETS_DIR`, `MG_LANDING_DIR`, `MG_ONTOLOGY_DIR`, `COMPOSE_PROJECT_NAME`, and `MG_BUILD_CA_BUNDLE` behind a TLS-intercepting proxy. The first run takes about 6 minutes and the download of the service images; compiling Open Ontologies takes about 11 minutes more, in the background (measured on 2027-01-01 with 4 processors). Later runs take seconds. End-to-end test: `deployments/compose/tests/one-command.sh`.
+Settings, as for the scripts: `MG_WEB_PORT`, the host port of the web UI (default 8000, the web UI's port inside its container, `MG_WEB_CONTAINER_PORT` in `config/defaults.env`), `MG_COMPOSE_SECRETS_DIR`, `MG_LANDING_DIR`, `MG_ONTOLOGY_DIR`, `COMPOSE_PROJECT_NAME`, and `MG_BUILD_CA_BUNDLE` behind a TLS-intercepting proxy. The first run takes about 6 minutes and the download of the service images; compiling Open Ontologies takes about 11 minutes more, in the background (measured on 2027-01-01 with 4 processors). Later runs take about 10 seconds while the stack runs and up to a minute after `down`. End-to-end test: `deployments/compose/tests/one-command.sh`.
 
 ## `doctor`
 

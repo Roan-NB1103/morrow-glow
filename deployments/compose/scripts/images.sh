@@ -39,7 +39,7 @@ inputs() { # Dockerfile: checksum of it, its .dockerignore and every file that i
   )
 }
 current() { # tag checksum: the image exists and was built from these files
-  [ -z "$rebuild" ] && [ "$(docker image inspect --format "{{index .Config.Labels \"$label\"}}" "$1" 2>/dev/null)" = "$2" ]
+  [ -z "$rebuild" ] && [ -n "$2" ] && [ "$(docker image inspect --format "{{index .Config.Labels \"$label\"}}" "$1" 2>/dev/null)" = "$2" ]
 }
 build() { # Dockerfile tag [build options]
   file=$1 tag=$2
@@ -66,8 +66,7 @@ for image in "$@"; do
         echo "== morrow-glow-pipeline and morrow-glow-dagster: building"
         build "$dir/pipeline/Dockerfile" morrow-glow-dagster:local --target dagster
         # Once from the start is enough for the layers that both share.
-        rebuild=''
-        build "$dir/pipeline/Dockerfile" morrow-glow-pipeline:local --label "$label=$sum"
+        (rebuild=''; build "$dir/pipeline/Dockerfile" morrow-glow-pipeline:local --label "$label=$sum")
       fi
       ;;
     app)

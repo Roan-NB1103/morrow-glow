@@ -1,52 +1,71 @@
 import { Link } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 
 import { Button, buttonVariants } from '@/components/ui/button';
-import { closeNews, find, readFeatures, useFeatures, useNews } from '@/lib/features';
+import { type Feature, find, hide, readFeatures, useFeatures, useHidden, useNews } from '@/lib/features';
 
 const BUSY_MS = 3000; // as often as the progress is written (apps/cli/src/install.rs)
+// After an installation stopped, or without an answer: `morrow-glow up` may go on with it.
+const IDLE_MS = 15_000;
+
+const MESSAGES: Partial<Record<Feature['state'], string>> = {
+    installed: 'The ontology is ready',
+    failed: 'The ontology was not installed',
+    stopped: 'The installation of the ontology stopped',
+};
 
 // What `morrow-glow up` still installs in the background, over every page, in
 // the corner. The rest of the app can be used meanwhile.
 export default function InstallProgress() {
     const ontology = find(useFeatures(), 'ontology');
     const news = useNews();
-    const [small, setSmall] = useState(false);
+    const hidden = useHidden();
     useEffect(() => {
         const abort = new AbortController();
         let timer = 0;
         const read = async () => {
-            let again = false;
+            let wait: number | null = IDLE_MS;
             try {
-                again = find(await readFeatures(abort.signal), 'ontology')?.state === 'installing';
+                const state = find(await readFeatures(abort.signal), 'ontology')?.state;
+                if (state === 'installing') wait = BUSY_MS;
+                else if (state !== 'stopped' && state !== 'failed') wait = null;
             } catch {
-                // The pages say what does not answer; an installation that was seen goes on.
-                again = news;
+                // The pages say what does not answer.
             }
-            if (again && !abort.signal.aborted) timer = window.setTimeout(() => void read(), BUSY_MS);
+            if (wait !== null && !abort.signal.aborted) timer = window.setTimeout(() => void read(), wait);
         };
         void read();
         return () => {
             abort.abort();
             window.clearTimeout(timer);
         };
-    }, [news]);
+    }, []);
 
-    if (ontology === undefined) return null;
-    const { state } = ontology;
-    const percent = ontology.percent ?? 0;
-    if (state === 'installed' ? !news : state === 'not_installed') return null;
+    const state = ontology?.state;
+    const percent = ontology?.percent ?? 0;
+    const shown = state !== undefined && state !== 'not_installed' && (state !== 'installed' || news);
+    const message = shown ? MESSAGES[state] : undefined;
+    return (
+        <>
+            {/* Always there, so that a screen reader says what changes in it. */}
+            <p role="status" className="sr-only">
+                {message}
+            </p>
+            {shown && hidden === state && state === 'installing' && (
+                <Button
+                    variant="outline"
+                    className="fixed right-4 bottom-4 z-40 bg-card shadow-lg"
+                    onClick={() => hide(null)}
+                >
+                    Ontology: {percent}%
+                </Button>
+            )}
+            {shown && hidden !== state && <Card state={state} percent={percent} />}
+        </>
+    );
+}
 
-    if (small && state === 'installing')
-        return (
-            <Button
-                variant="outline"
-                className="fixed right-4 bottom-4 z-40 bg-card shadow-lg"
-                onClick={() => setSmall(false)}
-            >
-                Ontology: {percent}%
-            </Button>
-        );
+function Card({ state, percent }: { state: Feature['state']; percent: number }) {
     return (
         <section
             aria-label="Installation"
@@ -70,36 +89,37 @@ export default function InstallProgress() {
                     </div>
                     <div className="flex items-end justify-between gap-2">
                         <p className="text-muted-foreground">You can use everything else meanwhile.</p>
-                        <Button size="sm" variant="ghost" onClick={() => setSmall(true)}>
+                        <Button size="sm" variant="ghost" onClick={() => hide(state)}>
                             Hide
                         </Button>
                     </div>
                 </>
             )}
             {state === 'installed' && (
-                <div role="status" className="space-y-3">
-                    <p className="font-medium">The ontology is ready</p>
+                <div className="space-y-3">
+                    <p className="font-medium">{MESSAGES[state]}</p>
                     <div className="flex justify-end gap-2">
-                        <Button size="sm" variant="ghost" onClick={closeNews}>
+                        <Button size="sm" variant="ghost" onClick={() => hide(state)}>
                             Close
                         </Button>
-                        <Link href="/ontology" onClick={closeNews} className={buttonVariants({ size: 'sm' })}>
+                        <Link href="/ontology" onClick={() => hide(state)} className={buttonVariants({ size: 'sm' })}>
                             Open
                         </Link>
                     </div>
                 </div>
             )}
             {(state === 'stopped' || state === 'failed') && (
-                <div role="status" className="space-y-1">
-                    <p className="font-medium">
-                        {state === 'failed'
-                            ? 'The ontology was not installed'
-                            : 'The installation of the ontology stopped'}
-                    </p>
+                <div className="space-y-1">
+                    <p className="font-medium">{MESSAGES[state]}</p>
                     <p className="text-muted-foreground">
                         Run <code className="font-mono text-xs">morrow-glow up</code> to continue it.
                         {state === 'failed' && ' The reason is in data/local/ontology.log.'}
                     </p>
+                    <div className="flex justify-end">
+                        <Button size="sm" variant="ghost" onClick={() => hide(state)}>
+                            Close
+                        </Button>
+                    </div>
                 </div>
             )}
         </section>

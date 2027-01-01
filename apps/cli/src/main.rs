@@ -161,8 +161,8 @@ fn help() -> String {
          \x20          repeat: images are built on the first run, then only what changed.\n\
          \x20          The first run asks what to install and shows the size and the time\n\
          \x20          before it starts. The choice is kept; --select asks again, --with\n\
-         \x20          sets it: all, none, or a list of metrics, ontology. --yes starts\n\
-         \x20          without the question. --rebuild builds the images from the start.\n\
+         \x20          sets it: all, none, or a list of metrics, ontology. --yes asks\n\
+         \x20          nothing. --rebuild builds the images from the start.\n\
          \x20          The full log is in data/local/up.log.\n\
          \x20          Port: MG_WEB_PORT (default {WEB_CONTAINER_PORT}).\n\
          \x20 status   One line per part (web UI, pipeline, catalog, storage, setup jobs).\n\

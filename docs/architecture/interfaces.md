@@ -210,7 +210,7 @@ The web app holds no data of its own; each page reads API-CP; the browser talks 
 | `GET /metrics/charts/{id}` | `metrics::chart` | `GET /api/v1/metrics`, `GET /api/v1/metrics/charts` |
 | `PUT` and `DELETE` of `/metrics/tables/{schema}/{name}`, `/metrics/definitions/{metric}` and `/metrics/charts/{id}`, `POST /metrics/charts` (JSON) | `metrics` | the same routes of API-CP |
 | `POST /metrics/query` · `GET /metrics/values` (JSON for the page's own script) | `metrics` | the same routes of API-CP |
-| `GET /features` (JSON for every page: what is installed, and how far) | `features::show` | `GET /api/v1/features` |
+| `GET /features` (JSON for every page: what is installed, and how far) | `features::list` | `GET /api/v1/features` |
 | `GET /ontology` | `ontology::show` | `GET /api/v1/ontology` |
 | `GET /pipelines` · `POST /runs` · `POST /runs/{run}/cancel` | `pipelines` | `GET /api/v1/pipelines`, `GET /api/v1/runs`, `POST /api/v1/runs`, `POST /api/v1/runs/{id}/cancel` |
 | `GET /pipelines/runs/{run}` (+ `/events`, `/output`, `/cancel`) | `run_logs` | `GET /api/v1/runs/{id}`, `/events`, `/output`, `POST .../cancel` |

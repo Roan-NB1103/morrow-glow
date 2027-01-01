@@ -23,7 +23,7 @@ How the founder runs the product of a branch in a codespace and opens its web UI
 5. Open the **Ports** panel, port **8000 "morrow-glow"**, and open it in the browser. It is private: only you, signed in to GitHub, can open it. **Never change it to public**; a restart makes it private again.
 6. Sign in with the access token: run `.devcontainer/preview.sh token` in the codespace's terminal and paste the value into the sign-in page. The browser keeps a session cookie; the token is not needed again until the codespace is rebuilt or the session expires.
 
-Measured on 2 cores and 8 GB outside Codespaces (2026-12-25, empty build cache): the Dagster image 1 min 49 s, the pipeline image 26 s more, the product image 29 min (most of it compiling Open Ontologies). The image pulls and the docker-in-docker install come on top and were not measured.
+Measured on 2 cores and 8 GB outside Codespaces (2026-12-25, empty build cache): the Dagster image 1 min 49 s, the pipeline image 26 s more, the product image 29 min, most of it compiling Open Ontologies. Since ADR-0028 the ontology is compiled in the background after `up` (not measured on 2 cores); the codespace may stop at its idle timeout before it is ready, and the next start goes on. The image pulls and the docker-in-docker install come on top and were not measured.
 
 ## Review another branch in the same codespace
 

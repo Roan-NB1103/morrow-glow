@@ -82,11 +82,13 @@ const NOT_INSTALLED: &str = "The ontology is not installed yet. If it is not bei
 
 const NO_RUN: &str = "no dbt run to check against";
 
-/// The last answer, for this ontology file, engine and file modification time.
+/// The last answer, for this ontology file and engine and when the file, its
+/// shapes and the engine were changed.
 type Key = (
     std::path::PathBuf,
     std::path::PathBuf,
     SystemTime,
+    Option<SystemTime>,
     Option<SystemTime>,
 );
 static CACHE: Mutex<Option<(Key, Value)>> = Mutex::new(None);
@@ -245,7 +247,8 @@ fn engine_answer(sources: &Sources) -> Value {
     let shapes = std::fs::metadata(file.with_file_name(SHAPES))
         .and_then(|m| m.modified())
         .ok();
-    let key = (file.clone(), engine.clone(), modified, shapes);
+    let installed = std::fs::metadata(engine).and_then(|m| m.modified()).ok();
+    let key = (file.clone(), engine.clone(), modified, shapes, installed);
     if let Some((cached, value)) = cache.as_ref()
         && *cached == key
     {

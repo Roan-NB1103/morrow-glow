@@ -23,40 +23,9 @@ pub async fn get(path: &str) -> (Option<Value>, Option<String>, String) {
 /// `get` for an answer that can take longer.
 pub async fn get_within(path: &str, limit: Duration) -> (Option<Value>, Option<String>, String) {
     let source = format!("{}{path}", control_plane_url().trim_end_matches('/'));
-    let token = match crate::http::token::read() {
-        Ok(token) => token,
-        Err(error) => {
-            return (
-                None,
-                Some(format!("no access token for the Control Plane: {error}")),
-                source,
-            );
-        }
-    };
-    let (value, error) = match client::get(&source).timeout(limit).token(&token).await {
-        Ok(response) if response.successful() => match response.json::<Value>() {
-            Ok(value) => (Some(value), None),
-            Err(error) => (
-                None,
-                Some(format!("the Control Plane sent invalid JSON: {error}")),
-            ),
-        },
-        Ok(response) => {
-            let status = response.status();
-            let problem = response.json::<Value>().ok();
-            let detail = problem.as_ref().and_then(|p| p["detail"].as_str());
-            (
-                None,
-                Some(match detail {
-                    Some(detail) => format!("the Control Plane answered {status}: {detail}"),
-                    None => format!("the Control Plane answered {status}"),
-                }),
-            )
-        }
-        Err(error) => (
-            None,
-            Some(format!("the Control Plane is not reachable: {error}")),
-        ),
+    let (value, error) = match send(path, |url| client::get(&url).timeout(limit)).await {
+        Ok(value) => (Some(value), None),
+        Err(problem) => (None, Some(problem.message())),
     };
     (value, error, source)
 }

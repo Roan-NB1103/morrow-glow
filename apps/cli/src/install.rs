@@ -72,14 +72,23 @@ fn lock(dir: &Path) -> Result<Option<File>, String> {
     }
 }
 
+fn written(dir: &Path) -> serde_json::Value {
+    std::fs::read(dir.join(PROGRESS))
+        .ok()
+        .and_then(|text| serde_json::from_slice(&text).ok())
+        .unwrap_or_default()
+}
+
+/// Whether the last installation failed; an engine from before still works.
+pub fn failed(dir: &Path) -> bool {
+    written(dir)["state"] == "failed"
+}
+
 pub fn state(dir: &Path) -> State {
     if dir.join(ENGINE).is_file() {
         return State::Installed;
     }
-    let written: serde_json::Value = std::fs::read(dir.join(PROGRESS))
-        .ok()
-        .and_then(|text| serde_json::from_slice(&text).ok())
-        .unwrap_or_default();
+    let written = written(dir);
     let percent = written["percent"]
         .as_u64()
         .and_then(|p| u32::try_from(p).ok())
@@ -120,9 +129,10 @@ pub fn stop(dir: &Path) -> Result<bool, String> {
         return Ok(false);
     }
     let stop = dir.join(STOP);
-    std::fs::write(&stop, "").map_err(|e| format!("{}: {e}", stop.display()))?;
     let asked = Instant::now();
     while lock(dir)?.is_none() {
+        // Each time: one that begins removes the request of an earlier run.
+        std::fs::write(&stop, "").map_err(|e| format!("{}: {e}", stop.display()))?;
         if asked.elapsed() > STOP_WITHIN {
             return Err("the ontology's installation did not stop".to_owned());
         }

@@ -113,7 +113,9 @@ impl Progress {
         self.filled = self.filled.max((before + share * fraction) / whole);
         let line = bar(self.filled, self.started.elapsed(), &self.label, now);
         if self.live {
-            print!("\r\x1b[2K{line}");
+            // No automatic wrap: a narrow terminal cuts the line off instead of
+            // filling with its rest.
+            print!("\r\x1b[2K\x1b[?7l{line}\x1b[?7h");
         } else {
             println!("{line}");
         }
@@ -279,7 +281,7 @@ pub fn duration(of: Duration) -> String {
 }
 
 /// A build stage of the two Dockerfiles: its name there and in words, and its
-/// share of a first build (measured on 2027-01-01, CPU minutes, rounded).
+/// share of a first build.
 struct Stage {
     id: &'static str,
     words: &'static str,

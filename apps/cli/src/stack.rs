@@ -54,7 +54,7 @@ static UP_STEPS: [f64; 4] = [BUILD_SECONDS, 60.0, 5.0, 60.0];
 /// The same measurement for the two images, and for the ontology's engine
 /// in the background while the services run.
 const BUILD_SECONDS: f64 = 240.0;
-const ONTOLOGY_SECONDS: f64 = 680.0;
+const ONTOLOGY_SECONDS: f64 = 660.0;
 /// Disk space in GB, measured on 2027-01-01: the two images with the build
 /// cache, the images of the services, the ontology's build cache.
 const BUILD_GB: f64 = 6.0;
@@ -105,6 +105,9 @@ impl Checkout {
             set("MG_LANDING_DIR").map_or_else(|| root.join("data/local/landing"), PathBuf::from);
         let ontology =
             set("MG_ONTOLOGY_DIR").map_or_else(|| root.join("data/local/ontology"), PathBuf::from);
+        // Scripts and Compose read it from other directories.
+        let ontology =
+            std::path::absolute(&ontology).map_err(|e| format!("MG_ONTOLOGY_DIR: {e}"))?;
         // The host port defaults to the web UI's port inside its container.
         let web_port = set("MG_WEB_PORT").unwrap_or_else(|| WEB_CONTAINER_PORT.to_string());
         if !web_port.bytes().all(|b| b.is_ascii_digit()) || web_port.is_empty() {
@@ -353,7 +356,7 @@ fn plan(
     };
     Some(format!(
         "\nTo install: Light with {features}\n{text}  {:<43} {space:>4.1} GB\n\n\
-         Times are for a computer with 4 processors. Later starts take about a minute.\n{}",
+         Times are for a computer with 4 processors. Later starts take a minute or less.\n{}",
         "Disk space, with the build cache",
         if ontology {
             "The web UI opens before the ontology is ready and shows its progress.\n"
@@ -368,7 +371,9 @@ fn plan(
 /// progress; returns the one URL and how to sign in.
 pub fn up(runner: &dyn Runner, checkout: &Checkout, up: &UpArgs) -> Result<String, String> {
     check_docker(runner)?;
-    let installation = features::resolve(&up.install, &checkout.root, true)?;
+    // `--yes` asks nothing; `--select` is a wish to be asked.
+    let may_ask = !up.yes || up.install == Choice::Ask;
+    let installation = features::resolve(&up.install, &checkout.root, may_ask)?;
     let scripts = checkout.root.join("deployments/compose/scripts");
     // Compose reads the credentials even to list the images.
     let secrets = Command::new("sh")
@@ -414,6 +419,8 @@ pub fn up(runner: &dyn Runner, checkout: &Checkout, up: &UpArgs) -> Result<Strin
     // Not earlier: two compilations at once would delay the web UI.
     if wants_ontology {
         install::start(checkout)?;
+    } else {
+        install::stop(&checkout.ontology)?;
     }
 
     progress.step("Downloads");
@@ -519,10 +526,12 @@ fn generator(checkout: &Checkout) -> Result<Command, String> {
 /// run history) and the credentials stay, so `up` continues where it was. An
 /// installation in the background ends too; the next `up` continues it.
 pub fn down(runner: &dyn Runner, checkout: &Checkout) -> Result<String, String> {
-    install::stop(&checkout.ontology)?;
+    // A problem here must not keep the services running.
+    let installation = install::stop(&checkout.ontology);
     let args = checkout.compose_args(&ALL_PROFILES, &["down", "--remove-orphans"]);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let out = runner.run_env(&args, &checkout.compose_env())?;
+    installation?;
     if out.success {
         Ok(
             "Stopped. The data and the credentials are kept; `morrow-glow up` starts it again.\n"
@@ -643,7 +652,15 @@ pub fn status(runner: &dyn Runner, checkout: &Checkout) -> Result<(bool, String)
     let (fine, mut text) = summarise(&parse_ps(&out.stdout)?, &checkout.url());
     if features::resolve(&Choice::Kept, &checkout.root, false)?.has(features::ONTOLOGY) {
         match install::state(&checkout.ontology) {
-            State::Installed => {}
+            State::Installed => {
+                if install::failed(&checkout.ontology) {
+                    let _ = writeln!(
+                        text,
+                        "--  Ontology: running, but its update failed; the reason is in {}",
+                        install::LOG_FILE
+                    );
+                }
+            }
             State::Installing(percent) => {
                 let _ = writeln!(
                     text,
