@@ -51,20 +51,17 @@
 
     // The heading that is being read, in the list on the right.
     const links = new Map([...document.querySelectorAll('.toc a')].map((a) => [decodeURIComponent(a.hash.slice(1)), a]));
-    const seen = new IntersectionObserver(
-        (entries) => {
-            for (const e of entries) {
-                if (!e.isIntersecting) continue;
-                for (const a of links.values()) a.removeAttribute('aria-current');
-                links.get(e.target.id)?.setAttribute('aria-current', 'true');
-            }
-        },
-        { rootMargin: '-80px 0px -70% 0px' }, // the upper part of the window, below the header
-    );
-    for (const id of links.keys()) {
-        const heading = document.getElementById(id);
-        if (heading) seen.observe(heading);
-    }
+    const READING = 120; // pixels from the top of the window, below the header
+    const mark = () => {
+        let now;
+        for (const [id, link] of links) {
+            if (!now || document.getElementById(id)?.getBoundingClientRect().top < READING) now = link;
+            link.removeAttribute('aria-current');
+        }
+        now?.setAttribute('aria-current', 'true');
+    };
+    addEventListener('scroll', mark, { passive: true });
+    mark();
 
     // Search: every word must stand in the section. No split into words, which
     // Japanese text does not show by spaces.
