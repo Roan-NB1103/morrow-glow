@@ -48,6 +48,6 @@ MG_WEB_PORT=8080 cargo run -q -p morrow-glow-cli -- up
 
 ## データの削除
 
-`down` ではデータは削除されません。すべてのデータを削除して最初からやり直す機能は、CLI では未提供です。開発者向けのスクリプト `deployments/compose/scripts/reset.sh` を利用できますが、削除したデータはバックアップがない限り元に戻せません。
+`down` ではデータは削除されません。すべてのデータを削除して最初からやり直す機能は、CLI では未提供です。開発者向けのスクリプト `deployments/compose/scripts/reset.sh` を利用できます。オプションなしでは削除対象の表示のみで、`--yes` を付けると削除されます。削除したデータは、バックアップがない限り元に戻せません。
 
 詳細: [CLI の README](https://github.com/Roan-NB1103/morrow-glow/blob/main/apps/cli/README.md)（英語）

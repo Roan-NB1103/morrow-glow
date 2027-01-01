@@ -12,7 +12,8 @@
 # 1. 鍵の作成（初回のみ）。秘密鍵の保存先には、別の媒体を指定
 deployments/compose/scripts/backup.sh keygen /media/offline/morrow-glow-backup-identity.txt
 
-# 2. バックアップの作成
+# 2. バックアップの作成（保存先は、リポジトリの外にある既存のディレクトリ）
+mkdir -p ~/morrow-glow-backups
 deployments/compose/scripts/backup.sh create ~/morrow-glow-backups
 
 # 3. 復元できることの確認（一時的な環境で実行され、稼働中の環境には影響しません）

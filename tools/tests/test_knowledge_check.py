@@ -162,13 +162,15 @@ class KnowledgeCheck(unittest.TestCase):
         book = self.root / kc.HANDBOOK
         book.mkdir(parents=True)
         (book / "SUMMARY.md").write_text("- [A](a.md)\n")
-        (book / "a.md").write_text("# A\n\n[gone](gone.md)\n")
+        (book / "a.md").write_text("# A\n\n[gone](gone.md) [out](../../../../README.md)\n")
+        (self.root / "README.md").write_text("# Read me\n")
         (book / "b.md").write_text("# B\n")
         pages = [kc.HANDBOOK + name for name in ("SUMMARY.md", "a.md", "b.md")]
         out = kc.check_handbook(self.root, pages)
-        self.assertEqual(len(out), 2, out)
+        self.assertEqual(len(out), 3, out)
         self.assertIn("a.md: link gone.md", out[0])
-        self.assertIn(f"b.md: not listed in {kc.HANDBOOK}SUMMARY.md", out[1])
+        self.assertIn("a.md: link ../../../../README.md: outside the book", out[1])
+        self.assertIn(f"b.md: not listed in {kc.HANDBOOK}SUMMARY.md", out[2])
         self.assertEqual(kc.check_handbook(self.root, []), [])
 
     def test_shipped_map_and_interfaces_pass(self) -> None:

@@ -14,7 +14,7 @@ dbt のデータテストは、条件に違反する行を探すクエリです�
 |---|---|
 | `unique` | 値が重複していない |
 | `not_null` | 値が欠けていない |
-| `accepted_values` | 値が決められた範囲に含まれる |
+| `accepted_values` | 値が、指定した一覧のいずれかに一致する |
 | `relationships` | 参照先のテーブルに対応する行が存在する |
 
 テストは、モデルの設定ファイル（YAML）に記述します。
@@ -41,7 +41,8 @@ models:
 
 - パイプラインの実行時に、各テーブルのテストを自動的に実行します。
 - SCD Type 2 の有効期間が重複していないことなど、独自のテストも用意しています。
-- 自作の Silver テーブルには、保存時に指定したキーのテストを設定します。
+- 自作の silver のテーブルには、保存時に指定したキーのテストを設定します。
+- **Run this model** による単体の実行では、テストは実行されません。
 
 実装: [`demo/dbt/models/gold/_gold_models.yml`](https://github.com/Roan-NB1103/morrow-glow/blob/main/demo/dbt/models/gold/_gold_models.yml)
 

@@ -10,14 +10,14 @@
 
 | 工程 | 役割 | morrow-glow で使う技術 |
 |---|---|---|
-| [取り込み](ingestion.md) | 外部のデータを基盤に集める | dlt |
-| [保存](storage.md) | ファイルをテーブルとして管理する | RustFS、Apache Iceberg、Apache Polaris |
-| [変換](transformation.md)・[モデリング](modeling.md) | 分析しやすい形に整える | dbt、DuckDB |
-| [データ品質](quality.md) | データの誤りを検出する | dbt tests |
-| [オーケストレーション](orchestration.md) | 処理を正しい順序で実行する | Dagster |
-| [リネージ](lineage.md) | データの由来と影響範囲を追跡する | dbt のメタデータ |
-| [セマンティックレイヤー](semantic-layer.md) | 指標の定義を一元化する | MetricFlow |
-| [可視化](visualization.md) | 結果をグラフで伝える | Web UI |
+| [取り込み](ingestion.md) | 外部データの収集 | dlt |
+| [保存](storage.md) | テーブルとしてのファイル管理 | RustFS、Apache Iceberg、Apache Polaris |
+| [変換](transformation.md)・[モデリング](modeling.md) | 分析しやすい形への整形 | dbt、DuckDB |
+| [データ品質](quality.md) | データの誤りの検出 | dbt tests |
+| [オーケストレーション](orchestration.md) | 正しい順序での処理の実行 | Dagster |
+| [リネージ](lineage.md) | データの由来と影響範囲の追跡 | dbt のメタデータ |
+| [セマンティックレイヤー](semantic-layer.md) | 指標の定義の一元化 | MetricFlow |
+| [可視化](visualization.md) | グラフによる結果の共有 | Web UI |
 
 ## ETL と ELT
 

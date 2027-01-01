@@ -52,7 +52,8 @@ qualify row_number() over (partition by order_id order by updated_at desc) = 1
 
 ## morrow-glow での使われ方
 
-- silver と gold のモデルは、`incremental` の `merge` 方式で更新します。
+- 標準の silver と gold のモデルは `incremental` で更新します。多くは `merge` 方式ですが、`gold.dim_customer_scd2` は顧客単位で履歴を置き換えます。
+- 自作のモデルは、実行のたびに全行を入れ替えます。
 - **Model editor** で保存した SQL は、dbt モデルに変換されます。`silver.orders` のようなテーブル名は、自動的に dbt の参照に置き換わります。
 
 実装: [`demo/dbt/`](https://github.com/Roan-NB1103/morrow-glow/tree/main/demo/dbt)

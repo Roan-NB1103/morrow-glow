@@ -374,6 +374,11 @@ def check_handbook(root: Path, documents: list[str]) -> list[str]:
         return [f"{summary}: the handbook's table of contents is missing"]
     problems = [f"{page}: link {target}: {problem}"
                 for page in pages for target, problem in links(root, page) if problem]
+    book = (root / HANDBOOK).resolve()
+    problems += [f"{page}: link {target}: outside the book, where it does not resolve; use the page's GitHub URL"
+                 for page in pages for target, problem in links(root, page)
+                 if not problem and not re.match(r"^[a-z]+:", target)
+                 and not ((root / page).parent / target.partition("#")[0]).resolve().is_relative_to(book)]
     listed = {HANDBOOK + target.partition("#")[0] for target, _ in links(root, summary)}
     return problems + [f"{page}: not listed in {summary}" for page in pages
                        if page != summary and page not in listed]
