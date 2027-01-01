@@ -8,7 +8,7 @@ What "verified" means below: checked by [`scripts/smoke-test.sh`](scripts/smoke-
 
 Users start the whole product, this stack included, with `morrow-glow up` ([CLI](../../apps/cli/README.md)): it runs the steps below, builds the images (`scripts/images.sh`: `morrow-glow` for the Control Plane and the web UI, `morrow-glow-dagster` for Dagster's daemon and webservers, `morrow-glow-pipeline` for the code location with dbt and dlt), starts every service and publishes one port, the web UI's on `127.0.0.1:8000`. The commands below are for developers and tests; `scripts/compose.sh` adds `compose.dev.yaml`, which publishes RustFS's S3 port on loopback for the host-side tools.
 
-Prerequisites: Docker Engine with the Compose plugin; `curl` for the smoke test.
+Prerequisites: Docker Engine with the Compose and Buildx plugins; `curl` for the smoke test.
 
 ```sh
 deployments/compose/scripts/init-secrets.sh          # random credentials, git-ignored; adds missing ones to an existing file

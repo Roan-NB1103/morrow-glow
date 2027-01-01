@@ -15,7 +15,7 @@ cargo run -q -p morrow-glow-cli -- extract dlt --run-dir DIR --environment playg
 
 ## `up`, `status`, `down`, `token`
 
-The Playground as one product (founder decision 2026-12-25): one command, one URL. Run them anywhere inside a checkout; they need Docker with Compose.
+The Playground as one product (founder decision 2026-12-25): one command, one URL. Run them anywhere inside a checkout; they need Docker with the Compose and Buildx plugins (`docker buildx version`); `up` does not check for Buildx itself yet, and building the images stops without it.
 
 - `up` generates the credentials once (`deployments/compose/secrets/compose.env`, kept on later runs), builds the images from the checkout (`morrow-glow` for the Control Plane and the web UI, `morrow-glow-dagster` for Dagster's daemon and webservers, `morrow-glow-pipeline` for the pipeline code; `deployments/compose/scripts/images.sh`), writes the synthetic demo data into `data/local/landing` from inside the pipeline image (files already there are verified, not rewritten), and starts every service, waiting until each is healthy. It prints the URL of the web UI, `http://127.0.0.1:8000`, the only published port. It loads none of the developers' override files (`compose.dev.yaml` and the like). Each step is safe to repeat: a second `up` changes nothing.
 - `status` prints one line per part (web UI, Control Plane API, pipeline, catalog, object storage, setup jobs); exit status 1 if a part is not running or not healthy.
