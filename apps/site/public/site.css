@@ -79,7 +79,7 @@ kbd { border: 1px solid var(--line); border-radius: 0.25rem; padding: 0 0.35rem;
 #contents a, #contents span, .toc a { display: block; padding: 0.3rem 0.65rem; border-radius: 0.4rem; color: var(--quiet); text-decoration: none; }
 #contents a:hover, .toc a:hover { color: var(--text); background: var(--soft); }
 #contents a[aria-current] { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
-#contents span { opacity: 0.6; }
+#contents span { font-style: italic; }
 #contents .nested { margin-left: 0.9rem; }
 .toc a { padding: 0.2rem 0 0.2rem 0.75rem; border-left: 2px solid var(--line); border-radius: 0; }
 .toc a[aria-current] { color: var(--accent); border-color: var(--accent); }
@@ -97,8 +97,8 @@ pre { margin: 0; padding: 1rem; overflow-x: auto; background: var(--soft); borde
 .code { position: relative; margin: 1rem 0; }
 .copy { position: absolute; top: 0.5rem; right: 0.5rem; font-size: 0.75rem; padding: 0.15rem 0.5rem; background: var(--back); border: 1px solid var(--line); border-radius: 0.35rem; opacity: 0; }
 .code:hover .copy, .copy:focus-visible { opacity: 1; }
-pre.mermaid { font: 1rem/1.5 system-ui, sans-serif; margin: 1.25rem 0; background: none; text-align: center; color: transparent; }
-pre.mermaid[data-processed] { color: inherit; }
+pre.mermaid { font: 1rem/1.5 system-ui, sans-serif; margin: 1.25rem 0; background: none; text-align: center; }
+.draws pre.mermaid:not([data-processed]) { color: transparent; }
 pre.mermaid svg { max-width: 100%; height: auto; }
 .table { overflow-x: auto; margin: 1.25rem 0; }
 table { border-collapse: collapse; width: 100%; font-size: 0.9375rem; }
@@ -133,7 +133,10 @@ footer { max-width: 50rem; padding: 1.5rem 0 4rem; font-size: 0.875rem; }
 
 dialog { width: min(40rem, 92vw); margin-top: 12vh; padding: 0; border: 1px solid var(--line); border-radius: 0.75rem; background: var(--back); color: inherit; }
 dialog::backdrop { background: rgb(0 0 0 / 45%); }
-dialog input { width: 100%; padding: 0.9rem 1.1rem; font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--line); outline: none; }
+.search-field { display: flex; align-items: center; gap: 0.5rem; padding-right: 0.75rem; border-bottom: 1px solid var(--line); }
+.search-field button { background: none; border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.2rem 0.65rem; font-size: 0.875rem; white-space: nowrap; }
+dialog input { flex: 1; min-width: 0; padding: 0.9rem 1.1rem; font: inherit; color: inherit; background: none; border: 0; outline: none; }
+.search-field:has(input:focus-visible) { border-bottom: 2px solid var(--accent); }
 dialog ul { list-style: none; margin: 0; padding: 0.5rem; max-height: 55vh; overflow-y: auto; }
 dialog li { padding: 0.25rem; font-size: 0.875rem; }
 dialog li a { display: block; padding: 0.5rem 0.65rem; border-radius: 0.5rem; color: inherit; text-decoration: none; }
@@ -153,7 +156,10 @@ dialog li span { display: block; color: var(--quiet); }
     .search-button kbd { display: none; }
     #menu { display: block; }
     #contents { display: none; position: static; max-height: none; border-bottom: 1px solid var(--line); }
-    #contents.open { display: block; }
+    #contents.open {
+        display: block; position: sticky; top: var(--head); z-index: 1;
+        max-height: calc(100vh - var(--head)); background: var(--back);
+    }
 }
 @media (max-width: 26rem) {
     .brand { font-size: 0.875rem; }

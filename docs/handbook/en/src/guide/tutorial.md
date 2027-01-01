@@ -43,7 +43,7 @@ Data has three layers: **bronze** is what was loaded, with every version of a ro
 
 2. Choose **Run** to see the rows. This only reads and makes no table. **Chart** draws the result.
 3. Choose **Save as model**, name it `my_order_days` and save. It becomes `gold.my_order_days`.
-4. Choose **Run this model** and stay on the page until it says **Succeeded**. Now the table exists, and every run of the pipeline builds it again.
+4. Choose **Run this model** and stay on the page until it says **Succeeded**. Now the table exists, and **Retail daily load** and every pipeline that contains it build it again.
 
 `cast(… as date)` takes the day in UTC. For the day in a store's time zone, use the macro `local_date()`, as the project's own models do.
 
@@ -103,6 +103,6 @@ The [command line reference](cli.md) has the other commands, and [Backup and res
 | **Define a metric** is not there | It shows only after **Run this model** succeeded on the same page. Use **Metrics** → **What tables mean** |
 | **Not built yet** or **not built** | The table does not exist yet: for your own table, open it in **Model editor** and choose **Run this model**; for a table of the project, run **Retail daily load** |
 | … **has the rows of its last run** | Its SQL, or that of a table it reads, was changed after that: run the model or its pipeline again |
-| Deleting is refused | Something still uses it, and the message names it. Delete that first |
+| Deleting is refused | Something still uses it, and the message names it. Change or delete that first |
 | A run **Failed** | **Open the log** says why |
 | A page says that the Control Plane is unavailable | `cargo run -q -p morrow-glow-cli -- status` shows which part is not running |

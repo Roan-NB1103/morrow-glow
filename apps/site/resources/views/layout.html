@@ -10,6 +10,9 @@
         <link rel="canonical" href="{{ site }}{{ path }}">
         <link rel="alternate" hreflang="ja" href="{{ site }}{{ ja }}">
         <link rel="alternate" hreflang="en" href="{{ site }}{{ en }}">
+        {% if path == "/ja" or path == "/en" %}<link rel="alternate" hreflang="x-default" href="{{ site }}/">{% endif %}
+        <meta property="og:image" content="{{ site }}/social.png">
+        <meta name="twitter:card" content="summary_large_image">
         <meta property="og:url" content="{{ site }}{{ path }}">
         {% endif %}
         <meta property="og:site_name" content="morrow-glow">
@@ -39,7 +42,10 @@
         </header>
         {% block content %}{% endblock %}
         <dialog id="search" aria-label="{{ '検索' if ja_page else 'Search' }}">
+            <div class="search-field">
             <input type="search" autocomplete="off" placeholder="{{ 'ドキュメントを検索' if ja_page else 'Search the docs' }}" aria-label="{{ '検索する語' if ja_page else 'Words to search for' }}">
+            <button type="button" id="search-close">{{ "閉じる" if ja_page else "Close" }}</button>
+            </div>
             <ul data-none="{{ '見つかりませんでした' if ja_page else 'Nothing found' }}"></ul>
         </dialog>
     </body>

@@ -21,6 +21,16 @@ pub struct Export {
 #[laravel::console::command]
 impl Export {
     async fn handle(self, console: &mut Console) -> laravel::Result<()> {
+        // Here and not in `export`: the tests run without the download.
+        if !Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("public/mermaid.min.js")
+            .is_file()
+        {
+            return Err(std::io::Error::other(
+                "public/mermaid.min.js is missing, so no diagram would show: run ./fetch-mermaid.sh",
+            )
+            .into());
+        }
         let count = export(&self.directory).map_err(std::io::Error::other)?;
         console.success(format!("{count} pages in {}", self.directory.display()));
         Ok(())

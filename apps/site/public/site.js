@@ -6,14 +6,27 @@
     // Diagrams. The source is kept, because a change of the theme draws them again.
     const diagrams = [...document.querySelectorAll('pre.mermaid')];
     const sources = diagrams.map((d) => d.textContent);
+    // For screen readers: the heading above the diagram.
+    const about = (d) => {
+        const above = [...document.querySelectorAll('article :is(h1, h2, h3)')].filter((h) => h.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING);
+        return `${root.lang === 'ja' ? '図' : 'Diagram'}: ${above.at(-1)?.textContent ?? document.title}`;
+    };
     async function draw() {
-        if (diagrams.length === 0 || !window.mermaid) return;
+        if (diagrams.length === 0) return;
         diagrams.forEach((d, i) => {
             d.removeAttribute('data-processed');
             d.textContent = sources[i];
         });
+        // Without the library the text of the diagram shows (theme.js, site.css).
+        if (!window.mermaid) return root.classList.remove('draws');
         window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark() ? 'dark' : 'neutral', fontFamily: 'system-ui, sans-serif', flowchart: { wrappingWidth: 260 } });
-        await window.mermaid.run({ nodes: diagrams });
+        try {
+            await window.mermaid.run({ nodes: diagrams });
+        } catch (error) {
+            root.classList.remove('draws');
+            throw error;
+        }
+        for (const d of diagrams) d.querySelector('svg')?.setAttribute('aria-label', about(d));
     }
     window.addEventListener('load', () => void draw());
 
@@ -112,8 +125,10 @@
     }
     input.addEventListener('input', show);
     input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') list.querySelector('a')?.click();
+        // Not the Enter that ends the conversion to kanji; Safari tells it only by the code 229.
+        if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) list.querySelector('a')?.click();
     });
+    document.getElementById('search-close').addEventListener('click', () => dialog.close());
     dialog.addEventListener('click', (e) => e.target === dialog && dialog.close());
     document.getElementById('search-open').addEventListener('click', () => void open());
     document.addEventListener('keydown', (e) => {
