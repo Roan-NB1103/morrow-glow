@@ -19,9 +19,47 @@ cargo run -q -p morrow-glow-cli -- <コマンド>
 
 ## `up`
 
-何度実行しても問題ありません。作成済みの認証情報とデータはそのまま利用されます。初回はイメージのビルドに 20 分以上かかります。
+初回は、インストールする内容を質問します。
 
-主な環境変数:
+```text
+Edition
+  1  Light  Docker Compose on this computer
+  2  Full   Light and Kubernetes (planned for v2.0.0)
+Choose [1]:
+
+Light
+  1  Full install (suggested): every feature
+  2  Select features
+Choose [1]:
+```
+
+**Select features** では、次の機能の要否を個別に選択できます。
+
+| 機能 | 内容 | インストールしない場合 |
+|---|---|---|
+| Metrics | 指標の定義とグラフ | メニューの **Metrics** が無効 |
+| Ontology（プレビュー） | テーブルの業務上の意味の確認 | メニューの **Ontology** が無効 |
+
+選択後に必要なディスク容量と所要時間の目安が表示されます。`y` を入力すると、インストールを開始します。
+
+### 所要時間
+
+@@TIMES@@
+
+進み具合は、画面下部の 1 行のプログレスバーで確認できます。詳細なログは `data/local/up.log` に保存されます。
+
+### オプション
+
+| オプション | 内容 |
+|---|---|
+| `--select` | 質問を再度表示し、機能を追加または変更 |
+| `--with <機能>` | 質問なしで機能を指定。`all`、`none`、または `metrics,ontology` のようなカンマ区切りの一覧 |
+| `--yes` | 開始前の確認を省略 |
+| `--rebuild` | ビルド済みのイメージを使わず、最初から作り直す |
+
+何度実行しても問題ありません。作成済みの認証情報とデータはそのまま利用されます。
+
+### 環境変数
 
 | 環境変数 | 内容 |
 |---|---|
@@ -50,4 +88,4 @@ MG_WEB_PORT=8080 cargo run -q -p morrow-glow-cli -- up
 
 `down` ではデータは削除されません。すべてのデータを削除して最初からやり直す機能は、CLI では未提供です。開発者向けのスクリプト `deployments/compose/scripts/reset.sh` を利用できます。オプションなしでは削除対象の表示のみで、`--yes` を付けると削除されます。削除したデータは、バックアップがない限り元に戻せません。
 
-詳細: [CLI の README](https://github.com/Roan-NB1103/morrow-glow/blob/main/apps/cli/README.md)（英語）
+開発者向けの詳細: [英語版: apps/cli/README.md](https://github.com/Roan-NB1103/morrow-glow/blob/main/apps/cli/README.md)

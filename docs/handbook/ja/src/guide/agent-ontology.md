@@ -16,4 +16,4 @@ AI エージェントによるデータ利用の記録を確認する画面で�
 | **Inspector** | 選択した概念の属性と関係 |
 | **Findings** | カタログとの照合（**Catalog check**）や、記述の検査（**Quality checks**）で見つかった問題 |
 
-オントロジーの考え方は[第 2 部 10. オントロジーと AI エージェント連携](../learn/ontology-agents.md)で説明しています。
+オントロジーの考え方は[第 2 部 11. オントロジーと AI エージェント連携](../learn/ontology-agents.md)で説明しています。

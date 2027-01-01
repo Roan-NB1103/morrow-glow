@@ -1,11 +1,24 @@
-# 3. 変換: dbt と DuckDB
+# 4. 変換: dbt
 
 ## 目的
 
 取り込んだデータを、分析に使える形へ整える工程です。
 
-- **DuckDB** は、SQL を実行するクエリエンジンです。サーバーを用意せずに、分析向けの集計を高速に処理できます。
-- **dbt** は、SQL で書いた変換処理を管理するツールです。実行順序の決定、テーブルの作成、テスト、文書化を担います。
+dbt は、SQL で書いた変換処理を管理するツールです。実行順序の決定、テーブルの作成、テスト、文書化を担います。
+
+## 全体の中での位置
+
+dbt は SQL と実行順序を管理し、計算は [DuckDB](duckdb.md) に任せます。
+
+```mermaid
+flowchart LR
+  classDef focus fill:#ffe9a8,stroke:#b8860b,color:#222,stroke-width:2px
+  M[モデル<br/>SQL ファイル] --> D[dbt<br/>依存関係の解決]:::focus
+  D -->|CREATE・MERGE 文| E[DuckDB<br/>計算]
+  B[(bronze)] --> E
+  E --> S[(silver・gold)]
+  DG[Dagster] -. 実行 .-> D
+```
 
 ## 基本
 
@@ -56,18 +69,22 @@ qualify row_number() over (partition by order_id order by updated_at desc) = 1
 - 自作のモデルは、実行のたびに全行を入れ替えます。
 - **Model editor** で保存した SQL は、dbt モデルに変換されます。`silver.orders` のようなテーブル名は、自動的に dbt の参照に置き換わります。
 
-実装: [`demo/dbt/`](https://github.com/Roan-NB1103/morrow-glow/tree/main/demo/dbt)
-
 ## 試してみる
+
+- **場所:** morrow-glow の [Model editor](../guide/model-editor.md)
+- **データ:** クエリ内に記述した 3 行の例
+- **影響:** なし（読み取りのみ）
 
 上の最新行の抽出は、[Model editor](../guide/model-editor.md) の **New query** にそのまま貼り付けて実行できます。`qualify` の行を削除して再実行し、結果の違いを確認してください。
 
+## 実装
+
+[変換とテストの実装](../implement/dbt.md)
+
 ## 公式ドキュメント
 
-使用バージョン: dbt-oss 2.0.15、DuckDB 2.0.1
+使用バージョン: dbt-oss 2.0.15
 
 - [SQL models](https://docs.getdbt.com/docs/build/sql-models)
 - [ref](https://docs.getdbt.com/reference/dbt-jinja-functions/ref)
 - [Incremental models](https://docs.getdbt.com/docs/build/incremental-models)
-- [DuckDB: SQL introduction](https://duckdb.org/docs/current/sql/introduction)
-- [DuckDB: Iceberg extension](https://duckdb.org/docs/2.0/core_extensions/iceberg/catalogs)

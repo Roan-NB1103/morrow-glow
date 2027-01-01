@@ -1,8 +1,26 @@
-# 4. データモデリング
+# 5. データモデリング
 
 ## 目的
 
 分析しやすく、集計を間違えにくいテーブルを設計する工程です。SQL が正しくても、テーブルの設計が不適切だと、誤った数値が得られます。
+
+## 全体の中での位置
+
+silver で業務データを整理し、gold で分析用のテーブルにまとめます。次の図は、売上の分析に使う `gold.fct_order_items` の作られ方です。
+
+```mermaid
+flowchart LR
+  classDef focus fill:#ffe9a8,stroke:#b8860b,color:#222,stroke-width:2px
+  OI[silver.order_items] --> F[gold.fct_order_items<br/>ファクト]:::focus
+  O[silver.orders] --> F
+  R[silver.returns] --> F
+  P[silver.payments] --> F
+  ST[silver.stores] --> F
+  CV[silver.customer_versions] --> C[gold.dim_customer_scd2<br/>ディメンション]:::focus
+  C --> F
+  ST --> DS[gold.dim_store<br/>ディメンション]:::focus
+  PR[silver.products] --> DP[gold.dim_product<br/>ディメンション]:::focus
+```
 
 ## 基本
 
@@ -45,6 +63,10 @@
 
 ## 試してみる
 
+- **場所:** morrow-glow の [Model editor](../guide/model-editor.md)
+- **データ:** morrow-glow のデモデータ（パイプラインの初回実行後に利用可能）
+- **影響:** なし（読み取りのみ）
+
 [Model editor](../guide/model-editor.md) で、次の 2 つのクエリの結果を比較してください。
 
 ```sql
@@ -58,6 +80,10 @@ from silver.orders
 ```
 
 bronze では行数が注文数を上回り、silver では一致します。
+
+## 実装
+
+[変換とテストの実装](../implement/dbt.md)
 
 ## 公式ドキュメント
 

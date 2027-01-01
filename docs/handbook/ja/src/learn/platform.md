@@ -1,10 +1,33 @@
-# 11. 基盤の構築: Docker Compose
+# 12. 基盤の構築: Docker Compose
 
 > 各サービスを個別に構築する演習は、v1.0.0 で提供予定です。この章では、現在の構成と基本的な考え方を説明します。
 
 ## 目的
 
 ここまでに紹介したツールを、連携した 1 つの環境として動かす工程です。Docker Compose を使うと、複数のコンテナの構成を 1 つの設定ファイルで管理できます。
+
+## 全体の中での位置
+
+Docker Compose は、これまでの章で紹介したすべてのサービスを起動します。矢印は通信の方向です。
+
+```mermaid
+flowchart TB
+  B((ブラウザ)) -->|127.0.0.1:8000| WEB[Web UI]
+  subgraph C[Docker Compose]
+    WEB --> CP[Control Plane]
+    CP --> DW[dagster-webserver-ops]
+    CP --> ME[Model editor]
+    DW --> DC[dagster-code]
+    DD[dagster-daemon] --> DC
+    DW --> PG[(PostgreSQL)]
+    DD --> PG
+    DC --> PO[Polaris]
+    ME --> PO
+    PO --> PG
+    DC --> RF[(RustFS)]
+    ME --> RF
+  end
+```
 
 ## 基本
 
@@ -40,12 +63,20 @@
 
 ## 試してみる
 
+- **場所:** morrow-glow をクローンしたディレクトリ
+- **データ:** 使用しない
+- **影響:** なし（状態の確認のみ）
+
 起動中に次のコマンドを実行し、各サービスの状態と設定を確認してください。
 
 ```sh
 cargo run -q -p morrow-glow-cli -- status
 cargo run -q -p morrow-glow-cli -- doctor
 ```
+
+## 実装
+
+[サービス構成の実装](../implement/compose.md)
 
 ## 公式ドキュメント
 

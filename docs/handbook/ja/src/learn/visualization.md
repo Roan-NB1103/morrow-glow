@@ -1,8 +1,19 @@
-# 9. 可視化
+# 10. 可視化
 
 ## 目的
 
 集計結果から、傾向や違いを素早く読み取れるようにします。
+
+## 全体の中での位置
+
+Metrics 画面は指標の集計結果を、Model editor は SQL の実行結果をグラフにします。
+
+```mermaid
+flowchart LR
+  classDef focus fill:#ffe9a8,stroke:#b8860b,color:#222,stroke-width:2px
+  G[(gold)] --> MF[指標の集計] --> C1[Metrics のグラフ]:::focus
+  T[(すべてのレイヤー)] --> SQL[SQL の実行] --> C2[Model editor のグラフ]:::focus
+```
 
 ## 基本
 
@@ -30,6 +41,10 @@
 - グラフは 1 枚ずつ保存できます。複数のグラフを並べるダッシュボードは、v0.2.0 で対応予定です。
 
 ## 試してみる
+
+- **場所:** morrow-glow の [Metrics](../guide/metrics.md)
+- **データ:** morrow-glow のデモデータ
+- **影響:** なし（参照のみ）
 
 [Metrics](../guide/metrics.md) で **Total revenue** を開き、**Group by** で **Store** を選択します。折れ線グラフとランキングを切り替え、それぞれから読み取れる内容の違いを確認してください。
 

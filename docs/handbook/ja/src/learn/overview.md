@@ -12,12 +12,15 @@
 |---|---|---|
 | [取り込み](ingestion.md) | 外部データの収集 | dlt |
 | [保存](storage.md) | テーブルとしてのファイル管理 | RustFS、Apache Iceberg、Apache Polaris |
-| [変換](transformation.md)・[モデリング](modeling.md) | 分析しやすい形への整形 | dbt、DuckDB |
+| [クエリエンジン](duckdb.md) | SQL の実行 | DuckDB |
+| [変換](transformation.md)・[モデリング](modeling.md) | 分析しやすい形への整形 | dbt |
 | [データ品質](quality.md) | データの誤りの検出 | dbt tests |
 | [オーケストレーション](orchestration.md) | 正しい順序での処理の実行 | Dagster |
 | [リネージ](lineage.md) | データの由来と影響範囲の追跡 | dbt のメタデータ |
 | [セマンティックレイヤー](semantic-layer.md) | 指標の定義の一元化 | MetricFlow |
 | [可視化](visualization.md) | グラフによる結果の共有 | Web UI |
+
+各ツールのつながりは、[全体のアーキテクチャ](../introduction.md#全体のアーキテクチャ)に図で示しています。
 
 ## ETL と ELT
 

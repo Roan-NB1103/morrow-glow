@@ -1,8 +1,22 @@
-# 6. オーケストレーション: Dagster
+# 7. オーケストレーション: Dagster
 
 ## 目的
 
 取り込み、変換、テストなどの処理を、正しい順序で確実に実行する工程です。処理が増えると、手作業では順序の管理や失敗時の対応が難しくなります。
+
+## 全体の中での位置
+
+Dagster は、取り込みから変換、テストまでの実行を管理します。
+
+```mermaid
+flowchart LR
+  classDef focus fill:#ffe9a8,stroke:#b8860b,color:#222,stroke-width:2px
+  U[Pipelines 画面] -->|Run now| CP[Control Plane] --> D[Dagster]:::focus
+  D --> A[dlt<br/>bronze の取り込み]
+  A --> B[dbt<br/>silver の更新とテスト]
+  B --> C[dbt<br/>gold の更新とテスト]
+  D --> H[(PostgreSQL<br/>実行履歴)]
+```
 
 ## 基本
 
@@ -31,18 +45,38 @@ Dagster は、処理の手順ではなく、作り出すデータを中心に定
 
 利用者は Dagster の画面を直接操作せず、[Pipelines](../guide/pipelines.md) から操作します。スケジュール実行は v1.0.0 で対応予定です。
 
-実装: [`demo/dagster/`](https://github.com/Roan-NB1103/morrow-glow/tree/main/demo/dagster)
-
 ## 試してみる
 
-Dagster 単体の動作は、次のコードで確認できます。Python の仮想環境で実行してください。
+### morrow-glow の中で試す
+
+- **場所:** morrow-glow の [Pipelines](../guide/pipelines.md)
+- **データ:** morrow-glow のデモデータ
+- **影響:** bronze、silver、gold のテーブルを更新（再実行しても重複なし）
+
+1. **Retail daily load** の **Run now** をクリックします。
+2. 実行中のログを開き、取り込み、silver、gold の順に処理が進むことを確認します。
+3. 各テーブルの更新後に、テスト（アセットチェック）が実行されることを確認します。
+
+morrow-glow の Dagster の定義（`demo/dagster/`）を編集する必要はありません。
+
+### Dagster 単体で試す
+
+Dagster の画面とコードの書き方を、小さな例で確認します。
+
+- **場所:** morrow-glow とは別の、練習用のフォルダー。クローンしたリポジトリの中には作成しません
+- **データ:** コード内に記述した 2 件の金額
+- **影響:** なし（morrow-glow とは無関係の独立した環境）
 
 ```sh
-pip install "dagster==1.13.33"
+mkdir -p ~/dagster-practice && cd ~/dagster-practice
+python3 -m venv .venv && . .venv/bin/activate
+pip install "dagster==1.13.33" "dagster-webserver==1.13.33"
 mkdir -p dagster_home
 printf 'telemetry:\n  enabled: false\n' > dagster_home/dagster.yaml   # 利用状況の送信を無効化
 export DAGSTER_HOME="$PWD/dagster_home"
 ```
+
+次の内容を `practice.py` として保存します。
 
 ```python
 import dagster as dg
@@ -68,6 +102,22 @@ if __name__ == "__main__":
 ```
 
 `total_amount` は引数として `raw_orders` を受け取ります。Dagster はこの引数名から依存関係を判断し、`raw_orders` を先に実行します。
+
+コマンドラインで実行する場合は、次のコマンドを使います。
+
+```sh
+python practice.py
+```
+
+Dagster の画面で確認する場合は、次のコマンドを実行し、<http://127.0.0.1:3000> を開きます。**Assets** の画面で 2 つのアセットを選択し、**Materialize** をクリックしてください。終了するには `Ctrl+C` を押します。
+
+```sh
+dagster dev -f practice.py -h 127.0.0.1 -p 3000
+```
+
+## 実装
+
+[パイプラインの実装](../implement/dagster.md)
 
 ## 公式ドキュメント
 

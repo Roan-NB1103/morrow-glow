@@ -4,6 +4,19 @@
 
 大量のデータを安価に保存しながら、データベースのテーブルのように扱えるようにする工程です。この構成を**レイクハウス**と呼びます。
 
+## 全体の中での位置
+
+すべてのレイヤーのテーブルを、この 3 つの技術で保存します。書き込むツールと読み取るツールが異なっても、同じテーブルを参照できます。
+
+```mermaid
+flowchart LR
+  classDef focus fill:#ffe9a8,stroke:#b8860b,color:#222,stroke-width:2px
+  DLT[dlt] --> P
+  DBT[dbt + DuckDB] --> P
+  ME[Model editor] --> P
+  P[Polaris<br/>テーブル名と所在]:::focus --> I[Iceberg<br/>ファイルの一覧]:::focus --> R[RustFS<br/>Parquet ファイル]:::focus
+```
+
 ## 基本
 
 レイクハウスは 3 つの層で構成されます。
@@ -32,7 +45,9 @@
 - 処理ごとに権限を分けています。たとえば、Model editor のクエリは読み取り専用の権限で実行されます。
 - Polaris の管理情報は PostgreSQL に保存します。
 
-構成: [`deployments/compose/`](https://github.com/Roan-NB1103/morrow-glow/tree/main/deployments/compose)
+## 実装
+
+[サービス構成の実装](../implement/compose.md)
 
 ## 公式ドキュメント
 
