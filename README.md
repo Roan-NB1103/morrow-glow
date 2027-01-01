@@ -18,17 +18,17 @@ Before you face a production platform such as Microsoft Fabric, AWS, Google Clou
 
 ## What you learn, step by step
 
-| Step | What you try | Tools | In v0.1.0 |
+| Step | What you try | Tools | Status in v0.1.0 |
 |---|---|---|---|
-| 1. Load | Bring daily files into a lakehouse, with updates, deletes and late data | dlt, Apache Iceberg, Apache Polaris, RustFS | Run it and look at the result; adding your own data is planned for v0.2.0 |
-| 2. Transform and model | Write SQL, go from Bronze to Silver to Gold, keep history | dbt, DuckDB | Yes, in the browser; history is in the demo's own tables to look at, and making it yourself is planned for v0.2.0 |
-| 3. Test | Name a key, and see data checked at every run | dbt tests | Yes: keys of your own Silver tables, and the demo's tests |
-| 4. Orchestrate | Build a pipeline, run it, read its log, cancel and repeat it | Dagster | Yes, by hand; schedules are planned for v1.0.0 |
-| 5. Trace | See where a table comes from and what depends on it | Lineage from dbt | Yes |
-| 6. Define metrics | Give a number one agreed meaning and reuse it | MetricFlow | Yes; averages and ratios are in development |
-| 7. Visualize | Explore by time, group and filter, and save a chart | The web UI | Yes, one chart at a time |
-| 8. Add business meaning | Connect business concepts to tables | Open Ontologies (RDF, OWL, SHACL) | Planned for v0.2.0 |
-| 9. Give AI agents access | Let an agent read the data safely | Read-only MCP | Planned for v0.2.0 |
+| 1. Ingestion | Load daily files into a lakehouse, with updates, deletes and late data | dlt, Apache Iceberg, Apache Polaris, RustFS | Partly implemented: demo data only; adding your own data is planned for v0.2.0 |
+| 2. Transformation and modelling | Write SQL from Bronze to Silver to Gold, keep history | dbt, DuckDB | Partly implemented: making history tables on the screen is planned for v0.2.0 |
+| 3. Data quality | Test the data at every run, for example that a key is unique | dbt tests | Partly implemented: on the screen, only the key of a Silver table can be set |
+| 4. Orchestration | Build a pipeline, run it, read its log, cancel it | Dagster | Partly implemented: started by hand; schedules are planned for v1.0.0 |
+| 5. Lineage | Follow the dependencies between tables | dbt's metadata | Implemented |
+| 6. Semantic layer | Define a metric once and reuse it | MetricFlow | Implemented; averages and ratios are in development |
+| 7. Visualization | Explore by period, group and filter, save a chart | Web UI | Partly implemented: dashboards are planned for v0.2.0 |
+| 8. Ontology | Connect business concepts to tables | Open Ontologies (RDF, OWL, SHACL) | Not offered yet: the screen is planned for v0.2.0 |
+| 9. AI agents | Let an agent read the data safely, read-only | MCP | Not implemented: planned for v0.2.0 |
 
 Planned for v1.0.0: guided exercises that are checked automatically, a map from each concept to its counterpart in Microsoft Fabric, AWS, Google Cloud and Snowflake, and an installation without building from source ([ADR-0023](docs/adr/0023-light-and-full-profiles.md)).
 
