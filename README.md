@@ -40,7 +40,7 @@ The goal is a place where you learn not only to **use** a data platform, but als
 | 5. Lineage | Follow the dependencies between tables | dbt's metadata | Implemented |
 | 6. Semantic layer | Define a metric once and reuse it | MetricFlow | Implemented; averages and ratios are in development |
 | 7. Visualization | Explore by period, group and filter, save a chart | Web UI | Partly implemented: dashboards are planned for v0.2.0 |
-| 8. Ontology | Connect business concepts to tables | Open Ontologies (RDF, OWL, SHACL) | Not offered yet: the screen is planned for v0.2.0 |
+| 8. Ontology | Connect business concepts to tables | Open Ontologies (RDF, OWL, SHACL) | Preview: a ready-made example to look at; working with it on the screen is planned for v0.2.0 |
 | 9. AI agents | Let an agent read the data safely, read-only | MCP | Not implemented: planned for v0.2.0 |
 | 10. Platform | Set up each service yourself; create and manage a cluster | Docker Compose, Kubernetes | Not implemented: services planned for v1.0.0, Kubernetes for v2.0.0 |
 
@@ -74,7 +74,7 @@ Every part is open source and uses open formats and interfaces, so you see how i
 
 **The aim: from business meaning to data, its quality and its provenance, on one screen.** A business concept in the ontology (for example *Order line*) is to lead to the tables and columns that hold it, how they are built (lineage down to the landed source file), whether their tests pass, and which run produced them; and back from a table to the concepts it holds. Most platforms keep these in separate tools: a glossary, a catalog, an orchestrator, a test report. morrow-glow keeps business ontology, execution lineage and metric definitions distinct, and links them.
 
-The Ontology screen is not in the menu until v0.2.0; it opens at `/ontology`. It shows the classes and relations, reasoning, lint and SHACL findings, and checks every class-to-table and property-to-column mapping against the newest dbt run. Links from a class to its catalog and lineage pages, and test and run status on the same screen, are planned (see [`docs/architecture/overview.md`](docs/architecture/overview.md)).
+The Ontology screen is a preview, in the menu when the ontology is installed. It shows the classes and relations, reasoning, lint and SHACL findings, and checks every class-to-table and property-to-column mapping against the newest dbt run. Links from a class to its catalog and lineage pages, and test and run status on the same screen, are planned (see [`docs/architecture/overview.md`](docs/architecture/overview.md)).
 
 ## Current state
 
@@ -83,7 +83,7 @@ The Ontology screen is not in the menu until v0.2.0; it opens at `/ontology`. It
 | Architecture and design ([`GRAND_DESIGN.md`](GRAND_DESIGN.md), [`docs/architecture/`](docs/architecture/)) | Published; the architecture pages mark each part implemented, partial or planned |
 | 16-week plan ([`ROADMAP_16_WEEKS.md`](ROADMAP_16_WEEKS.md)) | Published; re-planned 2026-12-30 |
 | Repository security baseline (CI secret scanning, workflow audit) | In place |
-| One-command start: inside a checkout, `morrow-glow up` ([CLI](apps/cli/README.md)) builds the images, generates credentials and synthetic demo data, starts the stack and prints one URL, the web UI on `127.0.0.1:8000`, the only published port; `status`, `down` (keeps the data), `token`, `doctor`, `extract` | End-to-end test (`deployments/compose/tests/one-command.sh`) passes locally (Linux amd64); the first build compiles Open Ontologies (about 20 minutes) |
+| One-command start: inside a checkout, `morrow-glow up` ([CLI](apps/cli/README.md)) builds the images, generates credentials and synthetic demo data, starts the stack and prints one URL, the web UI on `127.0.0.1:8000`, the only published port; `status`, `down` (keeps the data), `token`, `doctor`, `extract` | End-to-end test (`deployments/compose/tests/one-command.sh`) passes locally (Linux amd64); the first start takes about 6 minutes and the download of the service images; the ontology follows in the background (about 11 minutes) |
 | Lakehouse ([`deployments/compose/`](deployments/compose/)): PostgreSQL, RustFS and the Polaris catalog, generated credentials, loopback only, a catalog without credential vending, a writer and a reader principal with least privilege | Smoke test passes locally and in CI |
 | Synthetic retail data ([`demo/generator/`](demo/generator/)): deterministic daily batches of seven tables with manifests, SHA-256 and ground truth; updates, deletes, change logs, late arrivals and duplicates | 68 unit tests pass locally on Python 3.11–3.14 with identical output |
 | Bronze ingestion ([`demo/ingestion/`](demo/ingestion/)): dlt checks each batch against its manifest and appends it to Iceberg through Polaris as the writer principal; incremental, crash-safe, change data capture | 92 unit tests and an end-to-end test pass locally |

@@ -15,9 +15,11 @@
 #   dlt-runs read, search and write (2770, for its two writers); the
 #   read-only mount takes the write away here. Nothing else of those services.
 # - One image, morrow-glow:local (control-plane/Dockerfile): the Control
-#   Plane, the web UI and the pinned Open Ontologies compiled from source on
-#   pinned images, run on distroless (no shell); nothing is downloaded at run
-#   time. The demo's catalog map and ontology are in it.
+#   Plane and the web UI compiled from source on pinned images, run on
+#   distroless (no shell); nothing is downloaded at run time. The demo's
+#   catalog map and ontology are in it. The pinned Open Ontologies engine,
+#   compiled the same way (ontology/Dockerfile), is an optional feature that
+#   can arrive later: a directory of the checkout, mounted read-only.
 # - Non-root, no capabilities, read-only root file system, /tmp in memory
 #   (Open Ontologies gets a fresh data directory there for each answer).
 # - Inside their containers both bind 0.0.0.0, which `--container` and
@@ -118,7 +120,10 @@ services:
       - --ontology
       - /opt/morrow-glow/ontology/retail.ttl
       - --open-ontologies
-      - /usr/local/bin/open-ontologies
+      - /var/lib/mg-ontology/open-ontologies
+      # The optional features that `morrow-glow up` installs, or none.
+      - --features
+      - ${MG_FEATURES:-metrics,ontology}
       - --dagster-url
       - http://dagster-webserver-ops:${MG_DAGSTER_WEBSERVER_CONTAINER_PORT:?}
       - --model-editor-url
@@ -126,6 +131,8 @@ services:
     volumes:
       - dbt-runs:/var/lib/mg-dbt-runs:ro
       - dlt-runs:/var/lib/mg-dlt-runs:ro
+      # The engine and the progress of its installation (scripts/images.sh ontology).
+      - ${MG_ONTOLOGY_DIR:-../../data/local/ontology}:/var/lib/mg-ontology:ro
       - control-plane-secrets:/run/mg-control-plane:ro
     depends_on:
       control-plane-secrets:

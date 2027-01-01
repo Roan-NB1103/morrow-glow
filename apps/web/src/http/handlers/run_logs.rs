@@ -41,7 +41,7 @@ pub async fn show(Params(id): Params<String>) -> laravel::Result<Page> {
     ))
 }
 
-fn answer(result: Result<serde_json::Value, (StatusCode, String)>) -> Response {
+pub(super) fn answer(result: Result<serde_json::Value, (StatusCode, String)>) -> Response {
     match result {
         Ok(value) => Json(value).into_response(),
         Err((status, message)) => (status, Json(json!({ "error": message }))).into_response(),

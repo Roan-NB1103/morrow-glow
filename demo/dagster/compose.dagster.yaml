@@ -219,6 +219,8 @@ services:
       PYTHONPATH: /opt/morrow-glow/site
       PYTHONDONTWRITEBYTECODE: "1"
       MG_USER_MODELS_DIR: /var/lib/mg-user-models
+      # The optional features that `morrow-glow up` installs, or none.
+      MG_FEATURES: ${MG_FEATURES:-metrics,ontology}
     secrets:
       - source: polaris_reader_secret
         uid: "${MG_DAGSTER_UID:?}"

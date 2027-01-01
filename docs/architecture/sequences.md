@@ -15,15 +15,18 @@ sequenceDiagram
   participant G as generate.py (docker run, pipeline image)
   participant D as Docker Compose
   U->>CLI: morrow-glow up
+  CLI->>U: first time: what to install? (features.rs)
   CLI->>S: init-secrets.sh (generate once, then keep)
-  CLI->>S: images.sh (build 3 images, cached rebuild in seconds)
+  CLI->>S: images.sh (build 3 images, only what changed)
   CLI->>G: generate (existing files verified, not rewritten)
   G-->>CLI: data/local/landing/<date>/ with manifest and SHA-256
   CLI->>D: up -d --no-build --wait (profiles dagster, control-plane)
   D->>D: one-shot jobs: secrets copy, volume owners, Polaris DB, realm,<br/>bucket, catalog, principals, tables
   D->>D: long-running: postgres, rustfs, polaris, dagster-code,<br/>daemon, webserver-ops, control-plane, web
   D-->>CLI: every service healthy (or timeout → non-zero exit)
+  CLI-)S: images.sh ontology, in the background (install.rs)
   CLI-->>U: http://127.0.0.1:8000 and how to sign in
+  S-)D: the engine as a file; the Control Plane uses it at once
 ```
 
 Each step is safe to repeat: credentials and data are kept, images rebuild from cache. In a codespace, `.devcontainer/preview.sh setup` builds the command and `start` runs `up` once, then queues the first pipeline run (fixed 2026-12-26: two `up` in a row replaced the containers under a running run).

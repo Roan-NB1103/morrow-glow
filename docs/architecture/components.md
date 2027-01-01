@@ -12,6 +12,9 @@ apps/cli/src
 ├── main.rs      argument parsing, dispatch, exit codes
 ├── stack.rs     up · status · down · token: the stack as one product
 │                up = credentials once → images.sh → generator → compose up --wait
+├── features.rs  what to install: the questions, the saved choice (ADR-0028)
+├── progress.rs  the one progress bar, read from the output of docker build
+├── install.rs   the ontology's installation in the background
 ├── docker.rs    calls to the docker client (no Docker API crate)
 ├── doctor.rs    runtime rules of GRAND_DESIGN §3 on a running stack:
 │                loopback-only ports, no host network or privileged mode, health
@@ -49,7 +52,7 @@ apps/web
 │           │                        token; failures become the page's error state
 │           ├── session.rs           sign-in form, token check, sign-out
 │           ├── overview.rs · catalog.rs (catalog + lineage) · metrics.rs
-│           ├── ontology.rs · agent_audit.rs
+│           ├── ontology.rs · agent_audit.rs · features.rs
 │           ├── pipelines.rs         list, Run now, cancel
 │           ├── editor.rs            model editor: query, save, delete, run a model
 │           └── run_logs.rs          one run: events, raw output, cancel; the newest
@@ -63,6 +66,7 @@ apps/web
                      MetricExplorer (questions and answers) · MetricPlot ·
                      MetricTables · MetricFilter(s) · SaveChart · ConfirmDelete · LogViewer · ControlPlaneError · SqlEditor
                      (CodeMirror) · TableBrowser · FirstLoad · Hints · ResultTable ·
+                     InstallProgress (the ontology while it is installed) ·
                      ResultChart · ModelRun · SaveModel · TableNames · Waiting ·
                      ActivityBar (saves and runs in progress or just ended) ·
                      Tabs · Drawer · Modal · ScrollEdges · ui/ (shadcn)
@@ -113,6 +117,7 @@ crates/control-plane/src
 │                 and artifacts in runs-<env> (E2b part 2; not yet called by
 │                 an endpoint)
 ├── sigv4.rs      AWS Signature Version 4 for the object store reads
+├── features.rs   GET /features: what is installed, and how far
 ├── ontology.rs   GET /ontology: Open Ontologies over stdio (MCP JSON-RPC),
 │                 tool allowlist; classes, properties, inferred edges,
 │                 findings (lint, rule pack, SHACL), mapping check vs dbt run
@@ -245,4 +250,4 @@ Files: `deployments/compose/compose.yaml` (lakehouse), `demo/ingestion/compose.i
 | `dagster-webserver` | `morrow-glow-dagster:local` | profile `dagster-ui` only | internal | Dagster's own read-only UI for developers |
 | `ingest` | `morrow-glow-pipeline:local` | profile `ingest` only | internal | dlt ingestion without Dagster, for developers |
 
-The three own images are built from the checkout by `deployments/compose/scripts/images.sh`: `morrow-glow:local` (`control-plane/Dockerfile`: Control Plane, web UI, Open Ontologies; 177 MB), `morrow-glow-dagster:local` (`pipeline/Dockerfile` target `dagster`: Dagster without user code; 942 MB) and `morrow-glow-pipeline:local` (same file: plus the code location, dbt, dlt, the generator; 1.75 GB).
+The three own images are built from the checkout by `deployments/compose/scripts/images.sh`: `morrow-glow:local` (`control-plane/Dockerfile`: Control Plane, web UI; 100 MB), `morrow-glow-dagster:local` (`pipeline/Dockerfile` target `dagster`: Dagster without user code; 942 MB) and `morrow-glow-pipeline:local` (same file: plus the code location, dbt, dlt, the generator; 1.75 GB).
