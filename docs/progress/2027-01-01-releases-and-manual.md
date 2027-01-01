@@ -6,6 +6,7 @@
 - Evidence:
   - the seven pictures were taken from the running demo on 2026-12-30 and 2026-12-31, synthetic data only, reduced to 1,366 pixels and 128 colours, without metadata;
   - the names of buttons and fields were compared with the code of the pages; `project-documents` and pre-commit pass.
+- Independent review (read only; tried to refute five claims). Support before the changes: the manual's steps work 90 %, the features are described truly 90 %, both languages say the same 88 %, nothing untested is stated as tested 75 %, simplest structure 80 %. Changed because of it: what the catalog shows; the ratio example divided all orders' amount by the paid orders only; the note that the metric form and saving a chart were not tried in a browser; two pictures; the start commands are no longer repeated in the releases pages.
 - Not done: the manual was not followed step by step in a browser by the agent; the founder is doing these steps now. Pictures of an own metric, a ratio and a saved chart are missing until then.
 - Found while writing, to be fixed in code: `up` does not check for Buildx; the link "Define a metric" in the editor shows only right after a run on the same page.
 - Waits on the founder: the review; the screens of #190.

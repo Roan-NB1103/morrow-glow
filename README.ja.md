@@ -52,10 +52,10 @@ cargo run -q -p morrow-glow-cli -- token    # サインインに使うアクセ�
 | Silver と Gold（[`demo/dbt/`](demo/dbt/)） | dbt-oss 2 と DuckDB。別の方法で計算した値との一致を試験しています |
 | 実行管理（[`demo/dagster/`](demo/dagster/)） | 同時に動く実行は 1 つです。失敗と再試行も試験しています |
 | Web 画面（[`apps/web`](apps/web/)）と API（[`crates/control-plane`](crates/control-plane/)） | Overview、Catalog、Lineage、Model editor、Pipelines、Metrics、Agent audit（見本データ）。指標の定義とグラフの保存は、本物のイメージを使った API の試験に合格していますが、ブラウザでは最後まで確認できていません |
-| データセットの持ち込み、dev/staging/prod の環境、AI エージェント向けの読み取り専用 MCP | **予定（未実装）** |
+| 画面からのデータセットの追加、dev/staging/prod の環境、Registry、AI エージェント向けの読み取り専用 MCP | **予定（未実装）** |
 | Kubernetes／クラウドへの配置 | **設計のみ。v1.0 より後** |
 
-試験の件数と詳しい根拠は、[英語版の表](README.md#current-state)にあります。
+この表は要約です。すべての項目、試験の件数、詳しい根拠は、[英語版の表](README.md#current-state)にあります。
 
 ## 構成
 

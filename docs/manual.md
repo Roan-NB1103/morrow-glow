@@ -2,11 +2,13 @@
 
 [日本語](manual.ja.md)
 
-For people who use morrow-glow in the browser. It follows one example from an empty start to a saved chart, in about 30 minutes after the first build. What the version can do is in [Releases](releases.md). The words in **bold** are the names on the screen.
+For people who use morrow-glow in the browser. It follows one example from an empty start to a saved chart, in about 30 minutes (estimated) after the first build. What the version can do is in [Releases](releases.md). The words in **bold** are the names on the screen.
+
+> Sections 5 and 6 are tested through the API on real images, but nobody has tried them through to the end in a browser yet.
 
 ## 1. Start
 
-You need Linux, Docker with the Compose and Buildx plugins, and Rust through `rustup`. Check Docker first:
+You need Linux, Docker with the Compose and Buildx plugins, and Rust through `rustup`; 8 GB of memory and 30 GB of free disk are recommended (estimated). Check Docker first:
 
 ```sh
 docker compose version
@@ -43,6 +45,8 @@ Data has three layers: **bronze** is what was loaded, with every version of a ro
 3. Choose **Save as model**, name it `my_order_days` and save. It becomes `gold.my_order_days`.
 4. Choose **Run this model** and stay on the page until it says **Succeeded**. Now the table exists, and every run of the pipeline builds it again.
 
+`cast(… as date)` takes the day in UTC. For the day in a store's time zone, use the macro `local_date()`, as the project's own models do.
+
 To start from Bronze instead, open a bronze table in the list on the left and choose **New Silver table**.
 
 ## 4. Say what the table means
@@ -60,9 +64,11 @@ Choose **Save**. A key that does not identify one row is refused.
 
 ## 5. Define a metric
 
+The form opens after **Save**. Later: **Metrics** → **Define a metric**.
+
 | Field | Value |
 |---|---|
-| **Label** | `Order amount` |
+| **Label** | `Order amount` (in any language; if it has no Latin letters, also fill in **Name**) |
 | **Calculation** | `Sum` |
 | **Table** | `gold.my_order_days` |
 | **Column** | `order_total` |
@@ -70,7 +76,7 @@ Choose **Save**. A key that does not identify one row is refused.
 
 Choose **Save metric**. The metric opens; set **Group by** to `Store`.
 
-For a ratio, choose **Define a metric** on the **Metrics** page, the calculation `Ratio of two metrics`, **Divide** `Order amount` and **By** `Orders`. Averages and ratios are marked **In development**.
+For a ratio, first define a second metric on the same table: label `Number of orders`, calculation `Number of rows`. Then define a third one: label `Amount per order`, calculation `Ratio of two metrics`, **Divide** `Order amount`, **By** `Number of orders`. Both parts count the same orders. The project's own metric `Orders` counts only orders that are paid and not cancelled, so it does not fit here. Averages and ratios are marked **In development**.
 
 ## 6. Save a chart
 
@@ -95,7 +101,7 @@ Backup and restore are in [the Compose README](../deployments/compose/README.md#
 |---|---|
 | `BuildKit is enabled but the buildx component is missing` | Install Buildx: `docker-buildx` on Arch and Manjaro and for Ubuntu's own Docker, `docker-buildx-plugin` for Docker's packages. Then run `up` again |
 | **Define a metric** is not there | It shows only after **Run this model** succeeded on the same page. Use **Metrics** → **What tables mean** |
-| **Not built yet** or **not built** | The table does not exist yet: open it in **Model editor** and choose **Run this model** |
+| **Not built yet** or **not built** | The table does not exist yet: for your own table, open it in **Model editor** and choose **Run this model**; for a table of the project, run **Retail daily load** |
 | … **has the rows of its last run** | Its SQL, or that of a table it reads, was changed after that: run the model or its pipeline again |
 | Deleting is refused | Something still uses it, and the message names it. Delete that first |
 | A run **Failed** | **Open the log** says why |

@@ -22,7 +22,7 @@ Write a query in the **Model editor**, run it, and see it as a table or a chart.
 
 ### Make your own Silver table
 
-![Saving a Silver table is refused because the chosen key does not identify one row](releases/v0.1.0/own-silver-table-key.png)
+![Saving a Silver table: its name and the columns that identify one row](releases/v0.1.0/own-silver-table.png)
 
 Bronze keeps every version of a row. **New Silver table** drafts the SQL that keeps the newest one. When you save, you name the key, and a key that does not identify one row is refused with the reason ([ADR-0026](adr/0026-data-modelling-on-the-screen.md)).
 
@@ -36,7 +36,7 @@ A pipeline is a name and the tables to bring up to date; the order of the steps 
 
 ![Table lineage from Bronze through Silver to Gold](releases/v0.1.0/lineage.png)
 
-**Lineage** shows every table from Bronze to Gold, your own tables included. **Catalog** lists them with their columns and descriptions.
+**Lineage** shows every table from Bronze to Gold, your own tables included. **Catalog** lists them with their layer and kind; the columns are in the list on the left of the **Model editor**.
 
 ### Explore metrics
 
@@ -59,18 +59,11 @@ Say once what your table means: the day on which a row counts, its key, and what
 
 ### Try it
 
-Needs Linux, Docker with the Compose and **Buildx** plugins, and Rust (the version in `rust-toolchain.toml` is installed by `rustup`). Plan about 8 GB of memory and 30 GB of disk; the first start takes 20 minutes or more.
-
-```sh
-git clone https://github.com/Roan-NB1103/morrow-glow.git && cd morrow-glow
-cargo run -q -p morrow-glow-cli -- up       # prints the address, normally http://127.0.0.1:8000
-cargo run -q -p morrow-glow-cli -- token    # the access token for the sign-in
-```
-
-Every step on the screens is in the [manual](manual.md).
+The [manual](manual.md) leads from the start to your own chart. It needs Linux, Docker with Compose and Buildx, and Rust.
 
 ### Known limits
 
+- **Not yet tried through to the end in a browser:** the form for a metric, saving a chart, and deleting them. They are tested through the API on real images.
 - Tested on Linux amd64 only. arm64 (Apple silicon) has not been tried.
 - Runs are started by hand. Schedules are shown in grey, planned for v1.0.0.
 - One person, one access token. Screens are made for desktop widths.
@@ -82,7 +75,7 @@ Every step on the screens is in the [manual](manual.md).
 
 ### About the pictures
 
-They show the demo's synthetic data and were taken on 2026-12-30 and 2026-12-31, during development, so a button may be missing that the version has (for example **Save this chart**). Pictures of a person's own metric, a ratio and a saved chart follow with the last check of the screens.
+They show the demo's synthetic data and were taken on 2026-12-30 and 2026-12-31, during development, so a button may be missing that the version has (for example **Save this chart**), or a text may differ. Pictures of a person's own metric, a ratio and a saved chart follow with the last check of the screens.
 
 ## Adding a version
 
