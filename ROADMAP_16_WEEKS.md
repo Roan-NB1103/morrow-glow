@@ -158,7 +158,7 @@ What could fail and how to restore previous state.
 
 ## Beyond v0.1.0 (outcome-driven, not fixed dates)
 
-Since ADR-0023 (2026-12-29), the Kubernetes, cloud, external sign-in, high-availability and optional-engine items of the rows below are the **Full** track, after v1.0; their other items (CDC stage 2, OpenLineage depth, policies and data contracts) stay on the way to the Light playground.
+Since [ADR-0027](docs/adr/0027-learning-playground.md) (2027-01-01, changes ADR-0023), v1.0.0 is the **Light** playground and v2.0.0 the **Full** one, a Kubernetes cluster in the learner's own environment. Of the rows below, the Kubernetes items (Helm, k3s) belong to v2.0.0, and the cloud, external sign-in, high-availability and optional-engine items come after it; CDC stage 2, OpenLineage depth, policies and data contracts stay on the way to v1.0.0.
 
 | Stage | Technical scope | OSS/community | Business readiness |
 |---|---|---|---|
@@ -166,7 +166,8 @@ Since ADR-0023 (2026-12-29), the Kubernetes, cloud, external sign-in, high-avail
 | v0.3.x | GKE reference profile, OpenTofu, workload identity, managed PostgreSQL | Cloud deployment guide, reproducible tests | Paid architecture assessment only if demand |
 | v0.4.x | EKS/AKS profiles; compatibility matrix; optional Trino/Spark/Delta | Provider-specific contributor ownership | Fixed-scope paid PoC |
 | v0.5.x | Cube optional serving, OpenLineage depth, policy and data contracts | Governance refinement, multi-maintainer release review | Workshops/training |
-| v1.0 candidate | The Light playground complete ([ADR-0023](docs/adr/0023-light-and-full-profiles.md), founder decision 2026-12-29): the learner's path from dlt to the ontology and the MCP tested end to end on one computer, within 1.5 GiB idle and 4 GiB peak, on x86_64 and arm64; proven upgrade path and backup/restore; the concept map to Fabric, AWS, Google Cloud and Snowflake; learning paths with automatic checks; prebuilt, signed CLI and images (after D001 and D011) and a measured first-run time. Team mode with an external identity provider ([ADR-0011](docs/adr/0011-authentication-delegation.md)) and GUI editing with review ([ADR-0012](docs/adr/0012-gui-editable-pipeline-definitions.md)) move to the Full track | Explicit support matrix and security response process | Limited professional support with separate contract |
+| v1.0 candidate | The Light playground complete ([ADR-0023](docs/adr/0023-light-and-full-profiles.md), [ADR-0027](docs/adr/0027-learning-playground.md)): the learner's path from dlt to the ontology and the MCP tested end to end on one computer, within 1.5 GiB idle and 4 GiB peak, on x86_64 and arm64; proven upgrade path and backup/restore; the concept map to Fabric, AWS, Google Cloud and Snowflake; learning paths with automatic checks; prebuilt, signed CLI and images (after D001 and D011) and a measured first-run time. Team mode with an external identity provider ([ADR-0011](docs/adr/0011-authentication-delegation.md)) and GUI editing with review ([ADR-0012](docs/adr/0012-gui-editable-pipeline-definitions.md)) come after v2.0.0 | Explicit support matrix and security response process | Limited professional support with separate contract |
+| v2.0.0 | The Full playground (ADR-0027, founder decision 2027-01-01): the learner creates and manages a Kubernetes cluster in their own environment, runs every service on it, and extends Light to Full keeping their work; starts with a spike | Exercises for operating a cluster | — |
 
 No automatic promotion to `stable` because of version number. Production claims require evidence from deployment, recovery and security tests.
 

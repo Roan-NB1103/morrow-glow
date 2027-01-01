@@ -244,6 +244,7 @@ project:ADR-0023 a project:Decision ; rdfs:label "ADR-0023 Light and Full profil
 project:ADR-0024 a project:Decision ; rdfs:label "ADR-0024 SQL editor: run any query, save a model" ; project:path "docs/adr/0024-sql-editor.md" .
 project:ADR-0025 a project:Decision ; rdfs:label "ADR-0025 Metrics: defined once, explored and added on the screen" ; project:path "docs/adr/0025-metrics.md" .
 project:ADR-0026 a project:Decision ; rdfs:label "ADR-0026 Data modelling on the screen: own Silver tables and pipelines" ; project:path "docs/adr/0026-data-modelling-on-the-screen.md" .
+project:ADR-0027 a project:Decision ; rdfs:label "ADR-0027 A learning playground; Light is v1.0.0, Full is v2.0.0" ; project:path "docs/adr/0027-learning-playground.md" .
 
 # ------------------------------------------------------------------ tests
 

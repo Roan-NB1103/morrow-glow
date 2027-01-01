@@ -2,19 +2,32 @@
 
 [日本語](README.ja.md)
 
-### Weaving a unified data fabric for your evolution—built on trusted lineage and robust security.
+### Learn the modern data stack in a sandbox of your own.
 
-**A playground for learning data engineering and the modern data stack, on your own computer.**
+**A learning playground for engineers who learn the modern data stack.**
 
-Before you face a production platform such as Microsoft Fabric, AWS, Google Cloud or Snowflake, try the ideas behind modern data development here, from loading data to a chart. There is no cloud account, no bill, and no infrastructure or access management to set up first. One command starts real open-source tools, already connected, with synthetic retail data to work on, and you can break things and start again.
+Trying a technology for the first time on your company's cloud platform can disturb the shared dev, staging and prod environments, costs money and needs permissions. morrow-glow gives you a place of your own instead: real open-source tools on your own computer, already connected, with synthetic retail data. Edit the SQL, the pipelines and the metrics as you like.
+
+The goal is a place where you learn not only to **use** a data platform, but also to **build** and **operate** one, at your own level and with the help of an AI assistant.
 
 > **Status: early preview / personal portfolio project.** `v0.1.0` is for **learning and local development only**: no production readiness, high availability, security certification or support commitment. What works and what is planned is under [Current state](#current-state).
 
 ## Who it is for
 
-- People who want to **learn data engineering** by doing it, not only by reading about it.
+- Engineers who meet dlt, dbt, Dagster, Iceberg or Kubernetes **for the first time** and learn mainly on their own.
 - People who know one tool (SQL, dbt or a BI tool) and want to see **how the whole stack fits together**.
-- People who will work on a commercial platform and want to understand **the concepts first**, without its costs and permissions.
+- People who will work on Microsoft Fabric, AWS, Google Cloud or Snowflake and want to **practise the concepts first**, away from shared environments.
+
+## Three levels, two editions
+
+| Level | What you practise | Edition | State |
+|---|---|---|---|
+| 1. Use | Write SQL, model data, run pipelines, define metrics on a stack that is already connected | Light | **Partly available in v0.1.0** |
+| 2. Build | Set up and connect the services one by one, change their settings, break and repair them | Light | Planned for v1.0.0 |
+| 3. Operate | Create and manage a Kubernetes cluster, deploy, upgrade, scale and recover the services on it | Full | Planned for v2.0.0 |
+
+- **Light** runs with Docker Compose on one computer with 16 GB of memory.
+- **Full** adds a Kubernetes cluster in your own environment and needs more memory. The plan is that you can extend Light to Full and keep your environment and your work ([ADR-0027](docs/adr/0027-learning-playground.md)).
 
 ## What you learn, step by step
 
@@ -29,8 +42,9 @@ Before you face a production platform such as Microsoft Fabric, AWS, Google Clou
 | 7. Visualization | Explore by period, group and filter, save a chart | Web UI | Partly implemented: dashboards are planned for v0.2.0 |
 | 8. Ontology | Connect business concepts to tables | Open Ontologies (RDF, OWL, SHACL) | Not offered yet: the screen is planned for v0.2.0 |
 | 9. AI agents | Let an agent read the data safely, read-only | MCP | Not implemented: planned for v0.2.0 |
+| 10. Platform | Set up each service yourself; create and manage a cluster | Docker Compose, Kubernetes | Not implemented: services planned for v1.0.0, Kubernetes for v2.0.0 |
 
-Planned for v1.0.0: guided exercises that are checked automatically, a map from each concept to its counterpart in Microsoft Fabric, AWS, Google Cloud and Snowflake, and an installation without building from source ([ADR-0023](docs/adr/0023-light-and-full-profiles.md)).
+Also planned for v1.0.0: exercises by level that are checked automatically, a map from each concept to its counterpart in Microsoft Fabric, AWS, Google Cloud and Snowflake, and an installation without building from source ([ADR-0023](docs/adr/0023-light-and-full-profiles.md)).
 
 ## v0.1.0 (preview)
 
@@ -58,7 +72,7 @@ cargo run -q -p morrow-glow-cli -- token    # the access token for the sign-in
 
 Every part is open source and uses open formats and interfaces, so you see how it works and can replace it. Beyond the usual stack, morrow-glow adds a layer for business meaning:
 
-**From business meaning to data, its quality and its provenance, on one screen.** A business concept in the ontology (for example *Order line*) leads to the tables and columns that hold it, how they are built (lineage down to the landed source file), whether their tests pass, and which run produced them; and back from a table to the concepts it holds. Most platforms keep these in separate tools: a glossary, a catalog, an orchestrator, a test report. morrow-glow keeps business ontology, execution lineage and metric definitions distinct, and links them.
+**The aim: from business meaning to data, its quality and its provenance, on one screen.** A business concept in the ontology (for example *Order line*) is to lead to the tables and columns that hold it, how they are built (lineage down to the landed source file), whether their tests pass, and which run produced them; and back from a table to the concepts it holds. Most platforms keep these in separate tools: a glossary, a catalog, an orchestrator, a test report. morrow-glow keeps business ontology, execution lineage and metric definitions distinct, and links them.
 
 The Ontology screen is not in the menu until v0.2.0; it opens at `/ontology`. It shows the classes and relations, reasoning, lint and SHACL findings, and checks every class-to-table and property-to-column mapping against the newest dbt run. Links from a class to its catalog and lineage pages, and test and run status on the same screen, are planned (see [`docs/architecture/overview.md`](docs/architecture/overview.md)).
 
@@ -77,7 +91,8 @@ The Ontology screen is not in the menu until v0.2.0; it opens at `/ontology`. It
 | Orchestration ([`demo/dagster/`](demo/dagster/)): the pipeline `retail_daily` (Bronze, then dbt), one run at a time, run monitoring and retries | End-to-end test passes locally, including a failure and a retry |
 | Web UI ([`apps/web`](apps/web/)) and Control Plane API ([`crates/control-plane`](crates/control-plane/)): sign-in with the local token, Overview, Catalog, Lineage, Model editor (SQL, your own models), Pipelines (run now, cancel, live log, your own pipelines), Metrics (catalog, a chart by time, group and filter, your own metrics and saved charts) and Agent audit; Ontology (graph, reasoning, findings, mapping check) is not in the menu until v0.2.0 | Tests pass locally ([inventory](docs/architecture/scripts-and-tests.md)); Metrics are computed by MetricFlow and equal the golden results; Agent audit shows sample data, labelled. Defining metrics and saving charts is tested through the API on real images, not yet through to the end in a browser |
 | Pipeline editing in the UI (dataset steps), environments dev/staging/prod, Registry, read-only MCP for agents | **Planned — not implemented** ([sequences](docs/architecture/sequences.md), [ADR-0021](docs/adr/0021-environments-dev-staging-prod.md)) |
-| Kubernetes / cloud deployment | **Design only, after v1.0** |
+| Full edition (Kubernetes) | **Not built; planned for v2.0.0** |
+| Cloud deployment | **Design only, after v2.0.0** |
 
 The table is updated only when something is verified by a test or a reproducible command.
 

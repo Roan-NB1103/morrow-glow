@@ -8,11 +8,11 @@
 
 ## 0. Executive mandate
 
-Build a **fully open-source, vendor-neutral, self-hostable, semantic-first modern data platform**. It should feel like one product while retaining replaceable, independently deployable components. First public release is a **reproducible local end-to-end reference demo**, not a production-ready enterprise service. The founder maintains it **best-effort**, and may later offer paid consulting, training and deployment services without making core features proprietary.
+Build a **learning playground for engineers who learn the modern data stack** ([ADR-0027](docs/adr/0027-learning-playground.md), founder decision 2027-01-01): a sandbox in their own environment, where they use, build and operate a fully open-source, vendor-neutral data platform without touching a company's dev, staging or prod environment. It should feel like one product while its components stay replaceable and can be set up one by one. First public release is a **reproducible local end-to-end reference demo**, not a production-ready enterprise service. The founder maintains it **best-effort**, and may later offer paid consulting, training and deployment services without making core features proprietary.
 
-**v1.0 goal (founder decision 2026-12-29, [ADR-0023](docs/adr/0023-light-and-full-profiles.md)):** a playground on one computer (the *Light* profile, 16 GB of memory with Docker) where a learner experiences modern data development end to end, from dlt, dbt and Dagster to the semantic layer and the ontology, before facing the infrastructure and IAM of a production platform, through guided exercises with automatic checks, installed from prebuilt images. The production topology (*Full*: Kubernetes, cloud profiles, external identity provider, high availability) is the track after v1.0.
+**Goals (ADR-0027, which changes [ADR-0023](docs/adr/0023-light-and-full-profiles.md)):** two profiles of the same playground. **v1.0.0 is *Light***, which runs on Docker Compose (16 GB computer): modern data development end to end, from dlt, dbt and Dagster to the semantic layer and the ontology. **v2.0.0 is *Full***, which adds Kubernetes: the learner creates and manages a cluster in their own environment. Light can be extended to Full and keeps the learner's work. Guided exercises with automatic checks follow the learner's level; installation uses prebuilt images. Cloud profiles, high availability and team use come after Full.
 
-**Three simultaneous outcomes:** (1) demonstrable engineering portfolio with real runnable evidence, (2) educational OSS usable without vendor accounts, (3) a credible foundation for optional enterprise adoption and professional services.
+**Three simultaneous outcomes:** (1) educational OSS usable without vendor accounts, (2) demonstrable engineering portfolio with real runnable evidence, (3) a credible foundation for optional enterprise adoption and professional services.
 
 **Decision rule when outcomes conflict:** reproducibility and safety of the educational demo > depth of verified evidence > breadth of integrations > enterprise extensibility. Showing more components never justifies an unverified or unsafe one.
 
@@ -40,7 +40,7 @@ Build a **fully open-source, vendor-neutral, self-hostable, semantic-first moder
 
 | Persona | First-run journey | Success |
 |---|---|---|
-| Learner | Clone, prerequisites check, start demo, follow guided tour | Can trace a KPI from source to dashboard and MCP |
+| Learner (the main persona, ADR-0027) | Clone, prerequisites check, start demo, follow guided tour; then build and operate the services, by level | Can trace a KPI from source to dashboard and MCP; can set up each service and, in Full, run them on a cluster |
 | Data engineer | Connect own source, create ingestion and dbt models | Can run, inspect and recover pipeline |
 | Analytics engineer | Define entity, metric, SCD, mart | Can query consistent metrics and see provenance |
 | Platform engineer | Choose deployment profile, identity/storage adapters | Can inspect generated manifests and constraints |
@@ -179,7 +179,7 @@ Profiles are **operational choices**, provider adapters are **implementation cho
 | Enterprise | Specification only | HA Kubernetes | External IdP, KMS, policy | Future |
 | Custom | Documented interfaces | User-managed | User-managed OIDC/workload identity | Expert users |
 
-**Light and Full** (ADR-0023): *Light* is the Playground profile, and v1.0 completes it within a budget of 1.5 GiB idle and 4 GiB at the peak, measured by the one-command test. *Full* is the Production profile, the track after v1.0. Both share the data contracts, definitions, environments, API and screens.
+**Light and Full** (ADR-0023, changed by ADR-0027): *Light* is the Playground profile, within a budget of 1.5 GiB idle and 4 GiB at the peak, measured by the one-command test. *Full* is the same playground on a Kubernetes cluster that the learner creates and manages in their own environment; it is not the Production profile. v1.0.0 is Light and v2.0.0 is Full. They share the data contracts, definitions, environments, API and screens. Production and Enterprise stay specifications for after Full.
 
 Example **proposed** config:
 

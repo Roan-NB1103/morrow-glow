@@ -6,7 +6,7 @@
 
 ## Core concept
 
-**For whom (founder decision 2026-12-29, [ADR-0023](../adr/0023-light-and-full-profiles.md)):** people who want to learn data engineering and the modern data stack. It is a playground on one computer where they go through modern data development end to end, before they face the infrastructure and access management of a production platform.
+**For whom (founder decision 2027-01-01, [ADR-0027](../adr/0027-learning-playground.md)):** engineers who learn the modern data stack, mainly on their own. It is a sandbox in their own environment where they use, build and operate the services, as far as their level allows, without touching a company's environments. Two profiles are planned: *Light* (Docker Compose, v1.0.0) and *Full* (the services on a Kubernetes cluster that the learner manages, v2.0.0). Today part of Light exists.
 
 morrow-glow is a fully open-source, vendor-neutral, self-hostable data platform that is **semantic-first**: the business meaning of the data (an ontology of classes and relations) is a first-class layer above the physical tables, not documentation beside them.
 
@@ -114,7 +114,7 @@ What each state means in detail:
 |---|---|---|---|
 | Web UI | implemented | 18 screens: Model editor, sign-in, Overview, Catalog, Lineage, Pipelines, an own pipeline and its form, run detail, Ontology, Metrics, one metric to explore, the form of a metric, a saved chart, the tables of the metrics and what one means, Agent audit, error | the other editing screens (A3, A5), final visual design |
 | Control Plane | implemented | read API v1 (18 routes, [`openapi.json`](../../crates/control-plane/src/openapi.json)), run launch and cancel, per-install token | persistent registry, write APIs beyond saved models, MCP |
-| Local sign-in | implemented | per-install token exchanged for a session (ADR-0011, Local mode) | Team mode with OIDC (must of the Full profile, ADR-0023) |
+| Local sign-in | implemented | per-install token exchanged for a session (ADR-0011, Local mode) | Team mode with OIDC (after v2.0.0; a condition for shared installations, ADR-0027) |
 | Pipelines | implemented | generator → dlt → Bronze → dbt Silver/Gold with ~200 tests as Dagster asset checks; CDC stage 1; own pipelines made on the screen (ADR-0026) | schedules (v1.0.0), loading own data (v0.2.0) |
 | Lakehouse | implemented | Polaris on RustFS and PostgreSQL, writer and reader principals, a read-only storage user for queries, no credential vending | storage keys per environment (TM-E6) |
 | Ontology | partial | ontology loaded through Open Ontologies; reasoning (OWL 2 RL), lint, rule pack and SHACL findings; graph view with asserted and inferred edges, inspector, classes; mapping check against the newest dbt run | verifying the findings against the specification, links from each class to catalog and lineage, label layout (B1–B4) |

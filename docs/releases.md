@@ -8,11 +8,12 @@ What each version brings, with pictures of the screens. The newest version is on
 |---|---|---|
 | [v0.1.0](#v010-preview) | Preview. All features are on `main` since 2026-12-31; the last check of the screens is under way; no tag and no published packages | From SQL in the browser to a pipeline, a metric and a chart, on your own computer |
 | v0.2.0 | Planned | Bring your own dataset, the ontology screen, read-only access for AI agents, separate environments, release packages |
-| v1.0.0 | Planned | The complete playground on one computer, with scheduled runs |
+| v1.0.0 | Planned | The complete Light edition on Docker Compose: exercises by level, scheduled runs |
+| v2.0.0 | Planned | The Full edition: a Kubernetes cluster in your own environment, extended from Light |
 
 ## v0.1.0 (preview)
 
-A playground for learning data engineering and the modern data stack: you start it with one command and use it in the browser. It comes with synthetic retail data, so everything below can be tried without an account or data of your own. It is a **local development preview**: not for production, no high availability, no support commitment.
+A learning playground for engineers who learn the modern data stack: you start it with one command and use it in the browser. It comes with synthetic retail data, so everything below can be tried without an account or data of your own. It is a **local development preview**: not for production, no high availability, no support commitment.
 
 ### Write SQL and see the result
 

@@ -1,6 +1,7 @@
 # ADR-0023: Light and Full profiles; v1.0 is the Light playground
 
 - Status: Accepted (2026-12-29). Decided by the founder in the agent session on 2026-12-29 (option A), after the estimate in `docs/plan/estimate.md`; decisions 7 to 9 added the same day, after comparing the public presentation of an open-source hands-on learning platform for cloud security
+- Changed by: [ADR-0027](0027-learning-playground.md) (2027-01-01): Full is v2.0.0, a learning profile with Kubernetes and no longer the production profile (decisions 1, 4 and 5)
 - Date: 2026-12-29
 - Deciders: founder
 - Related: `GRAND_DESIGN.md` §0 and §3 (profiles), ADR-0010 (backup), ADR-0011 (sign-in; its v1.0.0 must moves to Full), ADR-0012 (GUI editing), ADR-0019 (one command), ADR-0021 (environments), D007
