@@ -15,7 +15,7 @@ cargo run -q -p morrow-glow-cli -- extract dlt --run-dir DIR --environment playg
 
 ## `up`, `status`, `down`, `token`
 
-The Playground as one product (founder decision 2026-12-25): one command, one URL. Run them anywhere inside a checkout; they need Docker with Compose.
+The Playground as one product (founder decision 2026-12-25): one command, one URL. Run them anywhere inside a checkout; they need Docker with the Compose and Buildx plugins (`docker buildx version`); `up` does not check for Buildx itself yet, and building the images stops without it.
 
 - `up` installs what is missing and starts every service, waiting until each is healthy; then it prints the URL of the web UI, `http://127.0.0.1:8000`, the only published port. In a terminal the first run asks what to install (ADR-0028): the edition (Light), then **Full install** or **Select features** (Metrics, Ontology), and shows the disk space and time before it begins. Later runs ask nothing and build only what changed.
   1. It generates the credentials once (`deployments/compose/secrets/compose.env`, kept on later runs).

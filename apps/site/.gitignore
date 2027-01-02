@@ -1,0 +1,6 @@
+/target
+/storage
+/dist
+.env
+.env.*
+/public/mermaid.min.js

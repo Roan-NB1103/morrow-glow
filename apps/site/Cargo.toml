@@ -1,0 +1,32 @@
+[package]
+name = "morrow-glow-site"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+license = "Apache-2.0"
+publish = false
+description = "The public site: the handbook in Japanese and English, written out as static files"
+
+# Its own workspace and lock file, for the same reason as apps/web (ADR-0017).
+[workspace]
+
+# The framework's test macro and generated code expect the library name `app`.
+[lib]
+name = "app"
+
+[dependencies]
+# The same framework and version as apps/web; default features only.
+laravel-rust = "=0.4.0"
+# Markdown to HTML (MIT), without its command line program.
+pulldown-cmark = { version = "=0.13.6", default-features = false, features = ["html"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>morrow-glow</title>
+        <meta name="description" content="A playground for learning the modern data stack. モダンデータスタックの学習プレイグラウンド">
+        {% if site %}
+        <link rel="canonical" href="{{ site }}/">
+        <link rel="alternate" hreflang="ja" href="{{ site }}/ja">
+        <link rel="alternate" hreflang="en" href="{{ site }}/en">
+        <link rel="alternate" hreflang="x-default" href="{{ site }}/">
+        {% endif %}
+        <link rel="icon" href="/icon.svg" type="image/svg+xml">
+        <link rel="stylesheet" href="/site.css">
+        <script src="/theme.js"></script>
+        {# Opens the browser's language; without JavaScript the two links remain. #}
+        <script src="/language.js"></script>
+    </head>
+    <body>
+        <main class="choose">
+            <h1>morrow-glow</h1>
+            <p><a href="/ja" lang="ja">日本語</a> <a href="/en">English</a></p>
+        </main>
+    </body>
+</html>

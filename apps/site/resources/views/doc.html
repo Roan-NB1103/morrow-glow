@@ -1,0 +1,35 @@
+{% extends "layout" %}
+{% block title %}{{ title }} - morrow-glow{% endblock %}
+{% block description %}{{ description }}{% endblock %}
+{% block menu %}<button type="button" id="menu" aria-expanded="false" aria-controls="contents">☰<span class="hidden">{{ "目次" if language == "ja" else "Contents" }}</span></button>{% endblock %}
+{% block content %}
+<div class="columns">
+    <nav id="contents" aria-label="{{ '目次' if language == 'ja' else 'Contents' }}">
+        {% for entry in entries %}
+            {% if entry.part %}
+                <h2>{{ entry.title }}</h2>
+            {% elif entry.path %}
+                <a href="/{{ language }}/docs/{{ entry.path }}"{% if entry.nested %} class="nested"{% endif %}{% if entry.path == current %} aria-current="page"{% endif %}>{{ entry.title }}</a>
+            {% else %}
+                <span>{{ entry.title }}</span>
+            {% endif %}
+        {% endfor %}
+    </nav>
+    <main id="content">
+        <article>{{ body }}</article>
+        <footer>
+            <div class="neighbours">
+                {% if previous %}<a href="/{{ language }}/docs/{{ previous.path }}"><small>{{ "前へ" if language == "ja" else "Previous" }}</small>{{ previous.title }}</a>{% else %}<span></span>{% endif %}
+                {% if next %}<a class="next" href="/{{ language }}/docs/{{ next.path }}"><small>{{ "次へ" if language == "ja" else "Next" }}</small>{{ next.title }}</a>{% endif %}
+            </div>
+            <p><a href="{{ source }}">{{ "このページの原稿（GitHub）" if language == "ja" else "Source of this page (GitHub)" }}</a></p>
+        </footer>
+    </main>
+    <nav class="toc" aria-label="{{ 'このページの内容' if language == 'ja' else 'On this page' }}">
+        {% if headings %}
+            <h2>{{ "このページの内容" if language == "ja" else "On this page" }}</h2>
+            {% for heading in headings %}<a href="#{{ heading.id }}"{% if heading.nested %} class="nested"{% endif %}>{{ heading.text }}</a>{% endfor %}
+        {% endif %}
+    </nav>
+</div>
+{% endblock %}

@@ -158,6 +158,33 @@ class KnowledgeCheck(unittest.TestCase):
         self.assertNotIn("web-ui", out)
         self.assertNotIn("example.org", out)
 
+    def test_handbook_lists_every_page_and_links_resolve(self) -> None:
+        book = self.root / kc.HANDBOOKS[0]
+        book.mkdir(parents=True)
+        (book / "SUMMARY.md").write_text("- [A](a.md)\n")
+        (book / "a.md").write_text("# A\n\n[gone](gone.md) [out](../../../../README.md)\n")
+        (self.root / "README.md").write_text("# Read me\n")
+        (book / "b.md").write_text("# B\n")
+        pages = [kc.HANDBOOKS[0] + name for name in ("SUMMARY.md", "a.md", "b.md")]
+        out = kc.check_handbook(self.root, pages)
+        self.assertEqual(len(out), 3, out)
+        self.assertIn("a.md: link gone.md", out[0])
+        self.assertIn("a.md: link ../../../../README.md: outside the book", out[1])
+        self.assertIn(f"b.md: not listed in {kc.HANDBOOKS[0]}SUMMARY.md", out[2])
+        self.assertEqual(kc.check_handbook(self.root, []), [])
+
+    def test_handbook_has_the_same_pages_in_every_language(self) -> None:
+        for book in kc.HANDBOOKS:
+            (self.root / book).mkdir(parents=True)
+            (self.root / book / "SUMMARY.md").write_text("- [A](a.md)\n")
+            (self.root / book / "a.md").write_text("# A\n\n![p](../../images/p.png)\n")
+        (self.root / kc.HANDBOOK_PICTURES).mkdir(parents=True)
+        (self.root / kc.HANDBOOK_PICTURES / "p.png").write_bytes(b"")
+        pages = [book + name for book in kc.HANDBOOKS for name in ("SUMMARY.md", "a.md")]
+        self.assertEqual(kc.check_handbook(self.root, pages), [])
+        self.assertEqual(kc.check_handbook(self.root, [p for p in pages if p != kc.HANDBOOKS[1] + "a.md"]),
+                         [f"{kc.HANDBOOKS[1]}a.md: missing; another language has this page"])
+
     def test_shipped_map_and_interfaces_pass(self) -> None:
         self.assertEqual(kc.check_map(kc.ROOT, kc.tracked_documents(kc.ROOT)), [])
         text = kc.DEFAULT_FILE.read_text(encoding="utf-8")

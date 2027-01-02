@@ -2,9 +2,11 @@
 
 Written 2026-12-29 at the founder's request, before E2b part 2. Rough by design past v0.1.0. Every figure says where it comes from: **measured** (command and date), **document** (link, read 2026-12-29), **registry** (PyPI, crates.io, npm, read 2026-12-29) or **estimated** (with its basis). Updated in the PR that changes it ([practices](../practices/development-approach.md), 1.4).
 
-## Profiles (ADR-0023, 2026-12-29)
+## Profiles (ADR-0023, 2026-12-29; changed by ADR-0027, 2027-01-01)
 
-v1.0 is the **Light** playground: sections 1 and 2, on one computer, within **1.5 GiB idle and 4 GiB at the peak** (16 GB host, Docker's default 8 GB: [Docker Desktop](https://docs.docker.com/desktop/settings-and-maintenance/settings/), [WSL 2](https://learn.microsoft.com/windows/wsl/wsl-config#wslconfig)). Section 3 is the **Full** track after v1.0, except the Light items named there.
+**Changed on 2027-01-01:** **Full** is v2.0.0, a Kubernetes cluster in the learner's own environment ([ADR-0027](../adr/0027-learning-playground.md)). From section 3 the cluster (k3s) belongs to v2.0.0; cloud profiles, external sign-in, high availability and optional engines come after it. Full's memory is at least about 6.5 GiB at the peak with one server and one agent (estimated: Light's 4 GiB, and k3s' minimum of 2 GB and 512 MB, [requirements](https://docs.k3s.io/installation/requirements)). It must be usable on a 16 GB notebook (founder, 2027-01-01); the budget is set after the spike, and the effort is not estimated until then.
+
+**Light** (v1.0.0): sections 1 and 2, on one computer, within **1.5 GiB idle and 4 GiB at the peak** (16 GB host, Docker's default 8 GB: [Docker Desktop](https://docs.docker.com/desktop/settings-and-maintenance/settings/), [WSL 2](https://learn.microsoft.com/windows/wsl/wsl-config#wslconfig)).
 
 ## 1. Today (`main` 6c6eb93)
 
@@ -60,8 +62,9 @@ Not chosen, with the reason:
 | Learning paths | exercise content, one screen of exercises and progress; checks through dbt tests, Dagster asset checks and the API | no new component expected (estimated); checked when the exercise list is written |
 | Prebuilt distribution | published CLI binaries and images, signed, SBOM and provenance, x86_64 and arm64; the release tools of section 2 | images about 2.9 GB as listed (measured); waits on D001, D011 and the founder's approval |
 | First-run time | a timing in `deployments/compose/tests/one-command.sh` | target proposed after the first measurement |
+| Exercises of level 2 (ADR-0027) | starting and checking each service on its own | not estimated yet |
 
-## 3. After v0.1.0 (rough): mostly the Full track
+## 3. After v0.1.0 (rough; written before ADR-0027)
 
 | Stage | Adds | Where it runs | Source |
 |---|---|---|---|
@@ -69,13 +72,13 @@ Not chosen, with the reason:
 | v0.3.x | GKE profile, OpenTofu (MPL-2.0, new license), workload identity, managed PostgreSQL | GKE; nodes in several zones ≥ 99.99% ([SLA](https://cloud.google.com/compute/sla)) | license file, document |
 | v0.4.x | EKS, AKS; optional Trino, Spark, Delta (Apache-2.0) | Trino is JVM; production nodes over 32 GB recommended ([Trino](https://trino.io/docs/current/installation/deployment.html)) | documents |
 | v0.5.x | optional Cube (Apache-2.0 or MIT), OpenLineage and Marquez (Apache-2.0), policies, data contracts | optional profiles | license files |
-| v1.0 candidate | Team mode with external OIDC (must); optional OpenTelemetry Collector, Prometheus (Apache-2.0), Grafana (**AGPL-3.0**, new license), OpenBao (**MPL-2.0**, new license) | the tested production topology | license files |
+| After v2.0.0 | Team mode with external OIDC (a condition for shared installations); optional OpenTelemetry Collector, Prometheus (Apache-2.0), Grafana (**AGPL-3.0**, new license), OpenBao (**MPL-2.0**, new license) | the tested production topology | license files |
 
 The default local stack stops growing at v0.1.0: later stages add optional profiles or deployment targets, not services to the default Compose stack (`GRAND_DESIGN.md`, Tier).
 
 ## 4. Open decisions this estimate raises
 
-- **Availability target of the Full profile** (no longer a v1.0 question, ADR-0023). Not set anywhere. A target such as 99.9% a month needs more than one replica of the Control Plane and Polaris, PostgreSQL with a standby, and RustFS or a cloud object store with redundancy; it decides the production topology.
+- **Availability target of a production topology** (after v2.0.0, ADR-0027). Not set anywhere. A target such as 99.9% a month needs more than one replica of the Control Plane and Polaris, PostgreSQL with a standby, and RustFS or a cloud object store with redundancy; it decides the production topology.
 - **New licenses** if their components are adopted: MPL-2.0 (OpenTofu, OpenBao), AGPL-3.0 (Grafana; or Prometheus' own UI only).
 - **D004**: MetricFlow on dbt-oss 2 (spike).
 - **Polaris memory** (the largest idle service, 331 MiB): the lighter-catalog comparison, deferred by the founder on 2026-12-29.
