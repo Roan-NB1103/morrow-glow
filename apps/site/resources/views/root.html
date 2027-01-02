@@ -16,7 +16,7 @@
         <link rel="stylesheet" href="/site.css">
         <script src="/theme.js"></script>
         {# Opens the browser's language; without JavaScript the two links remain. #}
-        <script src="/language.js"></script>
+        <script src="/language.js"{% if analytics %} data-keep-referrer{% endif %}></script>
     </head>
     <body>
         <main class="choose">

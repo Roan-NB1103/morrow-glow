@@ -2,7 +2,8 @@
 (() => {
     const wanted = (navigator.languages || [navigator.language]).find((l) => /^(ja|en)\b/.test(l));
     try {
-        sessionStorage.setItem('referrer', document.referrer); // for analytics.js, which would see only this page
+        // For analytics.js, which would see only this page.
+        if ('keepReferrer' in document.currentScript.dataset) sessionStorage.setItem('referrer', document.referrer);
     } catch {
         // Storage may be blocked.
     }

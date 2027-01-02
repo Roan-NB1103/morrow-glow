@@ -70,7 +70,7 @@ Text needs 4.5:1 (WCAG 2.2, AA). Four given values were below it on one of the t
 | Token | Use |
 |---|---|
 | `--mg-gradient` (orange, pink, turquoise) | The thin line at the top of the web UI and under the website's opening; banner |
-| `--mg-horizon` | Background of the sign-in page and the website's opening |
+| `--mg-horizon` | Background of the sign-in page |
 | `--mg-glow` | The main button under the pointer, dark only |
 
 No gradient behind body text, tables or charts.

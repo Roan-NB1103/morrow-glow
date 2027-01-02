@@ -13,13 +13,30 @@
         // Storage may be blocked.
     }
 
+    // Google sets its cookies for the widest domain that it can.
+    function forget() {
+        const names = document.cookie.split('; ').map((c) => c.split('=')[0]).filter((n) => n.startsWith('_ga'));
+        const parts = location.hostname.split('.');
+        for (const name of names) {
+            document.cookie = `${name}=; path=/; max-age=0`;
+            parts.forEach((_, i) => (document.cookie = `${name}=; path=/; max-age=0; domain=${parts.slice(i).join('.')}`));
+        }
+    }
+
     const button = document.getElementById('analytics');
     if (button) {
         button.textContent = off ? button.dataset.on : button.dataset.off;
         button.hidden = false;
         button.addEventListener('click', () => {
-            localStorage.setItem(KEY, off ? 'on' : 'off');
-            location.reload();
+            if (!off) forget();
+            try {
+                localStorage.setItem(KEY, off ? 'on' : 'off');
+                location.reload();
+            } catch {
+                // Storage is blocked: off for this page only.
+                window[`ga-disable-${id}`] = true;
+                button.disabled = true;
+            }
         });
     }
     if (off) return;
@@ -30,8 +47,9 @@
     }
     const ads = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' };
     gtag('consent', 'default', { ...ads, analytics_storage: 'granted' });
-    // Where cookies need consent first (EEA, United Kingdom, Switzerland): none.
-    const region = 'AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO GB CH'.split(' ');
+    // Where cookies need consent first (EEA with its
+    // outer regions, United Kingdom, Switzerland): none, only counts without an identifier.
+    const region = 'AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO GB CH GP MQ GF RE YT MF AX'.split(' ');
     gtag('consent', 'default', { ...ads, analytics_storage: 'denied', region });
     gtag('js', new Date());
     // language.js keeps where the visitor came from when "/" sends them on.

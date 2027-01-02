@@ -25,7 +25,7 @@ The handbook needs a place where people can read it without a checkout. The foun
 The founder asked for Google Analytics 4, a picture at the top, the name as an SVG, and links to the developer's profiles at the top, in the footer and on a profile page.
 
 - **Analytics, only when asked for at export.** `GA_MEASUREMENT_ID` adds the script and opens the security policy for the hosts that Google lists, and nothing else. Without it the site stays as decision 7 says. The ID belongs to a deployment and is not in the repository, so a copy of the site never counts into the founder's account.
-- **As little as the purpose needs:** no advertising features; no analytics cookies for visits from the EEA, the United Kingdom and Switzerland, where they need consent first, so no consent banner; a privacy page that says what is sent, with a button that turns analytics off.
+- **As little as the purpose needs:** no advertising features; no analytics cookies for visits from the EEA, the United Kingdom and Switzerland, where they need consent first, only counts without an identifier; so no consent banner (the agent's judgement, not legal advice); a privacy page that says what is sent, with a button that turns analytics off and deletes its cookies.
 - Everything else still comes from the site itself: the picture, the name (`brand/logo.svg`) and the icons (Bootstrap Icons, MIT, in the page).
 - Alternatives: Cloudflare Web Analytics, which needs no cookies and less code, but shows less of how readers move through the pages; a consent banner for everyone, which costs every reader a click.
 

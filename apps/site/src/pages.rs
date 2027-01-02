@@ -97,7 +97,7 @@ fn failed(error: &str) -> Response {
 }
 
 pub fn root_view() -> View {
-    view("root", data! { site => site() })
+    view("root", data! { site => site(), analytics => analytics() })
 }
 
 pub fn home_view(language: Language) -> View {

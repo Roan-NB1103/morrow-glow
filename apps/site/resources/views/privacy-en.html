@@ -5,12 +5,13 @@
 <main id="content" class="plain">
     <article>
         <h1>Privacy</h1>
-        <p>This site has no accounts and no forms. Your choice of light or dark is kept in your browser only.</p>
+        <p>This site has no accounts and no forms. Your choice of light or dark{% if analytics %}, and of analytics on or off,{% endif %} is kept in your browser only.</p>
         <h2>Analytics</h2>
         {% if analytics %}
         <p>To improve the site, we use Google Analytics 4, a service of Google. The address of the page you read, the page you came from, the type of your browser and device and your approximate region are sent to Google with an identifier kept in a cookie. We do not send names or email addresses, and advertising features are off.</p>
-        <p>For visits from the European Economic Area, the United Kingdom and Switzerland, no analytics cookies are used.</p>
+        <p>For visits from the European Economic Area, the United Kingdom and Switzerland, no analytics cookies are used. Only measurements without a cookie identifier (such as the address of the page, the page you came from and the type of browser) are sent to Google.</p>
         <p>How Google uses this information: <a href="https://policies.google.com/technologies/partner-sites">How Google uses information from sites or apps that use our services</a>.</p>
+        <p>Turning analytics off with this button stops further sending and deletes the analytics cookies.</p>
         <p><button type="button" id="analytics" data-off="Turn analytics off" data-on="Turn analytics on" hidden></button></p>
         {% else %}
         <p>This site uses no analytics.</p>
