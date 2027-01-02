@@ -35,7 +35,9 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "postgres"]
+      # Over TCP: on the first start the image runs a temporary server that
+      # answers on the Unix socket only, before the real one.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"]
       # Probe every second while starting (up to 60 s, failures do not count),
       # then every 5 s; three failures in a row mark the service unhealthy.
       interval: 5s
