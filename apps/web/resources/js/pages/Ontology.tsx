@@ -86,15 +86,15 @@ const SOURCE_LABEL: Record<Finding['source'], string> = {
 // Reserved status colors, always beside a word.
 const SEVERITY_DOT = (severity: string) =>
     severity === 'violation' || severity === 'error'
-        ? 'bg-[#dc3c3d]'
+        ? 'bg-destructive'
         : severity === 'warning'
-          ? 'bg-[#fbb315]'
+          ? 'bg-warning'
           : 'bg-muted-foreground/50';
 
 // The reserved status colors, always beside the word.
 const CHECK = {
-    found: { label: 'in catalog', dot: 'bg-[#0aac23]' },
-    missing: { label: 'not in catalog', dot: 'bg-[#dc3c3d]' },
+    found: { label: 'in catalog', dot: 'bg-success' },
+    missing: { label: 'not in catalog', dot: 'bg-destructive' },
     unchecked: { label: 'unchecked', dot: 'bg-muted-foreground/50' },
 } as const;
 
@@ -327,7 +327,7 @@ export default function OntologyPage({
                         {c.table && (
                             <span className="inline-flex items-center gap-1 truncate text-xs text-muted-foreground">
                                 {c.check === 'missing' && (
-                                    <span aria-label="not in catalog" className="size-2 rounded-full bg-[#dc3c3d]" />
+                                    <span aria-label="not in catalog" className="size-2 rounded-full bg-destructive" />
                                 )}
                                 {c.table.replace('gold.', '')}
                             </span>
@@ -562,7 +562,7 @@ export default function OntologyPage({
                                                             >
                                                                 <span
                                                                     aria-hidden="true"
-                                                                    className="size-2 self-center rounded-full bg-[#0aac23]"
+                                                                    className="size-2 self-center rounded-full bg-success"
                                                                 />
                                                                 <span className="font-medium">{nameOf(x.subject)}</span>
                                                                 <code className="text-xs text-muted-foreground">

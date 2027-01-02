@@ -39,30 +39,27 @@ export const STATUS: Record<Status, { label: string; className: string }> = {
     managed: { label: 'Managed', className: 'border-input text-muted-foreground' },
     starting: {
         label: 'Starting',
-        className: 'border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200',
+        className: 'border-running/40 text-running',
     },
     started: {
         label: 'Running',
-        className: 'border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200',
+        className: 'border-running/40 text-running',
     },
     suspended: {
         label: 'Suspended',
-        className:
-            'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200',
+        className: 'border-warning/40 text-warning',
     },
     success: {
         label: 'Succeeded',
-        className:
-            'border-green-300 bg-green-50 text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-200',
+        className: 'border-success/40 text-success',
     },
     failure: {
         label: 'Failed',
-        className: 'border-red-300 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200',
+        className: 'border-destructive/40 text-destructive',
     },
     canceling: {
         label: 'Canceling',
-        className:
-            'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200',
+        className: 'border-warning/40 text-warning',
     },
     canceled: { label: 'Canceled', className: 'border-input bg-muted text-muted-foreground' },
 };

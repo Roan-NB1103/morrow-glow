@@ -24,6 +24,8 @@ pub fn create() -> Application {
 fn routes(route: &mut Router) {
     route.get("/", pages::root);
     route.get("/images/{name}", pages::picture);
+    route.get("/brand/{name}", pages::brand);
+    route.get("/brand/fonts/{name}", pages::font);
     route.get("/{language}", pages::home);
     route.get("/{language}/search.json", pages::search);
     route.get("/{language}/docs/{*page}", pages::page);

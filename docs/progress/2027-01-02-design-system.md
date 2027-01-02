@@ -1,0 +1,11 @@
+# Design system: MorrowGlow in the web UI, the website and the README
+
+- PR: not opened yet
+- Summary: the founder's brand (*Retro Tropical × Digital Sunrise*) applied to the web UI, the website and the README, and recorded in `docs/design-system.md` (English, Japanese) and ADR-0030. Colors, fonts and the sign are in `brand/`, one source for both applications. Dark by default, with a switch to light. The README opens with the banner and an animation of the screens; the pictures of v0.1.0 are taken again in the new design.
+- Changed from the given values, for contrast: three colors of the light theme and the muted text of the dark one (listed in `docs/design-system.md`). The colors of the charts are steps of the brand's hues, in an order that keeps neighbours apart for color-blind readers.
+- Independent review: six findings, all fixed, among them tinted backgrounds that took text below 4.5:1, series colors that were too close for some readers (replaced), a theme switch that stopped halfway where the browser blocks storage, and an empty value in a metric's filter that was sent as "no value".
+- Fixed on the way: a metric without a description could not be saved in the browser ("Not saved: The field description is a text of 0 to 500 characters"), because the framework turns an empty text into null; the labels on the axes of the charts did not follow the theme; the sign-in page named a script instead of `morrow-glow token`.
+- Evidence: on a real stack, in Chromium: first load, own Silver and Gold tables, their meaning, a sum, its chart by store, saved; no error in the console. Every screen looked at in both themes. Contrast of every text token on the three backgrounds computed. The website exported and opened under its Content-Security-Policy; the three fonts load.
+- Not checked: Safari, Firefox, a screen reader; averages, ratios and deleting in a browser.
+- Decided by the founder (2027-01-02): the changed colors, the shown name MorrowGlow beside the command name `morrow-glow`, and the SIL Open Font License 1.1 for the fonts. The founder made the banner with ChatGPT.
+- Waits on the founder: the merge; the social preview and the picture of the account on GitHub, which only the founder can set.

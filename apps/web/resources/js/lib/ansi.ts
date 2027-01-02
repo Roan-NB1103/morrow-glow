@@ -7,7 +7,7 @@ export interface Segment {
     className: string;
 }
 
-// Foreground colours chosen for the dark log panel (contrast ≥ 4.5:1 on neutral-950).
+// Foreground colours chosen for the dark log panel (contrast ≥ 4.5:1 on --mg-console).
 const FG = [
     'text-neutral-400', // black: lifted so that it stays readable
     'text-red-400',

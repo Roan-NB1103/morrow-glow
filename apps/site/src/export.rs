@@ -63,6 +63,7 @@ pub fn export(to: &Path) -> Result<usize, String> {
         write(&to.join(code).join("search.json"), &sections)?;
     }
     copy(&book::pictures(), &to.join("images"))?;
+    copy(&book::brand(), &to.join("brand"))?;
     if let Some(site) = pages::site() {
         write(&to.join("sitemap.xml"), sitemap(&site)?.as_bytes())?;
         let robots = format!("User-agent: *\nAllow: /\nSitemap: {site}/sitemap.xml\n");

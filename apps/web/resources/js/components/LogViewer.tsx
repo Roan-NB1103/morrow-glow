@@ -21,7 +21,7 @@ const LEVEL: Record<string, string> = {
     error: 'text-red-400',
     warning: 'text-yellow-300',
     info: 'text-sky-300',
-    debug: 'text-neutral-500',
+    debug: 'text-neutral-400',
 };
 
 function clock(value: string | null | undefined): string {
@@ -132,7 +132,7 @@ export default function LogViewer({
                 </Button>
                 <span className="ml-auto text-xs text-muted-foreground" aria-live="polite">
                     {live && (
-                        <span className="mr-2 inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
+                        <span className="mr-2 inline-flex items-center gap-1 text-running">
                             <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-current" />
                             Live
                         </span>
@@ -148,20 +148,20 @@ export default function LogViewer({
                 role="log"
                 aria-label={label}
                 tabIndex={0}
-                className="h-[28rem] overflow-auto rounded-md bg-neutral-950 p-3 font-mono text-xs leading-5 text-neutral-200 focus:outline-2 focus:outline-sky-500"
+                className="h-[28rem] overflow-auto rounded-md bg-console p-3 font-mono text-xs leading-5 text-neutral-200 focus:outline-2 focus:outline-ring"
             >
                 {trimmed && (
-                    <div className="text-neutral-500">
+                    <div className="text-neutral-400">
                         … earlier lines are not kept: the page keeps the newest {MAX_LINES} lines.
                     </div>
                 )}
                 {lines.length === 0 ? (
-                    <div className="text-neutral-500">{empty}</div>
+                    <div className="text-neutral-400">{empty}</div>
                 ) : (
                     shown.map(({ line, segments }) => (
                         <div key={line.key} className="flex gap-3 whitespace-pre-wrap break-all">
                             {line.time !== undefined && (
-                                <span className="shrink-0 select-none text-neutral-500">{clock(line.time)}</span>
+                                <span className="shrink-0 select-none text-neutral-400">{clock(line.time)}</span>
                             )}
                             {levels && (
                                 <span className={cn('w-14 shrink-0 select-none uppercase', LEVEL[line.level ?? ''])}>

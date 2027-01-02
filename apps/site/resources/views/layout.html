@@ -11,15 +11,16 @@
         <link rel="alternate" hreflang="ja" href="{{ site }}{{ ja }}">
         <link rel="alternate" hreflang="en" href="{{ site }}{{ en }}">
         {% if path == "/ja" or path == "/en" %}<link rel="alternate" hreflang="x-default" href="{{ site }}/">{% endif %}
-        <meta property="og:image" content="{{ site }}/social.png">
+        <meta property="og:image" content="{{ site }}/social.jpg">
         <meta name="twitter:card" content="summary_large_image">
         <meta property="og:url" content="{{ site }}{{ path }}">
         {% endif %}
-        <meta property="og:site_name" content="morrow-glow">
+        <meta property="og:site_name" content="MorrowGlow">
         <meta property="og:title" content="{{ self.title() }}">
         <meta property="og:description" content="{{ self.description() }}">
         <meta property="og:type" content="website">
-        <link rel="icon" href="/icon.svg" type="image/svg+xml">
+        <link rel="icon" href="/brand/icon.svg" type="image/svg+xml">
+        <link rel="stylesheet" href="/brand/brand.css">
         <link rel="stylesheet" href="/site.css">
         {# First, so that the page never flashes in the other theme. #}
         <script src="/theme.js"></script>
@@ -31,7 +32,7 @@
         <p class="notice">{{ "開発中のプロジェクトです。機能と内容は順次更新しています。" if ja_page else "Under active development: features and pages are updated step by step." }}</p>
         <header class="top">
             {% block menu %}{% endblock %}
-            <a class="brand" href="/{{ language }}"><img src="/icon.svg" alt="" width="22" height="22"> morrow-glow</a>
+            <a class="brand" href="/{{ language }}"><img src="/brand/icon.svg" alt="" width="26" height="26"> MorrowGlow</a>
             <nav aria-label="{{ 'サイト' if ja_page else 'Site' }}">
                 <a href="/{{ language }}/docs/introduction">{{ "ドキュメント" if ja_page else "Docs" }}</a>
                 <a href="https://github.com/Roan-NB1103/morrow-glow">GitHub</a>

@@ -91,7 +91,7 @@ apps/site
 └── public           style, scripts (theme, search, diagrams), security headers
 ```
 
-Input: `docs/handbook/{ja,en}/src`, `docs/handbook/images`. Output: a directory for any static host.
+Input: `docs/handbook/{ja,en}/src`, `docs/handbook/images`, `brand/` (colors, fonts and the sign, shared with the web UI, ADR-0030). Output: a directory for any static host.
 
 ## Control Plane: `crates/control-plane` (Rust, Axum)
 

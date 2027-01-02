@@ -49,6 +49,11 @@ pub fn pictures() -> PathBuf {
     handbook().join("images")
 }
 
+/// Colors, fonts and the sign, shared with the web UI.
+pub fn brand() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../brand")
+}
+
 /// A line of `SUMMARY.md`. A part has no page; a planned page no address.
 #[derive(Debug, Clone, Serialize)]
 pub struct Entry {
@@ -133,15 +138,15 @@ pub fn page(language: Language, path: &str) -> Result<Option<Page>, String> {
     render(language, path, &text).map(Some)
 }
 
-/// The bytes of a picture of the book.
-pub fn picture(name: &str) -> Option<Vec<u8>> {
+/// The bytes of a file directly in `directory`.
+pub fn file(directory: &std::path::Path, name: &str) -> Option<Vec<u8>> {
     let plain = name
         .bytes()
         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
     if !plain || name.starts_with('.') {
         return None;
     }
-    std::fs::read(pictures().join(name)).ok()
+    std::fs::read(directory.join(name)).ok()
 }
 
 fn render(language: Language, path: &str, text: &str) -> Result<Page, String> {

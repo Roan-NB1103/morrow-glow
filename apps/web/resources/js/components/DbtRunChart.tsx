@@ -27,10 +27,10 @@ const STATE_OF: Record<string, State> = {
 };
 
 const config = {
-    passed: { label: 'Passed', color: '#0aac23' },
-    warned: { label: 'Warned', color: '#fbb315' },
-    failed: { label: 'Failed', color: '#dc3c3d' },
-    skipped: { label: 'Skipped', color: '#9c9c9c' },
+    passed: { label: 'Passed', color: 'var(--mg-success)' },
+    warned: { label: 'Warned', color: 'var(--mg-warning)' },
+    failed: { label: 'Failed', color: 'var(--mg-danger)' },
+    skipped: { label: 'Skipped', color: 'var(--mg-text-muted)' },
 } satisfies ChartConfig;
 
 type Row = { type: string } & Record<State, number>;

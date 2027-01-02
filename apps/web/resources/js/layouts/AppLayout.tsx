@@ -4,7 +4,9 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { find, useFeatures } from '@/lib/features';
 
 import ActivityBar from '../components/ActivityBar';
+import Brand from '../components/Brand';
 import InstallProgress from '../components/InstallProgress';
+import ThemeButton from '../components/ThemeButton';
 import { type Screen, screens } from '../navigation';
 
 interface Props {
@@ -25,6 +27,23 @@ function closed(screen: Screen, features: ReturnType<typeof useFeatures>): strin
     return feature.state === 'installing' ? `${feature.percent ?? 0}%` : 'not installed';
 }
 
+function Icon({ lines }: { lines: string }) {
+    return (
+        <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="size-4.5 shrink-0"
+            aria-hidden="true"
+        >
+            <path d={lines} />
+        </svg>
+    );
+}
+
 function Navigation({ current, onNavigate }: { current: string; onNavigate?: () => void }) {
     const features = useFeatures();
     return (
@@ -34,20 +53,22 @@ function Navigation({ current, onNavigate }: { current: string; onNavigate?: () 
                     {screen.href === undefined || closed(screen, features) !== null ? (
                         <span
                             aria-disabled="true"
-                            className="flex items-center justify-between rounded-md px-3 py-2 text-sm text-muted-foreground/70"
+                            className="flex items-center gap-3 rounded-md px-3 py-2 text-sm text-muted-foreground"
                         >
+                            <Icon lines={screen.icon} />
                             {screen.label}
-                            <span className="text-xs">{closed(screen, features)}</span>
+                            <span className="ml-auto text-xs">{closed(screen, features)}</span>
                         </span>
                     ) : (
                         <Link
                             href={screen.href}
                             onClick={onNavigate}
                             aria-current={current.startsWith(screen.href) ? 'page' : undefined}
-                            className="flex items-center justify-between rounded-md px-3 py-2 text-sm hover:bg-accent aria-[current=page]:bg-foreground/10 aria-[current=page]:font-medium"
+                            className="relative flex items-center gap-3 rounded-md px-3 py-2 text-sm text-muted-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full hover:bg-accent hover:text-foreground aria-[current=page]:bg-primary/12 aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-[current=page]:before:bg-primary aria-[current=page]:[&_svg]:text-primary"
                         >
+                            <Icon lines={screen.icon} />
                             {screen.label}
-                            {screen.preview && <span className="text-xs text-muted-foreground">preview</span>}
+                            {screen.preview && <span className="ml-auto text-xs text-muted-foreground">preview</span>}
                         </Link>
                     )}
                 </li>
@@ -58,9 +79,9 @@ function Navigation({ current, onNavigate }: { current: string; onNavigate?: () 
 
 // Common frame of every page: navigation on the left from the md breakpoint,
 // a menu button with a drawer below it, and a header with the page's title and
-// actions. Plain Tailwind until the founder's design (ADR-0017).
+// actions, in the brand's colors (docs/design-system.md).
 export default function AppLayout({ title, actions, children, shownRun = null, shownSave = null }: Props) {
-    const { url, props } = usePage<{ name: string }>();
+    const { url } = usePage();
     const [menuOpen, setMenuOpen] = useState(false);
 
     useEffect(() => {
@@ -78,8 +99,8 @@ export default function AppLayout({ title, actions, children, shownRun = null, s
             >
                 Skip to content
             </a>
-            <aside className="hidden w-56 shrink-0 border-r bg-card p-4 md:block">
-                <p className="mb-4 px-3 font-semibold">{props.name}</p>
+            <aside className="hidden w-60 shrink-0 border-r bg-card p-4 md:block">
+                <Brand className="mb-6 px-3" />
                 <nav aria-label="Main">
                     <Navigation current={url} />
                 </nav>
@@ -88,6 +109,7 @@ export default function AppLayout({ title, actions, children, shownRun = null, s
                 </a>
             </aside>
             <div className="min-w-0 flex-1">
+                <div aria-hidden className="sunrise-line h-0.5" />
                 <header className="flex items-center gap-3 border-b bg-card px-4 py-3 md:px-6 md:py-4">
                     <button
                         type="button"
@@ -99,10 +121,11 @@ export default function AppLayout({ title, actions, children, shownRun = null, s
                         Menu
                     </button>
                     <div className="min-w-0 flex-1">
-                        <p className="text-sm text-muted-foreground md:hidden">{props.name}</p>
+                        <Brand className="text-sm md:hidden" />
                         <h1 className="truncate text-xl font-semibold">{title}</h1>
                     </div>
                     {actions}
+                    <ThemeButton />
                     <button
                         type="button"
                         onClick={() => router.post('/sign-out')}

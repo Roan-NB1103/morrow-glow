@@ -240,3 +240,24 @@ async fn another_tabs_change_is_told(app: Application) {
         .assert_status(409)
         .assert_exact_json(json!({ "code": "changed_meanwhile", "error": "Changed since." }));
 }
+
+#[laravel::test]
+async fn empty_texts_and_spaces_stay_as_written(app: Application) {
+    let http = client::fake().with("*/api/v1/metrics/*", json!({}));
+    let filters =
+        json!([{ "dimension": "gold.t.a", "operator": "any_of", "values": ["", " a ", null] }]);
+    let metric = json!({ "label": "Mine", "description": "", "filters": filters });
+    app.put("/metrics/definitions/mine")
+        .with_session(signed_in())
+        .json(metric.clone())
+        .await
+        .assert_ok();
+    http.assert_sent(|sent| sent.data() == metric);
+    let question = json!({ "metric": "mine", "filters": filters });
+    app.post("/metrics/query")
+        .with_session(signed_in())
+        .json(question.clone())
+        .await
+        .assert_ok();
+    http.assert_sent(|sent| sent.data() == question);
+}

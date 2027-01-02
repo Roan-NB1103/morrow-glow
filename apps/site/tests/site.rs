@@ -103,8 +103,14 @@ async fn the_pages_are_served_while_editing(app: Application) {
     app.get("/ja").await.assert_ok();
     app.get("/en/docs/introduction").await.assert_ok();
     app.get("/images/lineage.png").await.assert_ok();
+    app.get("/brand/brand.css").await.assert_ok();
     app.get("/en/search.json").await.assert_ok();
-    for wrong in ["/fr", "/ja/docs/none", "/images/none.png"] {
+    for wrong in [
+        "/fr",
+        "/ja/docs/none",
+        "/images/none.png",
+        "/brand/none.css",
+    ] {
         app.get(wrong).await.assert_not_found();
     }
 }

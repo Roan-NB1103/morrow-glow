@@ -43,18 +43,19 @@ export interface GraphEdge {
 type SimNode = GraphNode & SimulationNodeDatum;
 type SimEdge = Omit<GraphEdge, 'source' | 'target'> & SimulationLinkDatum<SimNode>;
 
+// brand/brand.css, the dark values: the graph is dark in both themes.
 export const GRAPH_COLORS = {
-    surface: '#191919',
-    class: '#338ced',
-    attribute: '#e76624',
-    edge: '#8c8c8c',
-    inferred: '#0aac23',
-    found: '#0aac23',
-    missing: '#dc3c3d',
-    violation: '#dc3c3d',
-    warning: '#fbb315',
-    text: '#e6e6e6',
-    muted: '#a3a3a3',
+    surface: '#0b1422',
+    class: '#16afc2',
+    attribute: '#f26a33',
+    edge: '#8a9eb3',
+    inferred: '#4caf50',
+    found: '#20d6c5',
+    missing: '#ff8088',
+    violation: '#ff8088',
+    warning: '#f2c14e',
+    text: '#f4f7fa',
+    muted: '#b4c2d0',
 } as const;
 
 // The layout and look of each kind of node and edge, tuned by eye on the demo
@@ -408,7 +409,7 @@ export default function OntologyGraph({
             {hovered && (
                 <div
                     role="tooltip"
-                    className="pointer-events-none absolute z-10 max-w-64 rounded-md border border-white/10 bg-neutral-900/95 px-2.5 py-1.5 text-xs text-neutral-100 shadow-lg"
+                    className="pointer-events-none absolute z-10 max-w-64 rounded-md border border-white/10 bg-[#16263b]/95 px-2.5 py-1.5 text-xs text-neutral-100 shadow-lg"
                     style={{
                         // 14 px right of and above the pointer, kept inside the canvas
                         // (200 px: room for the tooltip's text; 4 px from the top edge).
@@ -438,7 +439,7 @@ export default function OntologyGraph({
                         aria-label={label as string}
                         title={label as string}
                         onClick={run as () => void}
-                        className="h-7 min-w-7 rounded-md border border-white/15 bg-neutral-900/90 px-2 text-xs text-neutral-100 hover:bg-neutral-800"
+                        className="h-7 min-w-7 rounded-md border border-white/15 bg-[#16263b]/90 px-2 text-xs text-neutral-100 hover:bg-[#20354b]"
                     >
                         {text as string}
                     </button>
@@ -455,7 +456,7 @@ function Legend() {
     return (
         <div
             aria-label="Legend"
-            className="absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] flex-wrap gap-x-3 gap-y-1 rounded-md border border-white/10 bg-neutral-900/90 px-2.5 py-1.5 text-[11px] text-neutral-300"
+            className="absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] flex-wrap gap-x-3 gap-y-1 rounded-md border border-white/10 bg-[#16263b]/90 px-2.5 py-1.5 text-[11px] text-neutral-300"
         >
             <span className={item}>
                 <svg width="12" height="12" aria-hidden="true">

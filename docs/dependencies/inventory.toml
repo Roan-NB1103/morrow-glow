@@ -1136,3 +1136,51 @@ license_source = "npm registry metadata and the LICENSE file of mermaid 13.0.0; 
 watch = { method = "npm", package = "mermaid" }
 redistribution = "bundled"
 notes = "Draws the diagrams in the reader's browser (ADR-0029). Fetched from the npm registry and checked against its sha512, not in the repository. The published file begins with the license and keeps the notices of the code it contains (d3, venn.js, zenuml-core, sanitize-url and others: MIT, ISC, BSD)."
+
+[[component]]
+name = "Inter"
+concern = "Design"
+tier = "Tooling"
+kind = "npm-package"
+status = "pinned"
+version = "6.0.3"
+pin = "inter-latin-wght-normal.woff2"
+pinned_in = ["brand/brand.css"]
+license = "OFL-1.1"
+license_checked = 2027-01-02
+license_source = "LICENSE file of @fontsource-variable/inter 6.0.3, kept as brand/fonts/inter-OFL.txt"
+watch = { method = "npm", package = "@fontsource-variable/inter" }
+redistribution = "bundled"
+notes = "Font of the web UI and the website (ADR-0030): the file for Latin letters, unchanged, is in the repository. Its license goes with it."
+
+[[component]]
+name = "Space Grotesk"
+concern = "Design"
+tier = "Tooling"
+kind = "npm-package"
+status = "pinned"
+version = "6.0.2"
+pin = "space-grotesk-latin-wght-normal.woff2"
+pinned_in = ["brand/brand.css"]
+license = "OFL-1.1"
+license_checked = 2027-01-02
+license_source = "LICENSE file of @fontsource-variable/space-grotesk 6.0.2, kept as brand/fonts/space-grotesk-OFL.txt"
+watch = { method = "npm", package = "@fontsource-variable/space-grotesk" }
+redistribution = "bundled"
+notes = "Font of the web UI and the website (ADR-0030): the file for Latin letters, unchanged, is in the repository. Its license goes with it."
+
+[[component]]
+name = "JetBrains Mono"
+concern = "Design"
+tier = "Tooling"
+kind = "npm-package"
+status = "pinned"
+version = "6.0.3"
+pin = "jetbrains-mono-latin-wght-normal.woff2"
+pinned_in = ["brand/brand.css"]
+license = "OFL-1.1"
+license_checked = 2027-01-02
+license_source = "LICENSE file of @fontsource-variable/jetbrains-mono 6.0.3, kept as brand/fonts/jetbrains-mono-OFL.txt"
+watch = { method = "npm", package = "@fontsource-variable/jetbrains-mono" }
+redistribution = "bundled"
+notes = "Font of the web UI and the website (ADR-0030): the file for Latin letters, unchanged, is in the repository. Its license goes with it."

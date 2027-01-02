@@ -8,6 +8,10 @@ repository at this time; they are referenced by version or image digest and
 remain under their own licenses. When third-party material is included, its
 license and required notices will be listed here.
 
+Exception: the fonts Inter, Space Grotesk and JetBrains Mono in brand/fonts are
+included under the SIL Open Font License 1.1; the license and copyright of each
+are in the file beside it (brand/fonts/*-OFL.txt).
+
 All third-party names and trademarks (for example Apache Polaris, Apache
 Iceberg, dbt, DuckDB, Dagster, dlt, MetricFlow, RustFS, Open Ontologies) belong
 to their respective owners and are used for identification only.

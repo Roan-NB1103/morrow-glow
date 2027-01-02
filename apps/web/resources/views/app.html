@@ -4,7 +4,9 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="robots" content="noindex">
-        {# No web fonts or other hosts: pages load only from this server (ADR-0017). #}
+        {# Fonts and everything else come from this server only (ADR-0017, ADR-0030). #}
+        {# Before the page is drawn, so that it never flashes in the other theme (lib/theme.ts). #}
+        <script>if (localStorage.getItem('theme') === 'light') document.documentElement.dataset.theme = 'light';</script>
 
         {{ vite_react_refresh() }}
         {{ vite("resources/js/app.tsx", "resources/js/pages/" ~ page.component ~ ".tsx") }}
