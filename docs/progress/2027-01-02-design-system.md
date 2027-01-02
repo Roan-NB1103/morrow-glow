@@ -1,6 +1,6 @@
 # Design system: MorrowGlow in the web UI, the website and the README
 
-- PR: not opened yet
+- PR: #193
 - Summary: the founder's brand (*Retro Tropical × Digital Sunrise*) applied to the web UI, the website and the README, and recorded in `docs/design-system.md` (English, Japanese) and ADR-0030. Colors, fonts and the sign are in `brand/`, one source for both applications. Dark by default, with a switch to light. The README opens with the banner and an animation of the screens; the pictures of v0.1.0 are taken again in the new design.
 - Changed from the given values, for contrast: three colors of the light theme and the muted text of the dark one (listed in `docs/design-system.md`). The colors of the charts are steps of the brand's hues, in an order that keeps neighbours apart for color-blind readers.
 - Independent review: six findings, all fixed, among them tinted backgrounds that took text below 4.5:1, series colors that were too close for some readers (replaced), a theme switch that stopped halfway where the browser blocks storage, and an empty value in a metric's filter that was sent as "no value".
