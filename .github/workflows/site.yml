@@ -5,10 +5,10 @@ name: site
 
 on:
   pull_request:
-    paths: ["apps/site/**", "brand/**", "docs/handbook/**", "rust-toolchain.toml", ".github/workflows/site.yml"]
+    paths: ["apps/site/**", "brand/**", "docs/handbook/**", "rust-toolchain.toml", "tools/cargo-deny.sh", ".github/workflows/site.yml"]
   push:
     branches: [main]
-    paths: ["apps/site/**", "brand/**", "docs/handbook/**", "rust-toolchain.toml", ".github/workflows/site.yml"]
+    paths: ["apps/site/**", "brand/**", "docs/handbook/**", "rust-toolchain.toml", "tools/cargo-deny.sh", ".github/workflows/site.yml"]
   workflow_dispatch:
 
 permissions: {}
@@ -22,8 +22,8 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
-  site:
-    name: Website (fmt, clippy, tests, export)
+  lint:
+    name: Website (fmt, clippy, dependencies)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -53,11 +53,37 @@ jobs:
       - name: Lint
         run: cargo clippy --manifest-path apps/site/Cargo.toml --all-targets --locked -- -D warnings
 
-      - name: Test
-        run: cargo test --manifest-path apps/site/Cargo.toml --locked
-
       - name: Dependencies (licenses, bans, sources, advisories)
         run: tools/cargo-deny.sh --manifest-path apps/site/Cargo.toml licenses bans sources advisories
+
+  # Beside the lint job, because the two compile the same crates separately.
+  test:
+    name: Website (tests, export)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out (plain git, credentials not persisted)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth 1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='Checked out %H'
+
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: Test
+        run: cargo test --manifest-path apps/site/Cargo.toml --locked
 
       - name: Export
         run: |
