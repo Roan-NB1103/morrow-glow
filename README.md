@@ -41,7 +41,7 @@ The goal is a place where you learn not only to **use** a data platform, but als
 | 2. Transformation and modelling | Write SQL from Bronze to Silver to Gold, keep history | dbt, DuckDB | Partly implemented: making history tables on the screen is planned for v0.2.0 |
 | 3. Data quality | Test the data at every run, for example that a key is unique | dbt tests | Partly implemented: on the screen, only the key of a Silver table can be set |
 | 4. Orchestration | Build a pipeline, run it, read its log, cancel it | Dagster | Partly implemented: started by hand; schedules are planned for v1.0.0 |
-| 5. Lineage | Follow the dependencies between tables | dbt's metadata | Implemented |
+| 5. Lineage | Follow the dependencies between tables, and read the documentation that dbt generates (dbt docs) | dbt's metadata | Implemented (not for single columns) |
 | 6. Semantic layer | Define a metric once and reuse it | MetricFlow | Implemented; averages and ratios are in development |
 | 7. Visualization | Explore by period, group and filter, save a chart | Web UI | Partly implemented: dashboards are planned for v0.2.0 |
 | 8. Ontology | Connect business concepts to tables | Open Ontologies (RDF, OWL, SHACL) | Preview: a ready-made example to look at; working with it on the screen is planned for v0.2.0 |

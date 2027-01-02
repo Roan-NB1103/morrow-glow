@@ -9,13 +9,14 @@
 
 ## 全体の中での位置
 
-dbt が実行のたびに出力するメタデータを、Control Plane が読み取って画面に表示します。
+dbt が実行のたびに出力するメタデータを、Control Plane が読み取って画面に表示します。dbt が生成するドキュメント（dbt docs）でも確認できます。
 
 ```mermaid
 flowchart LR
   classDef focus fill:#ffe9a8,stroke:#b8860b,color:#222,stroke-width:2px
   M[dbt モデル<br/>ref の記述] --> J[manifest.json<br/>依存関係]:::focus
   J --> CP[Control Plane] --> L[Lineage 画面]:::focus
+  M --> DG[dbt docs generate] --> DD[dbt docs]:::focus
 ```
 
 ## 基本
@@ -33,7 +34,14 @@ flowchart LR
 - dbt が生成するメタデータから、テーブル間の依存関係を取得します。`ref()` で参照を記述しているため、別途の記録は不要です。
 - 自作のモデルも自動的に反映されます。
 
-カラムリネージの画面表示には対応していません。
+リネージは、次の 2 つの画面で確認できます。
+
+| 画面 | 特徴 |
+|---|---|
+| [Lineage](../guide/catalog-lineage.md#lineage) | bronze から gold までの全体像を 1 つの図で表示 |
+| [dbt docs](../guide/dbt-docs.md) | 別タブで表示。モデルごとに、上流と下流をたどる段数を変えながら、SQL、カラムの説明、テストとあわせて確認 |
+
+カラムリネージには対応していません。dbt でカラムリネージを取得するには SQL の解析機能が必要ですが、使用しているオープンソース版（dbt-oss 2.0.15）には含まれていないためです。
 
 次の図は、標準のテーブルのリネージです。支払いと注文明細の 2 つのファクトを中心に構成しています。
 
@@ -91,6 +99,10 @@ flowchart LR
 
 [Lineage](../guide/catalog-lineage.md) で `gold.fct_order_items` を選び、上流のテーブルを bronze までたどってください。次に `silver.orders` を選び、変更した場合に影響を受けるテーブルを確認します。
 
+同じ `fct_order_items` を [dbt docs](../guide/dbt-docs.md#試してみる)でも開くと、依存関係の元になっている `ref()` の記述を、SQL で確認できます。
+
 ## 公式ドキュメント
 
+- [View documentation](https://docs.getdbt.com/docs/build/view-documentation)
+- [Column-level lineage](https://docs.getdbt.com/docs/explore/column-level-lineage)
 - [ref](https://docs.getdbt.com/reference/dbt-jinja-functions/ref)

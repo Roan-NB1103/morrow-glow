@@ -39,6 +39,12 @@ A pipeline is a name and the tables to bring up to date; the order of the steps 
 
 **Lineage** shows every table from Bronze to Gold, your own tables included. **Catalog** lists them with their layer and kind; the columns are in the list on the left of the **Model editor**.
 
+### dbt docs
+
+![The page of a model in the dbt docs, with its description and lineage](releases/v0.1.0/dbt-docs.png)
+
+**dbt docs** in the menu opens the documentation that dbt generates, in a new tab: the description, SQL, columns and lineage of each model. `morrow-glow up` generates it, and it is made again after each pipeline run and each saved model ([how to read it](handbook/en/src/guide/dbt-docs.md)).
+
 ### Explore metrics
 
 ![Total revenue by day and store as a line chart](releases/v0.1.0/metric-by-store.png)

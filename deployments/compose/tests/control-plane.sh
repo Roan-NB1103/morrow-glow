@@ -114,7 +114,7 @@ code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$api/health")
 
 # The dbt docs site (ADR-0031), made before the code location was healthy.
 if get "dbt-docs?file=index.html" >"$work/docs.html" && get "dbt-docs?file=config.js" >"$work/docs.js" &&
-  get "dbt-docs?file=info_schema/v1/dbt.models.parquet" | grep -q fct_order_items &&
+  get "dbt-docs?file=info_schema/v1/dbt.models.parquet" | head -c 4 | grep -q PAR1 &&
   ! grep -q __DBT_DOCS__ "$work/docs.html" && grep -q '"duckdb_cdn_base": *"/build/dbt-docs.js?"' "$work/docs.js" &&
   grep -q '"telemetry": *{"enabled": *false' "$work/docs.js"; then
   ok "the dbt docs are there before any run, with the web UI's DuckDB and no telemetry"
@@ -309,9 +309,11 @@ code="$code $(send PUT models/silver/my_orders "$work/model.json")"
 check=$(field '["check"]["warnings"]' 2>/dev/null)
 [ "$code $check" = "200 200 []" ] && ok "a drafted Silver table is saved with its key, without a warning" ||
   { not_ok "a drafted Silver table is saved with its key (got $code, warnings ${check:-none})"; show "$work/post.json"; }
+# The Parquet files are compressed: DuckDB reads the names of the models.
+models="import duckdb; print(duckdb.sql(\"select name from '/var/lib/mg-dbt-runs/docs/info_schema/v1/dbt.models.parquet'\"))"
 documented=no
 for _ in $(seq 30); do
-  if get "dbt-docs?file=info_schema/v1/dbt.models.parquet" | grep -q my_orders; then documented=yes; break; fi
+  if dc exec -T dagster-code python3 -s -c "$models" 2>/dev/null | grep -qw silver__my_orders; then documented=yes; break; fi
   sleep 2
 done
 [ "$documented" = yes ] && ok "the dbt docs have the new table" || not_ok "the dbt docs have the new table after 60 s"

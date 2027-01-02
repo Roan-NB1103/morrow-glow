@@ -8,6 +8,7 @@
 - [The screens](guide/screens.md)
   - [Overview](guide/overview.md)
   - [Catalog and Lineage](guide/catalog-lineage.md)
+  - [Reading the dbt docs](guide/dbt-docs.md)
   - [Model editor](guide/model-editor.md)
   - [Pipelines](guide/pipelines.md)
   - [Metrics](guide/metrics.md)

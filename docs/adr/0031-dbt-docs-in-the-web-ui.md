@@ -7,7 +7,7 @@
 
 ## Context
 
-`dbt docs generate` writes a site with every model, its columns, tests, compiled SQL and lineage. People who learn dbt should see it, but it was only reachable with a developer script. The site reads its data in the browser with DuckDB-WASM, which it loads from a public CDN (jsDelivr), and DuckDB loads two extensions from `extensions.duckdb.org`.
+`dbt docs generate` writes a site with every model, its columns, tests, SQL and lineage. People who learn dbt should see it, but it was only reachable with a developer script. The site reads its data in the browser with DuckDB-WASM, which it loads from a public CDN (jsDelivr), and DuckDB loads two extensions from `extensions.duckdb.org`.
 
 ## Decision
 
@@ -20,6 +20,7 @@
 
 - The image grows by about 39 MB (measured: 34.2 MB DuckDB, 0.8 MB worker, 3.8 MB extensions, 0.2 MB module). A browser loads it when the page is opened, not before.
 - A new dbt version can change the page's form or the DuckDB version it expects. The script refuses a page that it does not know; the DuckDB version is compared by hand (`demo/dbt/README.md`).
+- There is no lineage of single columns. The site can show it, but dbt needs its static analysis for that, and dbt-oss 2.0.15 does not include the engine (tried 2027-01-02 with `dbt compile --generate-info-schema --static-analysis strict`: a warning, and no row in `dbt.column_lineage`). The full distribution is proprietary (ADR-0013).
 - The page has dbt's own look and its links to dbt Labs' products. They are links, not requests.
 - `tslib`, which DuckDB-WASM's dependency apache-arrow uses, is under **0BSD**. That license was new among the packages that we ship; the founder approved it on 2027-01-02 in the agent session. It asks for nothing, not even a notice.
 
