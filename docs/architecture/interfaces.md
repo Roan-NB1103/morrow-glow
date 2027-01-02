@@ -391,7 +391,7 @@ Optional features (ADR-0028): `up` passes the chosen ones as `MG_FEATURES` (`met
 
 | Service | Check |
 |---|---|
-| PostgreSQL | `pg_isready` |
+| PostgreSQL | `pg_isready -h 127.0.0.1` |
 | RustFS | `GET /health/ready` on the S3 port. `GET /health` answers `200` while S3 still answers `503` at start-up (measured on RustFS 1.0.7, 2026-12-30), so it does not show that clients can start |
 | Polaris | `GET /q/health` on the management port |
 | Dagster webservers | `GET /server_info` |
