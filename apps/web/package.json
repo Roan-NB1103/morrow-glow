@@ -7,7 +7,8 @@
         "dev": "vp dev",
         "build": "vp build",
         "types:check": "tsc --noEmit",
-        "check": "vp check"
+        "check": "vp check",
+        "duckdb-extensions": "node scripts/duckdb-extensions.ts"
     },
     "dependencies": {
         "@base-ui/react": "1.10.0",
@@ -15,6 +16,7 @@
         "@codemirror/language": "6.13.1",
         "@codemirror/state": "6.7.6",
         "@codemirror/view": "6.44.5",
+        "@duckdb/duckdb-wasm": "1.32.0",
         "@inertiajs/react": "3.11.0",
         "@lezer/highlight": "1.2.5",
         "class-variance-authority": "0.7.1",

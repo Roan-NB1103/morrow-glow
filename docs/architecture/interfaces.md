@@ -38,6 +38,7 @@ Contract: `openapi.json`, served at `GET /api/v1/openapi.json`. The router and t
 | `GET /api/v1/openapi.json` | the bundled contract | `lib.rs` |
 | `GET /api/v1/overview` | dbt and dlt run records (IF-ARTIFACTS) | `overview.rs` |
 | `GET /api/v1/catalog` | newest dbt manifest and run results, `catalogs.yml` | `catalog.rs` |
+| `GET /api/v1/dbt-docs?file=` | one file of the dbt docs site (IF-ARTIFACTS), as it is | `dbt_docs.rs` |
 | `GET /api/v1/metrics`, `POST /api/v1/metrics/query`, `GET /api/v1/metrics/values` | the metrics in the dbt project and people's own (IF-EDITOR) | `editor.rs` |
 | `GET /api/v1/metrics/tables`, `GET`/`PUT`/`DELETE /api/v1/metrics/tables/{schema}/{name}`, `PUT`/`DELETE /api/v1/metrics/definitions/{name}`, `GET`/`POST /api/v1/metrics/charts`, `PUT`/`DELETE /api/v1/metrics/charts/{id}` | what people save for their metrics (IF-EDITOR); each change is an audit line | `editor.rs` |
 | `GET /api/v1/features` | `MG_FEATURES`, the engine's file and its `install.json` (IF-CLI) | `features.rs` |
@@ -204,6 +205,7 @@ The web app holds no data of its own; each page reads API-CP; the browser talks 
 | `GET /sign-in`, `POST /sign-in`, `POST /sign-out` | `session` | — (token compared locally) |
 | `GET /overview` | `overview::show` | `GET /api/v1/overview` |
 | `GET /catalog` · `GET /lineage` | `catalog::show` · `catalog::lineage` | `GET /api/v1/catalog` |
+| `GET /dbt-docs/{*file}` (`/dbt-docs` leads to `index.html`) | `dbt_docs::show`; with a Content-Security-Policy that allows this origin only | `GET /api/v1/dbt-docs` |
 | `GET /metrics` · `GET /metrics/explore/{metric}` | `metrics::show` · `metrics::explore` | `GET /api/v1/metrics`, `GET /api/v1/metrics/charts` |
 | `GET /metrics/define` · `GET /metrics/define/{metric}` | `metrics::create`, `metrics::edit` | `GET /api/v1/metrics`, `GET /api/v1/metrics/tables` |
 | `GET /metrics/tables` · `GET /metrics/tables/{schema}/{name}` | `metrics::tables` · `metrics::table` | `GET /api/v1/metrics/tables`, and the proposal |
@@ -287,6 +289,8 @@ The Control Plane reads what the pipeline records as it runs, on the volumes `db
 |---|---|---|
 | dbt `manifest.json`, `run_results.json` | schema exactly `manifest/v12` and `run-results/v6` ([`connectors/dbt/src/artifacts.rs`](../../connectors/dbt/src/artifacts.rs)); another version is refused, not guessed | `connectors/dbt/tests` (recorded runs), `control-plane.sh` (live) |
 | dlt `load.json` | the project's own format written by `ingest.py`, unknown fields refused ([`connectors/dlt/src/artifacts.rs`](../../connectors/dlt/src/artifacts.rs)) | `connectors/dlt/tests`, `control-plane.sh` |
+| dbt docs site, `docs/` on `dbt-runs`, written by [`dbt_docs.py`](../../demo/dagster/scripts/dbt_docs.py) with `dbt docs generate --target-path --output-dir --duckdb-cdn-base` | `index.html` names its own files relative to itself and holds its settings in one inline script, `window.__DBT_DOCS__ = {…};`, which moves to `config.js`; another form is an error, and the site before stays | `demo/dagster/tests/test_dbt_docs.py` (the script, with a stand-in for dbt), `control-plane.sh` (live) |
+| The same page in the browser | it imports `{duckdb_cdn_base}/+esm` and uses `selectBundle`, `AsyncDuckDB`, `ConsoleLogger` and `LogLevel` of it; DuckDB-WASM takes `custom_extension_repository` and loads `parquet` and `json` from `{repository}/v1.4.3/wasm_eh/` | a browser, by hand (ADR-0031) |
 
 Planned (ledger RUN-06): these records move to the environment's run bucket on RustFS and the two volumes go; the reader then uses IF-S3.
 

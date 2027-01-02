@@ -14,6 +14,7 @@
 | [Metrics](metrics.md) | 指標の分析と定義、グラフの保存 |
 | [Ontology](agent-ontology.md) | 業務概念とその関係の確認（プレビュー） |
 | [Agent audit](agent-ontology.md) | AI エージェントの操作記録（サンプルデータ） |
+| [dbt docs](dbt-docs.md) | dbt が生成するドキュメントの閲覧（別タブで開きます） |
 
 ## 共通の動作
 

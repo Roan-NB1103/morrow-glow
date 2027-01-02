@@ -22,14 +22,19 @@ from pathlib import Path
 REGISTRY = "https://registry.npmjs.org/"
 # Shipped in the web build. ISC and BSD-3-Clause: founder decision 2026-12-22
 # (ADR-0017; d3 under Recharts), the same obligations as MIT. The build ships
-# the bundled packages' license texts (Vite build.license).
-RUNTIME = {"MIT", "Apache-2.0", "ISC", "BSD-3-Clause"}
+# the bundled packages' license texts (Vite build.license). 0BSD: founder
+# decision 2027-01-02 (ADR-0031; tslib under DuckDB-WASM), no obligations.
+RUNTIME = {"MIT", "Apache-2.0", "ISC", "BSD-3-Clause", "0BSD"}
+# Packages whose package.json has the old "licenses" list, which npm does not
+# copy into the lockfile: (name, version) -> the license read there. Founder
+# decision 2027-01-02.
+READ = {("json-bignum", "0.0.3"): "MIT"}
 # Build and test tools only (never shipped, never committed). Founder decision
 # 2026-12-22 (agent session): MPL-2.0 (lightningcss; file-level copyleft, not
 # modified), CC-BY-4.0 (caniuse-lite's browser data), the permissive ISC,
 # BSD-2/3-Clause, BlueOak-1.0.0 and 0BSD. Python-2.0 and CC0-1.0 are not on the
 # list: no package needs them.
-DEV = RUNTIME | {"BSD-2-Clause", "0BSD", "BlueOak-1.0.0", "CC-BY-4.0", "MPL-2.0"}
+DEV = RUNTIME | {"BSD-2-Clause", "BlueOak-1.0.0", "CC-BY-4.0", "MPL-2.0"}
 # Optional, macOS only; its script never runs (ignore-scripts in .npmrc).
 SCRIPTS = {"fsevents"}
 DEFAULT = Path("apps/web/package-lock.json")
@@ -66,7 +71,8 @@ def findings(lock: dict, npmrc: str) -> list[str]:
         if not pkg.get("inBundle") and not str(pkg.get("integrity", "")).startswith("sha512-"):
             out.append(f"{name}: no sha512 integrity")
         licenses = DEV if pkg.get("dev") else RUNTIME
-        if not allowed(str(pkg.get("license", "")), licenses):
+        license_ = pkg.get("license") or READ.get((name, pkg.get("version")))
+        if not allowed(str(license_ or ""), licenses):
             scope = "dev" if pkg.get("dev") else "shipped"
             out.append(f"{name}: license {pkg.get('license')!r} not allowed ({scope})")
         if pkg.get("hasInstallScript") and name not in SCRIPTS:
@@ -102,7 +108,8 @@ def selftest() -> int:
         "node_modules/i": {**good, "license": "MIT AND Apache-2.0"},
         "node_modules/i/node_modules/j": {"license": "MIT", "inBundle": True},
         "node_modules/m": {**good, "license": "MIT AND ISC AND BSD-3-Clause"},
-        "node_modules/n": {**good, "license": "0BSD", "dev": True},
+        "node_modules/n": {**good, "license": "0BSD"},
+        "node_modules/json-bignum": {**good, "license": None, "version": "0.0.3"},
     }}
     assert findings(lock, "ignore-scripts=true\n") == [], findings(lock, "ignore-scripts=true\n")
     bad = {"lockfileVersion": LOCKFILE_VERSION, "packages": {
@@ -113,11 +120,12 @@ def selftest() -> int:
         "node_modules/h": {**good, "hasInstallScript": True},
         "node_modules/k": {**good, "license": "MIT AND MPL-2.0"},
         "node_modules/k/node_modules/l": {"license": "MPL-2.0", "inBundle": True},
-        "node_modules/o": {**good, "license": "0BSD"},
+        "node_modules/json-bignum": {**good, "license": None, "version": "0.0.4"},
+        "node_modules/o": {**good, "license": "BlueOak-1.0.0"},
     }}
     got = findings(bad, "")
     assert got[0].startswith(".npmrc"), got
-    assert [g.split(":")[0] for g in got[1:]] == ["d", "e", "f", "g", "h", "k", "l", "o"], got
+    assert [g.split(":")[0] for g in got[1:]] == ["d", "e", "f", "g", "h", "json-bignum", "k", "l", "o"], got
     print("selftest ok")
     return 0
 

@@ -29,6 +29,7 @@ The code behind the chapters [DuckDB](../learn/duckdb.md), [dbt](../learn/transf
 - **Updating without dropping tables:** the pipeline has no permission to drop a table. Models are `incremental` and apply changes to the existing table.
 - **The day at the store:** times are stored in UTC, and dates for aggregation are converted to the store's time zone. This puts orders around midnight on the right business day.
 - **Declared types:** the type of every column is declared in YAML, and a difference from the SQL is an error.
+- **Generated documentation:** [`dbt_docs.py`](https://github.com/Roan-NB1103/morrow-glow/blob/main/demo/dagster/scripts/dbt_docs.py) runs `dbt docs generate` at the start, after each pipeline run and after a model is saved. See [Reading the dbt docs](../guide/dbt-docs.md).
 
 ## Details
 

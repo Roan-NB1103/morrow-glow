@@ -39,6 +39,12 @@ Bronze テーブルには、各レコードの変更履歴がすべて蓄積さ�
 
 **Lineage** では、自作のテーブルも含めて、Bronze から Gold までの依存関係を確認できます。**Catalog** では、テーブルをレイヤーや種類とともに一覧表示します。カラムは **Model editor** のテーブル一覧で確認できます。
 
+### dbt docs
+
+![dbt docs のモデルのページ。説明とリネージを表示](releases/v0.1.0/dbt-docs.png)
+
+dbt が生成するドキュメントを、左メニューの **dbt docs** から別タブで開けます。モデルの説明、SQL、カラム、リネージを確認できます。`morrow-glow up` の実行時に生成され、パイプラインの実行後やモデルの保存後に自動で更新されます（[見方](handbook/ja/src/guide/dbt-docs.md)）。
+
 ### 指標の分析
 
 ![店舗別の日次売上グラフ](releases/v0.1.0/metric-by-store.png)

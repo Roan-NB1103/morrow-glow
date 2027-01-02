@@ -219,7 +219,8 @@ demo/dagster         the code location mg_dagster
 ├── workspace.yaml           code location on dagster-code:4000
 └── scripts/         entry.sh (container start), with-db-password.sh
                      (storage password from its secret file), dagster.sh (developer),
-                     dbt_runs.py, install-packages.sh, lock.sh
+                     dbt_runs.py, dbt_docs.py (the dbt docs site, ADR-0031),
+                     install-packages.sh, lock.sh
 demo/ontology
 ├── retail.ttl       12 classes, 15 properties, mappings to dbt models/columns
 └── shapes.ttl       SHACL shapes for the findings panel

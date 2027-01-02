@@ -8,6 +8,7 @@
 - [画面の見方と共通操作](guide/screens.md)
   - [Overview](guide/overview.md)
   - [Catalog と Lineage](guide/catalog-lineage.md)
+  - [dbt docs の見方](guide/dbt-docs.md)
   - [Model editor](guide/model-editor.md)
   - [Pipelines](guide/pipelines.md)
   - [Metrics](guide/metrics.md)

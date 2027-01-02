@@ -275,6 +275,8 @@ fi
 if python3 -I - "$work/prune-1.json" <<'EOF'; then
 import json, sys
 r = json.load(open(sys.argv[1]))
+# The dbt docs site (scripts/dbt_docs.py), and its next one while it is made.
+r["ignored"] = [n for n in r["ignored"] if n.split(".")[0] != "docs"]
 assert r == {"kept": 1, "removed": [], "ignored": [], "dry_run": True}, r
 EOF
   ok "scripts/dagster.sh prune-runs --dry-run counts the run's directory and nothing else"
@@ -666,7 +668,7 @@ fi
 # 15. dbt's run directories: export and retention (scripts/dagster.sh).
 # volume CMD: a shell command in the code location's container, in the volume.
 volume() { dc exec -T dagster-code sh -c "cd /var/lib/mg-dbt-runs && $1"; }
-real_dirs=$(volume 'ls -1' | sort)
+real_dirs=$(volume 'ls -1' | grep -v '^docs' | sort)
 real_count=$(printf '%s\n' "$real_dirs" | grep -c .)
 # Export: exactly the two files the extractor reads, of every run directory
 # that has them, byte for byte, and nothing else (no other file, no empty
@@ -705,7 +707,8 @@ r = json.load(open(path))
 assert r["kept"] == int(kept), r["kept"]
 assert len(r["removed"]) == int(removed_count), r["removed"]
 assert all(n.startswith(removed_prefix) for n in r["removed"]), r["removed"]
-assert r["ignored"] == ["keep-me", "link_run-0000000-0000000", "notes.txt"], r["ignored"]
+ignored = [n for n in r["ignored"] if n.split(".")[0] != "docs"]
+assert ignored == ["keep-me", "link_run-0000000-0000000", "notes.txt"], r["ignored"]
 assert r["dry_run"] is (dry_run == "true"), r["dry_run"]
 EOF
 }

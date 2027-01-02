@@ -48,6 +48,8 @@ async fn every_page_needs_a_signed_in_session(app: Application) {
         "/agent-audit",
         "/pipelines",
         "/editor",
+        "/dbt-docs",
+        "/dbt-docs/index.html",
     ] {
         app.get(page).await.assert_redirect_to("/sign-in");
     }

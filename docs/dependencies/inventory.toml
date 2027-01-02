@@ -1138,6 +1138,22 @@ redistribution = "bundled"
 notes = "Draws the diagrams in the reader's browser (ADR-0029). Fetched from the npm registry and checked against its sha512, not in the repository. The published file begins with the license and keeps the notices of the code it contains (d3, venn.js, zenuml-core, sanitize-url and others: MIT, ISC, BSD)."
 
 [[component]]
+name = "DuckDB-WASM"
+concern = "Web UI"
+tier = "Core"
+kind = "npm-package"
+status = "pinned"
+version = "1.32.0"
+pin = "\"@duckdb/duckdb-wasm\": \"1.32.0\""
+pinned_in = ["apps/web/package.json"]
+license = "MIT"
+license_checked = 2027-01-02
+license_source = "npm registry metadata (@duckdb/duckdb-wasm 1.32.0); its dependency apache-arrow 17.0.0 and that one's flatbuffers and @swc/helpers are Apache-2.0, json-bignum 0.0.3 is MIT, tslib 2.9.1 is 0BSD"
+watch = { method = "npm", package = "@duckdb/duckdb-wasm" }
+redistribution = "bundled"
+notes = "Reads the data of dbt's docs site in the browser (ADR-0031). The version is the one that dbt-oss 2.0.15 names in the site; change both together. It contains DuckDB 1.4.3, whose extensions parquet and json for wasm_eh (MIT) come from extensions.duckdb.org when the image is built, checked by SHA-256 (apps/web/scripts/duckdb-extensions.ts)."
+
+[[component]]
 name = "Inter"
 concern = "Design"
 tier = "Tooling"

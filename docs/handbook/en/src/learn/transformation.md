@@ -63,11 +63,27 @@ qualify row_number() over (partition by order_id order by updated_at desc) = 1
 
 The result has two rows: order 1 is `shipped` and order 2 is `placed`.
 
+### Generated documentation
+
+Descriptions of models and columns go into `description` in a YAML file.
+
+```yaml
+models:
+  - name: orders
+    description: One row per order, with its latest status
+    columns:
+      - name: order_id
+        description: Identifies the order
+```
+
+`dbt docs generate` makes a site from these descriptions, the SQL, the tests and the dependencies.
+
 ## Use in morrow-glow
 
 - The standard silver and gold models are `incremental`. Most use `merge`; `gold.dim_customer_scd2` replaces the history of each customer that changed.
 - Your own models replace all rows on each run.
 - SQL you save in the **Model editor** becomes a dbt model. Table names such as `silver.orders` are turned into dbt references for you.
+- dbt's documentation is generated for you. **dbt docs** in the menu opens it in a new tab, with the description, SQL, columns and lineage of each model. [Reading the dbt docs](../guide/dbt-docs.md) introduces it.
 
 ## Try it
 
@@ -88,3 +104,4 @@ Version in use: dbt-oss 2.0.15
 - [SQL models](https://docs.getdbt.com/docs/build/sql-models)
 - [ref](https://docs.getdbt.com/reference/dbt-jinja-functions/ref)
 - [Incremental models](https://docs.getdbt.com/docs/build/incremental-models)
+- [Documentation](https://docs.getdbt.com/docs/build/documentation)

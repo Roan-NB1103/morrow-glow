@@ -2,7 +2,7 @@
 //! (ADR-0022: one name per value; the document is the API's contract).
 
 use morrow_glow_control_plane::editor::{self, ModelId};
-use morrow_glow_control_plane::{OPENAPI, runs};
+use morrow_glow_control_plane::{OPENAPI, dbt_docs, runs};
 use serde_json::Value;
 
 fn parameter<'a>(doc: &'a Value, path: &str, method: &str, name: &str) -> &'a Value {
@@ -26,6 +26,8 @@ fn page_sizes_and_lengths_match_the_document() {
     assert_eq!(after["maxLength"], runs::MAX_CURSOR_BYTES);
     let file = parameter(&doc, "/api/v1/runs/{id}/output", "get", "file");
     assert_eq!(file["maxLength"], runs::MAX_FILE_KEY_BYTES);
+    let docs = parameter(&doc, "/api/v1/dbt-docs", "get", "file");
+    assert_eq!(docs["maxLength"], dbt_docs::FILE_MAX_CHARS);
     let key = &doc["paths"]["/api/v1/runs"]["post"]["requestBody"]["content"]["application/json"]["schema"]
         ["properties"]["idempotency_key"]["pattern"];
     assert_eq!(

@@ -25,4 +25,6 @@ Use it to
 - see what a change to a table would affect, and
 - trace a wrong value back to its source.
 
+To see dependencies together with a model's SQL and columns, open **dbt docs** in the menu. [Reading the dbt docs](dbt-docs.md) shows how.
+
 [Chapter 8, Lineage](../learn/lineage.md) explains the idea.

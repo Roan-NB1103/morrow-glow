@@ -63,11 +63,27 @@ qualify row_number() over (partition by order_id order by updated_at desc) = 1
 
 結果は、注文 1 が `shipped`、注文 2 が `placed` の 2 行です。
 
+### ドキュメントの生成
+
+モデルやカラムの説明は、YAML ファイルの `description` に書きます。
+
+```yaml
+models:
+  - name: orders
+    description: 注文ごとに 1 行。最新の状態を保持
+    columns:
+      - name: order_id
+        description: 注文の識別子
+```
+
+`dbt docs generate` を実行すると、この説明と、SQL、テスト、依存関係をまとめたドキュメントサイトが生成されます。
+
 ## morrow-glow での使われ方
 
 - 標準の silver と gold のモデルは `incremental` で更新します。多くは `merge` 方式ですが、`gold.dim_customer_scd2` は顧客単位で履歴を置き換えます。
 - 自作のモデルは、実行のたびに全行を入れ替えます。
 - **Model editor** で保存した SQL は、dbt モデルに変換されます。`silver.orders` のようなテーブル名は、自動的に dbt の参照に置き換わります。
+- dbt のドキュメントは自動で生成されます。左メニューの **dbt docs** から別タブで開き、モデルの説明、SQL、カラム、リネージを確認できます。画面の見方は [dbt docs の見方](../guide/dbt-docs.md)で紹介しています。
 
 ## 試してみる
 
@@ -88,3 +104,4 @@ qualify row_number() over (partition by order_id order by updated_at desc) = 1
 - [SQL models](https://docs.getdbt.com/docs/build/sql-models)
 - [ref](https://docs.getdbt.com/reference/dbt-jinja-functions/ref)
 - [Incremental models](https://docs.getdbt.com/docs/build/incremental-models)
+- [Documentation](https://docs.getdbt.com/docs/build/documentation)

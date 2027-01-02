@@ -12,6 +12,7 @@ Open the address that `up` prints and sign in with the access token. The [tutori
 | [Metrics](metrics.md) | Explore and define metrics, and save charts |
 | [Ontology](agent-ontology.md) | Look at business concepts and their relations (preview) |
 | [Agent audit](agent-ontology.md) | See what AI agents did (sample data) |
+| [dbt docs](dbt-docs.md) | Read the documentation that dbt generates (opens in a new tab) |
 
 ## What all screens share
 

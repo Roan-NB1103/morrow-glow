@@ -78,6 +78,44 @@
         }
       }
     },
+    "/api/v1/dbt-docs": {
+      "get": {
+        "operationId": "getDbtDocsFile",
+        "summary": "One file of the dbt docs site",
+        "description": "The site that `dbt docs generate` writes at the start, after each run and after each change of a saved model (ADR-0031): index.html, config.js, assets/NAME, info_schema/v1/NAME. Its index.html loads DuckDB-WASM from the web UI. 404 until the first one is complete.",
+        "parameters": [
+          {
+            "name": "file",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*){0,2}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, with its media type.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
     "/api/v1/metrics": {
       "get": {
         "operationId": "getMetrics",
