@@ -1,0 +1,251 @@
+name: rust
+
+# Rust formatting, lints and tests. Same hardening as ci.yml
+# (GRAND_DESIGN.md §4):
+# - no third-party actions: checkout is plain git; the toolchain version
+#   comes from rust-toolchain.toml and is installed by the runner's rustup,
+#   which verifies the SHA-256 of every downloaded component;
+# - least privilege: workflow default is no permissions, the job reads
+#   contents only, and the token is never written to disk;
+# - no event payload (PR title, branch name, ...) is expanded inside run:;
+# - --locked: the build fails instead of changing Cargo.lock;
+# - cargo-deny (deny.toml) gates licenses, crate allowlist, sources and
+#   RustSec advisories. tools/cargo-deny.sh downloads the pinned release and
+#   checks its SHA-256; no third-party action;
+# - a pull request that changes only the website, its texts or records skips
+#   the Rust jobs ("changes" below). Every push to main runs them all.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: rust-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  # A list of what the Rust jobs do not read, not of what they read: a new
+  # directory runs everything until someone adds it here. Tests read files
+  # outside the crates, such as docs/knowledge/project.ttl.
+  changes:
+    name: What changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      rust: ${{ steps.decide.outputs.rust }}
+    steps:
+      - name: Check out (plain git, credentials not persisted)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth 2 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='Checked out %H'
+
+      # On a pull request GITHUB_SHA is its merge into main, so the first parent
+      # is main. --no-renames lists a moved file under its old path too.
+      - name: Decide
+        id: decide
+        run: |
+          set -euo pipefail
+          unrelated='^((apps/site|brand|docs/(adr|architecture|dependencies|design-system|handbook|progress))/|docs/[^/]+\.md$|(NOTICE|README(\.ja)?\.md)$)'
+          rust=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git rev-parse -q --verify HEAD^2 >/dev/null; then
+            changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            printf '%s\n' "$changed"
+            if [ -n "$changed" ] && ! grep -qvE "$unrelated" <<<"$changed"; then
+              rust=false
+            fi
+          fi
+          echo "rust=$rust" | tee -a "$GITHUB_OUTPUT"
+
+  core:
+    name: Core workspace (fmt, clippy, tests)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out (plain git, credentials not persisted)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth 1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='Checked out %H'
+
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      # End-to-end tests of `doctor`: start the pinned RustFS and PostgreSQL
+      # images (pulled by digest) on the runner's Docker daemon. Named one by
+      # one: `--workspace -- --ignored` would also start the object store tests,
+      # which fail without the RustFS that their own script sets up (next step).
+      - name: Docker end-to-end tests (doctor)
+        run: cargo test -p morrow-glow-cli --test doctor_docker --locked -- --ignored
+
+      - name: Docker end-to-end tests (Control Plane object store reader)
+        run: sh crates/control-plane/tests/objects/run.sh
+
+  web-lint:
+    name: Web UI server (fmt, clippy)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out (plain git, credentials not persisted)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth 1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='Checked out %H'
+
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustc --version
+          cargo --version
+
+      # The web UI's server is its own workspace with its own lock file
+      # (ADR-0017, decision 1), so `--workspace` in the job above leaves it out.
+      - name: Format
+        run: cargo fmt --manifest-path apps/web/Cargo.toml --all --check
+
+      - name: Lint
+        run: cargo clippy --manifest-path apps/web/Cargo.toml --all-targets --locked -- -D warnings
+
+  # Beside the lint job, because the two compile the same crates separately.
+  web-test:
+    name: Web UI server (tests)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out (plain git, credentials not persisted)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth 1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='Checked out %H'
+
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: Test
+        run: cargo test --manifest-path apps/web/Cargo.toml --locked
+
+  dependencies:
+    name: Rust dependencies (cargo-deny)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out (plain git, credentials not persisted)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth 1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='Checked out %H'
+
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustc --version
+          cargo --version
+
+      # A crate outside deny.toml's allowlist, a license outside its list, an
+      # unknown registry or git source, a yanked crate or an advisory fails
+      # here.
+      - name: Dependencies of the core workspace (cargo-deny)
+        run: tools/cargo-deny.sh licenses bans sources advisories
+
+      - name: Dependencies of the web UI's server (cargo-deny)
+        run: tools/cargo-deny.sh --manifest-path apps/web/Cargo.toml licenses bans sources advisories
+
+  # The one check to require on `main`: its name is the one from before the
+  # jobs were split. It runs also when a job failed, as GitHub counts a
+  # skipped required check as passed. Skipped jobs pass here only when
+  # "changes" succeeded and said that nothing they read has changed.
+  rust:
+    name: Rust fmt, clippy and tests
+    needs: [changes, core, web-lint, web-test, dependencies]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          RUST: ${{ needs.changes.outputs.rust }}
+          CHANGES: ${{ needs.changes.result }}
+          CORE: ${{ needs.core.result }}
+          WEB_LINT: ${{ needs.web-lint.result }}
+          WEB_TEST: ${{ needs.web-test.result }}
+          DEPENDENCIES: ${{ needs.dependencies.result }}
+        run: |
+          set -euo pipefail
+          results="$CHANGES $CORE $WEB_LINT $WEB_TEST $DEPENDENCIES"
+          echo "needed: $RUST; results: $results"
+          case "$RUST" in
+            true) [ "$results" = "success success success success success" ] ;;
+            false) [ "$results" = "success skipped skipped skipped skipped" ] ;;
+            *) exit 1 ;;
+          esac

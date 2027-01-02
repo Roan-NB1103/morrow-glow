@@ -1007,7 +1007,7 @@ license_checked = 2026-12-13
 license_source = "crates.io version metadata (cargo-deny 0.22.3, published 2026-12-03 by embark-studios)"
 watch = { method = "crates", crate = "cargo-deny" }
 redistribution = "not-distributed"
-notes = "Checks the workspace's crates against deny.toml: license allowlist, crate allowlist (bans), crates.io as the only source, yanked crates and RustSec advisories. tools/cargo-deny.sh builds it with `cargo install --locked` (its own published lockfile) from crates.io; pre-commit runs the offline checks, and the pending Rust workflow adds advisories. Its lockfile pins serde 1.0.229, which is yanked; that affects only the build of the tool, not this workspace."
+notes = "Checks the workspace's crates against deny.toml: license allowlist, crate allowlist (bans), crates.io as the only source, yanked crates and RustSec advisories. tools/cargo-deny.sh downloads the release from GitHub on Linux x86_64, checked against its SHA-256 (since 2027-01-02, to save two minutes in each CI job), and elsewhere builds it with `cargo install --locked` (its own published lockfile) from crates.io; pre-commit runs the offline checks, and the pending Rust workflow adds advisories. Its lockfile pins serde 1.0.229, which is yanked; that affects only the build of the tool, not this workspace."
 
 [[component]]
 name = "Dev container image (Codespaces review environment)"
