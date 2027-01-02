@@ -77,12 +77,12 @@ No gradient behind body text, tables or charts.
 
 ## Charts
 
-Series use these colors in this order, on a card. The order matters: neighbours stay apart for color-blind readers (checked for protanopia, deuteranopia and tritanopia; each color has at least 3:1 against the card in dark).
+Series use these colors in this order, on a card. The order matters: neighbours stay apart for color-blind readers. The smallest difference between neighbours, in simulated protanopia, deuteranopia and tritanopia, is 15.4 in dark and 14.3 in light (OKLab distance × 100; the target is 8). Each color has at least 3:1 against the card.
 
 | | 1 | 2 | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|---|
-| Dark | `#F26A33` | `#16AFC2` | `#F45B9A` | `#C99A1E` | `#8B7CF6` | `#4CAF50` |
-| Light | `#D94F24` | `#0090A0` | `#C2377A` | `#D19A00` | `#2F6FDB` | `#3E8E2A` |
+| Dark | `#F26A33` | `#16AFC2` | `#BF8F12` | `#5B8DEF` | `#E8508F` | `#9D6CF0` |
+| Light | `#D94F24` | `#0090A0` | `#B98100` | `#3F6FD8` | `#B83270` | `#8E4EC6` |
 
 Give two or more series a legend, and offer the numbers as a table.
 
@@ -93,6 +93,7 @@ In diagrams of the platform: sources orange, transformation pink, storage turquo
 - **Main button**: for the main action, orange, weight 600. Other buttons have a border or nothing.
 - **Card**: `--mg-surface` with a thin border.
 - **Menu**: an icon and a word. The current page has an orange bar at the left, an orange icon and a faint orange background.
+- **State**: a word in the state's color with a border, without a tinted background, which would lower the contrast.
 - **Link in text**: turquoise and underlined.
 - **Focus**: a turquoise ring.
 - **Logs and the ontology graph** stay dark in both themes (`--mg-console`).

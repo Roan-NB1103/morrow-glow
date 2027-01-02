@@ -94,6 +94,7 @@ export default defineConfig(({ isSsrBuild }) => ({
     server: {
         // The dev server stays on loopback (ADR-0017).
         host: '127.0.0.1',
+        fs: { allow: ['.', '../../brand'] },
         watch: { ignored: ['**/storage/**', '**/target/**'] },
     },
 }));

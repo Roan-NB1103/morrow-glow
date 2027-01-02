@@ -242,12 +242,22 @@ async fn another_tabs_change_is_told(app: Application) {
 }
 
 #[laravel::test]
-async fn a_metric_may_have_an_empty_description(app: Application) {
-    let http = client::fake().with("*/api/v1/metrics/definitions/mine", json!({}));
+async fn empty_texts_and_spaces_stay_as_written(app: Application) {
+    let http = client::fake().with("*/api/v1/metrics/*", json!({}));
+    let filters =
+        json!([{ "dimension": "gold.t.a", "operator": "any_of", "values": ["", " a ", null] }]);
+    let metric = json!({ "label": "Mine", "description": "", "filters": filters });
     app.put("/metrics/definitions/mine")
         .with_session(signed_in())
-        .json(json!({ "label": "Mine", "description": "" }))
+        .json(metric.clone())
         .await
         .assert_ok();
-    http.assert_sent(|sent| sent.data()["description"] == "");
+    http.assert_sent(|sent| sent.data() == metric);
+    let question = json!({ "metric": "mine", "filters": filters });
+    app.post("/metrics/query")
+        .with_session(signed_in())
+        .json(question.clone())
+        .await
+        .assert_ok();
+    http.assert_sent(|sent| sent.data() == question);
 }

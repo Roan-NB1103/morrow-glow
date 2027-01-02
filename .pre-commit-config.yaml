@@ -187,7 +187,7 @@ repos:
         language: script
         entry: tools/web-check.sh
         pass_filenames: false
-        files: ^(apps/web/(resources/|scripts/|package(-lock)?\.json$|tsconfig\.json$|vite\.config\.ts$)|tools/web-check\.sh$|config/defaults\.env$)
+        files: ^(apps/web/(resources/|scripts/|package(-lock)?\.json$|tsconfig\.json$|vite\.config\.ts$)|brand/|tools/web-check\.sh$|config/defaults\.env$)
 
       - id: cargo-deny
         name: Rust dependencies (cargo-deny licenses, bans, sources; offline)

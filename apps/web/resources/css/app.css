@@ -144,6 +144,13 @@ a.underline {
     background: var(--mg-primary-hover);
     box-shadow: var(--mg-glow);
 }
+/* shadcn's tints leave its text below 4.5:1. */
+[data-slot='button'].bg-destructive\/10 {
+    background: color-mix(in srgb, var(--destructive) 8%, transparent);
+}
+[data-slot='button'].bg-destructive\/10:hover {
+    background: color-mix(in srgb, var(--destructive) 16%, transparent);
+}
 /* Sunrise over the sea: only where nothing has to be read on top of it. */
 .horizon {
     background-image: var(--mg-horizon);

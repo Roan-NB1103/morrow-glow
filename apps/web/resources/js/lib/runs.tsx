@@ -39,27 +39,27 @@ export const STATUS: Record<Status, { label: string; className: string }> = {
     managed: { label: 'Managed', className: 'border-input text-muted-foreground' },
     starting: {
         label: 'Starting',
-        className: 'border-running/40 bg-running/10 text-running',
+        className: 'border-running/40 text-running',
     },
     started: {
         label: 'Running',
-        className: 'border-running/40 bg-running/10 text-running',
+        className: 'border-running/40 text-running',
     },
     suspended: {
         label: 'Suspended',
-        className: 'border-warning/40 bg-warning/10 text-warning',
+        className: 'border-warning/40 text-warning',
     },
     success: {
         label: 'Succeeded',
-        className: 'border-success/40 bg-success/10 text-success',
+        className: 'border-success/40 text-success',
     },
     failure: {
         label: 'Failed',
-        className: 'border-destructive/40 bg-destructive/10 text-destructive',
+        className: 'border-destructive/40 text-destructive',
     },
     canceling: {
         label: 'Canceling',
-        className: 'border-warning/40 bg-warning/10 text-warning',
+        className: 'border-warning/40 text-warning',
     },
     canceled: { label: 'Canceled', className: 'border-input bg-muted text-muted-foreground' },
 };

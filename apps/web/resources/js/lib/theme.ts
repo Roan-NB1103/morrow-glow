@@ -18,6 +18,10 @@ export const useLight = () =>
 export function toggleTheme() {
     const theme = isLight() ? 'dark' : 'light';
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem('theme', theme);
     for (const listener of listeners) listener();
+    try {
+        localStorage.setItem('theme', theme);
+    } catch {
+        // Storage may be blocked: the choice then holds for this page only.
+    }
 }

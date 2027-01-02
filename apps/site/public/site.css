@@ -56,7 +56,7 @@ kbd { border: 1px solid var(--line); border-radius: 0.25rem; padding: 0 0.35rem;
 #contents h2:first-child, .toc h2:first-child { margin-top: 0; }
 #contents a, #contents span, .toc a { display: block; padding: 0.3rem 0.65rem; border-radius: 0.4rem; color: var(--quiet); text-decoration: none; }
 #contents a:hover, .toc a:hover { color: var(--text); background: var(--soft); }
-#contents a[aria-current] { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+#contents a[aria-current] { color: var(--text); background: var(--accent-soft); box-shadow: inset 2px 0 var(--accent); font-weight: 600; }
 #contents span { font-style: italic; }
 #contents .nested { margin-left: 0.9rem; }
 .toc a { padding: 0.2rem 0 0.2rem 0.75rem; border-left: 2px solid var(--line); border-radius: 0; }

@@ -58,10 +58,10 @@
        readers, on --mg-surface. */
     --mg-series-1: #f26a33;
     --mg-series-2: #16afc2;
-    --mg-series-3: #f45b9a;
-    --mg-series-4: #c99a1e;
-    --mg-series-5: #8b7cf6;
-    --mg-series-6: #4caf50;
+    --mg-series-3: #bf8f12;
+    --mg-series-4: #5b8def;
+    --mg-series-5: #e8508f;
+    --mg-series-6: #9d6cf0;
 
     --mg-glow: 0 0 18px rgb(255 113 56 / 30%);
     --mg-gradient: linear-gradient(110deg, #ff7138 0%, #f45b9a 48%, #20d6c5 100%);
@@ -99,10 +99,10 @@
 
     --mg-series-1: #d94f24;
     --mg-series-2: #0090a0;
-    --mg-series-3: #c2377a;
-    --mg-series-4: #d19a00;
-    --mg-series-5: #2f6fdb;
-    --mg-series-6: #3e8e2a;
+    --mg-series-3: #b98100;
+    --mg-series-4: #3f6fd8;
+    --mg-series-5: #b83270;
+    --mg-series-6: #8e4ec6;
 
     --mg-glow: none;
     --mg-horizon: radial-gradient(

@@ -1,9 +1,12 @@
 use laravel::foundation::ApplicationBuilder;
-use laravel::http::middleware::TrimStrings;
+use laravel::http::middleware::{ConvertEmptyStringsToNull, TrimStrings};
 use laravel::{Application, inertia};
 
 use crate::http::middleware::{HandleInertiaRequests, loopback_hosts_only, served_hosts};
 use crate::routes;
+
+/// The values of a filter, in a question, a chart or a metric.
+const FILTER_VALUES: &str = "filters.*.values.*";
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
@@ -34,7 +37,14 @@ pub fn configure() -> ApplicationBuilder {
         .with_middleware(|middleware, _| {
             middleware.prepend(loopback_hosts_only);
             // SQL is saved as it was written, and its line numbers must hold.
-            middleware.replace(TrimStrings::except(["sql"]));
+            // A filter's value is compared with the data as it is.
+            middleware.replace(TrimStrings::except(["sql", FILTER_VALUES]));
+            // An empty text and "no value" are different questions there, and
+            // a metric's description may be empty.
+            middleware.replace(ConvertEmptyStringsToNull::except([
+                "description",
+                FILTER_VALUES,
+            ]));
             // In the container (not the `local` environment) the framework
             // checks hosts too, by default only APP_URL's: give it the same list.
             middleware.trust_hosts(served_hosts(

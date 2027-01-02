@@ -41,8 +41,12 @@
 
     document.getElementById('theme').addEventListener('click', () => {
         root.dataset.theme = dark() ? 'light' : 'dark';
-        localStorage.setItem('theme', root.dataset.theme);
         void draw();
+        try {
+            localStorage.setItem('theme', root.dataset.theme);
+        } catch {
+            // Storage may be blocked: the choice then holds for this page only.
+        }
     });
 
     const menu = document.getElementById('menu');
