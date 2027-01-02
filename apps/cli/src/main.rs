@@ -10,6 +10,9 @@
 mod docker;
 mod doctor;
 mod extract;
+mod features;
+mod install;
+mod progress;
 mod stack;
 
 use morrow_glow_defaults::WEB_CONTAINER_PORT;
@@ -41,8 +44,11 @@ enum Action {
     ExtractDbt(extract::DbtArgs),
     /// `extract dlt --run-dir DIR --environment NAME [--read-at TIME]`.
     ExtractDlt(extract::DltArgs),
-    /// `up`, `status`, `down`, `token`.
-    Up,
+    /// `up [--select | --with LIST] [--yes] [--rebuild]`.
+    Up(stack::UpArgs),
+    /// `install-ontology`, which `up` starts in the background.
+    InstallOntology,
+    /// `status`, `down`, `token`.
     Status,
     Down,
     Token,
@@ -86,7 +92,7 @@ where
     let action = match args.next().as_deref() {
         None | Some("-h" | "--help" | "help") => Action::Help,
         Some("-V" | "--version") => Action::Version,
-        Some("up") => Action::Up,
+        Some("up") => return parse_up(args),
         Some("status") => Action::Status,
         Some("down") => Action::Down,
         Some("token") => Action::Token,
@@ -107,6 +113,7 @@ where
             Some(other) => return Err(UsageError::Unknown(format!("extract {other}"))),
             None => return Err(UsageError::Unknown("extract".to_owned())),
         },
+        Some(install::COMMAND) => Action::InstallOntology,
         Some(other) => return Err(UsageError::Unknown(other.to_owned())),
     };
     match args.next() {
@@ -115,12 +122,32 @@ where
     }
 }
 
+/// The options of `up`; the last choice of features wins.
+fn parse_up(mut args: impl Iterator<Item = String>) -> Result<Action, UsageError> {
+    let mut up = stack::UpArgs::default();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--select" => up.install = features::Choice::Ask,
+            "--with" => {
+                let list = args.next().ok_or(UsageError::MissingValue("--with"))?;
+                up.install = features::parse(&list)
+                    .map_err(|name| UsageError::InvalidValue("--with", name))?;
+            }
+            "-y" | "--yes" => up.yes = true,
+            "--rebuild" => up.rebuild = true,
+            _ => return Err(UsageError::Unexpected(arg)),
+        }
+    }
+    Ok(Action::Up(up))
+}
+
 fn help() -> String {
     format!(
         "{NAME} {VERSION} (preview skeleton)\n\
          \n\
          Usage: {NAME} [--help | --version]\n\
-         \x20      {NAME} up | status | down | token\n\
+         \x20      {NAME} up [--select | --with FEATURES] [--yes] [--rebuild]\n\
+         \x20      {NAME} status | down | token\n\
          \x20      {NAME} doctor [--project NAME]\n\
          \x20      {NAME} extract dbt --target-dir DIR --catalogs FILE --environment NAME\n\
          \x20                         [--read-at YYYY-MM-DDTHH:MM:SSZ]\n\
@@ -128,10 +155,16 @@ fn help() -> String {
          \x20                         [--read-at YYYY-MM-DDTHH:MM:SSZ]\n\
          \n\
          Commands:\n\
-         \x20 up       Start morrow-glow from this checkout: credentials (once), the two\n\
+         \x20 up       Start morrow-glow from this checkout: credentials (once), the\n\
          \x20          images, the synthetic demo data, every service; waits until each is\n\
          \x20          healthy and prints the one URL, the web UI on 127.0.0.1. Safe to\n\
-         \x20          repeat. Port: MG_WEB_PORT (default {WEB_CONTAINER_PORT}).\n\
+         \x20          repeat: images are built on the first run, then only what changed.\n\
+         \x20          The first run asks what to install and shows the size and the time\n\
+         \x20          before it starts. The choice is kept; --select asks again, --with\n\
+         \x20          sets it: all, none, or a list of metrics, ontology. --yes asks\n\
+         \x20          nothing. --rebuild builds the images from the start.\n\
+         \x20          The full log is in data/local/up.log.\n\
+         \x20          Port: MG_WEB_PORT (default {WEB_CONTAINER_PORT}).\n\
          \x20 status   One line per part (web UI, pipeline, catalog, storage, setup jobs).\n\
          \x20          Exit status 1 if a part is not running or not healthy.\n\
          \x20 down     Stop it; the data and the credentials are kept.\n\
@@ -161,10 +194,11 @@ fn stack(action: &Action) -> (io::Result<()>, u8) {
         .map_err(|e| e.to_string())
         .and_then(|dir| stack::Checkout::find(&dir, |name| std::env::var(name).ok()));
     let result = checkout.and_then(|checkout| match action {
-        Action::Up => stack::up(&checkout).map(|text| (text, 0)),
+        Action::Up(up) => stack::up(&docker::DockerCli, &checkout, up).map(|text| (text, 0)),
         Action::Status => {
             stack::status(&docker::DockerCli, &checkout).map(|(fine, text)| (text, u8::from(!fine)))
         }
+        Action::InstallOntology => install::run(&checkout).map(|()| (String::new(), 0)),
         Action::Down => stack::down(&docker::DockerCli, &checkout).map(|text| (text, 0)),
         _ => stack::token(&checkout).map(|text| (text, 0)),
     });
@@ -209,7 +243,13 @@ fn main() -> ExitCode {
                 u8::from(report.failed()),
             )
         }
-        Ok(action @ (Action::Up | Action::Status | Action::Down | Action::Token)) => stack(&action),
+        Ok(
+            action @ (Action::Up(_)
+            | Action::InstallOntology
+            | Action::Status
+            | Action::Down
+            | Action::Token),
+        ) => stack(&action),
         Ok(Action::ExtractDbt(dbt)) => extracted(extract::run_dbt(&dbt)),
         Ok(Action::ExtractDlt(dlt)) => extracted(extract::run_dlt(&dlt)),
         Err(error) => (
@@ -264,7 +304,41 @@ mod tests {
 
     #[test]
     fn stack_commands_take_no_arguments() {
-        assert_eq!(parse(args(&["up"])), Ok(Action::Up));
+        let up = |install, yes, rebuild| {
+            Ok(Action::Up(stack::UpArgs {
+                install,
+                yes,
+                rebuild,
+            }))
+        };
+        assert_eq!(
+            parse(args(&["up"])),
+            up(features::Choice::Kept, false, false)
+        );
+        assert_eq!(
+            parse(args(&["up", "--select", "--rebuild"])),
+            up(features::Choice::Ask, false, true)
+        );
+        assert_eq!(
+            parse(args(&["up", "--with", "ontology", "--yes"])),
+            up(
+                features::Choice::With(vec!["ontology".to_owned()]),
+                true,
+                false
+            )
+        );
+        assert_eq!(
+            parse(args(&["up", "--with", "x"])),
+            Err(UsageError::InvalidValue("--with", "x".to_owned()))
+        );
+        assert_eq!(
+            parse(args(&["up", "--with"])),
+            Err(UsageError::MissingValue("--with"))
+        );
+        assert_eq!(
+            parse(args(&["up", "--force"])),
+            Err(UsageError::Unexpected("--force".to_owned()))
+        );
         assert_eq!(parse(args(&["status"])), Ok(Action::Status));
         assert_eq!(parse(args(&["down"])), Ok(Action::Down));
         assert_eq!(parse(args(&["token"])), Ok(Action::Token));

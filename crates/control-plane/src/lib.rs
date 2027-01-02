@@ -12,6 +12,7 @@
 pub mod catalog;
 mod config;
 pub mod editor;
+pub mod features;
 mod http1;
 pub mod objects;
 pub mod ontology;
@@ -41,8 +42,9 @@ use std::sync::Arc;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Every route; `openapi.json` describes exactly these paths.
-pub const ROUTES: [&str; 25] = [
+pub const ROUTES: [&str; 26] = [
     "/api/v1/catalog",
+    "/api/v1/features",
     "/api/v1/health",
     "/api/v1/metrics",
     "/api/v1/metrics/charts",
@@ -146,35 +148,36 @@ pub fn router(config: &Config) -> Router {
     };
     Router::new()
         .route(ROUTES[0], get(catalog))
-        .route(ROUTES[1], get(health))
-        .route(ROUTES[2], get(metrics))
-        .route(ROUTES[3], get(charts).post(charts_create))
-        .route(ROUTES[4], put(charts_save).delete(charts_delete))
-        .route(ROUTES[5], put(definitions_save).delete(definitions_delete))
-        .route(ROUTES[6], post(metrics_query))
-        .route(ROUTES[7], get(metric_tables))
+        .route(ROUTES[1], get(features))
+        .route(ROUTES[2], get(health))
+        .route(ROUTES[3], get(metrics))
+        .route(ROUTES[4], get(charts).post(charts_create))
+        .route(ROUTES[5], put(charts_save).delete(charts_delete))
+        .route(ROUTES[6], put(definitions_save).delete(definitions_delete))
+        .route(ROUTES[7], post(metrics_query))
+        .route(ROUTES[8], get(metric_tables))
         .route(
-            ROUTES[8],
+            ROUTES[9],
             get(meanings_propose)
                 .put(meanings_save)
                 .delete(meanings_delete),
         )
-        .route(ROUTES[9], get(metrics_values))
-        .route(ROUTES[10], get(models_list))
-        .route(ROUTES[11], post(models_draft))
-        .route(ROUTES[12], put(models_save).delete(models_delete))
-        .route(ROUTES[13], get(ontology))
-        .route(ROUTES[14], get(openapi))
-        .route(ROUTES[15], get(overview))
-        .route(ROUTES[16], get(pipelines))
-        .route(ROUTES[17], put(pipelines_save).delete(pipelines_delete))
-        .route(ROUTES[18], post(query))
-        .route(ROUTES[19], get(runs_list).post(runs_launch))
-        .route(ROUTES[20], get(runs_get))
-        .route(ROUTES[21], post(runs_cancel))
-        .route(ROUTES[22], get(runs_events))
-        .route(ROUTES[23], get(runs_output))
-        .route(ROUTES[24], get(tables))
+        .route(ROUTES[10], get(metrics_values))
+        .route(ROUTES[11], get(models_list))
+        .route(ROUTES[12], post(models_draft))
+        .route(ROUTES[13], put(models_save).delete(models_delete))
+        .route(ROUTES[14], get(ontology))
+        .route(ROUTES[15], get(openapi))
+        .route(ROUTES[16], get(overview))
+        .route(ROUTES[17], get(pipelines))
+        .route(ROUTES[18], put(pipelines_save).delete(pipelines_delete))
+        .route(ROUTES[19], post(query))
+        .route(ROUTES[20], get(runs_list).post(runs_launch))
+        .route(ROUTES[21], get(runs_get))
+        .route(ROUTES[22], post(runs_cancel))
+        .route(ROUTES[23], get(runs_events))
+        .route(ROUTES[24], get(runs_output))
+        .route(ROUTES[25], get(tables))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -288,7 +291,7 @@ fn authorized(state: &AppState, request: &Request<Body>) -> bool {
     let Some(token) = &state.token else {
         return true;
     };
-    if request.uri().path() == ROUTES[1] {
+    if request.uri().path() == config::HEALTH_PATH {
         return true;
     }
     request
@@ -325,6 +328,10 @@ async fn overview(State(state): State<AppState>) -> Response {
 
 async fn catalog(State(state): State<AppState>) -> Response {
     from_snapshot(state, catalog::catalog).await
+}
+
+async fn features(State(state): State<AppState>) -> Response {
+    from_snapshot(state, features::features).await
 }
 
 async fn ontology(State(state): State<AppState>) -> Response {

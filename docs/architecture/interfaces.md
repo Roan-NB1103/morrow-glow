@@ -40,6 +40,7 @@ Contract: `openapi.json`, served at `GET /api/v1/openapi.json`. The router and t
 | `GET /api/v1/catalog` | newest dbt manifest and run results, `catalogs.yml` | `catalog.rs` |
 | `GET /api/v1/metrics`, `POST /api/v1/metrics/query`, `GET /api/v1/metrics/values` | the metrics in the dbt project and people's own (IF-EDITOR) | `editor.rs` |
 | `GET /api/v1/metrics/tables`, `GET`/`PUT`/`DELETE /api/v1/metrics/tables/{schema}/{name}`, `PUT`/`DELETE /api/v1/metrics/definitions/{name}`, `GET`/`POST /api/v1/metrics/charts`, `PUT`/`DELETE /api/v1/metrics/charts/{id}` | what people save for their metrics (IF-EDITOR); each change is an audit line | `editor.rs` |
+| `GET /api/v1/features` | `MG_FEATURES`, the engine's file and its `install.json` (IF-CLI) | `features.rs` |
 | `GET /api/v1/ontology` | `demo/ontology/retail.ttl`, `shapes.ttl`, dbt YAML (IF-ONTO) | `ontology.rs` |
 | `GET /api/v1/pipelines`, `GET`/`POST /api/v1/runs`, `GET /api/v1/runs/{id}`, `POST /api/v1/runs/{id}/cancel`, `GET /api/v1/runs/{id}/events`, `GET /api/v1/runs/{id}/output` | Dagster (IF-DAGSTER-GQL) | `runs.rs` |
 
@@ -209,6 +210,7 @@ The web app holds no data of its own; each page reads API-CP; the browser talks 
 | `GET /metrics/charts/{id}` | `metrics::chart` | `GET /api/v1/metrics`, `GET /api/v1/metrics/charts` |
 | `PUT` and `DELETE` of `/metrics/tables/{schema}/{name}`, `/metrics/definitions/{metric}` and `/metrics/charts/{id}`, `POST /metrics/charts` (JSON) | `metrics` | the same routes of API-CP |
 | `POST /metrics/query` · `GET /metrics/values` (JSON for the page's own script) | `metrics` | the same routes of API-CP |
+| `GET /features` (JSON for every page: what is installed, and how far) | `features::list` | `GET /api/v1/features` |
 | `GET /ontology` | `ontology::show` | `GET /api/v1/ontology` |
 | `GET /pipelines` · `POST /runs` · `POST /runs/{run}/cancel` | `pipelines` | `GET /api/v1/pipelines`, `GET /api/v1/runs`, `POST /api/v1/runs`, `POST /api/v1/runs/{id}/cancel` |
 | `GET /pipelines/runs/{run}` (+ `/events`, `/output`, `/cancel`) | `run_logs` | `GET /api/v1/runs/{id}`, `/events`, `/output`, `POST .../cancel` |
@@ -365,7 +367,7 @@ The server listens on `PGPORT`, which `pg_isready` and `psql` in the same image 
 
 ## IF-ONTO: Open Ontologies
 
-The Control Plane starts the engine as a child process and speaks MCP over stdio (newline-delimited JSON-RPC, `protocolVersion` `2025-06-18`); the engine has no network port. Enabled tools only (`--tools-allow` in [`ontology.rs`](../../crates/control-plane/src/ontology.rs)): `onto_load`, `onto_stats`, `onto_query`, `onto_reason`, `onto_lint`, `onto_enforce`, `onto_shacl`. The binary is built from the pinned source and not shipped by the project.
+The Control Plane starts the engine as a child process and speaks MCP over stdio (newline-delimited JSON-RPC, `protocolVersion` `2025-06-18`); the engine has no network port. Enabled tools only (`--tools-allow` in [`ontology.rs`](../../crates/control-plane/src/ontology.rs)): `onto_load`, `onto_stats`, `onto_query`, `onto_reason`, `onto_lint`, `onto_enforce`, `onto_shacl`. The binary is built from the pinned source on the user's computer, as the file `open-ontologies` in `data/local/ontology` (read-only in the container, ADR-0028), and not shipped by the project. The Control Plane looks for it on each request, so it is used as soon as it is there; without it the page says that the ontology is not installed.
 
 Tests: `crates/control-plane/tests/ontology.rs` against a fake engine; the real engine only when `MG_OPEN_ONTOLOGIES` names the built binary (otherwise that test does nothing).
 
@@ -378,6 +380,8 @@ Tests: [`rules.rs`](../../crates/docker-gate/tests/rules.rs) with requests recor
 ## IF-CLI: CLI and Docker Compose
 
 `morrow-glow up`, `down` and `status` run `docker compose` with the product's files and profiles ([`stack.rs`](../../apps/cli/src/stack.rs)); `doctor` runs `docker` and `docker exec` checks ([`doctor.rs`](../../apps/cli/src/doctor.rs)). Tests: `apps/cli/tests`, [`one-command.sh`](../../deployments/compose/tests/one-command.sh).
+
+Optional features (ADR-0028): `up` passes the chosen ones as `MG_FEATURES` (`metrics`, `ontology`, separated by commas) to the Control Plane and the model editor. The installation of the ontology, a process of its own, writes `data/local/ontology/install.json` while it runs: `{"state": "installing" | "stopped" | "failed", "percent": 0-100}`. The file is gone when the engine is complete, which appears under its name in one step. `GET /api/v1/features` answers `{"features": [{"name", "state", "percent"}]}` with these states, `installed` and `not_installed`; `percent` is null for the last two.
 
 ## IF-HEALTH: health checks
 

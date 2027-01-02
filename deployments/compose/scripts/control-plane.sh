@@ -16,7 +16,7 @@
 set -eu
 dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 dc() { "$dir/scripts/compose.sh" --progress quiet -f "$dir/compose.control-plane.yaml" -f "$dir/compose.control-plane.dev.yaml" --profile control-plane "$@"; }
-build() { "$dir/scripts/images.sh" app; }
+build() { "$dir/scripts/images.sh" app ontology; }
 case "${1:-}" in
   up) build && dc up -d --no-build --wait control-plane web ;;
   build) build ;;

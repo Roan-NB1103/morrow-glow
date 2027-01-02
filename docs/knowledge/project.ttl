@@ -244,6 +244,7 @@ project:ADR-0023 a project:Decision ; rdfs:label "ADR-0023 Light and Full profil
 project:ADR-0024 a project:Decision ; rdfs:label "ADR-0024 SQL editor: run any query, save a model" ; project:path "docs/adr/0024-sql-editor.md" .
 project:ADR-0025 a project:Decision ; rdfs:label "ADR-0025 Metrics: defined once, explored and added on the screen" ; project:path "docs/adr/0025-metrics.md" .
 project:ADR-0026 a project:Decision ; rdfs:label "ADR-0026 Data modelling on the screen: own Silver tables and pipelines" ; project:path "docs/adr/0026-data-modelling-on-the-screen.md" .
+project:ADR-0028 a project:Decision ; rdfs:label "ADR-0028 Choose what to install; the ontology follows in the background" ; project:path "docs/adr/0028-choose-what-to-install.md" .
 
 # ------------------------------------------------------------------ tests
 
@@ -360,7 +361,7 @@ project:ConnectorDlt a project:Library ; rdfs:label "dlt metadata extractor" ; p
 project:Cli a project:Command ; rdfs:label "morrow-glow command (up, status, down, token, doctor, extract)" ; project:state "implemented" ;
     project:implementedBy "apps/cli/src" ; project:documentedIn "docs/architecture/components.md" ;
     project:dependsOn project:ConnectorDbt , project:ConnectorDlt ; project:testedBy project:TestCli , project:TestOneCommand ;
-    project:decidedBy project:ADR-0018 , project:ADR-0019 .
+    project:decidedBy project:ADR-0018 , project:ADR-0019 , project:ADR-0028 .
 project:Backup a project:Command ; rdfs:label "Backup and restore scripts" ; project:state "implemented" ;
     project:implementedBy "deployments/compose/scripts/backup.sh" , "deployments/compose/scripts/restore.sh" ;
     project:testedBy project:TestBackup ; project:decidedBy project:ADR-0010 .

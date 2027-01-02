@@ -25,7 +25,15 @@ pub struct Sources {
     pub ontology: Option<PathBuf>,
     /// The pinned `open-ontologies` binary.
     pub open_ontologies: Option<PathBuf>,
+    /// The optional features of this installation (`features.rs`).
+    pub features: Vec<String>,
     pub environment: String,
+}
+
+impl Sources {
+    pub fn has(&self, feature: &str) -> bool {
+        self.features.iter().any(|f| f == feature)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
