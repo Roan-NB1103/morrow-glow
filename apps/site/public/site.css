@@ -38,6 +38,8 @@ code, kbd, pre { font-family: var(--mg-font-code); font-size: 0.875em; }
 }
 .top a { color: inherit; text-decoration: none; }
 .top a:hover { color: var(--accent); }
+/* The sun of the name begins in cream, which a light page would hide. */
+:root[data-theme='light'] .brand { --logo-arc: #ff9a35; }
 .brand svg { display: block; height: 2.125rem; width: auto; }
 .top nav { display: flex; gap: 1.25rem; margin-right: auto; margin-left: 1rem; color: var(--quiet); }
 .top button { background: none; border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.25rem 0.65rem; white-space: nowrap; }
