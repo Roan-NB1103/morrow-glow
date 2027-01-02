@@ -115,8 +115,10 @@ impl Project {
         let pw = self.secret("postgres_password", &pw_value);
         let mount = format!("{pw}:/run/secrets/postgres_password:ro");
         let mut args = vec![
+            // Over TCP: while it initializes, the image runs a temporary
+            // server that answers on the Unix socket only.
             "--health-cmd",
-            "pg_isready -U postgres -d postgres",
+            "pg_isready -h 127.0.0.1 -U postgres -d postgres",
             "--health-interval",
             "2s",
             "--health-start-period",
