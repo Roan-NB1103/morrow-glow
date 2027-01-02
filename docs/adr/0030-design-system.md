@@ -1,6 +1,6 @@
 # ADR-0030: One design system for the web UI, the website and the README
 
-- Status: Proposed (2027-01-02). The brand (names, colors, fonts, dark by default) is the founder's, given in the agent session on 2027-01-02; decisions 3 to 6 are the agent's proposal and are accepted with the merge.
+- Status: Proposed (2027-01-02). The brand (names, colors, fonts, dark by default) is the founder's, given in the agent session on 2027-01-02; on the same day the founder approved the shown name (decision 1), the SIL Open Font License (decision 4) and the colors changed for contrast (decision 5). Decisions 3 and 6 are the agent's proposal and are accepted with the merge.
 - Date: 2027-01-02
 - Deciders: founder
 - Related: ADR-0017 (web UI; this replaces its "system fonts only"), ADR-0029 (website), D001 (the name; still open)
