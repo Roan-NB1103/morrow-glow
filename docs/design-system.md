@@ -18,7 +18,7 @@ The values live in [`brand/brand.css`](../brand/brand.css), which the web UI and
 | UI font | Inter; Japanese in the system's font |
 | Code font | JetBrains Mono |
 | Default theme | Dark |
-| Sign | [`brand/icon.svg`](../brand/icon.svg): the rising sun over the horizon, which is an arrow to tomorrow |
+| Sign | [`brand/icon.png`](../brand/icon.png): the rising sun with seven rays over the horizon, which is an arrow to tomorrow |
 
 Five ideas: **Sunrise** (orange, light from below), **Ocean** (turquoise), **Horizon** (a line, a gradient), **Data flow** (lines from left to right) and **Tomorrow** (glow and empty space).
 
@@ -103,8 +103,7 @@ In diagrams of the platform: sources orange, transformation pink, storage turquo
 | File | Use |
 |---|---|
 | [`brand/brand.css`](../brand/brand.css) | All values |
-| [`brand/icon.svg`](../brand/icon.svg) | Sign; drawn after a picture that the founder made with ChatGPT |
-| [`brand/favicon.svg`](../brand/favicon.svg) | The sign for a browser tab: fewer, thicker lines that stay clear at 16 pixels |
+| [`brand/icon.png`](../brand/icon.png) | Sign, browser tab; made by the founder with ChatGPT (an AI-generated picture), only its background made transparent |
 | [`brand/logo.svg`](../brand/logo.svg) | Name as a picture, in the text's color; drawn after the banner |
 | [`brand/fonts/`](../brand/fonts/) | The three fonts and their licenses (SIL OFL 1.1) |
 | [`docs/design-system/banner.jpg`](design-system/banner.jpg) | README banner; made by the founder with ChatGPT (an AI-generated picture) |

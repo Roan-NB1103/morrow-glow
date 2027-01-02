@@ -18,7 +18,7 @@
 | UI のフォント | Inter（日本語は OS のフォント） |
 | コードのフォント | JetBrains Mono |
 | 既定のテーマ | ダーク |
-| シンボル | [`brand/icon.svg`](../brand/icon.svg)（昇る太陽と、明日へ向かう矢印の水平線） |
+| シンボル | [`brand/icon.png`](../brand/icon.png)（昇る太陽と 7 本の光線、明日へ向かう矢印の水平線） |
 
 世界観は、**Sunrise**（オレンジ、下から広がる光）、**Ocean**（ターコイズ）、**Horizon**（水平線、グラデーション）、**Data Flow**（左から右へ流れる線）、**Tomorrow**（発光感と余白）の 5 つの要素で構成します。
 
@@ -103,8 +103,7 @@
 | ファイル | 用途 |
 |---|---|
 | [`brand/brand.css`](../brand/brand.css) | すべての値の定義 |
-| [`brand/icon.svg`](../brand/icon.svg) | シンボル（ChatGPT で作成した画像をもとに SVG 化） |
-| [`brand/favicon.svg`](../brand/favicon.svg) | ブラウザのタブ用のシンボル（16px でも見えるよう、線を減らして太くした版） |
+| [`brand/icon.png`](../brand/icon.png) | シンボル、ブラウザのタブ（ChatGPT で作成した画像。背景だけを透明化） |
 | [`brand/logo.svg`](../brand/logo.svg) | サイト名のロゴ画像。文字色に合わせて表示（バナーをもとに作成） |
 | [`brand/fonts/`](../brand/fonts/) | 3 つのフォントとライセンス（SIL OFL 1.1） |
 | [`docs/design-system/banner.jpg`](design-system/banner.jpg) | README のバナー（創設者が ChatGPT で作成した AI 生成画像） |
