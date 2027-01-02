@@ -147,7 +147,7 @@ dialog li span { display: block; color: var(--quiet); }
     .columns { display: block; padding: 0 1rem; }
     .top { gap: 0.6rem; padding: 0 1rem; }
     .top nav { display: none; }
-    .sky { background-image: linear-gradient(rgb(2 20 44 / 80%) 60%, rgb(2 20 44 / 25%)), url("/hero.jpg"); background-position: 70% bottom; }
+    .sky { background-image: linear-gradient(rgb(2 20 44 / 80%) 60%, rgb(2 20 44 / 50%)), url("/hero.jpg"); background-position: 78% bottom; }
     .brand { margin-right: auto; }
     .search-button { min-width: 0; }
     .search-button kbd { display: none; }

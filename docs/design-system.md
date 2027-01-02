@@ -107,5 +107,5 @@ In diagrams of the platform: sources orange, transformation pink, storage turquo
 | [`brand/logo.svg`](../brand/logo.svg) | Name as a picture, in the text's color; drawn after the banner |
 | [`brand/fonts/`](../brand/fonts/) | The three fonts and their licenses (SIL OFL 1.1) |
 | [`docs/design-system/banner.jpg`](design-system/banner.jpg) | README banner; made by the founder with ChatGPT (an AI-generated picture) |
-| [`apps/site/public/hero.jpg`](../apps/site/public/hero.jpg) | Top of the website; for now made from the banner |
+| [`apps/site/public/hero.jpg`](../apps/site/public/hero.jpg) | Top of the website; made by the founder with ChatGPT (an AI-generated picture) |
 | [`apps/site/public/social.jpg`](../apps/site/public/social.jpg) | Picture of a shared link, 1200 × 630 |
