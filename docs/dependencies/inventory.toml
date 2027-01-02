@@ -1138,6 +1138,38 @@ redistribution = "bundled"
 notes = "Draws the diagrams in the reader's browser (ADR-0029). Fetched from the npm registry and checked against its sha512, not in the repository. The published file begins with the license and keeps the notices of the code it contains (d3, venn.js, zenuml-core, sanitize-url and others: MIT, ISC, BSD)."
 
 [[component]]
+name = "Wrangler"
+concern = "Website"
+tier = "Tooling"
+kind = "npm-package"
+status = "pinned"
+version = "4.177.0"
+pin = "wrangler@4.177.0"
+pinned_in = ["apps/site/README.md"]
+license = "MIT OR Apache-2.0"
+license_checked = 2027-01-02
+license_source = "npm registry metadata of wrangler 4.177.0"
+watch = { method = "npm", package = "wrangler" }
+redistribution = "not-distributed"
+notes = "Uploads the website's files from Cloudflare's own build machine (ADR-0029, second amendment). Runs only there; the version is part of the deploy command set at Cloudflare."
+
+[[component]]
+name = "rustup"
+concern = "Website"
+tier = "Tooling"
+kind = "toolchain"
+status = "pinned"
+version = "1.29.4"
+pin = "version=1.29.4"
+pinned_in = ["apps/site/build-for-publishing.sh"]
+license = "MIT OR Apache-2.0"
+license_checked = 2027-01-02
+license_source = "https://www.rust-lang.org/policies/licenses"
+watch = { method = "manual", url = "https://www.rust-lang.org/policies/licenses" }
+redistribution = "not-distributed"
+notes = "Installs the pinned Rust toolchain on Cloudflare's build machine, which has none. Checked against its SHA-256."
+
+[[component]]
 name = "Bootstrap Icons"
 concern = "Website"
 tier = "Tooling"

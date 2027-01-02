@@ -1,0 +1,16 @@
+// What Cloudflare's Git integration uploads (README.md, "Publish from Git").
+// Address, analytics ID and account are set at Cloudflare, not here.
+{
+  // The project at Cloudflare has the same name. If not, Cloudflare opens a
+  // pull request here that changes it.
+  "name": "morrow-glow",
+  "compatibility_date": "2026-12-01",
+  // Without this, a deployment opens a second public address.
+  "workers_dev": false,
+  "preview_urls": false,
+  "send_metrics": false,
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  }
+}

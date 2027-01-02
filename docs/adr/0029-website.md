@@ -3,7 +3,7 @@
 - Status: Proposed (2027-01-01). Decisions 1 to 3 record what the founder asked for in the agent session on 2027-01-01; 4 to 7 are the agent's proposal and are accepted with the merge.
 - Date: 2027-01-01
 - Deciders: founder
-- Amended: 2027-01-02, decisions 3 and 7 (see "Amendment 2027-01-02")
+- Amended: 2027-01-02, decisions 3 and 7 and the consequence on publishing (see the two amendments of 2027-01-02)
 - Related: ADR-0017 (laravel-rust in the web UI), ADR-0027 (learning playground)
 
 ## Context
@@ -29,11 +29,21 @@ The founder asked for Google Analytics 4, a picture at the top, the name as an S
 - Everything else still comes from the site itself: the picture, the name (`brand/logo.svg`) and the icons (Bootstrap Icons, MIT, in the page).
 - Alternatives: Cloudflare Web Analytics, which needs no cookies and less code, but shows less of how readers move through the pages; a consent banner for everyone, which costs every reader a click.
 
+## Amendment 2027-01-02, publishing from Git
+
+The founder asked that the site follow the repository without uploading files by hand.
+
+- **Cloudflare builds and publishes each merge into `main`** (Workers Builds, free plan: 3,000 minutes a month, 20 minutes a build). The project that serves the site stays; only the repository is connected to it. The founder connects it and can disconnect it.
+- **No credential in the repository or in GitHub Actions.** Cloudflare makes a token for its builds and keeps it. By default that token can edit more than this site (the Workers scripts and storage of the account, and the routes of all its domains); the founder can narrow it. The address and the analytics ID are build variables there.
+- **Only `main`.** A build runs code from the repository next to that token, so branches and pull requests are not built.
+- **A merge is now a publication.** The review of the pull request is the check before it; the workflow `site` runs the tests on the pull request, and Cloudflare does not wait for them on `main`.
+- Alternatives: GitHub Actions with a Cloudflare token, which could wait for the tests but puts a credential that can publish into GitHub; a new Cloudflare Pages project, which means moving the domain for no gain; uploading by hand, as before, which still works.
+
 ## Consequences
 
 - New: `pulldown-cmark` (MIT) for Markdown and `mermaid` (MIT, 3 MB, loaded only on pages with a diagram). Both are in the inventory.
 - The address of the site is given when it is exported and is not in the repository.
-- Publishing, the domain and any cost stay with the founder; the repository has no credentials for it.
+- The domain, the connection to the repository and any cost stay with the founder; the repository has no credentials for them.
 - Diagrams need JavaScript. Without it the reader sees the text of the diagram.
 - The blog can use the same application or its own; decided when it is built.
 
