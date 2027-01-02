@@ -119,6 +119,7 @@ article + footer { max-width: 50rem; padding: 1.5rem 0 4rem; font-size: 0.875rem
 .who { display: flex; align-items: center; gap: 1.25rem; margin: 1.5rem 0 0; }
 .who > a { white-space: nowrap; padding: 0.3rem 0.75rem; color: var(--text); border: 1px solid; border-radius: 0.5rem; font-size: 0.9375rem; text-decoration: none; }
 .who > a:hover { color: var(--accent); }
+@media (max-width: 40rem) { .who { flex-wrap: wrap; gap: 0.75rem; } .who > a { padding-inline: 0.5rem; } }
 .links { display: inline-flex; gap: 0.5rem; }
 .links a { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; color: var(--text); background: var(--soft); border: 1px solid var(--line); border-radius: 50%; }
 .links a:hover { color: var(--accent); border-color: var(--accent); }
