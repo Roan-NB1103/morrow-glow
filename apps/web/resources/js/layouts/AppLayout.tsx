@@ -77,6 +77,24 @@ function Navigation({ current, onNavigate }: { current: string; onNavigate?: () 
     );
 }
 
+/** dbt's own documentation site of the project, which needs the whole window. */
+function DbtDocs() {
+    return (
+        <a
+            href="/dbt-docs/index.html"
+            target="_blank"
+            rel="noopener"
+            className="mt-4 flex items-center gap-3 border-t px-3 pt-4 pb-2 text-sm text-muted-foreground hover:text-foreground"
+        >
+            <Icon lines="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" />
+            <span>
+                dbt docs
+                <span className="block text-xs">opens in a new tab</span>
+            </span>
+        </a>
+    );
+}
+
 // Common frame of every page: navigation on the left from the md breakpoint,
 // a menu button with a drawer below it, and a header with the page's title and
 // actions, in the brand's colors (docs/design-system.md).
@@ -103,6 +121,7 @@ export default function AppLayout({ title, actions, children, shownRun = null, s
                 <Brand className="mb-6 px-3" />
                 <nav aria-label="Main">
                     <Navigation current={url} />
+                    <DbtDocs />
                 </nav>
                 <a href="/build/licenses.md" className="mt-6 block px-3 text-xs text-muted-foreground hover:underline">
                     Third-party licenses
@@ -137,6 +156,7 @@ export default function AppLayout({ title, actions, children, shownRun = null, s
                 {menuOpen && (
                     <nav id="mobile-menu" aria-label="Main" className="border-b bg-card p-4 md:hidden">
                         <Navigation current={url} onNavigate={() => setMenuOpen(false)} />
+                        <DbtDocs />
                         <a
                             href="/build/licenses.md"
                             className="mt-4 block px-3 text-xs text-muted-foreground hover:underline"

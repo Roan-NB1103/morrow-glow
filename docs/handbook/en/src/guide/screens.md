@@ -12,6 +12,16 @@ Open the address that `up` prints and sign in with the access token. The [tutori
 | [Metrics](metrics.md) | Explore and define metrics, and save charts |
 | [Ontology](agent-ontology.md) | Look at business concepts and their relations (preview) |
 | [Agent audit](agent-ontology.md) | See what AI agents did (sample data) |
+| dbt docs | Read the documentation that dbt generates (opens in a new tab) |
+
+## dbt docs
+
+**dbt docs** in the menu opens the documentation that dbt generates, in a new tab: the description, columns, tests, compiled SQL and lineage of each model.
+
+- **When it is made:** `morrow-glow up` generates it. After that it is made again each time a pipeline ends or a model is saved or deleted, which can take some ten seconds to show.
+- **Current data:** a tab that is open does not change by itself. Reload it in the browser.
+- **Its look:** the page is dbt's own, so its colors and controls differ from the other screens.
+- **Official documentation:** [Build and view your docs with dbt](https://docs.getdbt.com/docs/build/view-documentation)
 
 ## What all screens share
 

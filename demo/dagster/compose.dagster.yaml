@@ -164,6 +164,8 @@ services:
       # dagster-dbt puts each dbt invocation's target directory under this
       # path; dbt parse at start-up keeps the project's own target/ (ADR-0014).
       DBT_TARGET_PATH: /var/lib/mg-dbt-runs
+      # The dbt docs site (scripts/dbt_docs.py), which the Control Plane reads there.
+      MG_DBT_DOCS_DIR: /var/lib/mg-dbt-runs/docs
       MG_USER_MODELS_DIR: /var/lib/mg-user-models
       # Both of dbt v2's documented opt-outs; only the first works in 2.0.15 (F6).
       DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS: "false"

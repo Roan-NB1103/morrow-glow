@@ -45,6 +45,10 @@ function fontLicenses(): Plugin {
     };
 }
 
+// What dbt's docs site imports (ADR-0031): a module of its own, at a fixed
+// address that demo/dagster/scripts/dbt_docs.py writes into the site.
+const DBT_DOCS = 'resources/js/dbt-docs.ts';
+
 export default defineConfig(({ isSsrBuild }) => ({
     lint: {
         ignorePatterns: ['public/**', 'bootstrap/ssr/**', 'storage/**', 'target/**', 'resources/js/generated/**'],
@@ -74,7 +78,7 @@ export default defineConfig(({ isSsrBuild }) => ({
     plugins: lazyPlugins(() => [
         sharedDefaults(),
         laravel({
-            input: 'resources/js/app.tsx',
+            input: ['resources/js/app.tsx', DBT_DOCS],
             refresh: ['resources/views/**'],
             detectTls: false,
         }),
@@ -90,6 +94,16 @@ export default defineConfig(({ isSsrBuild }) => ({
         // The license texts of every package bundled into the pages, served at
         // /build/licenses.md and linked from the layout (ADR-0017).
         license: { fileName: 'licenses.md' },
+        rolldownOptions: isSsrBuild
+            ? undefined
+            : {
+                  // The site imports names from the module; a page's entry has none.
+                  preserveEntrySignatures: 'exports-only',
+                  output: {
+                      entryFileNames: (chunk) =>
+                          chunk.facadeModuleId?.endsWith(DBT_DOCS) ? 'dbt-docs.js' : 'assets/[name]-[hash].js',
+                  },
+              },
     },
     server: {
         // The dev server stays on loopback (ADR-0017).

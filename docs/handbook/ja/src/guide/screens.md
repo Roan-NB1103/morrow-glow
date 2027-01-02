@@ -14,6 +14,16 @@
 | [Metrics](metrics.md) | 指標の分析と定義、グラフの保存 |
 | [Ontology](agent-ontology.md) | 業務概念とその関係の確認（プレビュー） |
 | [Agent audit](agent-ontology.md) | AI エージェントの操作記録（サンプルデータ） |
+| dbt docs | dbt が生成するドキュメントの閲覧（別タブで開きます） |
+
+## dbt docs
+
+左メニューの **dbt docs** を選択すると、dbt が生成したドキュメントが別タブで開きます。モデルごとの説明、カラム、テスト、コンパイル後の SQL、依存関係を確認できます。
+
+- **生成のタイミング:** `morrow-glow up` の実行時に生成します。その後は、パイプラインの実行が終わるたび、またはモデルを保存・削除するたびに、自動で作り直します。反映には十数秒かかることがあります。
+- **最新の内容の表示:** 開いたままのタブは自動では更新されません。ブラウザで再読み込みしてください。
+- **画面のデザイン:** dbt 標準の画面をそのまま表示するため、配色や操作は morrow-glow の画面と異なります。
+- **公式ドキュメント:** [Build and view your docs with dbt](https://docs.getdbt.com/docs/build/view-documentation)
 
 ## 共通の動作
 

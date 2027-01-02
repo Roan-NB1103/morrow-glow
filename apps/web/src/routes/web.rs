@@ -3,8 +3,8 @@ use laravel::prelude::*;
 use laravel::time::ToSpan;
 
 use crate::http::handlers::{
-    agent_audit, catalog, editor, features, metrics, ontology, overview, pipelines, run_logs,
-    session,
+    agent_audit, catalog, dbt_docs, editor, features, metrics, ontology, overview, pipelines,
+    run_logs, session,
 };
 use crate::http::middleware::require_sign_in;
 
@@ -18,6 +18,9 @@ pub fn routes(route: &mut Router) {
         route.get("/catalog", catalog::show);
         route.get("/lineage", catalog::lineage);
         route.get("/ontology", ontology::show);
+        // Not /dbt-docs/: the page names its files relative to itself.
+        route.redirect("/dbt-docs", "/dbt-docs/index.html");
+        route.get("/dbt-docs/{*file}", dbt_docs::show);
         route.get("/pipelines/new-pipeline", pipelines::create);
         route.get("/pipelines/runs/{run}", run_logs::show);
         route.get("/pipelines/runs/{run}/events", run_logs::events);

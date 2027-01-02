@@ -115,6 +115,9 @@ services:
       - /var/lib/mg-dbt-runs
       - --dbt-catalogs
       - /opt/morrow-glow/dbt/catalogs.yml
+      # Written by dagster-code beside the run directories (MG_DBT_DOCS_DIR).
+      - --dbt-docs
+      - /var/lib/mg-dbt-runs/docs
       - --dlt-runs
       - /var/lib/mg-dlt-runs
       - --ontology

@@ -11,6 +11,7 @@
 
 pub mod catalog;
 mod config;
+pub mod dbt_docs;
 pub mod editor;
 pub mod features;
 mod http1;
@@ -42,8 +43,9 @@ use std::sync::Arc;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Every route; `openapi.json` describes exactly these paths.
-pub const ROUTES: [&str; 26] = [
+pub const ROUTES: [&str; 27] = [
     "/api/v1/catalog",
+    "/api/v1/dbt-docs",
     "/api/v1/features",
     "/api/v1/health",
     "/api/v1/metrics",
@@ -148,36 +150,37 @@ pub fn router(config: &Config) -> Router {
     };
     Router::new()
         .route(ROUTES[0], get(catalog))
-        .route(ROUTES[1], get(features))
-        .route(ROUTES[2], get(health))
-        .route(ROUTES[3], get(metrics))
-        .route(ROUTES[4], get(charts).post(charts_create))
-        .route(ROUTES[5], put(charts_save).delete(charts_delete))
-        .route(ROUTES[6], put(definitions_save).delete(definitions_delete))
-        .route(ROUTES[7], post(metrics_query))
-        .route(ROUTES[8], get(metric_tables))
+        .route(ROUTES[1], get(dbt_docs_file))
+        .route(ROUTES[2], get(features))
+        .route(ROUTES[3], get(health))
+        .route(ROUTES[4], get(metrics))
+        .route(ROUTES[5], get(charts).post(charts_create))
+        .route(ROUTES[6], put(charts_save).delete(charts_delete))
+        .route(ROUTES[7], put(definitions_save).delete(definitions_delete))
+        .route(ROUTES[8], post(metrics_query))
+        .route(ROUTES[9], get(metric_tables))
         .route(
-            ROUTES[9],
+            ROUTES[10],
             get(meanings_propose)
                 .put(meanings_save)
                 .delete(meanings_delete),
         )
-        .route(ROUTES[10], get(metrics_values))
-        .route(ROUTES[11], get(models_list))
-        .route(ROUTES[12], post(models_draft))
-        .route(ROUTES[13], put(models_save).delete(models_delete))
-        .route(ROUTES[14], get(ontology))
-        .route(ROUTES[15], get(openapi))
-        .route(ROUTES[16], get(overview))
-        .route(ROUTES[17], get(pipelines))
-        .route(ROUTES[18], put(pipelines_save).delete(pipelines_delete))
-        .route(ROUTES[19], post(query))
-        .route(ROUTES[20], get(runs_list).post(runs_launch))
-        .route(ROUTES[21], get(runs_get))
-        .route(ROUTES[22], post(runs_cancel))
-        .route(ROUTES[23], get(runs_events))
-        .route(ROUTES[24], get(runs_output))
-        .route(ROUTES[25], get(tables))
+        .route(ROUTES[11], get(metrics_values))
+        .route(ROUTES[12], get(models_list))
+        .route(ROUTES[13], post(models_draft))
+        .route(ROUTES[14], put(models_save).delete(models_delete))
+        .route(ROUTES[15], get(ontology))
+        .route(ROUTES[16], get(openapi))
+        .route(ROUTES[17], get(overview))
+        .route(ROUTES[18], get(pipelines))
+        .route(ROUTES[19], put(pipelines_save).delete(pipelines_delete))
+        .route(ROUTES[20], post(query))
+        .route(ROUTES[21], get(runs_list).post(runs_launch))
+        .route(ROUTES[22], get(runs_get))
+        .route(ROUTES[23], post(runs_cancel))
+        .route(ROUTES[24], get(runs_events))
+        .route(ROUTES[25], get(runs_output))
+        .route(ROUTES[26], get(tables))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -328,6 +331,34 @@ async fn overview(State(state): State<AppState>) -> Response {
 
 async fn catalog(State(state): State<AppState>) -> Response {
     from_snapshot(state, catalog::catalog).await
+}
+
+async fn dbt_docs_file(
+    State(state): State<AppState>,
+    axum::extract::RawQuery(query): axum::extract::RawQuery,
+) -> Response {
+    let file = match query_params(query.as_deref()) {
+        Some(params) => match <[(String, String); 1]>::try_from(params) {
+            Ok([(name, file)]) if name == "file" && dbt_docs::valid_file(&file) => file,
+            _ => return bad_parameter("file is required: a file of the site, such as index.html."),
+        },
+        None => return bad_parameter("The query string is not valid."),
+    };
+    let store = Arc::clone(&state.store);
+    let read = move || dbt_docs::read(store.sources().dbt_docs.as_deref(), &file);
+    match tokio::task::spawn_blocking(read).await {
+        Ok(Some((kind, bytes))) => ([(header::CONTENT_TYPE, kind)], bytes).into_response(),
+        Ok(None) => problem(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "The dbt docs have no such file, or are not generated yet.",
+        ),
+        Err(_) => problem(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Reading the dbt docs failed.",
+        ),
+    }
 }
 
 async fn features(State(state): State<AppState>) -> Response {

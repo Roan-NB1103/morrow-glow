@@ -73,7 +73,8 @@ pub fn help() -> String {
     format!(
         "Usage: morrow-glow-control-plane --token-file FILE [--listen ADDR] [--container]\n\
          \x20      [--allowed-host NAME]...\n\
-         \x20      [--dbt-runs DIR --dbt-catalogs FILE] [--dlt-runs DIR]\n\
+         \x20      [--dbt-runs DIR --dbt-catalogs FILE] [--dbt-docs DIR]\n\
+         \x20      [--dlt-runs DIR]\n\
          \x20      [--ontology FILE --open-ontologies BINARY] [--features LIST]\n\
          \x20      [--environment NAME]\n\
          \x20      [--dagster-url http://HOST:PORT] [--model-editor-url http://HOST:PORT]\n\
@@ -88,6 +89,7 @@ pub fn help() -> String {
          \x20               (repeat; for example a Codespaces forwarding host)\n\
          --dbt-runs      dagster-dbt's run directories (DBT_TARGET_PATH)\n\
          --dbt-catalogs  the dbt project's catalogs.yml\n\
+         --dbt-docs      the dbt docs site (index.html, assets/, info_schema/)\n\
          --dlt-runs      the dlt run reports (<pipeline>/<load id>/load.json)\n\
          --ontology      the project's ontology (Turtle)\n\
          --open-ontologies  the pinned open-ontologies binary that reads it\n\
@@ -113,6 +115,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
     let (mut dbt_runs, mut dbt_catalogs) = (None, None);
     let mut sources = Sources {
         dbt: None,
+        dbt_docs: None,
         dlt_runs: None,
         ontology: None,
         open_ontologies: None,
@@ -158,6 +161,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
             }
             "--dbt-runs" => dbt_runs = Some(path(args.next(), "--dbt-runs")?),
             "--dbt-catalogs" => dbt_catalogs = Some(path(args.next(), "--dbt-catalogs")?),
+            "--dbt-docs" => sources.dbt_docs = Some(path(args.next(), "--dbt-docs")?),
             "--dlt-runs" => sources.dlt_runs = Some(path(args.next(), "--dlt-runs")?),
             "--ontology" => sources.ontology = Some(path(args.next(), "--ontology")?),
             "--open-ontologies" => {

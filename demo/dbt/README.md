@@ -271,13 +271,13 @@ Generating as `mg_reader` means compiling cannot write anything. The test checks
 
 View it on loopback only, for example `python3 -m http.server --bind 127.0.0.1 --directory data/local/dbt-docs 8080`.
 
-**What the page loads (measured 2026-12-12, by reading the generated site):**
+**In the web UI** the same site opens from the menu ("dbt docs"). There the code location generates it ([`dbt_docs.py`](../dagster/scripts/dbt_docs.py)) at the start, after each run and after each change of a saved model, and everything it loads comes from the web UI ([ADR-0031](../../docs/adr/0031-dbt-docs-in-the-web-ui.md)).
 
-- **DuckDB-WASM 1.32.0 from `cdn.jsdelivr.net`.** The page queries its Parquet metadata with DuckDB-WASM, which it imports at view time from jsDelivr's generated ES module (`https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.32.0/+esm`, then the `.wasm` file and a worker). The site never bundles it. So viewing the docs runs third-party code from that CDN in the page, and the browser contacts jsDelivr. `dbt docs generate --duckdb-cdn-base URL` points it elsewhere, but serving it ourselves needs a bundled ES module of `@duckdb/duckdb-wasm` and its dependencies and an absolute URL (the worker is started from a `blob:` URL), so it is more than copying files. Which way the preview goes is the founder's decision (see the progress file).
-- **dbt Labs telemetry:** the page has a client for `p.vx.dbt.com`, used only when its embedded configuration says `telemetry.enabled: true`. With `DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false` (set in `compose.dbt.yaml`) it says `false`; the test checks it. Not yet observed in a browser.
+**What the page loads:**
+
+- **DuckDB-WASM 1.32.0**, with which the page queries its Parquet files. `dbt docs generate` names `cdn.jsdelivr.net` for it, and DuckDB then loads its `parquet` and `json` extensions from `extensions.duckdb.org`. The site that `scripts/docs.sh` writes still does so; the one in the web UI does not (checked in Chromium on 2027-01-02: no request to another host). **On an upgrade of dbt**, compare the version in the new site's `index.html` with `@duckdb/duckdb-wasm` in `apps/web/package.json` and the extensions in `apps/web/scripts/duckdb-extensions.ts`.
+- **dbt Labs telemetry:** the page has a client for `p.vx.dbt.com`, used only when its embedded configuration says `telemetry.enabled: true`. With `DBT_ENGINE_SEND_ANONYMOUS_USAGE_STATS=false` (set in `compose.dbt.yaml` and `compose.dagster.yaml`) it says `false`; the test checks it, and the browser sent nothing.
 - Links (not requests) to `getdbt.com`, `docs.getdbt.com` and `state.dbt.com` in the page's buttons.
-
-Not verified here: that the page renders. This environment cannot reach jsDelivr, so the page cannot load DuckDB-WASM; rendering is checked when the docs are published in the preview (planned).
 
 ## Packages
 

@@ -57,6 +57,13 @@ grep -F 'warning: ' /tmp/refresh-defs-state.log >&2 || true
 # profile above stays 0600 in a 0700 directory; nothing else holds a secret
 # (the integration test searches the volume for every secret value).
 umask 027
+# The dbt docs site for the web UI (ADR-0031): once before the service is
+# healthy, so that it is there when `morrow-glow up` returns, then again after
+# each run and each change of a saved model. A failure is a warning only.
+if [ "$#" -eq 0 ]; then
+  python3 -s "$dagster_src/scripts/dbt_docs.py" generate || true
+  python3 -s "$dagster_src/scripts/dbt_docs.py" watch &
+fi
 if [ "$#" -eq 0 ]; then
   # `code-server start`, not `api grpc`: it loads the definitions in a child
   # process, which a reload replaces; that is how a saved model appears.

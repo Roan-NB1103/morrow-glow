@@ -31,6 +31,7 @@ impl Scratch {
                 runs: self.0.join("dbt-runs"),
                 catalogs: PathBuf::from(CATALOGS),
             }),
+            dbt_docs: Some(self.0.join("dbt-runs/docs")),
             dlt_runs: Some(self.0.join("dlt-runs")),
             ontology: None,
             open_ontologies: None,
@@ -71,6 +72,7 @@ impl Drop for Scratch {
 pub fn no_sources() -> Sources {
     Sources {
         dbt: None,
+        dbt_docs: None,
         dlt_runs: None,
         ontology: None,
         open_ontologies: None,

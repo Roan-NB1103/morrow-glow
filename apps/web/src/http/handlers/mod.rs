@@ -1,6 +1,7 @@
 pub mod agent_audit;
 pub mod catalog;
 pub mod control_plane;
+pub mod dbt_docs;
 pub mod editor;
 pub mod features;
 pub mod metrics;

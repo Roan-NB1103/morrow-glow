@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime};
 fn sources(engine: Option<&Path>, chosen: &[&str]) -> Sources {
     Sources {
         dbt: None,
+        dbt_docs: None,
         dlt_runs: None,
         ontology: None,
         open_ontologies: engine.map(Path::to_path_buf),

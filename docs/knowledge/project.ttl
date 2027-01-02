@@ -248,6 +248,7 @@ project:ADR-0027 a project:Decision ; rdfs:label "ADR-0027 A learning playground
 project:ADR-0028 a project:Decision ; rdfs:label "ADR-0028 Choose what to install; the ontology follows in the background" ; project:path "docs/adr/0028-choose-what-to-install.md" .
 project:ADR-0029 a project:Decision ; rdfs:label "ADR-0029 The website: laravel-rust, published as static files" ; project:path "docs/adr/0029-website.md" .
 project:ADR-0030 a project:Decision ; rdfs:label "ADR-0030 One design system for the web UI, the website and the README" ; project:path "docs/adr/0030-design-system.md" .
+project:ADR-0031 a project:Decision ; rdfs:label "ADR-0031 dbt's documentation site in the web UI" ; project:path "docs/adr/0031-dbt-docs-in-the-web-ui.md" .
 
 # ------------------------------------------------------------------ tests
 

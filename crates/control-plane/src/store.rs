@@ -20,6 +20,8 @@ pub const MAX_DLT_LOADS: usize = 100;
 pub struct Sources {
     pub dbt: Option<DbtSource>,
     /// The dlt run reports: `<pipeline>/<load id>/load.json`.
+    /// The dbt docs site (demo/dagster/scripts/dbt_docs.py).
+    pub dbt_docs: Option<PathBuf>,
     pub dlt_runs: Option<PathBuf>,
     /// The project's ontology (Turtle), read through Open Ontologies.
     pub ontology: Option<PathBuf>,
