@@ -5,10 +5,10 @@ name: site
 
 on:
   pull_request:
-    paths: ["apps/site/**", "docs/handbook/**", "rust-toolchain.toml", ".github/workflows/site.yml"]
+    paths: ["apps/site/**", "brand/**", "docs/handbook/**", "rust-toolchain.toml", ".github/workflows/site.yml"]
   push:
     branches: [main]
-    paths: ["apps/site/**", "docs/handbook/**", "rust-toolchain.toml", ".github/workflows/site.yml"]
+    paths: ["apps/site/**", "brand/**", "docs/handbook/**", "rust-toolchain.toml", ".github/workflows/site.yml"]
   workflow_dispatch:
 
 permissions: {}
