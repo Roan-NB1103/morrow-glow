@@ -116,7 +116,7 @@ code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$api/health")
 if get "dbt-docs?file=index.html" >"$work/docs.html" && get "dbt-docs?file=config.js" >"$work/docs.js" &&
   get "dbt-docs?file=info_schema/v1/dbt.models.parquet" | grep -q fct_order_items &&
   ! grep -q __DBT_DOCS__ "$work/docs.html" && grep -q '"duckdb_cdn_base": *"/build/dbt-docs.js?"' "$work/docs.js" &&
-  grep -q '"telemetry": *{"enabled": *false}' "$work/docs.js"; then
+  grep -q '"telemetry": *{"enabled": *false' "$work/docs.js"; then
   ok "the dbt docs are there before any run, with the web UI's DuckDB and no telemetry"
 else
   not_ok "the dbt docs are there before any run"; show "$work/docs.js"

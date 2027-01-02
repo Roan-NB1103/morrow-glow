@@ -51,3 +51,20 @@ async fn before_the_first_generation_the_page_says_so(app: Application) {
         .assert_not_found()
         .assert_see("not ready yet");
 }
+
+#[laravel::test]
+async fn the_module_without_a_hash_in_its_name_is_checked_each_time(app: Application) {
+    app.get("/build/dbt-docs.js?/+esm")
+        .await
+        .assert_header("cache-control", "no-cache");
+}
+
+#[laravel::test]
+async fn a_wrong_token_is_not_a_missing_file(app: Application) {
+    let _http = client::fake().with("*/api/v1/dbt-docs*", client::response().status(401));
+    let page = app
+        .get("/dbt-docs/index.html")
+        .with_session(signed_in())
+        .await;
+    assert_eq!(page.status(), 502);
+}

@@ -2,7 +2,9 @@ use laravel::foundation::ApplicationBuilder;
 use laravel::http::middleware::{ConvertEmptyStringsToNull, TrimStrings};
 use laravel::{Application, inertia};
 
-use crate::http::middleware::{HandleInertiaRequests, loopback_hosts_only, served_hosts};
+use crate::http::middleware::{
+    HandleInertiaRequests, loopback_hosts_only, revalidate_dbt_docs_module, served_hosts,
+};
 use crate::routes;
 
 /// The values of a filter, in a question, a chart or a metric.
@@ -35,6 +37,7 @@ pub fn configure() -> ApplicationBuilder {
             routing.web(routes::web::routes).health("/up");
         })
         .with_middleware(|middleware, _| {
+            middleware.prepend(revalidate_dbt_docs_module);
             middleware.prepend(loopback_hosts_only);
             // SQL is saved as it was written, and its line numbers must hold.
             // A filter's value is compared with the data as it is.

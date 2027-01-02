@@ -271,7 +271,7 @@ Generating as `mg_reader` means compiling cannot write anything. The test checks
 
 View it on loopback only, for example `python3 -m http.server --bind 127.0.0.1 --directory data/local/dbt-docs 8080`.
 
-**In the web UI** the same site opens from the menu ("dbt docs"). There the code location generates it ([`dbt_docs.py`](../dagster/scripts/dbt_docs.py)) at the start, after each run and after each change of a saved model, and everything it loads comes from the web UI ([ADR-0031](../../docs/adr/0031-dbt-docs-in-the-web-ui.md)).
+**In the web UI** the same site opens from the menu ("dbt docs"). There the code location generates it ([`dbt_docs.py`](../dagster/scripts/dbt_docs.py)) at the start, after each run and after each change of a saved model, with the pipeline's own account, `mg_writer`, because the catalog gives the code location no other; `dbt docs generate` compiles and builds nothing. Everything it loads comes from the web UI ([ADR-0031](../../docs/adr/0031-dbt-docs-in-the-web-ui.md)).
 
 **What the page loads:**
 

@@ -12,7 +12,7 @@
 ## Decision
 
 1. **The menu links to the site, "dbt docs", "opens in a new tab".** The site is an application of its own that needs the whole window.
-2. **It is generated before the code location is healthy**, so it is there when `morrow-glow up` returns, and again within seconds after each run and each change of a saved model. A failure is a warning in the log: the platform starts without it, and the page before stays.
+2. **It is generated before the code location is healthy**, so it is there when `morrow-glow up` returns, and again within seconds after each run and each change of a saved model. A failure is a warning in the log and is tried again: the platform starts without it (after at most a minute), and the page before stays.
 3. **Everything it loads comes from the web UI.** The web build holds DuckDB-WASM 1.32.0 (the version that dbt 2.0.15 names) and the image the two extensions, checked against their SHA-256.
 4. **The Control Plane reads the files and the web UI passes them on** to signed-in people only, with a Content-Security-Policy that allows this origin only. The site's one inline script moves to a file, so inline scripts stay forbidden.
 

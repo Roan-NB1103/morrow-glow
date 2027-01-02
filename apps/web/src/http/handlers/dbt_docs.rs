@@ -41,7 +41,9 @@ pub async fn show(Params(file): Params<String>) -> Response {
         Ok(answer) if answer.status() == StatusCode::NOT_FOUND && file == "index.html" => {
             return (StatusCode::NOT_FOUND, NOT_READY).into_response();
         }
-        Ok(answer) if answer.status().is_client_error() => {
+        Ok(answer)
+            if [StatusCode::BAD_REQUEST, StatusCode::NOT_FOUND].contains(&answer.status()) =>
+        {
             return (StatusCode::NOT_FOUND, "Not found.").into_response();
         }
         _ => {

@@ -48,7 +48,7 @@
 | `dagster/scripts/entry.sh` | container | code location start: dbt profile, project copy, environment | secret files | gRPC server on 4000 | `dagster/tests/integration.sh` |
 | `dagster/scripts/with-db-password.sh` | container | starts a Dagster process with the instance storage password (Dagster reads only variables) | secret file | the process | `dagster/tests/integration.sh` |
 | `dagster/scripts/dagster.sh up\|launch\|maintain\|stop\|export-runs\|prune-runs` | developers | Dagster on the stack; queue runs from the command line | stack | run ID | `dagster/tests/integration.sh` |
-| `dagster/scripts/dbt_docs.py` | `dagster-code`: `entry.sh`, once at the start and then in the background | write the dbt docs site again after a run or a change of a saved model | dbt project → `docs/` on the dbt-runs volume | a failure is a warning; the site before stays | `dagster/tests/test_dbt_docs.py` (5) |
+| `dagster/scripts/dbt_docs.py` | `dagster-code`: `entry.sh`, once at the start and then in the background | write the dbt docs site again after a run or a change of a saved model | dbt project → `docs/` on the dbt-runs volume | a failure is a warning, tried again after 30 s, then less often; the site before stays | `dagster/tests/test_dbt_docs.py` (7) |
 | `dagster/scripts/dbt_runs.py` | maintenance job | list, export, prune the dbt run directories | dbt-runs volume | kept newest N | `dagster/tests/test_dbt_runs.py` (11) |
 | `dagster/scripts/install-packages.sh`, `lock.sh` | image build, developers | packages with hashes | lockfile | site dir / lockfile | image build |
 
@@ -93,7 +93,7 @@
 | `demo/dbt/tests/test_editor.py` | 47 | how the editor reads SQL: names, schemas, `WITH`, `CREATE TABLE … AS`, refused functions and templates, the generated model | in `demo/dbt` |
 | `demo/dbt/tests/test_metrics.py` | 24 | metrics: which questions are refused, exact periods, incomplete days, currencies, repeated keys, hostile filter values; with dbt, MetricFlow and DuckDB from the image: every metric by every dimension equals direct SQL, and the golden results | in `demo/dbt`; without the image's tools the second part is skipped, `demo/dagster/tests/integration.sh` runs it all |
 | `demo/dbt/tests/test_own_metrics.py` | 24 | people's own metrics: what a table means, forms that are refused, names and labels that try to reach the SQL, sums, averages and ratios equal direct SQL, versions, what is in use is not deleted, old tables, saved charts | in `demo/dbt`; as `test_metrics.py` |
-| `demo/dagster/tests/test_dbt_docs.py` | 5 | the dbt docs site: settings moved to a file, replaced whole, a failure keeps the old one, what makes a new one | in `demo/dagster` |
+| `demo/dagster/tests/test_dbt_docs.py` | 7 | the dbt docs site: settings moved to a file, replaced whole, a failure keeps the old one, what makes a new one | in `demo/dagster` |
 | `demo/dagster/tests/test_dbt_runs.py` | 11 | listing and pruning of dbt run directories | in `demo/dagster` |
 | `.devcontainer/tests/test_watchdog.py` | 6 | the Codespaces watchdog workflow's stop logic (stub) | `python3 -m unittest` |
 | dbt tests (in the dbt project) | ~200 | unique, not-null, accepted values, relationships, SCD2 windows, CDC rules, deleted products keep sales; each one a Dagster asset check | every `retail_daily` run; `dbt build` |

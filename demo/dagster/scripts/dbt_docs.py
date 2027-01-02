@@ -4,9 +4,11 @@
 Run by the code location (scripts/entry.sh), where dbt's project, its profile
 and the models saved in the web UI are:
 
-  dbt_docs.py generate    write the site once; exit status 1 if dbt fails
-  dbt_docs.py watch       write it again after each run and each change of a
-                          saved model, until the container stops
+  dbt_docs.py start       write the site, for at most a minute, so that the
+                          container is healthy in time whatever happens
+  dbt_docs.py watch       write it if `start` did not, and again after each run
+                          and each change of a saved model, until the
+                          container stops
 
 `dbt docs generate` compiles the project, which reads the catalog and writes
 nothing there. The site goes to MG_DBT_DOCS_DIR, on the volume
@@ -34,6 +36,13 @@ from dbt_runs import RUN_DIR
 DUCKDB = "/build/dbt-docs.js?"
 # Upper bound for one `dbt docs generate`; 3 s measured with the demo's project.
 GENERATE_TIMEOUT_SECONDS = 300
+# The same while the container starts: with what comes before it, less than the
+# start period of its health check (120 s, compose.dagster.yaml).
+START_TIMEOUT_SECONDS = 60
+# After a failure `watch` tries again after this time, then after twice that,
+# and so on up to the longest: the catalog may be back, a model may stay broken.
+RETRY_SECONDS = 30
+RETRY_MAX_SECONDS = 600
 # How often `watch` looks for a change: soon enough after a run that a person
 # who opens the page then sees it, and it only reads file times.
 WATCH_INTERVAL_SECONDS = 5
@@ -67,7 +76,14 @@ def replace(new: Path, site: Path) -> None:
     shutil.rmtree(old, ignore_errors=True)
 
 
-def generate(dbt: str, project: Path, site: Path) -> None:
+def restore(site: Path) -> None:
+    """Takes back the site that a `replace` set aside before it was stopped."""
+    old = site.with_name(site.name + ".old")
+    if old.exists() and not site.exists():
+        old.rename(site)
+
+
+def generate(dbt: str, project: Path, site: Path, timeout: int = GENERATE_TIMEOUT_SECONDS) -> None:
     new = site.with_name(site.name + ".new")
     shutil.rmtree(new, ignore_errors=True)
     # A target directory of its own: dbt parse and the runs use others.
@@ -80,7 +96,7 @@ def generate(dbt: str, project: Path, site: Path) -> None:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
-            timeout=GENERATE_TIMEOUT_SECONDS,
+            timeout=timeout,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
@@ -110,29 +126,58 @@ def state(project: Path, runs: Path) -> tuple[int, tuple[tuple[str, int], ...]]:
     return max(ended), tuple(models)
 
 
+class Watch:
+    """What `watch` has seen, and when it tries again after a failure."""
+
+    def __init__(self, seen: object) -> None:
+        self.seen, self.wait, self.again = seen, RETRY_SECONDS, 0.0
+
+    def due(self, now: object, clock: float) -> bool:
+        return now != self.seen or (self.again > 0 and clock >= self.again)
+
+    def tried(self, now: object, clock: float, worked: bool) -> None:
+        if now != self.seen or worked:
+            self.wait = RETRY_SECONDS
+        # Taken before the attempt: what changes meanwhile counts as new.
+        self.seen = now
+        self.again = 0.0 if worked else clock + self.wait
+        if not worked:
+            self.wait = min(self.wait * 2, RETRY_MAX_SECONDS)  # twice as long
+
+
 def main(argv: list[str]) -> int:
-    if argv not in (["generate"], ["watch"]):
+    if argv not in (["start"], ["watch"]):
         print(__doc__, file=sys.stderr)
         return 2  # usage
     project, runs = Path(os.environ["MG_DBT_PROJECT_DIR"]), Path(os.environ["DBT_TARGET_PATH"])
     site = Path(os.environ["MG_DBT_DOCS_DIR"])
+    # In the container's memory: its presence says that `start` worked.
+    done = project.parent / "dbt-docs-started"
 
-    def attempt() -> bool:
+    def attempt(timeout: int) -> bool:
         try:
-            generate(os.environ["MG_DBT_EXECUTABLE"], project, site)
-        except DocsError as error:
+            generate(os.environ["MG_DBT_EXECUTABLE"], project, site, timeout)
+        except (DocsError, OSError) as error:
             print(f"warning: the dbt docs were not generated: {error}", file=sys.stderr, flush=True)
             return False
         return True
 
-    if argv == ["generate"]:
-        return 0 if attempt() else 1
-    seen = state(project, runs) if site.exists() else None
+    if argv == ["start"]:
+        restore(site)
+        if not attempt(START_TIMEOUT_SECONDS):
+            return 1
+        done.touch()
+        return 0
+    # Without a first site nothing was seen, so the first look is a change.
+    watch = Watch(state(project, runs) if done.exists() else None)
     while True:
-        now = state(project, runs)
-        if now != seen:
-            seen = now  # taken before: what changes meanwhile counts as new
-            attempt()
+        try:
+            now = state(project, runs)
+        except OSError:
+            now = watch.seen  # a directory is being replaced: look again
+        clock = time.monotonic()
+        if watch.due(now, clock):
+            watch.tried(now, clock, attempt(GENERATE_TIMEOUT_SECONDS))
         time.sleep(WATCH_INTERVAL_SECONDS)
 
 

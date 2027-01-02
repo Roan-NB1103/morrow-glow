@@ -61,6 +61,7 @@ demo/dagster/scripts/dagster.sh export-runs out/dbt-runs   # copy each kept dbt 
 | `compose.dagster.yaml` | Services `dagster-data-init`, `dagster-code`, `dagster-daemon`, `dagster-webserver`, `dagster-webserver-ops` and `model-editor` (profile `dagster`); volumes `dagster-data`, `dbt-runs`, `dlt-runs` and `user-models` |
 | `scripts/entry.sh` | Entry point of the code location: profile from the secret files, copies, manifest, gRPC server |
 | `scripts/dagster.sh` | `up`, `launch`, `maintain`, `stop`, `export-runs`, `prune-runs` |
+| `scripts/dbt_docs.py` | Run by `scripts/entry.sh`: writes the dbt docs site for the web UI, at the start and after each run or change of a saved model ([ADR-0031](../../docs/adr/0031-dbt-docs-in-the-web-ui.md); standard library only) |
 | `scripts/dbt_runs.py` | Run in the code location by the maintenance job and by `dagster.sh`: keeps the newest dbt run directories in the `dbt-runs` volume, or archives their `manifest.json` and `run_results.json` (standard library only) |
 | `scripts/dbt` | dbt for dagster-dbt (the packages are installed without console scripts); before each `dbt parse` it copies the saved models into the project (see "The SQL editor") |
 | `scripts/install-packages.sh`, `scripts/lock.sh` | Install from `requirements.txt` (run by the pipeline image's build) and re-compile it |
@@ -69,6 +70,7 @@ demo/dagster/scripts/dagster.sh export-runs out/dbt-runs   # copy each kept dbt 
 | `tests/check_assets.py` | Compares the webserver's asset graph with dbt's manifest and the ingestion's tables; checks the schedules, runs, the queue, failures, retries and refused mutations |
 | `tests/check_editor.py` | The SQL editor on the running stack: a person's whole path and the refusals (see "The SQL editor") |
 | `tests/ui_hosts.mjs` | Opens the UI in headless Chromium and lists the origins it requests |
+| `tests/test_dbt_docs.py` | Unit tests of `scripts/dbt_docs.py` (also a pre-commit hook) |
 | `tests/test_dbt_runs.py` | Unit tests of `scripts/dbt_runs.py` (also a pre-commit hook) |
 
 ## How it runs

@@ -59,9 +59,10 @@ grep -F 'warning: ' /tmp/refresh-defs-state.log >&2 || true
 umask 027
 # The dbt docs site for the web UI (ADR-0031): once before the service is
 # healthy, so that it is there when `morrow-glow up` returns, then again after
-# each run and each change of a saved model. A failure is a warning only.
+# each run and each change of a saved model. A failure is a warning, and the
+# second command tries again.
 if [ "$#" -eq 0 ]; then
-  python3 -s "$dagster_src/scripts/dbt_docs.py" generate || true
+  python3 -s "$dagster_src/scripts/dbt_docs.py" start || true
   python3 -s "$dagster_src/scripts/dbt_docs.py" watch &
 fi
 if [ "$#" -eq 0 ]; then

@@ -75,6 +75,28 @@ class Docs(unittest.TestCase):
             self.generate()
         self.assertFalse(self.site.exists())
 
+    def test_a_site_set_aside_by_a_stopped_replacement_comes_back(self) -> None:
+        self.generate()
+        self.site.rename(self.runs / "docs.old")
+        dbt_docs.restore(self.site)
+        self.assertEqual([p.name for p in self.runs.iterdir()], ["docs"])
+        dbt_docs.restore(self.site)
+        self.assertTrue(self.site.exists())
+
+    def test_a_failure_is_tried_again_later_and_less_often(self) -> None:
+        first = dbt_docs.RETRY_SECONDS
+        watch = dbt_docs.Watch(None)
+        self.assertTrue(watch.due("a", 0))
+        watch.tried("a", 0, False)
+        self.assertFalse(watch.due("a", first - 1))
+        self.assertTrue(watch.due("b", 1), "a change does not wait")
+        self.assertTrue(watch.due("a", first))
+        watch.tried("a", first, False)
+        self.assertFalse(watch.due("a", 3 * first - 1))
+        self.assertTrue(watch.due("a", 3 * first))
+        watch.tried("a", 3 * first, True)
+        self.assertFalse(watch.due("a", 10**6))
+
     def test_what_makes_a_new_site(self) -> None:
         def state() -> object:
             return dbt_docs.state(self.project, self.runs)
