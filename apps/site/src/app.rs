@@ -27,6 +27,8 @@ fn routes(route: &mut Router) {
     route.get("/brand/{name}", pages::brand);
     route.get("/brand/fonts/{name}", pages::font);
     route.get("/{language}", pages::home);
+    route.get("/{language}/profile", pages::profile);
+    route.get("/{language}/privacy", pages::privacy);
     route.get("/{language}/search.json", pages::search);
     route.get("/{language}/docs/{*page}", pages::page);
     route.fallback(async || laravel::abort(404)); // 404 Not Found

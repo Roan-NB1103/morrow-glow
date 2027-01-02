@@ -6,6 +6,8 @@ The public website: a home page and the [handbook](../../docs/handbook/README.md
 |---|---|
 | `/` | Goes to the language of the browser |
 | `/ja`, `/en` | Home |
+| `/ja/profile`, `/en/profile` | The developer and how to get in touch |
+| `/ja/privacy`, `/en/privacy` | What is sent, and the button that turns analytics off |
 | `/ja/docs/…`, `/en/docs/…` | The handbook |
 | `/ja/search.json`, `/en/search.json` | What the search in the browser reads |
 
@@ -23,6 +25,10 @@ cargo test                                  # every page and every link
 
 `SITE_URL=https://…` in the environment of `site:export` adds what search engines need: canonical addresses, the other language of each page, `sitemap.xml` and `robots.txt`. The address is not written in this repository.
 
+`GA_MEASUREMENT_ID=G-…` in the same place adds Google Analytics 4, without advertising features, and allows Google's hosts in the security headers (ADR-0029, amendment). Without it the site has no analytics. The ID is not written in this repository either.
+
+`public/hero.jpg` is the picture at the top (2:1, the sun on the right, quiet on the left, where the text stands). The addresses of the icons for GitHub, X and LinkedIn are in `resources/views/links.html`; an empty one shows no icon.
+
 Colors, fonts and the sign come from [`brand/`](../../brand/brand.css), which the export copies ([design system](../../docs/design-system.md)).
 
-`public/_headers` sets the security headers on hosts that read it, such as Cloudflare Pages. Scripts come from the site itself only, and the site sets no cookies and has no analytics; the browser keeps the chosen theme.
+`public/_headers` sets the security headers on hosts that read it, such as Cloudflare. Without analytics, scripts come from the site itself only and the site sets no cookies; the browser keeps the chosen theme.

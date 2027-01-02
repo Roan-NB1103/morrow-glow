@@ -3,19 +3,25 @@
 {% block description %}手元の PC でデータ基盤を動かしながら、データエンジニアリングを学べるオープンソースのプレイグラウンドです。{% endblock %}
 {% block content %}
 <main id="content">
-    <div class="sky"><section class="hero">
+    <div class="sky" data-theme="dark"><section class="hero">
+        <div class="float">{{ big_logo }}</div>
+        <p class="version">v0.1.0(preview)</p>
         <h1>データ基盤を、<wbr>手元で動かして学ぶ。</h1>
-        <p>MorrowGlow は、モダンデータスタックを学ぶエンジニアのための学習プレイグラウンドです。取り込みから可視化までの一連の工程を、自分の PC だけで試せます。</p>
+        <p>MorrowGlow は、モダンデータスタックを学ぶエンジニアのための学習プレイグラウンドです。取り込みから可視化までの一連の工程を、自分の PC のローカル環境で試し学べます。</p>
         <p class="actions"><a class="primary" href="/ja/docs/guide/tutorial">チュートリアルを始める</a> <a href="/ja/docs/introduction">ドキュメントを読む</a></p>
         <pre><code>git clone https://github.com/Roan-NB1103/morrow-glow
 cd morrow-glow
 cargo run -q -p morrow-glow-cli -- up</code></pre>
+        <p class="who">{% include "links" %} <a href="/ja/profile">開発者について</a></p>
     </section></div>
     <div class="home">
-    <section class="cards" aria-label="学習の進め方">
-        <div><h2>使う</h2><p>デモデータの取り込み、SQL でのテーブル作成、指標の定義、グラフ化を、ブラウザから操作します。</p><small>v0.1.0 で提供中</small></div>
-        <div><h2>構築する</h2><p>各サービスを自分で組み合わせ、データ基盤を構築する手順を学びます。</p><small>v1.0.0 で予定</small></div>
-        <div><h2>運用する</h2><p>Kubernetes クラスターの作成と、データ基盤の運用を演習します。</p><small>v2.0.0 で予定</small></div>
+    <section>
+        <h2>MorrowGlow を使って<wbr>学べること</h2>
+        <div class="cards">
+        <div><h3><span>使う</span>データ系ツールの<wbr>コアコンセプト</h3><p>デモデータの取り込み、SQL でのテーブル作成、指標の定義、グラフ化を、ブラウザから操作します。</p><small>v0.1.0 で提供中</small></div>
+        <div><h3><span>構築する</span>各ツールを<wbr>連携させた<wbr>使い方</h3><p>各サービスを自分で組み合わせ、データ基盤を構築する手順を学びます。</p><small>v1.0.0 で予定</small></div>
+        <div><h3><span>運用する</span>データプラットフォーム<wbr>ツールの使い方</h3><p>Kubernetes クラスターの作成と、データ基盤の運用を演習します。</p><small>v2.0.0 で予定</small></div>
+        </div>
     </section>
     <section>
         <h2>構成</h2>

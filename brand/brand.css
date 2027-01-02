@@ -21,8 +21,9 @@
     src: url('fonts/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
 }
 
-/* Dark is the default. */
-:root {
+/* Dark is the default; data-theme on a part of a page keeps that part dark. */
+:root,
+[data-theme='dark'] {
     color-scheme: dark;
 
     --mg-font-logo: 'Space Grotesk', system-ui, sans-serif;

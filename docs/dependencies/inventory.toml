@@ -1138,6 +1138,22 @@ redistribution = "bundled"
 notes = "Draws the diagrams in the reader's browser (ADR-0029). Fetched from the npm registry and checked against its sha512, not in the repository. The published file begins with the license and keeps the notices of the code it contains (d3, venn.js, zenuml-core, sanitize-url and others: MIT, ISC, BSD)."
 
 [[component]]
+name = "Bootstrap Icons"
+concern = "Website"
+tier = "Tooling"
+kind = "npm-package"
+status = "pinned"
+version = "1.13.1"
+pin = "Bootstrap Icons 1.13.1"
+pinned_in = ["apps/site/resources/views/links.html"]
+license = "MIT"
+license_checked = 2027-01-02
+license_source = "npm registry metadata and the LICENSE file of bootstrap-icons 1.13.1"
+watch = { method = "npm", package = "bootstrap-icons" }
+redistribution = "bundled"
+notes = "Three icons (github, twitter-x, linkedin), copied into the page. The marks belong to their owners and only link to the profiles there."
+
+[[component]]
 name = "DuckDB-WASM"
 concern = "Web UI"
 tier = "Core"

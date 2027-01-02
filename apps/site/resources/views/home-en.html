@@ -3,19 +3,25 @@
 {% block description %}An open-source playground for learning data engineering by running a data platform on your own computer.{% endblock %}
 {% block content %}
 <main id="content">
-    <div class="sky"><section class="hero">
+    <div class="sky" data-theme="dark"><section class="hero">
+        <div class="float">{{ big_logo }}</div>
+        <p class="version">v0.1.0(preview)</p>
         <h1>Learn data platforms by running one.</h1>
-        <p>MorrowGlow is a playground for engineers who are learning the modern data stack. Try every step, from loading data to drawing a chart, on your own computer.</p>
+        <p>MorrowGlow is a playground for engineers who are learning the modern data stack. Try and learn every step, from loading data to drawing a chart, in a local environment on your own computer.</p>
         <p class="actions"><a class="primary" href="/en/docs/guide/tutorial">Start the tutorial</a> <a href="/en/docs/introduction">Read the docs</a></p>
         <pre><code>git clone https://github.com/Roan-NB1103/morrow-glow
 cd morrow-glow
 cargo run -q -p morrow-glow-cli -- up</code></pre>
+        <p class="who">{% include "links" %} <a href="/en/profile">About me</a></p>
     </section></div>
     <div class="home">
-    <section class="cards" aria-label="How you learn">
-        <div><h2>Use it</h2><p>Load the demo data, build tables with SQL, define metrics and draw charts, all in the browser.</p><small>Available in v0.1.0</small></div>
-        <div><h2>Build it</h2><p>Put the services together yourself and build a data platform step by step.</p><small>Planned for v1.0.0</small></div>
-        <div><h2>Operate it</h2><p>Create a Kubernetes cluster and practise running the platform on it.</p><small>Planned for v2.0.0</small></div>
+    <section>
+        <h2>What you can learn with MorrowGlow</h2>
+        <div class="cards">
+        <div><h3><span>Use it</span>Core concepts of data tools</h3><p>Load the demo data, build tables with SQL, define metrics and draw charts, all in the browser.</p><small>Available in v0.1.0</small></div>
+        <div><h3><span>Build it</span>How to use the tools together</h3><p>Put the services together yourself and build a data platform step by step.</p><small>Planned for v1.0.0</small></div>
+        <div><h3><span>Operate it</span>How to use data platform tools</h3><p>Create a Kubernetes cluster and practise running the platform on it.</p><small>Planned for v2.0.0</small></div>
+        </div>
     </section>
     <section>
         <h2>How it fits together</h2>

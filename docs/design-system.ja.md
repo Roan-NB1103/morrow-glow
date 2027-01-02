@@ -18,7 +18,7 @@
 | UI のフォント | Inter（日本語は OS のフォント） |
 | コードのフォント | JetBrains Mono |
 | 既定のテーマ | ダーク |
-| シンボル | [`brand/icon.svg`](../brand/icon.svg)（水平線の上の太陽と 5 本の光線） |
+| シンボル | [`brand/icon.png`](../brand/icon.png)（昇る太陽と 7 本の光線、明日へ向かう矢印の水平線） |
 
 世界観は、**Sunrise**（オレンジ、下から広がる光）、**Ocean**（ターコイズ）、**Horizon**（水平線、グラデーション）、**Data Flow**（左から右へ流れる線）、**Tomorrow**（発光感と余白）の 5 つの要素で構成します。
 
@@ -70,7 +70,7 @@
 | トークン | 用途 |
 |---|---|
 | `--mg-gradient`（オレンジ、ピンク、ターコイズ） | Web UI 上端と Web サイト冒頭の細い線、バナー |
-| `--mg-horizon` | サインイン画面と Web サイト冒頭の背景 |
+| `--mg-horizon` | サインイン画面の背景 |
 | `--mg-glow` | 主要ボタンのホバー（ダークのみ） |
 
 本文、表、グラフの背景にはグラデーションを使いません。
@@ -103,7 +103,9 @@
 | ファイル | 用途 |
 |---|---|
 | [`brand/brand.css`](../brand/brand.css) | すべての値の定義 |
-| [`brand/icon.svg`](../brand/icon.svg) | シンボル、ブラウザのタブ |
+| [`brand/icon.png`](../brand/icon.png) | シンボル、ブラウザのタブ（ChatGPT で作成した画像。背景だけを透明化） |
+| [`brand/logo.svg`](../brand/logo.svg) | サイト名のロゴ画像。文字色に合わせて表示（バナーをもとに作成） |
 | [`brand/fonts/`](../brand/fonts/) | 3 つのフォントとライセンス（SIL OFL 1.1） |
 | [`docs/design-system/banner.jpg`](design-system/banner.jpg) | README のバナー（創設者が ChatGPT で作成した AI 生成画像） |
-| [`apps/site/public/social.jpg`](../apps/site/public/social.jpg) | リンク共有時の画像（1200 × 630） |
+| [`apps/site/public/hero.jpg`](../apps/site/public/hero.jpg) | Web サイト最上部の画像（ChatGPT で作成した AI 生成画像） |
+| [`social-ja.jpg`](../apps/site/public/social-ja.jpg)、[`social-en.jpg`](../apps/site/public/social-en.jpg) | リンク共有時の画像（1200 × 630）。ChatGPT で作成した背景に、ロゴと説明文を重ねたもの |

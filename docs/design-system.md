@@ -18,7 +18,7 @@ The values live in [`brand/brand.css`](../brand/brand.css), which the web UI and
 | UI font | Inter; Japanese in the system's font |
 | Code font | JetBrains Mono |
 | Default theme | Dark |
-| Sign | [`brand/icon.svg`](../brand/icon.svg): the sun with five rays over the horizon |
+| Sign | [`brand/icon.png`](../brand/icon.png): the rising sun with seven rays over the horizon, which is an arrow to tomorrow |
 
 Five ideas: **Sunrise** (orange, light from below), **Ocean** (turquoise), **Horizon** (a line, a gradient), **Data flow** (lines from left to right) and **Tomorrow** (glow and empty space).
 
@@ -70,7 +70,7 @@ Text needs 4.5:1 (WCAG 2.2, AA). Four given values were below it on one of the t
 | Token | Use |
 |---|---|
 | `--mg-gradient` (orange, pink, turquoise) | The thin line at the top of the web UI and under the website's opening; banner |
-| `--mg-horizon` | Background of the sign-in page and the website's opening |
+| `--mg-horizon` | Background of the sign-in page |
 | `--mg-glow` | The main button under the pointer, dark only |
 
 No gradient behind body text, tables or charts.
@@ -103,7 +103,9 @@ In diagrams of the platform: sources orange, transformation pink, storage turquo
 | File | Use |
 |---|---|
 | [`brand/brand.css`](../brand/brand.css) | All values |
-| [`brand/icon.svg`](../brand/icon.svg) | Sign, browser tab |
+| [`brand/icon.png`](../brand/icon.png) | Sign, browser tab; made by the founder with ChatGPT (an AI-generated picture), only its background made transparent |
+| [`brand/logo.svg`](../brand/logo.svg) | Name as a picture, in the text's color; drawn after the banner |
 | [`brand/fonts/`](../brand/fonts/) | The three fonts and their licenses (SIL OFL 1.1) |
 | [`docs/design-system/banner.jpg`](design-system/banner.jpg) | README banner; made by the founder with ChatGPT (an AI-generated picture) |
-| [`apps/site/public/social.jpg`](../apps/site/public/social.jpg) | Picture of a shared link, 1200 × 630 |
+| [`apps/site/public/hero.jpg`](../apps/site/public/hero.jpg) | Top of the website; made by the founder with ChatGPT (an AI-generated picture) |
+| [`social-ja.jpg`](../apps/site/public/social-ja.jpg), [`social-en.jpg`](../apps/site/public/social-en.jpg) | Picture of a shared link, 1200 × 630: an AI-generated picture by the founder with the name and one line over it |

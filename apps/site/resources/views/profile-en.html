@@ -1,0 +1,22 @@
+{% extends "layout" %}
+{% block title %}Developer - MorrowGlow{% endblock %}
+{% block description %}Who develops MorrowGlow, and how to get in touch.{% endblock %}
+{% block content %}
+<main id="content" class="plain">
+    <article>
+        <h1>Developer</h1>
+        <h2>Noboru Tani (<span lang="ja">谷 竜</span>)</h2>
+        <p>Data scientist, Japan</p>
+        <p>I am expanding my work in the modern data stack (data engineering and analytics engineering) and in platform engineering. MorrowGlow, an open-source place to learn these, is part of that work.</p>
+        <p>In my twenties I served as a priest at a Shinto shrine, and in my early thirties I worked as a web marketing consultant.</p>
+        {% include "links" %}
+        <h2>Published work</h2>
+        <ul>
+            <li><a href="https://github.com/Roan-NB1103/morrow-glow">MorrowGlow</a>: a playground for learning data platforms (open source)</li>
+            <li><a href="/en/docs/introduction">MorrowGlow handbook</a>: the basics of each technology, and how to use the screens and commands</li>
+        </ul>
+        <h2>Contact</h2>
+        <p>Report bugs and send feedback in <a href="https://github.com/Roan-NB1103/morrow-glow/issues">GitHub Issues</a>. For anything about security, please follow the <a href="https://github.com/Roan-NB1103/morrow-glow/blob/main/SECURITY.md">security policy</a> instead of opening a public issue.</p>
+    </article>
+</main>
+{% endblock %}

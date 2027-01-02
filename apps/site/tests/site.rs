@@ -87,6 +87,7 @@ async fn every_page_is_exported_and_every_link_leads_somewhere(_app: Application
             }
         }
         assert!(!html.contains("rel=\"canonical\""), "no address was given");
+        assert!(!html.contains("analytics.js"), "no analytics was asked for");
     }
     assert_eq!(pages, count + 1, "and the page for a wrong address");
     std::fs::remove_dir_all(&to).expect("removed");
@@ -102,6 +103,8 @@ fn both_languages_have_the_same_pages() {
 async fn the_pages_are_served_while_editing(app: Application) {
     app.get("/ja").await.assert_ok();
     app.get("/en/docs/introduction").await.assert_ok();
+    app.get("/ja/profile").await.assert_ok();
+    app.get("/en/privacy").await.assert_ok();
     app.get("/images/lineage.png").await.assert_ok();
     app.get("/brand/brand.css").await.assert_ok();
     app.get("/en/search.json").await.assert_ok();

@@ -1,0 +1,22 @@
+{% extends "layout" %}
+{% block title %}開発者 - MorrowGlow{% endblock %}
+{% block description %}MorrowGlow の開発者の紹介と連絡先です。{% endblock %}
+{% block content %}
+<main id="content" class="plain">
+    <article>
+        <h1>開発者</h1>
+        <h2>谷 竜（NOBORU TANI）</h2>
+        <p>データサイエンティスト／日本</p>
+        <p>モダンデータスタック（データエンジニアリング、アナリティクスエンジニアリング）とプラットフォームエンジニアリングの領域で、活動を本格化しています。MorrowGlow は、その一環として開発しているオープンソースの学習環境です。</p>
+        <p>20代は神社の神主として、30代前半は Web マーケティングのコンサルタントとして働いてきました。</p>
+        {% include "links" %}
+        <h2>公開しているもの</h2>
+        <ul>
+            <li><a href="https://github.com/Roan-NB1103/morrow-glow">MorrowGlow</a>：データ基盤の学習プレイグラウンド（オープンソース）</li>
+            <li><a href="/ja/docs/introduction">MorrowGlow ハンドブック</a>：各技術の基本と、画面・コマンドの使い方</li>
+        </ul>
+        <h2>連絡先</h2>
+        <p>不具合の報告やご意見は、<a href="https://github.com/Roan-NB1103/morrow-glow/issues">GitHub の Issues</a> で受け付けています。セキュリティに関する報告は、公開の Issue ではなく<a href="https://github.com/Roan-NB1103/morrow-glow/blob/main/SECURITY.md">セキュリティポリシー</a>の方法でお送りください。</p>
+    </article>
+</main>
+{% endblock %}

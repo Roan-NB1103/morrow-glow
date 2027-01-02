@@ -15,12 +15,44 @@ pub fn site() -> Option<String> {
         .filter(|url| !url.is_empty())
 }
 
+/// The stream that Google Analytics counts visits in ("G-…"). Given at export
+/// only, like the address; without it the site has no analytics.
+pub fn analytics() -> Option<String> {
+    std::env::var("GA_MEASUREMENT_ID")
+        .ok()
+        .filter(|id| !id.is_empty())
+}
+
+/// The pages written by hand, beside the home page.
+pub const PLAIN: [&str; 2] = ["profile", "privacy"];
+
+const LOGO: &str = include_str!("../../../brand/logo.svg");
+
+/// The name as a picture, inside the page so that it takes the text's color.
+fn logo() -> Html {
+    Html::raw(LOGO)
+}
+
+/// The same on the home page's picture. Gradients of its own: those of the
+/// header have the header's text color, which is dark in the light theme.
+fn big_logo() -> Html {
+    Html::raw(LOGO.replace("logo-", "big-logo-"))
+}
+
 pub async fn root() -> View {
     root_view()
 }
 
 pub async fn home(Params(language): Params<Language>) -> View {
     home_view(language)
+}
+
+pub async fn profile(Params(language): Params<Language>) -> View {
+    plain_view(language, "profile")
+}
+
+pub async fn privacy(Params(language): Params<Language>) -> View {
+    plain_view(language, "privacy")
 }
 
 pub async fn search(Params(language): Params<Language>) -> Response {
@@ -73,27 +105,34 @@ fn failed(error: &str) -> Response {
 }
 
 pub fn root_view() -> View {
-    view("root", data! { site => site() })
+    view("root", data! { site => site(), analytics => analytics() })
 }
 
 pub fn home_view(language: Language) -> View {
-    let name = match language {
-        Language::Ja => "home-ja",
-        Language::En => "home-en",
-    };
+    by_hand(language, "home", "")
+}
+
+pub fn plain_view(language: Language, name: &str) -> View {
+    by_hand(language, name, &format!("/{name}"))
+}
+
+fn by_hand(language: Language, name: &str, path: &str) -> View {
     let (here, there) = (language.code(), language.other().code());
     view(
-        name,
+        format!("{name}-{here}"),
         data! {
             language => here,
-            path => format!("/{here}"),
-            ja => "/ja",
-            en => "/en",
-            other => format!("/{there}"),
+            path => format!("/{here}{path}"),
+            ja => format!("/ja{path}"),
+            en => format!("/en{path}"),
+            other => format!("/{there}{path}"),
             site => site(),
-            diagrams => true,
+            analytics => analytics(),
+            diagrams => name == "home",
         },
     )
+    .with_html("logo", logo())
+    .with_html("big_logo", big_logo())
 }
 
 pub fn doc_view(language: Language, path: &str) -> Result<Option<View>, String> {
@@ -140,8 +179,10 @@ pub fn doc_view(language: Language, path: &str) -> Result<Option<View>, String> 
                 path => book::address(language, path),
                 other => elsewhere,
                 site => site(),
+                analytics => analytics(),
             },
         )
+        .with_html("logo", logo())
         .with_html("body", Html::raw(html)),
     ))
 }
@@ -169,6 +210,7 @@ pub fn addresses() -> Result<Vec<String>, String> {
     let mut all = Vec::new();
     for language in LANGUAGES {
         all.push(format!("/{}", language.code()));
+        all.extend(PLAIN.map(|name| format!("/{}/{name}", language.code())));
         all.extend(
             paths(language)?
                 .iter()
