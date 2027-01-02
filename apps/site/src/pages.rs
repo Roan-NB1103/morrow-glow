@@ -26,9 +26,17 @@ pub fn analytics() -> Option<String> {
 /// The pages written by hand, beside the home page.
 pub const PLAIN: [&str; 2] = ["profile", "privacy"];
 
+const LOGO: &str = include_str!("../../../brand/logo.svg");
+
 /// The name as a picture, inside the page so that it takes the text's color.
 fn logo() -> Html {
-    Html::raw(include_str!("../../../brand/logo.svg"))
+    Html::raw(LOGO)
+}
+
+/// The same on the home page's picture. Gradients of its own: those of the
+/// header have the header's text color, which is dark in the light theme.
+fn big_logo() -> Html {
+    Html::raw(LOGO.replace("logo-", "big-logo-"))
 }
 
 pub async fn root() -> View {
@@ -124,6 +132,7 @@ fn by_hand(language: Language, name: &str, path: &str) -> View {
         },
     )
     .with_html("logo", logo())
+    .with_html("big_logo", big_logo())
 }
 
 pub fn doc_view(language: Language, path: &str) -> Result<Option<View>, String> {
