@@ -1,0 +1,20 @@
+{% extends "layout" %}
+{% block title %}Developer - MorrowGlow{% endblock %}
+{% block description %}Who develops MorrowGlow, and how to get in touch.{% endblock %}
+{% block content %}
+<main id="content" class="plain">
+    <article>
+        <h1>Developer</h1>
+        <h2>Roan-NB1103</h2>
+        <p>I develop MorrowGlow, a place to learn the modern data stack by running it on your own computer.</p>
+        {% include "links" %}
+        <h2>Published work</h2>
+        <ul>
+            <li><a href="https://github.com/Roan-NB1103/morrow-glow">MorrowGlow</a>: a playground for learning data platforms (open source)</li>
+            <li><a href="/en/docs/introduction">MorrowGlow handbook</a>: the basics of each technology, and how to use the screens and commands</li>
+        </ul>
+        <h2>Contact</h2>
+        <p>Report bugs and send feedback in <a href="https://github.com/Roan-NB1103/morrow-glow/issues">GitHub Issues</a>. For anything about security, please follow the <a href="https://github.com/Roan-NB1103/morrow-glow/blob/main/SECURITY.md">security policy</a> instead of opening a public issue.</p>
+    </article>
+</main>
+{% endblock %}

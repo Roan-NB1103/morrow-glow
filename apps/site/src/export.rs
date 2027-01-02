@@ -53,6 +53,12 @@ pub fn export(to: &Path) -> Result<usize, String> {
     for language in LANGUAGES {
         let code = language.code();
         page(format!("{code}.html"), pages::home_view(language))?;
+        for name in pages::PLAIN {
+            page(
+                format!("{code}/{name}.html"),
+                pages::plain_view(language, name),
+            )?;
+        }
         for path in pages::paths(language)? {
             let view = pages::doc_view(language, &path)?
                 .ok_or_else(|| format!("{path} is not in the table of contents"))?;
@@ -64,12 +70,44 @@ pub fn export(to: &Path) -> Result<usize, String> {
     }
     copy(&book::pictures(), &to.join("images"))?;
     copy(&book::brand(), &to.join("brand"))?;
+    if let Some(id) = pages::analytics() {
+        let file = to.join("_headers");
+        let headers = fs::read_to_string(&file).map_err(|e| e.to_string())?;
+        write(&file, allow_analytics(&headers, &id)?.as_bytes())?;
+    }
     if let Some(site) = pages::site() {
         write(&to.join("sitemap.xml"), sitemap(&site)?.as_bytes())?;
         let robots = format!("User-agent: *\nAllow: /\nSitemap: {site}/sitemap.xml\n");
         write(&to.join("robots.txt"), robots.as_bytes())?;
     }
     Ok(count)
+}
+
+/// The security policy of a site with analytics: what Google lists for Analytics
+/// without advertising (developers.google.com/tag-platform/security/guides/csp).
+fn allow_analytics(headers: &str, id: &str) -> Result<String, String> {
+    let code = id.strip_prefix("G-").unwrap_or_default();
+    if code.is_empty() || !code.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err("GA_MEASUREMENT_ID must look like G-XXXXXXXXXX".to_owned());
+    }
+    let mut headers = headers.to_owned();
+    for (from, hosts) in [
+        ("script-src 'self'", "https://www.googletagmanager.com"),
+        (
+            "img-src 'self' data:",
+            "https://www.googletagmanager.com https://*.google-analytics.com",
+        ),
+        (
+            "connect-src 'self'",
+            "https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com",
+        ),
+    ] {
+        if !headers.contains(from) {
+            return Err(format!("public/_headers has no {from}"));
+        }
+        headers = headers.replace(from, &format!("{from} {hosts}"));
+    }
+    Ok(headers)
 }
 
 fn sitemap(site: &str) -> Result<String, String> {
@@ -102,4 +140,21 @@ fn copy(from: &Path, to: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::allow_analytics;
+
+    #[test]
+    fn analytics_opens_the_policy_for_google_only_with_a_valid_id() {
+        let headers = include_str!("../public/_headers");
+        assert!(!headers.contains("google"));
+        let open = allow_analytics(headers, "G-TEST123").expect("headers");
+        assert!(open.contains("script-src 'self' https://www.googletagmanager.com;"));
+        assert!(open.contains("connect-src 'self' https://www.googletagmanager.com"));
+        for wrong in ["", "G-", "UA-1", "G-A\" x"] {
+            assert!(allow_analytics(headers, wrong).is_err(), "{wrong}");
+        }
+    }
 }

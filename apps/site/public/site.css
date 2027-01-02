@@ -1,5 +1,6 @@
 /* Colors and fonts: brand/brand.css (docs/design-system.md). */
-:root {
+:root,
+[data-theme='dark'] {
     --back: var(--mg-bg);
     --soft: var(--mg-surface);
     --line: var(--mg-border);
@@ -37,7 +38,7 @@ code, kbd, pre { font-family: var(--mg-font-code); font-size: 0.875em; }
 }
 .top a { color: inherit; text-decoration: none; }
 .top a:hover { color: var(--accent); }
-.brand { display: flex; align-items: center; gap: 0.5rem; font: 600 1.125rem var(--mg-font-logo); white-space: nowrap; }
+.brand svg { display: block; height: 2.125rem; width: auto; }
 .top nav { display: flex; gap: 1.25rem; margin-right: auto; margin-left: 1rem; color: var(--quiet); }
 .top button { background: none; border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.25rem 0.65rem; white-space: nowrap; }
 #theme { display: flex; align-items: center; height: 2.1rem; }
@@ -85,14 +86,15 @@ td strong { white-space: nowrap; }
 th { font-weight: 600; background: var(--soft); white-space: nowrap; }
 blockquote { margin: 1.25rem 0; padding: 0.15rem 1.1rem; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 0.5rem 0.5rem 0; }
 
-footer { max-width: 50rem; padding: 1.5rem 0 4rem; font-size: 0.875rem; }
+article + footer { max-width: 50rem; padding: 1.5rem 0 4rem; font-size: 0.875rem; }
 .neighbours { display: flex; justify-content: space-between; gap: 1rem; }
 .neighbours a { flex: 0 1 48%; padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: 0.6rem; text-decoration: none; }
 .neighbours a:hover { border-color: var(--accent); }
 .neighbours small { display: block; color: var(--quiet); }
 .neighbours .next { text-align: right; margin-left: auto; }
 
-.sky { background-image: var(--mg-horizon); border-bottom: 2px solid; border-image: var(--mg-gradient) 1; }
+/* Dark in both themes, like the picture; the shade keeps the text readable. */
+.sky { color: var(--text); background: linear-gradient(90deg, rgb(2 20 44 / 88%) 20%, rgb(2 20 44 / 55%) 55%, transparent 80%), #02142c url("/hero.jpg") right bottom / cover no-repeat; border-bottom: 2px solid; border-image: var(--mg-gradient) 1; }
 .home { max-width: 64rem; margin: 0 auto; padding: 2.5rem 1.5rem 5rem; }
 .home h2 { font-size: 1.375rem; }
 .hero { max-width: 64rem; margin: 0 auto; padding: 4.5rem 1.5rem 5rem; }
@@ -104,6 +106,19 @@ footer { max-width: 50rem; padding: 1.5rem 0 4rem; font-size: 0.875rem; }
 .actions a:hover { border-color: var(--accent); }
 .actions .primary { background: var(--accent); border-color: var(--accent); color: var(--mg-on-primary); font-weight: 600; }
 .actions .primary:hover { background: var(--mg-primary-hover); border-color: var(--mg-primary-hover); box-shadow: var(--mg-glow); }
+.who { display: flex; align-items: center; gap: 1.25rem; margin: 1.5rem 0 0; }
+.who > a { color: var(--text); }
+.links { display: inline-flex; gap: 0.5rem; }
+.links a { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; color: var(--text); background: var(--soft); border: 1px solid var(--line); border-radius: 50%; }
+.links a:hover { color: var(--accent); border-color: var(--accent); }
+.plain { max-width: 64rem; margin: 0 auto; padding: 1.5rem 1.5rem 4rem; }
+#analytics { padding: 0.4rem 1rem; background: var(--soft); border: 1px solid var(--line); border-radius: 0.5rem; }
+.site { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1.5rem 3rem; padding: 2rem max(1.5rem, calc((100% - 61rem) / 2)) 3rem; font-size: 0.875rem; background: var(--soft); border-top: 1px solid var(--line); }
+.site p { margin: 0 0 0.75rem; color: var(--quiet); }
+.site strong { color: var(--text); }
+.site nav { display: grid; grid-template-columns: repeat(2, auto); gap: 0.5rem 2rem; align-content: start; }
+.site nav a { color: var(--quiet); text-decoration: none; }
+.site nav a:hover { color: var(--accent); }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; margin: 1rem 0 3rem; }
 .cards div { background: var(--soft); border: 1px solid var(--line); border-radius: 0.75rem; padding: 1.25rem 1.4rem; }
 .cards h2 { margin: 0 0 0.5rem; font-size: 1.125rem; }
@@ -132,6 +147,7 @@ dialog li span { display: block; color: var(--quiet); }
     .columns { display: block; padding: 0 1rem; }
     .top { gap: 0.6rem; padding: 0 1rem; }
     .top nav { display: none; }
+    .sky { background-image: linear-gradient(rgb(2 20 44 / 80%) 60%, rgb(2 20 44 / 25%)), url("/hero.jpg"); background-position: 70% bottom; }
     .brand { margin-right: auto; }
     .search-button { min-width: 0; }
     .search-button kbd { display: none; }
@@ -143,5 +159,5 @@ dialog li span { display: block; color: var(--quiet); }
     }
 }
 @media (max-width: 26rem) {
-    .brand { font-size: 0.875rem; }
+    .brand svg { height: 1.625rem; }
 }

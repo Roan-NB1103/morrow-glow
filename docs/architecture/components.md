@@ -85,9 +85,10 @@ apps/site
 ├── src
 │   ├── app.rs       the routes, used while editing
 │   ├── book.rs      SUMMARY.md → contents; Markdown → HTML, headings, links
-│   ├── pages.rs     home, handbook page, search data
-│   └── export.rs    site:export DIR: every page as a file, sitemap when SITE_URL is set
-├── resources/views  layout, handbook page, home in each language
+│   ├── pages.rs     home, profile, privacy, handbook page, search data
+│   └── export.rs    site:export DIR: every page as a file, sitemap when SITE_URL is set,
+│                    analytics when GA_MEASUREMENT_ID is set
+├── resources/views  layout, handbook page; home, profile and privacy in each language
 └── public           style, scripts (theme, search, diagrams), security headers
 ```
 

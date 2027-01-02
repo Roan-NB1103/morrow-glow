@@ -104,6 +104,8 @@
 |---|---|
 | [`brand/brand.css`](../brand/brand.css) | すべての値の定義 |
 | [`brand/icon.svg`](../brand/icon.svg) | シンボル、ブラウザのタブ |
+| [`brand/logo.svg`](../brand/logo.svg) | サイト名のロゴ画像。文字色に合わせて表示（バナーをもとに作成） |
 | [`brand/fonts/`](../brand/fonts/) | 3 つのフォントとライセンス（SIL OFL 1.1） |
 | [`docs/design-system/banner.jpg`](design-system/banner.jpg) | README のバナー（創設者が ChatGPT で作成した AI 生成画像） |
+| [`apps/site/public/hero.jpg`](../apps/site/public/hero.jpg) | Web サイト最上部の画像（現在はバナーから作成した仮の画像） |
 | [`apps/site/public/social.jpg`](../apps/site/public/social.jpg) | リンク共有時の画像（1200 × 630） |

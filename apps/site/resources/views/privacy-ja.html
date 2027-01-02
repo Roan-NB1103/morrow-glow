@@ -1,0 +1,20 @@
+{% extends "layout" %}
+{% block title %}プライバシー - MorrowGlow{% endblock %}
+{% block description %}このサイトが扱う情報の説明です。{% endblock %}
+{% block content %}
+<main id="content" class="plain">
+    <article>
+        <h1>プライバシー</h1>
+        <p>このサイトには、会員登録や入力フォームはありません。明るさの設定は、お使いのブラウザにだけ保存します。</p>
+        <h2>アクセス解析</h2>
+        {% if analytics %}
+        <p>サイトの改善のため、Google が提供する Google アナリティクス 4 を使用しています。閲覧したページの URL、参照元、ブラウザや端末の種類、おおよその地域などが、Cookie の識別子とともに Google へ送信されます。氏名やメールアドレスは送信しません。広告向けの機能は使用していません。</p>
+        <p>欧州経済領域、英国、スイスからのアクセスでは、解析用の Cookie を使用しません。</p>
+        <p>Google による情報の扱いは、<a href="https://policies.google.com/technologies/partner-sites?hl=ja">Google のサービスを使用するサイトやアプリから収集した情報の Google による使用</a>をご覧ください。</p>
+        <p><button type="button" id="analytics" data-off="解析を無効にする" data-on="解析を有効にする" hidden></button></p>
+        {% else %}
+        <p>アクセス解析は使用していません。</p>
+        {% endif %}
+    </article>
+</main>
+{% endblock %}

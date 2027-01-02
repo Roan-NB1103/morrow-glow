@@ -12,6 +12,10 @@ Exception: the fonts Inter, Space Grotesk and JetBrains Mono in brand/fonts are
 included under the SIL Open Font License 1.1; the license and copyright of each
 are in the file beside it (brand/fonts/*-OFL.txt).
 
+Exception: the icons of GitHub, X and LinkedIn in apps/site/resources/views/links.html
+are from Bootstrap Icons 1.13.1, Copyright (c) 2019-2024 The Bootstrap Authors, under
+the MIT License (apps/site/public/bootstrap-icons-LICENSE.txt).
+
 All third-party names and trademarks (for example Apache Polaris, Apache
 Iceberg, dbt, DuckDB, Dagster, dlt, MetricFlow, RustFS, Open Ontologies) belong
 to their respective owners and are used for identification only.

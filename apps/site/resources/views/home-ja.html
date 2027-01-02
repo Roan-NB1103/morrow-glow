@@ -3,13 +3,14 @@
 {% block description %}手元の PC でデータ基盤を動かしながら、データエンジニアリングを学べるオープンソースのプレイグラウンドです。{% endblock %}
 {% block content %}
 <main id="content">
-    <div class="sky"><section class="hero">
+    <div class="sky" data-theme="dark"><section class="hero">
         <h1>データ基盤を、<wbr>手元で動かして学ぶ。</h1>
         <p>MorrowGlow は、モダンデータスタックを学ぶエンジニアのための学習プレイグラウンドです。取り込みから可視化までの一連の工程を、自分の PC だけで試せます。</p>
         <p class="actions"><a class="primary" href="/ja/docs/guide/tutorial">チュートリアルを始める</a> <a href="/ja/docs/introduction">ドキュメントを読む</a></p>
         <pre><code>git clone https://github.com/Roan-NB1103/morrow-glow
 cd morrow-glow
 cargo run -q -p morrow-glow-cli -- up</code></pre>
+        <p class="who">{% include "links" %} <a href="/ja/profile">開発者について</a></p>
     </section></div>
     <div class="home">
     <section class="cards" aria-label="学習の進め方">

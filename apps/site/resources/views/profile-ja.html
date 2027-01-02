@@ -1,0 +1,20 @@
+{% extends "layout" %}
+{% block title %}開発者 - MorrowGlow{% endblock %}
+{% block description %}MorrowGlow の開発者の紹介と連絡先です。{% endblock %}
+{% block content %}
+<main id="content" class="plain">
+    <article>
+        <h1>開発者</h1>
+        <h2>Roan-NB1103</h2>
+        <p>MorrowGlow の開発者です。モダンデータスタックを、手元の PC で動かしながら学べる環境を作っています。</p>
+        {% include "links" %}
+        <h2>公開しているもの</h2>
+        <ul>
+            <li><a href="https://github.com/Roan-NB1103/morrow-glow">MorrowGlow</a>：データ基盤の学習プレイグラウンド（オープンソース）</li>
+            <li><a href="/ja/docs/introduction">MorrowGlow ハンドブック</a>：各技術の基本と、画面・コマンドの使い方</li>
+        </ul>
+        <h2>連絡先</h2>
+        <p>不具合の報告やご意見は、<a href="https://github.com/Roan-NB1103/morrow-glow/issues">GitHub の Issues</a> で受け付けています。セキュリティに関する報告は、公開の Issue ではなく<a href="https://github.com/Roan-NB1103/morrow-glow/blob/main/SECURITY.md">セキュリティポリシー</a>の方法でお送りください。</p>
+    </article>
+</main>
+{% endblock %}

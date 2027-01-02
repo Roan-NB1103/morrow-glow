@@ -3,13 +3,14 @@
 {% block description %}An open-source playground for learning data engineering by running a data platform on your own computer.{% endblock %}
 {% block content %}
 <main id="content">
-    <div class="sky"><section class="hero">
+    <div class="sky" data-theme="dark"><section class="hero">
         <h1>Learn data platforms by running one.</h1>
         <p>MorrowGlow is a playground for engineers who are learning the modern data stack. Try every step, from loading data to drawing a chart, on your own computer.</p>
         <p class="actions"><a class="primary" href="/en/docs/guide/tutorial">Start the tutorial</a> <a href="/en/docs/introduction">Read the docs</a></p>
         <pre><code>git clone https://github.com/Roan-NB1103/morrow-glow
 cd morrow-glow
 cargo run -q -p morrow-glow-cli -- up</code></pre>
+        <p class="who">{% include "links" %} <a href="/en/profile">About the developer</a></p>
     </section></div>
     <div class="home">
     <section class="cards" aria-label="How you learn">
