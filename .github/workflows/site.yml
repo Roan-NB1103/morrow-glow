@@ -65,4 +65,4 @@ jobs:
           apps/site/fetch-mermaid.sh
           APP_KEY="base64:$(head -c 32 /dev/urandom | base64)"
           export APP_KEY
-          cargo run --quiet --manifest-path apps/site/Cargo.toml --locked -- site:export "$RUNNER_TEMP/site"
+          (cd apps/site && cargo run --quiet --locked -- site:export "$RUNNER_TEMP/site")
