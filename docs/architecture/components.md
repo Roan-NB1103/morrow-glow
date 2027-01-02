@@ -89,7 +89,9 @@ apps/site
 │   └── export.rs    site:export DIR: every page as a file, sitemap when SITE_URL is set,
 │                    analytics when GA_MEASUREMENT_ID is set
 ├── resources/views  layout, handbook page; home, profile and privacy in each language
-└── public           style, scripts (theme, search, diagrams), security headers
+├── public           style, scripts (theme, search, diagrams), security headers
+├── build-for-publishing.sh  the files to publish, on a machine without Rust
+└── wrangler.jsonc   what Cloudflare's Git integration uploads
 ```
 
 Input: `docs/handbook/{ja,en}/src`, `docs/handbook/images`, `brand/` (colors, fonts and the sign, shared with the web UI, ADR-0030). Output: a directory for any static host.
