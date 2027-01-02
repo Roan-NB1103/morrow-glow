@@ -1,0 +1,94 @@
+name: site
+
+# The website (apps/site, ADR-0029): format, lint, tests of every page and
+# link, and the export. Same hardening as rust.yml. Nothing is published.
+
+on:
+  pull_request:
+    paths: ["apps/site/**", "brand/**", "docs/handbook/**", "rust-toolchain.toml", "tools/cargo-deny.sh", ".github/workflows/site.yml"]
+  push:
+    branches: [main]
+    paths: ["apps/site/**", "brand/**", "docs/handbook/**", "rust-toolchain.toml", "tools/cargo-deny.sh", ".github/workflows/site.yml"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: site-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  lint:
+    name: Website (fmt, clippy, dependencies)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out (plain git, credentials not persisted)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth 1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='Checked out %H'
+
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: Format
+        run: cargo fmt --manifest-path apps/site/Cargo.toml --all --check
+
+      - name: Lint
+        run: cargo clippy --manifest-path apps/site/Cargo.toml --all-targets --locked -- -D warnings
+
+      - name: Dependencies (licenses, bans, sources, advisories)
+        run: tools/cargo-deny.sh --manifest-path apps/site/Cargo.toml licenses bans sources advisories
+
+  # Beside the lint job, because the two compile the same crates separately.
+  test:
+    name: Website (tests, export)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out (plain git, credentials not persisted)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth 1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='Checked out %H'
+
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: Test
+        run: cargo test --manifest-path apps/site/Cargo.toml --locked
+
+      - name: Export
+        run: |
+          set -euo pipefail
+          apps/site/fetch-mermaid.sh
+          APP_KEY="base64:$(head -c 32 /dev/urandom | base64)"
+          export APP_KEY
+          (cd apps/site && cargo run --quiet --locked -- site:export "$RUNNER_TEMP/site")

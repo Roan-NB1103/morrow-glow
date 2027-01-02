@@ -57,8 +57,19 @@ pub fn prepare(dir: &Path) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", dir.display()))
 }
 
-/// The lock of the running installation; `None` while another holds it.
-fn lock(dir: &Path) -> Result<Option<File>, String> {
+/// The lock of the running installation.
+struct Lock(File);
+
+impl Drop for Lock {
+    /// Closing the file is not enough: a process that another thread is just
+    /// starting has a copy of it, which would keep the lock until its `exec`.
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+/// `None` while another holds the lock.
+fn lock(dir: &Path) -> Result<Option<Lock>, String> {
     let path = dir.join(LOCK);
     let file = File::options()
         .create(true)
@@ -66,7 +77,7 @@ fn lock(dir: &Path) -> Result<Option<File>, String> {
         .open(&path)
         .map_err(|e| format!("{}: {e}", path.display()))?;
     match file.try_lock() {
-        Ok(()) => Ok(Some(file)),
+        Ok(()) => Ok(Some(Lock(file))),
         Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(e)) => Err(format!("{}: {e}", path.display())),
     }
@@ -305,6 +316,20 @@ mod tests {
         command
     }
 
+    /// A process being started holds copies of this one's open files.
+    #[test]
+    fn a_copy_of_the_file_does_not_keep_the_lock() {
+        let dir = std::env::temp_dir().join(format!("mg-cli-lock-{}", std::process::id()));
+        prepare(&dir).expect("directory");
+        let held = lock(&dir).expect("file").expect("free");
+        let copy = held.0.try_clone().expect("copy");
+        assert!(lock(&dir).expect("file").is_none(), "held");
+        drop(held);
+        assert!(lock(&dir).expect("file").is_some(), "free again");
+        drop(copy);
+        std::fs::remove_dir_all(&dir).expect("removed");
+    }
+
     #[test]
     fn an_installation_reports_its_state_and_can_be_stopped() {
         let dir = std::env::temp_dir().join(format!("mg-cli-install-{}", std::process::id()));
@@ -324,7 +349,9 @@ mod tests {
             let (dir, log) = (dir.clone(), log.clone());
             std::thread::spawn(move || install(&dir, &log, sh("sleep 60 & wait"), &mut Quiet))
         };
+        let began = Instant::now();
         while state(&dir) != State::Installing(0) {
+            assert!(began.elapsed() < STOP_WITHIN, "it did not begin");
             std::thread::sleep(STOP_ASK_AGAIN);
         }
         // A second one leaves the first alone.
