@@ -1,0 +1,114 @@
+/* MorrowGlow: colors, fonts and gradients, for the web UI and the website.
+   What each is for, and the contrast of each pair: docs/design-system.md. */
+
+/* Latin letters only; Japanese uses the fonts of the system. */
+@font-face {
+    font-family: 'Space Grotesk';
+    font-weight: 300 700;
+    font-display: swap;
+    src: url('fonts/space-grotesk-latin-wght-normal.woff2') format('woff2');
+}
+@font-face {
+    font-family: 'Inter';
+    font-weight: 100 900;
+    font-display: swap;
+    src: url('fonts/inter-latin-wght-normal.woff2') format('woff2');
+}
+@font-face {
+    font-family: 'JetBrains Mono';
+    font-weight: 100 800;
+    font-display: swap;
+    src: url('fonts/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
+}
+
+/* Dark is the default. */
+:root {
+    color-scheme: dark;
+
+    --mg-font-logo: 'Space Grotesk', system-ui, sans-serif;
+    --mg-font: 'Inter', system-ui, 'Hiragino Sans', 'Noto Sans JP', 'Noto Sans CJK JP', 'Yu Gothic UI', sans-serif;
+    --mg-font-code: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+    --mg-primary: #ff7138;
+    --mg-primary-hover: #ff925c;
+    --mg-on-primary: #101b2d;
+    --mg-secondary: #20d6c5;
+    --mg-on-secondary: #101b2d;
+    --mg-accent: #f45b9a;
+
+    --mg-bg: #101b2d;
+    --mg-surface: #16263b;
+    --mg-surface-hover: #20354b;
+    --mg-border: #30465c;
+
+    --mg-text: #f4f7fa;
+    --mg-text-secondary: #b4c2d0;
+    --mg-text-muted: #8a9eb3;
+
+    /* Logs and graphs stay dark in both themes. */
+    --mg-console: #0b1422;
+
+    /* States, always beside a word. */
+    --mg-success: #20d6c5;
+    --mg-running: #ff925c;
+    --mg-warning: #f2c14e;
+    --mg-danger: #ff8088;
+
+    /* Series of a chart, in this order: neighbours stay apart for color-blind
+       readers, on --mg-surface. */
+    --mg-series-1: #f26a33;
+    --mg-series-2: #16afc2;
+    --mg-series-3: #f45b9a;
+    --mg-series-4: #c99a1e;
+    --mg-series-5: #8b7cf6;
+    --mg-series-6: #4caf50;
+
+    --mg-glow: 0 0 18px rgb(255 113 56 / 30%);
+    --mg-gradient: linear-gradient(110deg, #ff7138 0%, #f45b9a 48%, #20d6c5 100%);
+    --mg-horizon: radial-gradient(
+        ellipse at 50% 100%,
+        rgb(255 113 56 / 35%) 0%,
+        rgb(244 91 154 / 18%) 35%,
+        transparent 70%
+    );
+}
+
+:root[data-theme='light'] {
+    color-scheme: light;
+
+    --mg-primary: #c44721;
+    --mg-primary-hover: #a93820;
+    --mg-on-primary: #ffffff;
+    --mg-secondary: #087788;
+    --mg-on-secondary: #ffffff;
+    --mg-accent: #b83270;
+
+    --mg-bg: #f5f7f4;
+    --mg-surface: #ffffff;
+    --mg-surface-hover: #eaf0f0;
+    --mg-border: #dce4e5;
+
+    --mg-text: #172536;
+    --mg-text-secondary: #526273;
+    --mg-text-muted: #5f6e7d;
+
+    --mg-success: #087788;
+    --mg-running: #a93820;
+    --mg-warning: #8a5a00;
+    --mg-danger: #b3202c;
+
+    --mg-series-1: #d94f24;
+    --mg-series-2: #0090a0;
+    --mg-series-3: #c2377a;
+    --mg-series-4: #d19a00;
+    --mg-series-5: #2f6fdb;
+    --mg-series-6: #3e8e2a;
+
+    --mg-glow: none;
+    --mg-horizon: radial-gradient(
+        ellipse at 50% 100%,
+        rgb(255 113 56 / 16%) 0%,
+        rgb(244 91 154 / 8%) 35%,
+        transparent 70%
+    );
+}

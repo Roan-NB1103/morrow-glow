@@ -1,0 +1,9 @@
+# Design system: MorrowGlow in the web UI, the website and the README
+
+- PR: not opened yet
+- Summary: the founder's brand (*Retro Tropical × Digital Sunrise*) applied to the web UI, the website and the README, and recorded in `docs/design-system.md` (English, Japanese) and ADR-0030. Colors, fonts and the sign are in `brand/`, one source for both applications. Dark by default, with a switch to light. The README opens with the banner and an animation of the screens; the pictures of v0.1.0 are taken again in the new design.
+- Changed from the given values, for contrast: three colors of the light theme and the muted text of the dark one (listed in `docs/design-system.md`). The colors of the charts are steps of the brand's hues, in an order that passes the check for color-blind readers.
+- Fixed on the way: a metric without a description could not be saved in the browser ("Not saved: The field description is a text of 0 to 500 characters"), because the framework turns an empty text into null; the labels on the axes of the charts did not follow the theme; the sign-in page named a script instead of `morrow-glow token`.
+- Evidence: on a real stack, in Chromium: first load, own Silver and Gold tables, their meaning, a sum, its chart by store, saved; no error in the console. Every screen looked at in both themes. Contrast of every text token on the three backgrounds computed. The website exported and opened under its Content-Security-Policy; the three fonts load.
+- Not checked: Safari, Firefox, a screen reader; averages, ratios and deleting in a browser.
+- Waits on the founder: the changed colors, the shown name MorrowGlow, the SIL Open Font License; how the banner was made and whether it may be published; the social preview and the picture of the account on GitHub, which only the founder can set.

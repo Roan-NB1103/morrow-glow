@@ -228,7 +228,7 @@ export default function PipelineRunPage({
             {flash?.kind === 'error' && (
                 <p
                     role="alert"
-                    className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+                    className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
                 >
                     {flash.message}
                 </p>
@@ -297,7 +297,7 @@ export default function PipelineRunPage({
                     {logError !== null && (
                         <p
                             role="alert"
-                            className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+                            className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
                         >
                             The log could not be read: {logError} Trying again.
                         </p>

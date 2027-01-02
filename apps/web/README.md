@@ -66,12 +66,12 @@ npx shadcn init -b base -p nova --no-monorepo   # once: components.json, lib/uti
 npx shadcn add card badge button table chart    # the components the pages use (chart pins Recharts)
 ```
 
-Changed after `init`, by the project's rules: the web font it adds (`@fontsource-variable/geist`, OFL-1.1) is removed, because the pages load no web fonts; `lucide-react` is removed until a component needs icons; `shadcn` and `tw-animate-css` are dev dependencies, as in shadcn/ui's own Base UI style definition. Add further components the same way; the CLI fetches them from `ui.shadcn.com`.
+Changed after `init`, by the project's rules: the web font it adds (`@fontsource-variable/geist`, OFL-1.1) is removed, because the fonts come from `brand/` (ADR-0030); `lucide-react` is removed until a component needs icons; `shadcn` and `tw-animate-css` are dev dependencies, as in shadcn/ui's own Base UI style definition. Add further components the same way; the CLI fetches them from `ui.shadcn.com`.
 
 ## Guardrails (ADR-0017)
 
 - Loopback only by default; `APP_URL` limits the accepted `Host` header.
-- Pages load nothing from other hosts: the skeleton's web-font links are removed from `resources/views/app.html`; the stylesheet uses the system font stack. The Vite development server binds `127.0.0.1`.
+- Pages load nothing from other hosts: the skeleton's web-font links are removed from `resources/views/app.html`; the fonts are our own files. Colors, fonts and the sign come from [`brand/`](../../brand/brand.css) ([design system](../../docs/design-system.md)). The Vite development server binds `127.0.0.1`.
 - No telemetry: OpenTelemetry is an optional framework feature and is not compiled in (`docs/security/telemetry-inventory.md`).
 - Rust dependencies: own workspace, lock file and `deny.toml` (licenses, sources, advisories; Linux and macOS targets), checked with `tools/cargo-deny.sh --manifest-path apps/web/Cargo.toml` from the repository root (pre-commit runs the offline checks). npm: `apps/web/.npmrc` turns install scripts off and pins exact versions; `tools/npm_lockfile.py` checks the lock file (registry, SHA-512 hashes, licenses, install scripts). Build tools are `devDependencies`; only the packages bundled into the pages are `dependencies`. Bundled packages may be MIT, Apache-2.0, ISC or BSD-3-Clause (founder decision 2026-12-22); the build writes their license texts to `public/build/licenses.md` (Vite `build.license`), served at `/build/licenses.md` and linked from the layout.
 

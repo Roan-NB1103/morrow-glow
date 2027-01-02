@@ -43,6 +43,8 @@ RUN --mount=type=secret,id=ca_bundle,required=false \
     if [ -f /run/secrets/ca_bundle ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/ca_bundle; fi; \
     npm ci --no-audit --no-fund
 COPY apps/web/ ./
+# Colors, fonts and the sign, shared with the website (ADR-0030).
+COPY brand /src/brand
 # Read by the Vite plugin that renders the shared defaults (ADR-0022).
 COPY config/defaults.env /src/config/defaults.env
 RUN npm run build

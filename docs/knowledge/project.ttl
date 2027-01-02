@@ -247,6 +247,7 @@ project:ADR-0026 a project:Decision ; rdfs:label "ADR-0026 Data modelling on the
 project:ADR-0027 a project:Decision ; rdfs:label "ADR-0027 A learning playground; Light is v1.0.0, Full is v2.0.0" ; project:path "docs/adr/0027-learning-playground.md" .
 project:ADR-0028 a project:Decision ; rdfs:label "ADR-0028 Choose what to install; the ontology follows in the background" ; project:path "docs/adr/0028-choose-what-to-install.md" .
 project:ADR-0029 a project:Decision ; rdfs:label "ADR-0029 The website: laravel-rust, published as static files" ; project:path "docs/adr/0029-website.md" .
+project:ADR-0030 a project:Decision ; rdfs:label "ADR-0030 One design system for the web UI, the website and the README" ; project:path "docs/adr/0030-design-system.md" .
 
 # ------------------------------------------------------------------ tests
 
@@ -306,8 +307,8 @@ project:Web a project:Service ; rdfs:label "Web UI (service web)" ; project:stat
     project:implementedBy "apps/web/src" , "apps/web/resources/js/pages" ; project:documentedIn "docs/architecture/components.md" ;
     project:dependsOn project:ControlPlane ; project:testedBy project:TestWeb , project:TestOneCommand ; project:decidedBy project:ADR-0017 , project:ADR-0011 .
 project:Site a project:Part ; rdfs:label "Website (static files from the handbook)" ; project:state "partial" ;
-    project:implementedBy "apps/site/src" , "docs/handbook" ; project:documentedIn "docs/architecture/components.md" ;
-    project:testedBy project:TestSite ; project:decidedBy project:ADR-0029 .
+    project:implementedBy "apps/site/src" , "docs/handbook" , "brand" ; project:documentedIn "docs/architecture/components.md" ;
+    project:testedBy project:TestSite ; project:decidedBy project:ADR-0029 , project:ADR-0030 .
 project:ControlPlane a project:Service ; rdfs:label "Control Plane API v1 (service control-plane)" ; project:state "implemented" ;
     project:implementedBy "crates/control-plane/src" , "crates/control-plane/src/openapi.json" ; project:documentedIn "docs/architecture/components.md" ;
     project:dependsOn project:DagsterWebserverOps , project:OpenOntologies ; project:testedBy project:TestControlPlane , project:TestControlPlaneE2E , project:TestObjectsLive ;

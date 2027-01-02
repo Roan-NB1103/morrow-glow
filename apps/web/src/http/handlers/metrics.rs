@@ -162,7 +162,11 @@ pub async fn delete_table(Params((schema, name)): Params<(String, String)>) -> R
     remove(&at(&[TABLES, &schema, &name])).await
 }
 
-pub async fn save_metric(Params(metric): Params<String>, Json(asked): Json<Value>) -> Response {
+pub async fn save_metric(Params(metric): Params<String>, Json(mut asked): Json<Value>) -> Response {
+    // The framework turns an empty text into null; the description may be empty.
+    if let Some(description @ Value::Null) = asked.get_mut("description") {
+        *description = "".into();
+    }
     put(&at(&[DEFINITIONS, &metric]), asked).await
 }
 

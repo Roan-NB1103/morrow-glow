@@ -7,6 +7,7 @@
 !connectors/**
 !apps/cli/**
 !apps/web/**
+!brand/**
 !demo/dbt/catalogs.yml
 !demo/ontology/**
 apps/web/node_modules

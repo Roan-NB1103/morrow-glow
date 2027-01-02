@@ -30,12 +30,33 @@ pub async fn search(Params(language): Params<Language>) -> Response {
     }
 }
 
-/// Only while editing: the published pictures are files.
+// The next three only while editing: a published site serves the files.
+
 pub async fn picture(Params(name): Params<String>) -> Response {
-    match book::picture(&name) {
-        Some(bytes) => bytes.into_response(),
-        None => StatusCode::NOT_FOUND.into_response(),
-    }
+    file(&book::pictures(), &name)
+}
+
+pub async fn brand(Params(name): Params<String>) -> Response {
+    file(&book::brand(), &name)
+}
+
+pub async fn font(Params(name): Params<String>) -> Response {
+    file(&book::brand().join("fonts"), &name)
+}
+
+fn file(directory: &std::path::Path, name: &str) -> Response {
+    let Some(bytes) = book::file(directory, name) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    // Browsers take a style sheet or an SVG only with its type.
+    let kind = match name.rsplit('.').next() {
+        Some("css") => "text/css",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("woff2") => "font/woff2",
+        _ => "application/octet-stream",
+    };
+    ([("content-type", kind)], bytes).into_response()
 }
 
 pub async fn page(Params((language, path)): Params<(Language, String)>) -> Response {

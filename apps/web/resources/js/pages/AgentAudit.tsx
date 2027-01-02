@@ -10,8 +10,8 @@ import { type AuditEvent, sampleEvents } from '@/samples/agentAudit';
 // The reserved status colors: allowed = good, denied = critical, always with
 // the word, never color alone.
 const DECISION = {
-    allowed: { label: 'Allowed', dot: 'bg-[#0aac23]' },
-    denied: { label: 'Denied', dot: 'bg-[#dc3c3d]' },
+    allowed: { label: 'Allowed', dot: 'bg-success' },
+    denied: { label: 'Denied', dot: 'bg-destructive' },
 } as const;
 
 const FILTERS = ['all', 'allowed', 'denied'] as const;

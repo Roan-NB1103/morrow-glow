@@ -1,9 +1,10 @@
+@import '../../../../brand/brand.css';
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
 
-/* Light or dark follows the system's setting. */
-@custom-variant dark (@media (prefers-color-scheme: dark));
+/* Dark unless the person chose light (lib/theme.ts). */
+@custom-variant dark (&:is(:root:not([data-theme='light']) *));
 
 @source '../js';
 
@@ -11,11 +12,10 @@
 @source not '../../storage';
 @source not '../../target';
 
-/* System fonts only: no web fonts are loaded (ADR-0017). */
+/* The fonts come from this server (brand/fonts). */
 @theme {
-    --font-sans:
-        ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
-        'Noto Color Emoji';
+    --font-sans: var(--mg-font);
+    --font-mono: var(--mg-font-code);
 }
 
 @theme inline {
@@ -37,7 +37,11 @@
     --color-input: var(--input);
     --color-border: var(--border);
     --color-destructive: var(--destructive);
+    --color-success: var(--mg-success);
+    --color-running: var(--mg-running);
     --color-warning: var(--warning);
+    --color-link: var(--mg-secondary);
+    --color-console: var(--mg-console);
     --color-accent-foreground: var(--accent-foreground);
     --color-accent: var(--accent);
     --color-muted-foreground: var(--muted-foreground);
@@ -62,100 +66,54 @@
 }
 
 :root {
-    color-scheme: light dark;
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    /* Series of the editor's chart, in this order: neighbours stay apart for
-       colour-blind readers, on the light and on the dark card. */
-    --series-1: #257de0;
-    --series-2: #f47230;
-    --series-3: #00b894;
-    --series-4: #f2a600;
-    --series-5: #ee7fac;
-    --series-6: #008a17;
+    --background: var(--mg-bg);
+    --foreground: var(--mg-text);
+    --card: var(--mg-surface);
+    --card-foreground: var(--mg-text);
+    --popover: var(--mg-surface);
+    --popover-foreground: var(--mg-text);
+    --primary: var(--mg-primary);
+    --primary-foreground: var(--mg-on-primary);
+    --secondary: var(--mg-surface-hover);
+    --secondary-foreground: var(--mg-text);
+    --muted: var(--mg-surface-hover);
+    --muted-foreground: var(--mg-text-secondary);
+    --accent: var(--mg-surface-hover);
+    --accent-foreground: var(--mg-text);
+    --destructive: var(--mg-danger);
+    --border: var(--mg-border);
+    --input: var(--mg-border);
+    --ring: var(--mg-secondary);
+    --chart-1: var(--mg-series-1);
+    --chart-2: var(--mg-series-2);
+    --chart-3: var(--mg-series-3);
+    --chart-4: var(--mg-series-4);
+    --chart-5: var(--mg-series-5);
+    --series-1: var(--mg-series-1);
+    --series-2: var(--mg-series-2);
+    --series-3: var(--mg-series-3);
+    --series-4: var(--mg-series-4);
+    --series-5: var(--mg-series-5);
+    --series-6: var(--mg-series-6);
     /* A hint that does not stop anything. */
-    --warning: #b86e00;
-    --code-keyword: #1757ac;
-    --code-string: #006c10;
-    --code-number: #a34100;
-    --code-type: #6a4ce2;
+    --warning: var(--mg-warning);
+    --code-keyword: #7fb2ff;
+    --code-string: var(--mg-secondary);
+    --code-number: var(--mg-primary-hover);
+    --code-type: #b3a7ff;
     --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --sidebar: var(--mg-bg);
+    --sidebar-foreground: var(--mg-text);
+    --sidebar-primary: var(--mg-primary);
+    --sidebar-primary-foreground: var(--mg-on-primary);
+    --sidebar-accent: var(--mg-surface-hover);
+    --sidebar-accent-foreground: var(--mg-text);
+    --sidebar-border: var(--mg-border);
+    --sidebar-ring: var(--mg-secondary);
 }
-
-@media (prefers-color-scheme: dark) {
-    :root {
-        --background: oklch(0.145 0 0);
-        --foreground: oklch(0.985 0 0);
-        --card: oklch(0.205 0 0);
-        --card-foreground: oklch(0.985 0 0);
-        --popover: oklch(0.205 0 0);
-        --popover-foreground: oklch(0.985 0 0);
-        --primary: oklch(0.922 0 0);
-        --primary-foreground: oklch(0.205 0 0);
-        --secondary: oklch(0.269 0 0);
-        --secondary-foreground: oklch(0.985 0 0);
-        --muted: oklch(0.269 0 0);
-        --muted-foreground: oklch(0.708 0 0);
-        --accent: oklch(0.269 0 0);
-        --accent-foreground: oklch(0.985 0 0);
-        --destructive: oklch(0.704 0.191 22.216);
-        --border: oklch(1 0 0 / 10%);
-        --input: oklch(1 0 0 / 15%);
-        --ring: oklch(0.556 0 0);
-        --chart-1: oklch(0.87 0 0);
-        --chart-2: oklch(0.556 0 0);
-        --chart-3: oklch(0.63 0 0);
-        --chart-4: oklch(0.708 0 0);
-        --chart-5: oklch(0.8 0 0);
-        --series-1: #338ced;
-        --series-2: #e76624;
-        --series-3: #00a888;
-        --series-4: #d28e05;
-        --series-5: #e24d8b;
-        --series-6: #0aac23;
-        --warning: #e3a13a;
-        --code-keyword: #6aabf1;
-        --code-string: #53c556;
-        --code-number: #f18a59;
-        --code-type: #9887ef;
-        --sidebar: oklch(0.205 0 0);
-        --sidebar-foreground: oklch(0.985 0 0);
-        --sidebar-primary: oklch(0.488 0.243 264.376);
-        --sidebar-primary-foreground: oklch(0.985 0 0);
-        --sidebar-accent: oklch(0.269 0 0);
-        --sidebar-accent-foreground: oklch(0.985 0 0);
-        --sidebar-border: oklch(1 0 0 / 10%);
-        --sidebar-ring: oklch(0.556 0 0);
-    }
+:root[data-theme='light'] {
+    --code-keyword: #1757ac;
+    --code-type: #6a4ce2;
 }
 
 @layer base {
@@ -167,7 +125,31 @@
     }
     html {
         @apply font-sans;
+        accent-color: var(--mg-secondary);
     }
+}
+
+/* shadcn's own rule misses the labels, which Recharts 3 puts in a group of their own. */
+.recharts-cartesian-axis-tick-value {
+    fill: var(--muted-foreground);
+}
+
+a.underline {
+    color: var(--mg-secondary);
+}
+[data-slot='button'].bg-primary {
+    font-weight: 600;
+}
+[data-slot='button'].bg-primary:hover {
+    background: var(--mg-primary-hover);
+    box-shadow: var(--mg-glow);
+}
+/* Sunrise over the sea: only where nothing has to be read on top of it. */
+.horizon {
+    background-image: var(--mg-horizon);
+}
+.sunrise-line {
+    background-image: var(--mg-gradient);
 }
 
 /* The editor's completions stand in the page's body; a finger needs taller rows. */

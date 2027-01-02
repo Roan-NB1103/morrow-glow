@@ -1,36 +1,14 @@
-/* System fonts only: the pages load nothing from another host. */
+/* Colors and fonts: brand/brand.css (docs/design-system.md). */
 :root {
-    color-scheme: light;
-    --back: #ffffff;
-    --soft: #f6f5f4;
-    --line: #e4e2e0;
-    --text: #1f1d1b;
-    --quiet: #66615c;
-    --accent: #b9470b;
-    --accent-soft: #fdf0e7;
+    --back: var(--mg-bg);
+    --soft: var(--mg-surface);
+    --line: var(--mg-border);
+    --text: var(--mg-text);
+    --quiet: var(--mg-text-secondary);
+    --link: var(--mg-secondary);
+    --accent: var(--mg-primary);
+    --accent-soft: color-mix(in srgb, var(--mg-primary) 12%, var(--mg-bg));
     --head: 3.5rem;
-}
-:root[data-theme='dark'] {
-    color-scheme: dark;
-    --back: #141312;
-    --soft: #1e1c1b;
-    --line: #34312f;
-    --text: #ece9e6;
-    --quiet: #a8a29c;
-    --accent: #fb9a57;
-    --accent-soft: #2f2019;
-}
-@media (prefers-color-scheme: dark) {
-    :root:not([data-theme]) {
-        color-scheme: dark;
-        --back: #141312;
-        --soft: #1e1c1b;
-        --line: #34312f;
-        --text: #ece9e6;
-        --quiet: #a8a29c;
-        --accent: #fb9a57;
-        --accent-soft: #2f2019;
-    }
 }
 * { box-sizing: border-box; }
 html { scroll-padding-top: calc(var(--head) + 1rem); }
@@ -38,13 +16,13 @@ body {
     margin: 0;
     background: var(--back);
     color: var(--text);
-    font: 1rem/1.75 system-ui, 'Hiragino Sans', 'Noto Sans JP', 'Noto Sans CJK JP', 'Yu Gothic UI', sans-serif;
+    font: 1rem/1.75 var(--mg-font);
     overflow-wrap: break-word;
 }
-a { color: var(--accent); text-underline-offset: 0.2em; }
+a { color: var(--link); text-underline-offset: 0.2em; }
 button { font: inherit; color: inherit; cursor: pointer; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-code, kbd, pre { font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 0.875em; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+code, kbd, pre { font-family: var(--mg-font-code); font-size: 0.875em; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .skip { position: absolute; left: -99rem; }
 .skip:focus { left: 1rem; top: 1rem; z-index: 3; background: var(--back); padding: 0.5rem 1rem; }
@@ -59,7 +37,7 @@ code, kbd, pre { font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, m
 }
 .top a { color: inherit; text-decoration: none; }
 .top a:hover { color: var(--accent); }
-.brand { display: flex; align-items: center; gap: 0.5rem; font-weight: 650; font-size: 1rem; white-space: nowrap; }
+.brand { display: flex; align-items: center; gap: 0.5rem; font: 600 1.125rem var(--mg-font-logo); white-space: nowrap; }
 .top nav { display: flex; gap: 1.25rem; margin-right: auto; margin-left: 1rem; color: var(--quiet); }
 .top button { background: none; border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.25rem 0.65rem; white-space: nowrap; }
 #theme { display: flex; align-items: center; height: 2.1rem; }
@@ -97,7 +75,7 @@ pre { margin: 0; padding: 1rem; overflow-x: auto; background: var(--soft); borde
 .code { position: relative; margin: 1rem 0; }
 .copy { position: absolute; top: 0.5rem; right: 0.5rem; font-size: 0.75rem; padding: 0.15rem 0.5rem; background: var(--back); border: 1px solid var(--line); border-radius: 0.35rem; opacity: 0; }
 .code:hover .copy, .copy:focus-visible { opacity: 1; }
-pre.mermaid { font: 1rem/1.5 system-ui, sans-serif; margin: 1.25rem 0; background: none; text-align: center; }
+pre.mermaid { font: 1rem/1.5 var(--mg-font); margin: 1.25rem 0; background: none; text-align: center; }
 .draws pre.mermaid:not([data-processed]) { color: transparent; }
 pre.mermaid svg { max-width: 100%; height: auto; }
 .table { overflow-x: auto; margin: 1.25rem 0; }
@@ -114,17 +92,20 @@ footer { max-width: 50rem; padding: 1.5rem 0 4rem; font-size: 0.875rem; }
 .neighbours small { display: block; color: var(--quiet); }
 .neighbours .next { text-align: right; margin-left: auto; }
 
-.home { max-width: 64rem; margin: 0 auto; padding: 0 1.5rem 5rem; }
+.sky { background-image: var(--mg-horizon); border-bottom: 2px solid; border-image: var(--mg-gradient) 1; }
+.home { max-width: 64rem; margin: 0 auto; padding: 2.5rem 1.5rem 5rem; }
 .home h2 { font-size: 1.375rem; }
-.hero { padding: 4.5rem 0 2.5rem; max-width: 44rem; }
-.hero h1 { font-size: clamp(2rem, 6vw, 3.25rem); line-height: 1.2; margin: 0 0 1.25rem; letter-spacing: -0.01em; word-break: keep-all; }
+.hero { max-width: 64rem; margin: 0 auto; padding: 4.5rem 1.5rem 5rem; }
+.hero > * { max-width: 44rem; }
+.hero h1 { font-family: var(--mg-font-logo); font-size: clamp(2rem, 6vw, 3.25rem); line-height: 1.2; margin: 0 0 1.25rem; letter-spacing: -0.01em; word-break: keep-all; }
 .hero > p { font-size: 1.125rem; color: var(--quiet); }
 .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 2rem 0; }
 .actions a { padding: 0.55rem 1.25rem; border: 1px solid var(--line); border-radius: 0.6rem; color: var(--text); text-decoration: none; font-size: 1rem; }
 .actions a:hover { border-color: var(--accent); }
-.actions .primary { background: var(--accent); border-color: var(--accent); color: var(--back); font-weight: 600; }
+.actions .primary { background: var(--accent); border-color: var(--accent); color: var(--mg-on-primary); font-weight: 600; }
+.actions .primary:hover { background: var(--mg-primary-hover); border-color: var(--mg-primary-hover); box-shadow: var(--mg-glow); }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; margin: 1rem 0 3rem; }
-.cards div { border: 1px solid var(--line); border-radius: 0.75rem; padding: 1.25rem 1.4rem; }
+.cards div { background: var(--soft); border: 1px solid var(--line); border-radius: 0.75rem; padding: 1.25rem 1.4rem; }
 .cards h2 { margin: 0 0 0.5rem; font-size: 1.125rem; }
 .cards p { margin: 0 0 0.75rem; }
 .cards small { color: var(--accent); font-weight: 600; }

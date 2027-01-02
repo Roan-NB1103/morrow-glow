@@ -240,3 +240,14 @@ async fn another_tabs_change_is_told(app: Application) {
         .assert_status(409)
         .assert_exact_json(json!({ "code": "changed_meanwhile", "error": "Changed since." }));
 }
+
+#[laravel::test]
+async fn a_metric_may_have_an_empty_description(app: Application) {
+    let http = client::fake().with("*/api/v1/metrics/definitions/mine", json!({}));
+    app.put("/metrics/definitions/mine")
+        .with_session(signed_in())
+        .json(json!({ "label": "Mine", "description": "" }))
+        .await
+        .assert_ok();
+    http.assert_sent(|sent| sent.data()["description"] == "");
+}

@@ -4,7 +4,7 @@ import { createInertiaApp, router } from '@inertiajs/react';
 void createInertiaApp({
     serverHead: true,
     progress: {
-        color: '#525252',
+        color: '#ff7138' /* --mg-primary */,
     },
 });
 

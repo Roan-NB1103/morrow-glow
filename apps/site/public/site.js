@@ -1,11 +1,20 @@
 (() => {
     'use strict';
     const root = document.documentElement;
-    const dark = () => (root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches);
+    const dark = () => root.dataset.theme !== 'light';
 
     // Diagrams. The source is kept, because a change of the theme draws them again.
     const diagrams = [...document.querySelectorAll('pre.mermaid')];
     const sources = diagrams.map((d) => d.textContent);
+    // Mermaid needs the colors themselves, not the names of the variables.
+    const colors = () => {
+        const of = (name) => getComputedStyle(root).getPropertyValue(`--mg-${name}`).trim();
+        return {
+            darkMode: dark(), background: of('bg'), mainBkg: of('surface'), primaryColor: of('surface'), primaryTextColor: of('text'),
+            primaryBorderColor: of('secondary'), secondaryColor: of('surface-hover'), tertiaryColor: of('surface-hover'), lineColor: of('text-muted'),
+            textColor: of('text'), clusterBkg: of('bg'), clusterBorder: of('border'), edgeLabelBackground: of('bg'), titleColor: of('text-secondary'),
+        };
+    };
     // For screen readers: the heading above the diagram.
     const about = (d) => {
         const above = [...document.querySelectorAll('article :is(h1, h2, h3)')].filter((h) => h.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -19,7 +28,7 @@
         });
         // Without the library the text of the diagram shows (theme.js, site.css).
         if (!window.mermaid) return root.classList.remove('draws');
-        window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark() ? 'dark' : 'neutral', fontFamily: 'system-ui, sans-serif', flowchart: { wrappingWidth: 260 } });
+        window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', themeVariables: colors(), fontFamily: 'Inter, system-ui, sans-serif', flowchart: { wrappingWidth: 260 } });
         try {
             await window.mermaid.run({ nodes: diagrams });
         } catch (error) {

@@ -18,4 +18,5 @@ Open the address that `up` prints and sign in with the access token. The [tutori
 - **Runs do not depend on the page:** a pipeline or model keeps running when you move to another screen. Choose **Cancel** to stop it.
 - **Running work stays visible:** it is shown at the top of every screen.
 - **Current data:** **Refresh** or **Reload** reads the page again.
+- **Dark and light:** the screens are dark at first. The round button at the top right switches to light, and the browser remembers it.
 - **Window size:** the screens are made for desktop widths.

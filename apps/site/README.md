@@ -23,4 +23,6 @@ cargo test                                  # every page and every link
 
 `SITE_URL=https://…` in the environment of `site:export` adds what search engines need: canonical addresses, the other language of each page, `sitemap.xml` and `robots.txt`. The address is not written in this repository.
 
+Colors, fonts and the sign come from [`brand/`](../../brand/brand.css), which the export copies ([design system](../../docs/design-system.md)).
+
 `public/_headers` sets the security headers on hosts that read it, such as Cloudflare Pages. Scripts come from the site itself only, and the site sets no cookies and has no analytics; the browser keeps the chosen theme.

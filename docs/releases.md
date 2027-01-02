@@ -51,6 +51,10 @@ Five revenue metrics are defined once and computed by MetricFlow. Look at them b
 
 ![The form that says what a table means: its date, row key, groups and links](releases/v0.1.0/table-meaning.png)
 
+![The form that defines a metric: its name, calculation, table, column and unit](releases/v0.1.0/define-metric.png)
+
+![A saved chart of an own metric, by day and store](releases/v0.1.0/saved-chart.png)
+
 Say once what your table means: the day on which a row counts, its key, and what to group by. Then define a metric without SQL: a sum, a count, the number of different values, the smallest or the largest. Averages and ratios work too and are marked **In development**; v0.2.0 reviews them. Save a chart under a name, and it shows the current numbers each time you open it ([ADR-0025](adr/0025-metrics.md)).
 
 ### Also in this version
@@ -64,7 +68,7 @@ The [tutorial](handbook/en/src/guide/tutorial.md) leads from the start to your o
 
 ### Known limits
 
-- **Not yet tried through to the end in a browser:** the form for a metric, saving a chart, and deleting them. They are tested through the API on real images.
+- **Not yet tried in a browser:** averages, ratios, and deleting a metric or a chart. They are tested through the API on real images.
 - Tested on Linux amd64 only. arm64 (Apple silicon) has not been tried.
 - Runs are started by hand. Schedules are shown in grey, planned for v1.0.0.
 - One person, one access token. Screens are made for desktop widths.
@@ -76,7 +80,7 @@ The [tutorial](handbook/en/src/guide/tutorial.md) leads from the start to your o
 
 ### About the pictures
 
-They show the demo's synthetic data and were taken on 2026-12-30 and 2026-12-31, during development, so a button may be missing that the version has (for example **Save this chart**), or a text may differ. Pictures of a person's own metric, a ratio and a saved chart follow with the last check of the screens.
+They show the demo's synthetic data in the dark theme and were taken on 2027-01-02. A picture of a ratio follows.
 
 ## Adding a version
 

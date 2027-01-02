@@ -1,4 +1,6 @@
-# morrow-glow
+![熱帯の海の日の出と morrow glow のロゴ](docs/design-system/banner.jpg)
+
+# MorrowGlow
 
 [English](README.md)
 
@@ -7,6 +9,8 @@
 **モダンデータスタックを学ぶエンジニアのための学習プレイグラウンドです。**
 
 初めて触れる技術を会社のクラウドプラットフォームで試すと、共有の dev・stg・prod 環境に影響を与えかねません。費用や権限の制約もあります。morrow-glow なら、手元の PC に用意した自分専用の環境で、気兼ねなく試せます。オープンソースのツール群は連携済みで、演習用の小売データ（合成データ）も付属しています。SQL、パイプライン、指標を自由に編集してみてください。
+
+![Web UI の画面。クエリとグラフ、パイプラインの実行ログ、テーブルのリネージ、店舗別の売上](docs/releases/v0.1.0/tour.gif)
 
 目指しているのは、データ基盤を**使う**だけでなく、**構築**し、**運用**するところまでを、AI アシスタントの助けも借りながら、習熟度に応じて学べる環境です。
 
@@ -93,7 +97,7 @@ cargo run -q -p morrow-glow-cli -- token    # サインイン用のアクセス�
 | Bronze への取り込み（[`demo/ingestion/`](demo/ingestion/)） | 実装済み。dlt による増分取り込み。E2E テスト合格 |
 | Silver・Gold（[`demo/dbt/`](demo/dbt/)） | 実装済み。dbt-oss 2 と DuckDB による変換。独立して計算した期待値との一致を検証 |
 | オーケストレーション（[`demo/dagster/`](demo/dagster/)） | 実装済み。同時実行数は 1。失敗時とリトライ時の動作も検証 |
-| Web UI（[`apps/web`](apps/web/)）と API（[`crates/control-plane`](crates/control-plane/)） | 実装済み。Overview、Catalog、Lineage、Model editor、Pipelines、Metrics、Agent audit（サンプルデータ）の各画面を提供。指標の定義とグラフの保存は API レベルで検証済み、ブラウザでの通し確認は未完了 |
+| Web UI（[`apps/web`](apps/web/)）と API（[`crates/control-plane`](crates/control-plane/)） | 実装済み。Overview、Catalog、Lineage、Model editor、Pipelines、Metrics、Agent audit（サンプルデータ）の各画面を提供。合計の指標の定義とグラフの保存は、ブラウザでも確認済み。平均、比率、削除は API レベルのみ検証済み |
 | 画面からのデータセット追加、dev・stg・prod 環境、Registry、読み取り専用 MCP | 未実装（予定） |
 | Full 版（Kubernetes） | 未実装（v2.0.0 で予定） |
 | クラウドへのデプロイ | 設計のみ（v2.0.0 より後） |
@@ -101,6 +105,22 @@ cargo run -q -p morrow-glow-cli -- token    # サインイン用のアクセス�
 上記は要約です。テスト件数を含む詳細は[英語版](README.md#current-state)に記載しています。
 
 ## 技術構成
+
+```mermaid
+flowchart LR
+    F[日次ファイル]:::source -->|dlt| BR[(Bronze)]:::storage
+    BR --> T1[dbt + DuckDB]:::transform --> SI[(Silver)]:::storage
+    SI --> T2[dbt + DuckDB]:::transform --> GO[(Gold)]:::storage
+    GO --> MF[MetricFlow]:::analytics --> UI[指標・グラフ]:::analytics
+    DG[Dagster] -.->|実行順序の管理| T1
+    DG -.-> T2
+    classDef source stroke:#FF7138,stroke-width:2px
+    classDef transform stroke:#F45B9A,stroke-width:2px
+    classDef storage stroke:#20D6C5,stroke-width:2px
+    classDef analytics stroke:#B4C2D0,stroke-width:2px
+```
+
+テーブルは Apache Iceberg 形式で RustFS に保存し、Apache Polaris で管理します。
 
 | 役割 | 採用技術 |
 |---|---|
@@ -113,6 +133,8 @@ cargo run -q -p morrow-glow-cli -- token    # サインイン用のアクセス�
 | セマンティックレイヤー | MetricFlow |
 | AI エージェント連携 | 読み取り専用 MCP ゲートウェイ（v0.2.0 で予定） |
 | デモデータ | 独自生成の合成小売データ |
+
+配色、フォント、シンボルは[デザインシステム](docs/design-system.ja.md)にまとめています。
 
 コードを読む際は、[ドキュメント一覧](docs/README.md)と[アーキテクチャ概要](docs/architecture/overview.md)を起点にしてください。設計判断の記録は [`docs/adr/`](docs/adr/) にあります。
 

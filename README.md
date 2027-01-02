@@ -1,4 +1,6 @@
-# morrow-glow
+![Sunrise over a tropical sea, with the name morrow glow](docs/design-system/banner.jpg)
+
+# MorrowGlow
 
 [日本語](README.ja.md)
 
@@ -7,6 +9,8 @@
 **A learning playground for engineers who learn the modern data stack.**
 
 Trying a technology for the first time on your company's cloud platform can disturb the shared dev, staging and prod environments, costs money and needs permissions. morrow-glow gives you a place of your own instead: real open-source tools on your own computer, already connected, with synthetic retail data. Edit the SQL, the pipelines and the metrics as you like.
+
+![The web UI: a query and its chart, a pipeline run with its log, the lineage of the tables, and total revenue by store](docs/releases/v0.1.0/tour.gif)
 
 The goal is a place where you learn not only to **use** a data platform, but also to **build** and **operate** one, at your own level and with the help of an AI assistant.
 
@@ -89,7 +93,7 @@ The Ontology screen is a preview, in the menu when the ontology is installed. It
 | Bronze ingestion ([`demo/ingestion/`](demo/ingestion/)): dlt checks each batch against its manifest and appends it to Iceberg through Polaris as the writer principal; incremental, crash-safe, change data capture | 92 unit tests and an end-to-end test pass locally |
 | Silver and Gold ([`demo/dbt/`](demo/dbt/)): dbt-oss 2 with DuckDB; current state with soft deletes, SCD Type 2 customer history, facts and dimensions; every dbt test runs as a Dagster asset check | End-to-end test passes locally: Silver and Gold equal values computed independently from the landed files |
 | Orchestration ([`demo/dagster/`](demo/dagster/)): the pipeline `retail_daily` (Bronze, then dbt), one run at a time, run monitoring and retries | End-to-end test passes locally, including a failure and a retry |
-| Web UI ([`apps/web`](apps/web/)) and Control Plane API ([`crates/control-plane`](crates/control-plane/)): sign-in with the local token, Overview, Catalog, Lineage, Model editor (SQL, your own models), Pipelines (run now, cancel, live log, your own pipelines), Metrics (catalog, a chart by time, group and filter, your own metrics and saved charts) and Agent audit; Ontology (graph, reasoning, findings, mapping check) is not in the menu until v0.2.0 | Tests pass locally ([inventory](docs/architecture/scripts-and-tests.md)); Metrics are computed by MetricFlow and equal the golden results; Agent audit shows sample data, labelled. Defining metrics and saving charts is tested through the API on real images, not yet through to the end in a browser |
+| Web UI ([`apps/web`](apps/web/)) and Control Plane API ([`crates/control-plane`](crates/control-plane/)): sign-in with the local token, Overview, Catalog, Lineage, Model editor (SQL, your own models), Pipelines (run now, cancel, live log, your own pipelines), Metrics (catalog, a chart by time, group and filter, your own metrics and saved charts) and Agent audit; Ontology (graph, reasoning, findings, mapping check) is not in the menu until v0.2.0 | Tests pass locally ([inventory](docs/architecture/scripts-and-tests.md)); Metrics are computed by MetricFlow and equal the golden results; Agent audit shows sample data, labelled. Defining a sum and saving its chart was also tried in a browser; averages, ratios and deleting are tested through the API on real images only |
 | Pipeline editing in the UI (dataset steps), environments dev/staging/prod, Registry, read-only MCP for agents | **Planned — not implemented** ([sequences](docs/architecture/sequences.md), [ADR-0021](docs/adr/0021-environments-dev-staging-prod.md)) |
 | Full edition (Kubernetes) | **Not built; planned for v2.0.0** |
 | Cloud deployment | **Design only, after v2.0.0** |
@@ -97,6 +101,22 @@ The Ontology screen is a preview, in the menu when the ontology is installed. It
 The table is updated only when something is verified by a test or a reproducible command.
 
 ## Architecture
+
+```mermaid
+flowchart LR
+    F[Daily files]:::source -->|dlt| BR[(Bronze)]:::storage
+    BR --> T1[dbt + DuckDB]:::transform --> SI[(Silver)]:::storage
+    SI --> T2[dbt + DuckDB]:::transform --> GO[(Gold)]:::storage
+    GO --> MF[MetricFlow]:::analytics --> UI[Metrics and charts]:::analytics
+    DG[Dagster] -.->|runs in order| T1
+    DG -.-> T2
+    classDef source stroke:#FF7138,stroke-width:2px
+    classDef transform stroke:#F45B9A,stroke-width:2px
+    classDef storage stroke:#20D6C5,stroke-width:2px
+    classDef analytics stroke:#B4C2D0,stroke-width:2px
+```
+
+The tables are in the Apache Iceberg format, stored in RustFS and registered in Apache Polaris.
 
 | Concern | Component |
 |---|---|
@@ -109,6 +129,8 @@ The table is updated only when something is verified by a test or a reproducible
 | Semantic metrics | MetricFlow |
 | AI-agent access | Read-only MCP gateway (planned for v0.2.0) |
 | Demo data | Self-generated synthetic retail data |
+
+Colors, fonts and the sign: [design system](docs/design-system.md).
 
 ## Reading the code
 

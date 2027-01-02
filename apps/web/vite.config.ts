@@ -2,7 +2,8 @@ import inertia from '@inertiajs/vite';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import laravel from 'laravel-vite-plugin';
-import { resolve } from 'node:path';
+import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, lazyPlugins, type Plugin } from 'vite-plus';
 import { DEFAULTS_FILE, renderDefaults } from './scripts/defaults';
@@ -21,6 +22,25 @@ function sharedDefaults(): Plugin {
             server.watcher.on('change', (file) => {
                 if (resolve(file) === DEFAULTS_FILE) renderDefaults();
             });
+        },
+    };
+}
+
+// The license of each font goes with it, into the page of licenses that the
+// build writes for the packages (ADR-0030).
+function fontLicenses(): Plugin {
+    const fonts = fileURLToPath(new URL('../../brand/fonts', import.meta.url));
+    return {
+        name: 'morrow-glow-font-licenses',
+        writeBundle({ dir }) {
+            const page = join(dir ?? '', 'licenses.md');
+            if (!existsSync(page)) return; // the server build has none
+            for (const file of readdirSync(fonts).filter((name) => name.endsWith('-OFL.txt'))) {
+                appendFileSync(
+                    page,
+                    `\n## ${file.replace('-OFL.txt', '')} (OFL-1.1)\n\n${readFileSync(join(fonts, file), 'utf8')}`,
+                );
+            }
         },
     };
 }
@@ -61,6 +81,7 @@ export default defineConfig(({ isSsrBuild }) => ({
         inertia(),
         react(),
         tailwindcss(),
+        fontLicenses(),
     ]),
     // `@/` as in tsconfig.json and components.json (shadcn/ui).
     resolve: { alias: { '@': fileURLToPath(new URL('./resources/js', import.meta.url)) } },
